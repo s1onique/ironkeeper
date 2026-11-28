@@ -496,6 +496,35 @@ JSON
 JSON
       exit 0
     fi
+    if [ "$group" = sasphy ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH",
+ "logical_unit_id": "0x5000c50000000004",
+ "firmware_version": "0004",
+ "scsi_sas_port_0": {"phy_0": {"invalid_dword_count": 0,
+   "running_disparity_error_count": 0,
+   "loss_of_dword_synchronization_count": 0,
+   "phy_reset_problem_count": 0,
+   "negotiated_logical_link_rate": "6.0 Gb/s",
+   "sas_address": "0x5000c50000000004"}}}
+JSON
+      exit 0
+    fi
+    if [ "$group" = defects ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH",
+ "logical_unit_id": "0x5000c50000000004",
+ "firmware_version": "0004",
+ "scsi_grown_defect_list": 0}
+JSON
+      exit 0
+    fi
     cat <<'JSON'
 {"json_format_version": [1, 0],
  "smartctl": {"version": [7, 5], "exit_status": 0},

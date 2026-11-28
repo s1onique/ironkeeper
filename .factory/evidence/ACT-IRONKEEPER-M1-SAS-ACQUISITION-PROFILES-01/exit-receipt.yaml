@@ -61,7 +61,7 @@ NON_MEDIUM_ERROR_NORMALIZATION: >
   document carries one, is reconciled with the textual one.
 
 REGRESSION_WITNESSES: >
-  tests/integration/storage_profiles_tests.nim (44 checks) and
+  tests/integration/storage_profiles_tests.nim (46 checks) and
   tests/unit/storage_profiles_tests.nim (43 checks). The compiled-CLI
   witnesses cover the core scope, the failing extended scope, the
   core-only request, the successful extended scope, the unsupported

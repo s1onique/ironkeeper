@@ -28,6 +28,7 @@ of the production build. They use the repository fixture in
 | a non-medium count of zero | observed zero | `the non-medium error count is an observed zero` |
 | an absent non-medium count | unavailable | `a non-medium error count that the tool did not report is unavailable` |
 | a contradictory non-medium count | explicit conflict | `two sources that disagree are a conflict` |
+| an extended scope that observed nothing | partial, never a vacuous complete coverage | `an extended scope that observed nothing is partial` |
 | the existing ATA and NVMe behaviour | preserved | `the core profile of an ATA device keeps its behaviour`, and the unchanged storage suites |
 
 ## The live pattern
@@ -42,7 +43,7 @@ its three extended invocations exit with the status 4. The witness
 
 ```text
 ok   storage-profiles (43 checks, 0 ms)
-ok   storage-profiles (44 checks, 687 ms)
+ok   storage-profiles (46 checks, 883 ms)
 ```
 
 The unit suite covers the profiles, the extraction and the exit-bit

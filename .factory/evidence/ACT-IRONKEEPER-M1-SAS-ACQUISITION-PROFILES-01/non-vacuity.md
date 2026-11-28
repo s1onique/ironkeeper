@@ -30,6 +30,8 @@ The compiled-CLI suite then fails, and it fails on the witnesses of
 this ACT:
 
 ```text
+FAIL storage-profiles (13 of 46 checks failed)
+  - T: the failing extended scope is partial: expected partial but got complete
   - T: the failing extended scope is not reported as unsupported: expected partial but got complete
   - T: the collection of a failing extended scope is partial: expected partial but got complete
   - T: the process reports the incomplete collection: expected 3 but got 0
@@ -61,7 +63,7 @@ The implementation was restored from the saved copy, the shipped
 binaries were rebuilt and the suites were run again:
 
 ```text
-ok   storage-integration (129 checks, 3560 ms)
-ok   storage-profiles (44 checks, 687 ms)
+ok   storage-integration (129 checks, 3932 ms)
+ok   storage-profiles (46 checks, 883 ms)
 ok   integration-suites
 ```

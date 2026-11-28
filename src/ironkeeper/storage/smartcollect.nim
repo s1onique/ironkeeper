@@ -34,7 +34,7 @@ from ironkeeper/storage/smartnorm import normalizeSmart, normalizeExtended,
 from ironkeeper/storage/smartstatus import decodeSmartExit, exitBitObservations
 from ironkeeper/storage/toolidentity import reconcileReportedIdentity
 from ironkeeper/storage/acquisition import newAcquisitionResult, require,
-  missing, obtained, incomplete, unsupported, refuseAttribution
+  missing, obtained, incomplete, unsupported, refuseAttribution, asUnsupported
 from ironkeeper/storage/collection import CollectionResult, ToolExecution,
   SmartHealthObservation, NvmeHealthObservation, SmartAcquisitionObservation
 from ironkeeper/storage/profiles import SmartScope, ssCoreSmart,
@@ -213,6 +213,18 @@ proc collectSmartScope*(device: DeviceRecord, paths: ToolPaths,
   for o in normalized.observations:
     if o.status == osConflicting:
       result.result.acquisition.incomplete(o.reason)
+
+  # ---- the coverage of an extended scope -----------------------------------
+  # An extended scope requests one extended quantity. A scope that
+  # produced **no** observation has not obtained the quantity that it
+  # requested, so it does not claim a complete coverage: the failure is
+  # closed. A scope whose capability the device does not support is
+  # reported as unsupported and keeps its own state.
+  if not isCore and normalized.observations.len == 0 and
+     result.result.acquisition.state != asUnsupported:
+    let reason = "the scope produced no observation of the requested quantity"
+    result.result.findings.add reason
+    result.result.acquisition.incomplete(reason)
 
   # ---- the exit status of the process --------------------------------------
   # A nonzero status is a **bitmask**, not a Boolean. A status that carries

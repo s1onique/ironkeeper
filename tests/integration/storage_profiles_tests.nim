@@ -257,6 +257,18 @@ proc runSuite*(): int =
   t.check("the extended scope that was not run is not complete",
           groupState(doc, "extended_sasphy") != "complete")
 
+  # ---- an extended scope that observed nothing is not complete ------------
+  # The device whose response carries no SAS PHY member: the extended
+  # scope obtains no observation at all, and it does not claim a
+  # complete coverage of the quantity that it requested.
+  r = runBinary(@["device", "inspect", "--path", root / "dev/sdc", "--smart",
+                  "--smart-extended", "--allow-wake", "--json"], storageEnv())
+  doc = parseDoc(r.stdoutText)
+  t.checkEq("the core scope of the device with the failing status is complete",
+            groupState(doc, "core_smart"), "complete")
+  t.checkEq("an extended scope that observed nothing is partial",
+            groupState(doc, "extended_sasphy"), "partial")
+
   # ---- the non-medium error count of the original textual output ----------
   # The device whose core response preserves the original textual output
   # reports an observed zero, and the device whose response carries no
