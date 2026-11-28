@@ -19,8 +19,10 @@ E:ID_WWN_WITH_EXTENSION=0x5000c50000000001
 E:ID_SCSI_SERIAL=SYNTH001
 ```
 
-and its cached page 0x80 carries the page code, the payload length and
-sixteen payload bytes that are eight spaces and `SYNTH001`. The SMART
+and its cached page 0x80 carries the four byte header of a vital product
+data page - the peripheral qualifier and device type, the page code and
+the payload length - and sixteen payload bytes that are eight spaces and
+`SYNTH001`. The SMART
 response of the unit reports the unit serial `SYNTH001` and the logical
 unit identifier `0x5000c50000000001`.
 
