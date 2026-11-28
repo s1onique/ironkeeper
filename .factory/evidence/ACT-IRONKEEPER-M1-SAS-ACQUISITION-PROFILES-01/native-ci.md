@@ -9,8 +9,8 @@ so an arm64 result is a genuine arm64 execution.
 
 | Identity | Value |
 |---|---|
-| Implementation head | `7a34e43b010968dd94ba74e1f9c55091c5c1a18a` |
-| Run | `46192797248` |
+| Implementation head | `68b8191959baade6867d09b7e54be7b1a701035e` |
+| Run | `46194358769` |
 | Conclusion | `success` (all four jobs) |
 
 | Job | Result |
@@ -50,10 +50,10 @@ can be read without an authenticated download of the artefact.
 
 | Artefact | SHA-256 | Size |
 |---|---|---|
-| production, amd64 | `6485a56ec436a64094ded10505421562684b341ad0b2bc40fd1a31efb032f6c0` | 1275064 |
-| testing, amd64 | `2f07ee3c9a8269764f20a3f64a6f1bbae5fa980df490e5c0c5bd2e23d7cb7e9d` | 1276224 |
-| production, arm64 | `7e3afd1b2cb58fad706d45a1e757b0ee610367dac5c44db881403aa17ff42440` | 1265136 |
-| testing, arm64 | `f1d8bd7db0ee531f2d076e78842ead757ec4fd95751accd961f690d28e301bb1` | 1266368 |
+| production, amd64 | `cb31f3cf46cd67a58697c386e7158a63ec8daede05ecb3f8a6b50c2ed5e49e76` | 1275112 |
+| testing, amd64 | `d844443cfbe1899d98da59c0fd1edf0bf606dab85256f32c1a4e1e4c6f34203a` | 1276280 |
+| production, arm64 | `babd9f074cd10de9f3e9b04f383d77fbcdc841fc2de4de3572a4d5a0a887c453` | 1265184 |
+| testing, arm64 | `95012896ee93de9f63aba8de8c945c16b338e3ca6059ad0268b9c6c166827e24` | 1266424 |
 
 The **production amd64** digest is the identity of the artefact that the
 operator runs. The operator verifies it against the
@@ -62,7 +62,7 @@ invocation:
 
 ```sh
 sha256sum build/ironkeeper
-# 6485a56ec436a64094ded10505421562684b341ad0b2bc40fd1a31efb032f6c0
+# cb31f3cf46cd67a58697c386e7158a63ec8daede05ecb3f8a6b50c2ed5e49e76
 ```
 
 A digest is an integrity check over the published bytes. It is not a

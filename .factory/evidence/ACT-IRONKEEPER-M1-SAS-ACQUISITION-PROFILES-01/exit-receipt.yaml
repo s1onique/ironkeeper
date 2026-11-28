@@ -1,13 +1,13 @@
 ACT_ID: ACT-IRONKEEPER-M1-SAS-ACQUISITION-PROFILES-01
 ENTRY_HEAD: d6b246034cbd949ea8804f1fe47806ba490da2dd
-IMPLEMENTATION_HEAD: 7a34e43b010968dd94ba74e1f9c55091c5c1a18a
+IMPLEMENTATION_HEAD: 68b8191959baade6867d09b7e54be7b1a701035e
 FINAL_HEAD: the branch head that carries this receipt. The commit
-  7a34e43b010968dd94ba74e1f9c55091c5c1a18a is the implementation head
+  68b8191959baade6867d09b7e54be7b1a701035e is the implementation head
   of the acquisition profiles; it is the last commit that changed the
   production code, the contracts, the fixtures, the gates and the
   witnesses. The commit that carries this receipt is a metadata-only
   successor of it and changes only this evidence directory and the epic
-  board, so the executable source that the native run 46192797248
+  board, so the executable source that the native run 46194358769
   qualified is the executable source of the final branch head as well.
 
 CORE_SMART_AUTHORITY: >
@@ -89,21 +89,21 @@ CONTRACT_VALIDATION: >
   schema rejects a document that carries the scope records - is
   documented in contract-compatibility.md and in ADR-0014.
 
-CI_HEAD: 7a34e43b010968dd94ba74e1f9c55091c5c1a18a
-CI_RUN_ID: 46192797248
+CI_HEAD: 68b8191959baade6867d09b7e54be7b1a701035e
+CI_RUN_ID: 46194358769
 LINUX_AMD64_NATIVE: >
-  The job `build and test (amd64)` of the run 46192797248 succeeded on the
+  The job `build and test (amd64)` of the run 46194358769 succeeded on the
   native runner ubuntu-24.04.
 LINUX_ARM64_NATIVE: >
-  The job `build and test (arm64)` of the run 46192797248 succeeded on the
+  The job `build and test (arm64)` of the run 46194358769 succeeded on the
   native runner ubuntu-24.04-arm. No emulation is used.
 VALIDATOR_QUALIFICATION: >
-  The job `validator qualification` of the run 46192797248 succeeded.
+  The job `validator qualification` of the run 46194358769 succeeded.
 SECRET_SCAN: >
-  The job `secret scan` of the run 46192797248 succeeded. The scanner is not
+  The job `secret scan` of the run 46194358769 succeeded. The scanner is not
   installed on the development workstation, so the local run of the gate
   could not execute; the CI run is the authority.
-PRODUCTION_AMD64_SHA256: 6485a56ec436a64094ded10505421562684b341ad0b2bc40fd1a31efb032f6c0
+PRODUCTION_AMD64_SHA256: cb31f3cf46cd67a58697c386e7158a63ec8daede05ecb3f8a6b50c2ed5e49e76
 
 HARDWARE_OPERATIONS: >
   None. The development agent performed no hardware operation, opened no
