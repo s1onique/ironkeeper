@@ -134,3 +134,33 @@ The compiled-CLI witnesses exercise the **actual evidence export**: the
 scope state, the observation status and provenance, the overall
 completeness, the exit status of the process, the consistency of the
 manifest, and the contents and the digests of the scope-owned artefacts.
+
+## The native CI run of the correction
+
+| Identity | Value |
+|---|---|
+| Implementation head | `50643ccfd5890dce2e7c6ebf85d72b2ce61365a1` |
+| Run | `46202385534` |
+| Conclusion | `success` (all four jobs) |
+
+The job `build and test (amd64)` succeeded on the native runner
+`ubuntu-24.04` and the job `build and test (arm64)` succeeded on the
+native runner `ubuntu-24.04-arm`. No emulation is used. The job
+`validator qualification` and the job `secret scan` succeeded as well.
+
+The **production amd64** executable of that run has the SHA-256 digest
+`1c00bd4e7393b311824b99ef93a83f1d946a9502c637c0d2f0db39fd9caf5891`. The
+operator verifies it against the `executable-identity.txt` of the
+downloaded artefact before the first invocation. A digest is an integrity
+check over the published bytes; it is not a proof of provenance.
+
+The local repository gates were green against the same subject:
+
+```text
+gate: PASS schema-drift
+gate: PASS build-test
+gate: PASS storage-non-vacuity
+RESULT: PASS — every injected fault was detected by the production gate
+gate: PASS independent-check
+gate: PASS secret-scan: no findings
+```

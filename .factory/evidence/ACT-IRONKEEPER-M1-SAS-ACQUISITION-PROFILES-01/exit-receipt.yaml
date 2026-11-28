@@ -1,13 +1,13 @@
 ACT_ID: ACT-IRONKEEPER-M1-SAS-ACQUISITION-PROFILES-01
-ENTRY_HEAD: d6b246034cbd949ea8804f1fe47806ba490da2dd
-IMPLEMENTATION_HEAD: 68b8191959baade6867d09b7e54be7b1a701035e
+ENTRY_HEAD: bbc4ae3377df10c9c8afc940e3842f13b10c8e82
+IMPLEMENTATION_HEAD: 50643ccfd5890dce2e7c6ebf85d72b2ce61365a1
 FINAL_HEAD: the branch head that carries this receipt. The commit
-  68b8191959baade6867d09b7e54be7b1a701035e is the implementation head
-  of the acquisition profiles; it is the last commit that changed the
+  50643ccfd5890dce2e7c6ebf85d72b2ce61365a1 is the implementation head of
+  the coverage correction; it is the last commit that changed the
   production code, the contracts, the fixtures, the gates and the
   witnesses. The commit that carries this receipt is a metadata-only
   successor of it and changes only this evidence directory and the epic
-  board, so the executable source that the native run 46194358769
+  board, so the executable source that the native run 46202385534
   qualified is the executable source of the final branch head as well.
 
 CORE_SMART_AUTHORITY: >
@@ -32,7 +32,15 @@ REQUESTED_SCOPE_COMPLETENESS: >
   were actually requested. A scope that was not requested is reported as
   `not_requested` and is never a failed scope. The scope records are
   published in the `acquisition_groups` member of the observation
-  document.
+  document. The coverage of a scope is decided by a scope-specific
+  predicate and never by the length of the normalised observation
+  sequence: the background scope requires an observed background scan
+  result, the SAS PHY scope requires an observed PHY counter, and the
+  defect scope requires an observed pending defect count. The core
+  mandatory observation set is the device-reported health alone; every
+  other quantity of the core acquisition is optional or
+  capability-dependent, and a complete acquisition does not guarantee
+  its availability.
 SMART_EXIT_STATUS_AUTHORITY: >
   The exit-bit classification of `smartctl` is unchanged. A status that
   reports the health or the history of the device does not break the
@@ -46,6 +54,30 @@ CONTINUATION_AUTHORITY: >
   unresolved process and a contradictory tool-reported identity all stop
   the further invocations. The scope that follows a refusal is reported
   as requested but not invoked.
+SCOPE_PROVENANCE_AUTHORITY: >
+  Every normalised observation carries the scope that produced it. The
+  repeated exit-bit observations of the four scopes are told apart by it.
+  The exit status of a scope that was not invoked is absent, and it is
+  never rendered as an observed zero. The `--smart-extended` option is
+  refused on a device that is neither a SAS nor a SCSI device, before
+  any backend invocation, and the ordinary core behaviour of the ATA and
+  the NVMe devices is preserved.
+PENDING_DEFECT_AUTHORITY: >
+  The defect scope reads the SCSI pending defect log. The upstream
+  representation is the member `scsi_pending_defects`, with the member
+  `count` and the member `table`. The count is the distinct exact
+  nonnegative observation `scsi.pending_defect_count`; it is never the
+  length of the table and never the grown defect count. The grown defect
+  count stays in the core SMART acquisition. The table is preserved in
+  the raw evidence of the scope, and the detailed normalisation of the
+  individual records is deferred.
+UNSUPPORTED_CAPABILITY_AUTHORITY: >
+  An unsupported capability is reported only with an exact recognized
+  line of the preserved original textual output of the tool. A substring
+  of the serialised document and an exit status alone are never such an
+  evidence. The classification is applied last, so that it never
+  overwrites a failed capture, an unresolved execution, a refused
+  attribution, a contradiction or a failed execution.
 EVIDENCE_GROUP_AUTHORITY: >
   Every executed scope owns its evidence artefacts, which are named
   after the scope. The core evidence is never overwritten by the
@@ -58,23 +90,36 @@ NON_MEDIUM_ERROR_NORMALIZATION: >
   disagree, an explicit duplicate for two occurrences that agree, an
   invalid observation for a malformed occurrence and an unavailable
   observation for an absent one. A structured representation, when the
-  document carries one, is reconciled with the textual one.
+  document carries one, is reconciled with the textual one, and it never
+  hides a contradictory or a malformed textual count. A malformed
+  occurrence is recorded by an explicit flag, so that a valid count
+  followed by an empty occurrence is not a successful observed value.
 
 REGRESSION_WITNESSES: >
-  tests/integration/storage_profiles_tests.nim (46 checks) and
+  tests/integration/storage_profiles_tests.nim (101 checks),
+  tests/unit/storage_coverage_tests.nim (39 checks) and
   tests/unit/storage_profiles_tests.nim (43 checks). The compiled-CLI
   witnesses cover the core scope, the failing extended scope, the
   core-only request, the successful extended scope, the unsupported
   capability, the identity contradiction inside an extended scope, the
-  evidence ownership and the non-medium error count. The unit witnesses
-  cover the closed set of profiles, the extraction and the exit-bit
-  classification.
+  evidence ownership, the non-medium error count, the three
+  counterexamples of the requested coverage, the pending defect count,
+  the authority of the unsupported capability, the scope provenance, the
+  refusal of `--smart-extended` on a non-SAS device, the scope sequence
+  and the evidence export with its digests. The unit witnesses cover
+  the closed set of profiles, the extraction, the exit-bit
+  classification, the scope-specific coverage predicates, the pending
+  defect normalisation and the unsupported-capability authority.
 NON_VACUITY: >
   The separation was reversed in src/ironkeeper/storage/profiles.nim
-  (the monolithic extended acquisition) and the compiled-CLI suite
-  failed on the witnesses of this ACT. The mutation is part of
-  tools/gate_storage_non_vacuity.sh, which restores the implementation
-  and shows that the restored implementation is green.
+  (the monolithic extended acquisition), the sequence-length coverage
+  was restored in src/ironkeeper/storage/smartcollect.nim, and the
+  pending defect count was fabricated from the length of the table in
+  src/ironkeeper/storage/smartnorm.nim. The compiled-CLI and the unit
+  suites failed on the witnesses of this ACT in every case. The three
+  mutations are part of tools/gate_storage_non_vacuity.sh, which
+  restores the implementation and shows that the restored implementation
+  is green.
 ATA_NVME_REGRESSIONS: >
   The ATA and NVMe acquisition is unchanged: the core profile of an ATA
   or an NVMe device is `smartctl -x --json=o DEVICE`. The unchanged
@@ -82,28 +127,32 @@ ATA_NVME_REGRESSIONS: >
   suite are green.
 CONTRACT_VALIDATION: >
   The observation contract gained the optional `acquisition_groups`
-  member. The document is validated at the production boundary before
-  it is published, the embedded schema bytes are regenerated, and the
-  schema drift gate is green. The compatibility implication - a
-  consumer that validates against the previous copy of the version 1
-  schema rejects a document that carries the scope records - is
-  documented in contract-compatibility.md and in ADR-0014.
+  member and the optional `scope` member of an observation, and the
+  `exit_status` member of a scope record is no longer required: the exit
+  status of a scope that was not invoked is absent. The document is
+  validated at the production boundary before it is published, the
+  embedded schema bytes are regenerated, the schema drift gate is green
+  and the independent schema validation gate is green. The compatibility
+  implication - a consumer that validates against the previous copy of
+  the version 1 schema rejects a document that carries the scope records
+  or the scope of an observation - is documented in
+  contract-compatibility.md and in ADR-0014.
 
-CI_HEAD: 68b8191959baade6867d09b7e54be7b1a701035e
-CI_RUN_ID: 46194358769
+CI_HEAD: 50643ccfd5890dce2e7c6ebf85d72b2ce61365a1
+CI_RUN_ID: 46202385534
 LINUX_AMD64_NATIVE: >
-  The job `build and test (amd64)` of the run 46194358769 succeeded on the
+  The job `build and test (amd64)` of the run 46202385534 succeeded on the
   native runner ubuntu-24.04.
 LINUX_ARM64_NATIVE: >
-  The job `build and test (arm64)` of the run 46194358769 succeeded on the
+  The job `build and test (arm64)` of the run 46202385534 succeeded on the
   native runner ubuntu-24.04-arm. No emulation is used.
 VALIDATOR_QUALIFICATION: >
-  The job `validator qualification` of the run 46194358769 succeeded.
+  The job `validator qualification` of the run 46202385534 succeeded.
 SECRET_SCAN: >
-  The job `secret scan` of the run 46194358769 succeeded. The scanner is not
-  installed on the development workstation, so the local run of the gate
-  could not execute; the CI run is the authority.
-PRODUCTION_AMD64_SHA256: cb31f3cf46cd67a58697c386e7158a63ec8daede05ecb3f8a6b50c2ed5e49e76
+  The job `secret scan` of the run 46202385534 succeeded. The scanner was
+  also run locally against the whole history of the branch and reported
+  no findings.
+PRODUCTION_AMD64_SHA256: 1c00bd4e7393b311824b99ef93a83f1d946a9502c637c0d2f0db39fd9caf5891
 
 HARDWARE_OPERATIONS: >
   None. The development agent performed no hardware operation, opened no

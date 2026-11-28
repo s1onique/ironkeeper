@@ -42,6 +42,44 @@ The amd64 job ran, among others, the following steps:
 20 Record the executable identity success
 ```
 
+## The run of the coverage correction
+
+The coverage correction is the implementation head
+`50643ccfd5890dce2e7c6ebf85d72b2ce61365a1`. It was pushed to the
+branch `act/ironkeeper-m1-invariant-closure-01`, and the workflow ran
+natively on the same two runners:
+
+| Identity | Value |
+|---|---|
+| Implementation head | `50643ccfd5890dce2e7c6ebf85d72b2ce61365a1` |
+| Run | `46202385534` |
+| Conclusion | `success` (all four jobs) |
+
+| Job | Result |
+|---|---|
+| build and test (amd64, native) | success |
+| build and test (arm64, native) | success |
+| validator qualification | success |
+| secret scan | success |
+
+The jobs of that run, as reported by the workflow:
+
+```text
+validator qualification completed success
+secret scan completed success
+build and test (arm64) completed success
+build and test (amd64) completed success
+```
+
+The executable identity of that run, as published by the jobs:
+
+| Artefact | SHA-256 | Size |
+|---|---|---|
+| production, amd64 | `1c00bd4e7393b311824b99ef93a83f1d946a9502c637c0d2f0db39fd9caf5891` | 1289880 |
+| testing, amd64 | `13d9cf2adf047459c0a9d3c6df3d7d99279b2d553b87ac303af9b22d5083d225` | 1295144 |
+| production, arm64 | `9610c7db55d448e745977a8f6127a39cef7b1a31362a81c1d83105164f7b9bfb` | 1267736 |
+| testing, arm64 | `c4e0b62734ceac0c868081f658a1383e9e30450a661beeadab2c0424cb499cd7` | 1268952 |
+
 ## The executable identity
 
 The identity of the qualified artefact is published by the job as an
@@ -90,3 +128,22 @@ ok   unit-suites
 ok   contract-suites
 ok   integration-suites
 ```
+
+## The local gates of the coverage correction
+
+The same repository-owned entry points were run locally against the
+coverage correction:
+
+```text
+gate: PASS schema-drift
+gate: PASS build-test
+gate: PASS storage-non-vacuity
+RESULT: PASS — every injected fault was detected by the production gate
+gate: PASS independent-check
+gate: PASS secret-scan: no findings
+```
+
+The non-vacuity gate carries the two new mutations of the coverage
+correction - the sequence-length coverage and the fabricated pending
+defect count - and both of them were shown to fail on the witness that
+catches them.
