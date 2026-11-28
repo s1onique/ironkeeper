@@ -3,10 +3,10 @@ ENTRY_HEAD: d7461238234e3e4e31afbf38c610e3e3153f2e20
 FINAL_HEAD: the branch head that carries this receipt. This ACT changes
   the production code under src/, so the qualification subject and the
   executable source identity are the same commit: the final head of the
-  branch.
+  branch, 23ad83e020e549ad189d0c8eb460cd446652fceb
 QUALIFICATION_SUBJECT: the final head of the branch
-  act/ironkeeper-m1-invariant-closure-01 - the complete tree that the
-  native run of this subject exercised. It is different from the
+  act/ironkeeper-m1-invariant-closure-01 - the complete tree that a
+  native run of this subject must exercise. It is different from the
   qualification subject of the predecessor (11824b7), because this ACT
   changes the production code
 EXECUTABLE_SOURCE_IDENTITY: the final head of the branch - the state of
