@@ -31,11 +31,11 @@ The branch was pushed and the CI workflow ran the corrected subject:
 
 | field | value |
 |---|---|
-| the qualified commit | `c6ee1beef27a66266b44b098408da77ce9451f9e` (the branch head) |
-| the run | `46170000137` |
+| the qualified commit | `a359995fc13d52947939906a7e8ae5ce209a059f` (the implementation head) |
+| the run | `46169248217` |
 | the result | completed, successful |
 
-The run `46169248217` qualified the implementation commit `a359995` of
+The run `46170000137` qualified the branch head `c6ee1be`, which carries
 the same executable source, and it succeeded as well. The difference
 between the two commits is the evidence directory alone.
 

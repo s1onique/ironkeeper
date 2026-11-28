@@ -1,15 +1,16 @@
 ACT_ID: ACT-IRONKEEPER-M1-NATIVE-ABI-CORRECTION-01
 ENTRY_HEAD: bff6a545ffeb249a41ed9446d39b32621caa37f5
-IMPLEMENTATION_HEAD: the commit that carries this receipt. The commit is
-  the last commit that changed the production code, the tests, the
-  fixtures and the gate scripts, and it is the executable source that a
-  native run of this subject must qualify
-FINAL_HEAD: the branch head that carries this receipt. The commit that
-  carries this receipt is the implementation head itself; the evidence
-  documents of this directory are part of it
-QUALIFICATION_SUBJECT: the final head of the branch
-  act/ironkeeper-m1-invariant-closure-01 - the complete tree that a
-  native run of this subject must exercise
+IMPLEMENTATION_HEAD: a359995fc13d52947939906a7e8ae5ce209a059f - the
+  commit that changed the production code, the tests, the fixtures and
+  the gate scripts. It is the executable source that the native runs
+  qualified
+FINAL_HEAD: the branch head that carries this receipt. Every commit
+  after the implementation head changes only the evidence documents of
+  this directory, so the executable source of the branch head is the
+  executable source of the implementation head
+QUALIFICATION_SUBJECT: the executable source of the implementation
+  head a359995fc13d52947939906a7e8ae5ce209a059f, exercised by the
+  complete tree of the branch act/ironkeeper-m1-invariant-closure-01
 
 NATIVE_ABI_AUTHORITY: the open flags come from the **target platform's
   own headers**. The module src/ironkeeper/storage/fsauth.nim resolves
@@ -90,11 +91,14 @@ PRODUCTION_TEST_SEPARATION: the fault-injection controls of the
 LOCAL_GATES: the build, the three test suites, the schema drift check
   and the storage non-vacuity gate are green locally. The non-vacuity
   gate reverses each new correction and shows that its witness fails
-NATIVE_CI_HEAD: c6ee1beef27a66266b44b098408da77ce9451f9e - the branch
-  head that carries this receipt
-NATIVE_CI_RUN_ID: 46170000137 - the run of the branch head. The run
-  46169248217 qualified the implementation commit a359995 of the same
-  executable source, and it succeeded as well
+NATIVE_CI_HEAD: the executable source of the implementation head
+  a359995fc13d52947939906a7e8ae5ce209a059f, which is also the
+  executable source of the branch head that carries this receipt
+NATIVE_CI_RUN_ID: 46169248217 - the run that qualified the
+  implementation commit, and 46170000137 - the run that qualified the
+  branch head c6ee1beef27a66266b44b098408da77ce9451f9e, which carries
+  the same executable source. Both runs succeeded on both
+  architectures
 LINUX_AMD64_NATIVE: VERIFIED - the job "build and test (amd64)" of the
   run above succeeded on the native runner `ubuntu-24.04`. The native
   ABI witnesses - an ordinary directory opens, a regular file is
