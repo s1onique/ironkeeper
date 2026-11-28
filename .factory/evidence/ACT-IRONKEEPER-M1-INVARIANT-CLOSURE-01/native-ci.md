@@ -150,3 +150,18 @@ The changed files of this ACT are:
 The fixture `sdi` carries **synthetic** identifiers only. No real
 homelab identifier, production SMART capture, credential, device serial,
 WWN or private address was introduced by this ACT.
+
+### The intentional fixture whitespace
+
+Two of the new fixture files carry a trailing space:
+`tests/fixtures/storage/sys/class/block/sdi/device/model` and
+`tests/fixtures/storage/sys/class/block/sdi/device/vendor`. This is
+**intentional**: the existing fixture devices carry the very same
+trailing space in the same two attributes, because the kernel reports
+those attributes with a trailing space. The new device reproduces the
+convention of its siblings, so that the discovery adapter is exercised
+against the same shape of input.
+
+These two files are the **only** whitespace findings of the patch. Every
+other changed file is free of trailing whitespace, of a missing final
+newline and of whitespace-only changes.
