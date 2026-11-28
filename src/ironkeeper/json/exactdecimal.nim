@@ -57,6 +57,42 @@ proc isCanonicalDecimal*(text: string): bool =
     return false
   true
 
+proc isDecimalText*(text: string): bool =
+  ## True when the text is an exact decimal literal.
+  ##
+  ## The literal may carry a sign, an integer part, a fraction and an
+  ## exponent. The text is **not** converted to a number: this is a
+  ## validation of the representation, not a second numeric parser. Its
+  ## purpose is to refuse a string that merely *looks* like a number, so
+  ## that such a string never becomes observed numeric telemetry.
+  if text.len == 0:
+    return false
+  var idx = 0
+  if text[idx] == '+' or text[idx] == '-':
+    inc idx
+  let intStart = idx
+  while idx < text.len and text[idx] in {'0' .. '9'}:
+    inc idx
+  if idx == intStart:
+    return false
+  if idx < text.len and text[idx] == '.':
+    inc idx
+    let fracStart = idx
+    while idx < text.len and text[idx] in {'0' .. '9'}:
+      inc idx
+    if idx == fracStart:
+      return false
+  if idx < text.len and (text[idx] == 'e' or text[idx] == 'E'):
+    inc idx
+    if idx < text.len and (text[idx] == '+' or text[idx] == '-'):
+      inc idx
+    let expStart = idx
+    while idx < text.len and text[idx] in {'0' .. '9'}:
+      inc idx
+    if idx == expStart:
+      return false
+  idx == text.len
+
 proc mulSmall*(a: string, b: int64): DecimalResult =
   ## Multiply an exact decimal string by a small non-negative integer.
   ##

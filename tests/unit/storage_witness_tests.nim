@@ -148,7 +148,14 @@ proc runSuite*(): int =
   # ======================================================================
   var acquisition = newAcquisitionResult()
   acquisition.require("device_reported_health")
-  t.check("a fresh acquisition is complete", acquisition.isComplete)
+  # An unfulfilled mandatory observation cannot yield a complete
+  # acquisition. The declaration of the requirement is itself the proof
+  # that the coverage is not established.
+  t.check("a required but unfulfilled observation is not complete",
+          not acquisition.isComplete)
+  acquisition.obtained("device_reported_health")
+  t.check("an obtained mandatory observation makes the acquisition complete",
+          acquisition.isComplete)
   acquisition.missing("device_reported_health", "the tool did not run")
   t.check("a missing mandatory observation makes the acquisition incomplete",
           not acquisition.isComplete)

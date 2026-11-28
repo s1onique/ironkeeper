@@ -35,6 +35,7 @@ from ironkeeper/storage/externaljson import parseExternal, ExtNode, member, ekAr
 from ironkeeper/storage/smartfields import readExactField, ExactValue
 from ironkeeper/storage/smartnorm import normalizeSmart, spNvme
 from ironkeeper/storage/smartstatus import decodeSmartExit, exitBitObservations
+from ironkeeper/storage/toolidentity import reconcileReportedIdentity
 from ironkeeper/storage/scsicap import decodeCapacity, capacityObservations,
   ProtectionEvidence, MaxProtEn, MaxPType
 from ironkeeper/storage/acquisition import AcquisitionResult, newAcquisitionResult,
@@ -149,6 +150,20 @@ proc collectSmart*(device: DeviceRecord, paths: ToolPaths,
     result.result.acquisition.incomplete(
       "the SMART tool process could not be reaped and its state is unresolved")
 
+  if exec.outcome == eoSignalled:
+    # A signalled execution cannot establish a complete acquisition, even
+    # when the tool produced parseable output before it died.
+    let reason = "the SMART tool was terminated by signal " & $exec.signal
+    result.result.findings.add reason
+    result.result.acquisition.incomplete(reason)
+
+  if exec.ioFailed:
+    # A failed capture is never a complete capture: the bytes that were
+    # read are preserved, but the coverage of the operation is broken.
+    result.result.findings.add "the capture of the SMART response failed"
+    result.result.acquisition.incomplete(
+      "the capture of the SMART response failed")
+
   let parsed = parseExternal(exec.stdout)
   if not parsed.ok:
     # The raw response is retained as evidence, but it is **not**
@@ -181,27 +196,39 @@ proc collectSmart*(device: DeviceRecord, paths: ToolPaths,
       result.execution.tool.add " (r" & revision.str.strip() & ")"
 
   # ---- the identity the tool observed -------------------------------------
-  # The serial number that the tool reports is reconciled with the serial
-  # number of the selected device. A contradiction means that the response
-  # describes a **different** device, so the evidence is unbound.
-  let reportedSerial = member(parsed.root, "serial_number")
-  if not reportedSerial.isNil and reportedSerial.kind == ekString:
-    let toolSerial = reportedSerial.str.strip()
-    if toolSerial.len > 0 and device.serial.len > 0 and
-       toolSerial.toUpperAscii != device.serial.toUpperAscii:
-      let reason = "the SMART response reports the serial number '" &
-                   toolSerial & "', which is not the serial number of the " &
-                   "selected device; the evidence is unbound"
-      result.result.findings.add reason
-      result.result.attributionBound = false
-      result.result.attributionReason = reason
-      result.result.acquisition.refuseAttribution(reason)
+  # The identifiers that the tool reports are an **independent**
+  # observation of the identity, and they are reconciled against the
+  # identity of the selected device. A contradiction means that the
+  # response describes a **different** device, so the evidence is
+  # unbound. A serial number that agrees does not rescue a persistent
+  # identifier that disagrees.
+  for contradiction in reconcileReportedIdentity(device, parsed.root):
+    result.result.findings.add contradiction.reason
+    result.result.attributionBound = false
+    result.result.attributionReason = contradiction.reason
+    result.result.acquisition.refuseAttribution(contradiction.reason)
 
   let normalized = normalizeSmart(parsed.root, "smartctl", nowUtc())
   for o in normalized.observations:
     result.result.observations.add o
   for f in normalized.findings:
     result.result.findings.add f
+
+  # ---- the exit status of the process --------------------------------------
+  # A nonzero status is a **bitmask**, not a Boolean. A status that carries
+  # only the failing-status bit is a device-reported health observation and
+  # does not break the coverage. A status that carries any other bit
+  # reports that a command failed, and a failed command is a coverage
+  # failure.
+  if exec.outcome == eoNonZeroExit:
+    let failureBit = bits.commandLine or bits.deviceOpen or bits.commandFailed or
+                     bits.prefailThreshold or bits.historicalThreshold or
+                     bits.errorLog or bits.selfTestLog
+    if failureBit:
+      let reason = "the SMART tool exited with status " & $exec.exitCode &
+        ", which reports that a command failed"
+      result.result.findings.add reason
+      result.result.acquisition.incomplete(reason)
 
   # ---- the mandatory observation ------------------------------------------
   # The mandatory health observation depends on the protocol: an ATA or
@@ -292,6 +319,25 @@ proc collectCapacity*(device: DeviceRecord, paths: ToolPaths,
       "reaped; its state is unresolved"
     result.result.acquisition.incomplete(
       "the capacity tool process could not be reaped and its state is unresolved")
+
+  if exec.ioFailed:
+    result.result.findings.add "the capture of the capacity response failed"
+    result.result.acquisition.incomplete(
+      "the capture of the capacity response failed")
+
+  if exec.outcome == eoSignalled:
+    # A signalled execution cannot establish a complete acquisition, even
+    # when the tool produced parseable output before it died.
+    let reason = "the capacity tool was terminated by signal " & $exec.signal
+    result.result.findings.add reason
+    result.result.acquisition.incomplete(reason)
+
+  if exec.outcome == eoNonZeroExit:
+    # The production of JSON does not establish the success of the
+    # command: a nonzero exit is a failed execution.
+    let reason = "the capacity tool exited with status " & $exec.exitCode
+    result.result.findings.add reason
+    result.result.acquisition.incomplete(reason)
 
   let parsed = parseExternal(exec.stdout)
   if not parsed.ok:
@@ -386,6 +432,12 @@ proc collectCapacity*(device: DeviceRecord, paths: ToolPaths,
   # The discrepancy does not make the acquisition incomplete: the
   # requested capacity **was** obtained. It is a *contradiction between
   # two sources*, and it is reported as such.
+  #
+  # A contradiction between two normalised observations is however a
+  # **coverage failure** under ADR-0011: the acquisition cannot claim
+  # completeness while two sources disagree about the quantity that was
+  # requested. The observations are still published, and the reason says
+  # which two sources disagree.
   if device.capacityBytes.len > 0 and reading.capacityBytes.len > 0 and
      device.capacityBytes != reading.capacityBytes:
     let reason = "the capacity reported by the device (" &
@@ -397,3 +449,4 @@ proc collectCapacity*(device: DeviceRecord, paths: ToolPaths,
       unit: "state", source: "sg_readcap",
       sourceField: "kernel capacity comparison", collectedAt: nowUtc(),
       reason: reason)
+    result.result.acquisition.incomplete(reason)

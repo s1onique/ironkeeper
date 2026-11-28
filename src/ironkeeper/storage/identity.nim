@@ -41,8 +41,12 @@ from ironkeeper/storage/types import DeviceRecord, Inventory, Identity,
   IdentityConfidence, Identifier, IdentifierKind, IdentifierNamespace,
   icAuthoritative, icProbable, icAmbiguous, icUnresolved, ikScsiWwn,
   ikAtaWwn, ikNguid, ikEui64, ikNvmeUuid, ikSerial, ikDiskSeq, inLogicalUnit,
-  inNamespace, inController, dcPhysical, confidenceName, identifierKindName,
-  identifierNamespaceName
+  inNamespace, inController, dcPhysical, trNvme, trSas, trSata, trScsi,
+  confidenceName, identifierKindName, identifierNamespaceName
+from ironkeeper/storage/identifierforms import IdentifierForm, ifScsiWwn,
+  ifAtaWwn, ifEui64, ifNguid, ifNvmeUuid, ifUnknown, isHexDigits,
+  stripHexPrefix, isScsiWwnForm, isAtaWwnForm, isEui64Form, isNguidForm,
+  isNvmeUuidForm, canonicalUuid, canonicalHex, classifyIdentifier
 
 type
   SelectorKind* = enum
@@ -109,34 +113,106 @@ proc canonicalizeSerial(raw: string): string =
   raw.strip().replace(" ", "").toUpperAscii
 
 
-proc identifierOfWwn(raw: string): Identifier =
+proc identifierOfWwn(raw: string, kind: IdentifierKind): Identifier =
   ## Build the identifier record of an observed world-wide name.
+  ##
+  ## The kind is decided by the **protocol** of the device, not by the
+  ## length of the text: a world-wide name of a SCSI device is a SCSI
+  ## WWN, and a world-wide name of an ATA device is an ATA WWN.
   let canonical = canonicalizeWwn(raw)
   if canonical.len == 0:
-    return Identifier(kind: ikScsiWwn, namespace: inLogicalUnit, value: "",
+    return Identifier(kind: kind, namespace: inLogicalUnit, value: "",
                       original: raw, source: "sysfs:wwid")
-  Identifier(kind: ikScsiWwn, namespace: inLogicalUnit, value: canonical,
+  Identifier(kind: kind, namespace: inLogicalUnit, value: canonical,
              original: raw, source: "sysfs:wwid")
 
 proc isUsableWwn*(raw: string): bool =
-  ## True when the text is a usable persistent identifier.
+  ## True when the text is a usable world-wide name.
   ##
-  ## A usable identifier is a nonempty hexadecimal string of at least
-  ## eight digits. A sentinel value - an identifier that is only zeros -
-  ## is **not** usable: it names nothing, and treating it as a name
-  ## would give a device an identity that it does not have.
+  ## A usable world-wide name satisfies the representation of its
+  ## protocol: sixteen hexadecimal digits. A generic "at least eight
+  ## hexadecimal digits" rule is **not** used, because a short string is
+  ## not a world-wide name of any protocol.
+  ##
+  ## A sentinel value - an identifier that is only zeros - is **not**
+  ## usable: it names nothing, and treating it as a name would give a
+  ## device an identity that it does not have.
   let canonical = canonicalizeWwn(raw)
-  if canonical.len < 8:
+  if not (isScsiWwnForm(canonical) or isAtaWwnForm(canonical)):
     return false
-  for ch in canonical:
-    if ch notin {'0' .. '9'} and ch notin {'a' .. 'f'}:
-      return false
   var allZero = true
   for ch in canonical:
     if ch != '0':
       allZero = false
       break
   not allZero
+
+proc namespaceIdentifierOf*(raw: string): tuple[ok: bool,
+                                               kind: IdentifierKind,
+                                               value: string,
+                                               original: string] =
+  ## Classify one observed NVMe namespace identifier.
+  ##
+  ## The observation is the `name:value` pair that the discovery adapter
+  ## recorded. The **name** says which representation the value has, and
+  ## the value must satisfy that representation. An EUI-64 is not an
+  ## NGUID, and neither of them is a UUID.
+  result.ok = false
+  result.kind = ikNguid
+  result.value = ""
+  result.original = raw
+  let colon = raw.find(':')
+  if colon <= 0:
+    return
+  let name = raw[0 ..< colon].toLowerAscii
+  let value = raw[colon + 1 .. ^1].strip()
+  if value.len == 0:
+    return
+  case name
+  of "eui":
+    if not isEui64Form(value):
+      return
+    result.kind = ikEui64
+    result.value = canonicalHex(value)
+  of "nguid":
+    if not isNguidForm(value):
+      return
+    result.kind = ikNguid
+    result.value = canonicalHex(value)
+  of "uuid":
+    if not isNvmeUuidForm(value):
+      return
+    result.kind = ikNvmeUuid
+    result.value = canonicalUuid(value)
+  of "wwid":
+    # The kernel's NVMe `wwid` names the namespace, and it carries the
+    # representation in its prefix: `nvme-eui.`, `uuid.` or `nguid.`.
+    var text = value
+    let dot = text.find('.')
+    if dot <= 0:
+      return
+    let prefix = text[0 ..< dot].toLowerAscii
+    let rest = text[dot + 1 .. ^1]
+    if prefix.endsWith("eui"):
+      if not isEui64Form(rest):
+        return
+      result.kind = ikEui64
+      result.value = canonicalHex(rest)
+    elif prefix == "uuid":
+      if not isNvmeUuidForm(rest):
+        return
+      result.kind = ikNvmeUuid
+      result.value = canonicalUuid(rest)
+    elif prefix == "nguid":
+      if not isNguidForm(rest):
+        return
+      result.kind = ikNguid
+      result.value = canonicalHex(rest)
+    else:
+      return
+  else:
+    return
+  result.ok = true
 
 proc reconcile*(inv: var Inventory) =
   ## Reconcile the identities of every discovered device.
@@ -182,8 +258,21 @@ proc reconcile*(inv: var Inventory) =
         identity.conflicts.add "the kernel and udev report different " &
           "world-wide names for " & d.kernelName
     if d.wwn.len > 0:
-      if isUsableWwn(d.wwn):
-        identity.identifiers.add identifierOfWwn(d.wwn)
+      # The kind of the world-wide name is decided by the **protocol** of
+      # the device. A SCSI device reports a SCSI WWN; an ATA device
+      # reports an ATA WWN. An NVMe device reports no logical-unit
+      # world-wide name: its `wwid` names the **namespace**, and it is
+      # recorded in the namespace identifiers below.
+      let wwnKind =
+        if d.transport == trSata: ikAtaWwn
+        elif d.transport == trNvme: ikScsiWwn
+        else: ikScsiWwn
+      if d.transport == trNvme:
+        # The world-wide name of an NVMe device is a namespace identifier,
+        # not a logical-unit identifier. It is not recorded twice.
+        discard
+      elif isUsableWwn(d.wwn):
+        identity.identifiers.add identifierOfWwn(d.wwn, wwnKind)
         if d.deviceClass == dcPhysical and
            wwnCounts.getOrDefault(canonicalizeWwn(d.wwn)) > 1:
           identity.conflicts.add "the world-wide name " &
@@ -218,9 +307,18 @@ proc reconcile*(inv: var Inventory) =
     # controller share it - which is therefore not a contradiction and
     # never a namespace identity.
     for nsId in d.namespaceIds:
+      # The representation of the identifier is decided by the value
+      # itself: an EUI-64 is not an NGUID, and neither of them is a UUID.
+      # An observation that does not satisfy its representation names
+      # nothing and is reported as a conflict, not as an identifier.
+      let classified = namespaceIdentifierOf(nsId)
+      if not classified.ok:
+        identity.conflicts.add "the namespace identifier '" & nsId &
+          "' of " & d.kernelName & " does not satisfy its representation"
+        continue
       identity.identifiers.add Identifier(
-        kind: ikNguid, namespace: inNamespace, value: nsId,
-        original: nsId, source: "sysfs:namespace")
+        kind: classified.kind, namespace: inNamespace,
+        value: classified.value, original: nsId, source: "sysfs:namespace")
     if d.controllerSerial.len > 0:
       identity.identifiers.add Identifier(
         kind: ikSerial, namespace: inController,

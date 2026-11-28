@@ -221,6 +221,33 @@ proc attributionReasonFor(check: IdentityCheck, device: DeviceRecord): string =
     "identity could not be established as unchanged; the observations are " &
     "retained as unbound evidence"
 
+type
+  Continuation* = object
+    ## The single authoritative continuation condition of a collection.
+    ##
+    ## The condition is **one** decision, not a set of independent flags.
+    ## Every condition that prevents a further active command sets the
+    ## same field, so that a refused attribution, a changed device, an
+    ## incomplete rediscovery, an unresolved process and a contradictory
+    ## tool-reported identity all have the **same** effect: no further
+    ## backend invocation follows.
+    allowed*: bool
+    reason*: string
+      ## Why the continuation was refused. Empty when it was allowed.
+
+proc continuationAllowed*(): Continuation =
+  ## The initial continuation state: the collection may proceed.
+  Continuation(allowed: true, reason: "")
+
+proc refuse*(continuation: var Continuation, reason: string) =
+  ## Refuse the continuation.
+  ##
+  ## The first reason is kept: it is the condition that stopped the
+  ## collection, and the later ones are consequences of it.
+  if continuation.allowed:
+    continuation.allowed = false
+    continuation.reason = reason
+
 proc mergeAcquisition(target: var AcquisitionResult, source: AcquisitionResult) =
   ## Merge the coverage of one operation into the coverage of the whole
   ## collection.
@@ -270,18 +297,22 @@ proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
   var attributionBound = true
   var attributionReason = ""
   var acquisition = newAcquisitionResult()
-  var changed = false
+  # The **single** continuation condition of this collection. Every
+  # condition that prevents a further active command refuses it, so that
+  # no later backend invocation can follow a refused attribution.
+  var continuation = continuationAllowed()
 
   let paths = defaultToolPaths()
 
   if options.smart:
     let pre = checkIdentity(options.roots, device)
     if pre != icUnchanged:
-      changed = true
+      let reason = attributionReasonFor(pre, device)
       attributionBound = false
-      attributionReason = attributionReasonFor(pre, device)
-      findings.add attributionReason
-      acquisition.refuseAttribution(attributionReason)
+      attributionReason = reason
+      findings.add reason
+      acquisition.refuseAttribution(reason)
+      continuation.refuse(reason)
     else:
       let smart = collectSmart(device, paths, options.limits)
       for o in smart.result.observations:
@@ -301,22 +332,34 @@ proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
       if not smart.result.attributionBound:
         attributionBound = false
         attributionReason = smart.result.attributionReason
+        # A contradictory tool-reported identity refuses the continuation:
+        # the capacity command must not run against a device that the
+        # SMART response did not describe.
+        continuation.refuse(smart.result.attributionReason)
+      if smart.execution.unreaped:
+        # An unresolved process ownership refuses the continuation: the
+        # previous invocation is not finished, and a second backend
+        # invocation would race with it.
+        continuation.refuse("the SMART tool process could not be reaped and " &
+          "its state is unresolved")
       let post = checkIdentity(options.roots, device)
       if post != icUnchanged:
-        changed = true
+        let reason = attributionReasonFor(post, device)
         attributionBound = false
-        attributionReason = attributionReasonFor(post, device)
-        findings.add attributionReason
-        acquisition.refuseAttribution(attributionReason)
+        attributionReason = reason
+        findings.add reason
+        acquisition.refuseAttribution(reason)
+        continuation.refuse(reason)
 
-  if options.capacity and not changed:
+  if options.capacity and continuation.allowed:
     let pre = checkIdentity(options.roots, device)
     if pre != icUnchanged:
-      changed = true
+      let reason = attributionReasonFor(pre, device)
       attributionBound = false
-      attributionReason = attributionReasonFor(pre, device)
-      findings.add attributionReason
-      acquisition.refuseAttribution(attributionReason)
+      attributionReason = reason
+      findings.add reason
+      acquisition.refuseAttribution(reason)
+      continuation.refuse(reason)
     else:
       let capacity = collectCapacity(device, paths, options.limits)
       for o in capacity.result.observations:
@@ -336,13 +379,18 @@ proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
       if not capacity.result.attributionBound:
         attributionBound = false
         attributionReason = capacity.result.attributionReason
+        continuation.refuse(capacity.result.attributionReason)
+      if capacity.execution.unreaped:
+        continuation.refuse("the capacity tool process could not be reaped and " &
+          "its state is unresolved")
       let post = checkIdentity(options.roots, device)
       if post != icUnchanged:
-        changed = true
+        let reason = attributionReasonFor(post, device)
         attributionBound = false
-        attributionReason = attributionReasonFor(post, device)
-        findings.add attributionReason
-        acquisition.refuseAttribution(attributionReason)
+        attributionReason = reason
+        findings.add reason
+        acquisition.refuseAttribution(reason)
+        continuation.refuse(reason)
 
   # ---- the document --------------------------------------------------------
   var document = newJObject()

@@ -430,7 +430,7 @@ proc discoverDevice(name: string, blockDir: string, roots: DiscoveryRoots,
     # The namespace identifiers are the ones that name the **namespace**:
     # the EUI-64, the NGUID and the UUID. The controller serial is kept
     # apart and never becomes a namespace identifier.
-    for candidate in ["eui", "nguid", "uuid", "uuid_len"]:
+    for candidate in ["eui", "nguid", "uuid"]:
       let value = readAttr(dir / candidate)
       if value.ok and value.value.len > 0:
         result.namespaceIds.add candidate & ":" & value.value

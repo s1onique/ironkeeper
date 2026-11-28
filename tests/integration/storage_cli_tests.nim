@@ -21,6 +21,15 @@ type
     stdoutText: string
     stderrText: string
 
+const
+  capacityMarkerScript* = """#!/bin/sh
+echo "executed $*" >> "$(dirname "$0")/capacity.marker"
+exit 0
+"""
+  ## The controlled `sg_readcap` that records whether the capacity
+  ## command ran. The witness uses it to prove that the capacity command
+  ## was **not** executed after a refused attribution.
+
 proc binaryPath(): string =
   ## The **test-enabled** binary under test.
   ##
@@ -379,6 +388,84 @@ proc runSuite*(): int =
   witnessDoc = parseDoc(witness.stdoutText)
   t.checkEq("a contradicting tool identity refuses the attribution",
             witnessDoc["attribution"]["status"].getStr, "refused")
+
+  # The **serial** contradiction has the same continuation effect: the
+  # capacity command must never run after a refused attribution.
+  mutableRoot = mutableFixture()
+  let serialMarker = mutableRoot / "tools/capacity.marker"
+  writeFile(mutableRoot / "tools/sg_readcap", capacityMarkerScript)
+  setFilePermissions(mutableRoot / "tools/sg_readcap",
+                     {fpUserRead, fpUserWrite, fpUserExec})
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c50012345678",
+                        "--smart", "--capacity", "--allow-wake", "--json"],
+                       mutableEnv(mutableRoot))
+  t.checkEq("a contradicting serial is not a CLI success", witness.exitCode, 3)
+  witnessDoc = parseDoc(witness.stdoutText)
+  t.checkEq("a contradicting serial refuses the attribution",
+            witnessDoc["attribution"]["status"].getStr, "refused")
+  t.checkEq("a contradicting serial makes the collection incomplete",
+            witnessDoc["completeness"]["status"].getStr, "partial")
+  t.check("the capacity command never executed after a serial contradiction",
+          not fileExists(serialMarker))
+
+  # ---- the single continuation authority -------------------------------
+  # The SMART response of this device reports the **expected serial
+  # number** and a **contradictory persistent identifier**. The serial
+  # agreement must not rescue the contradiction, and the capacity command
+  # must never run: the collection was already refused.
+  #
+  # The witness needs a mutable copy of the synthetic tree, because the
+  # capacity tool is replaced by a marker that records whether it ran.
+  mutableRoot = mutableFixture()
+  let capacityMarker = mutableRoot / "tools/capacity.marker"
+  writeFile(mutableRoot / "tools/sg_readcap", capacityMarkerScript)
+  setFilePermissions(mutableRoot / "tools/sg_readcap",
+                     {fpUserRead, fpUserWrite, fpUserExec})
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3d9",
+                        "--smart", "--capacity", "--allow-wake", "--json"],
+                       mutableEnv(mutableRoot))
+  t.checkEq("a contradictory persistent identifier is not a CLI success",
+            witness.exitCode, 3)
+  witnessDoc = parseDoc(witness.stdoutText)
+  t.checkEq("a contradictory persistent identifier refuses the attribution",
+            witnessDoc["attribution"]["status"].getStr, "refused")
+  t.checkEq("a contradictory persistent identifier makes the collection incomplete",
+            witnessDoc["completeness"]["status"].getStr, "partial")
+  t.check("the capacity command never executed",
+          not fileExists(capacityMarker))
+  t.check("the observations are retained as unbound evidence",
+          witnessDoc["observations"].len > 0)
+
+  # The raw SMART output is preserved in the evidence bundle, and the
+  # bundle carries the refused attribution and the incomplete collection.
+  let contradictionEvidence = getTempDir() / "ironkeeper-contradiction-evidence"
+  removeDir(contradictionEvidence)
+  createDir(contradictionEvidence)
+  mutableRoot = mutableFixture()
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3d9",
+                        "--smart", "--capacity", "--allow-wake",
+                        "--evidence-dir", contradictionEvidence, "--json"],
+                       mutableEnv(mutableRoot))
+  t.checkEq("the contradictory evidence export is not a CLI success",
+            witness.exitCode, 3)
+  var contradictionBundles: seq[string] = @[]
+  for kind, path in walkDir(contradictionEvidence):
+    if kind == pcDir:
+      contradictionBundles.add path
+  t.checkEq("the contradictory export creates one bundle",
+            contradictionBundles.len, 1)
+  if contradictionBundles.len == 1:
+    t.check("the raw SMART output is retained",
+            fileExists(contradictionBundles[0] / "smartctl.stdout"))
+    t.checkContains("the retained raw output carries the contradiction",
+                    readFile(contradictionBundles[0] / "smartctl.stdout"),
+                    "0x5000c500ffffffff")
+    var contradictionManifest =
+      parseDoc(readFile(contradictionBundles[0] / "manifest.json"))
+    t.checkEq("the manifest refuses the attribution",
+              contradictionManifest["attribution"]["status"].getStr, "refused")
+    t.checkEq("the manifest reports the incomplete collection",
+              contradictionManifest["completeness"]["status"].getStr, "partial")
 
   # A stable identity remains attributable, and the acquisition is
   # complete.

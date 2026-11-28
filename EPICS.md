@@ -19,7 +19,7 @@ storage device.
 | Milestone | Scope | Status |
 |---|---|---|
 | M0 — Foundations | Architecture, contracts, CLI, tests, CI | **accepted** — the qualified commit `b85fa0bb9b7f50e3ce170cf6ab9ae776207a4336` passed all four CI jobs (runs `45935432045` and `45935427044`); the tree is identical to the current `main` (`c2c34e34721fced22080a3b6ead6d7c3c77041bd`), so M0 is accepted on the basis of the qualified identical tree. The later main-run failure (`45935586165`) was an external environment failure: the amd64 dependency installation step received HTTP 403 from `packages.microsoft.com`. The other three jobs succeeded. |
-| M1 — Read-only inventory and SMART observations | Discovery, identity, SMART acquisition | **implementation repaired, live acceptance pending** — the amendment ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01 repaired the safety, attribution and observation-correctness defects of the implementation: the test seams are compile-time properties, the exit status uses the upstream bit definitions and the real numeric companions, the capacity arithmetic conserves every digit, the collection completeness follows the requested observation coverage, and the attribution is refused when the device disappears, is replaced, cannot be rediscovered or contradicts the tool. The live acceptance is executed by the operator against the qualified production artefact; the procedure is in `.factory/evidence/ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01/live-requalification.md`. The public-history privacy status is **unresolved** and needs an operator-authorised remediation. |
+| M1 — Read-only inventory and SMART observations | Discovery, identity, SMART acquisition | **implementation repaired twice, live acceptance pending** — the amendment ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01 repaired the safety, attribution and observation-correctness defects of the implementation: the test seams are compile-time properties, the exit status uses the upstream bit definitions and the real numeric companions, the capacity arithmetic conserves every digit, the collection completeness follows the requested observation coverage, and the attribution is refused when the device disappears, is replaced, cannot be rediscovered or contradicts the tool. The live acceptance is executed by the operator against the qualified production artefact; the procedure is in `.factory/evidence/ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01/live-requalification.md`. The public-history privacy status is **unresolved** and needs an operator-authorised remediation. The follow-up ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01 closed the remaining concrete invariants of the same milestone: the evidence export is bound to verified directory handles with a bounded collision retry, a validated and atomically published manifest, a bounded launch handshake and reaping with an explicit unresolved state, a single continuation condition that prevents every subsequent active command after a refused attribution, the detection of a contradictory persistent identifier even when the serial number agrees, an acquisition completeness that follows the mandatory observation coverage with sticky failures, and protocol-specific identifier namespaces. The live acceptance is still executed by the operator; the procedure is in `.factory/evidence/ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01/live-requalification.md`. |
 | M2 — Operational qualification daemon | Qualification profiles, assessment engine, job engine | planned |
 | M3 — Autonomous housekeeping and observability | Scheduling, metrics, production workloads | planned |
 | M4 — Advanced lifecycle management | Admission, retirement, multi-host aggregation | planned |
@@ -153,6 +153,38 @@ storage device.
   public-history remediation. The successor ACT is
   ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01.
 
+### ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01 — the M1 invariant closure
+
+* **Status:** done (the implementation and the witnesses); the live
+  acceptance and the public-history remediation are open
+* **Owning ACT:** ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01
+* **Predecessor:** ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01,
+  independent review disposition `PARTIAL_INVENTORY`
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01/`
+* **Acceptance criteria:** the evidence export retries the directory
+  creation only on a name collision and only within a bound, and it
+  propagates every other filesystem error; the artefacts are written
+  relative to a verified directory handle, so that neither the parent
+  nor the invocation directory can redirect them; the manifest is
+  validated against its contract and published atomically; the launch
+  handshake and the reaping of the child are bounded, and an unresolved
+  child is reported as unresolved; a capture failure reaches the
+  acquisition; a single continuation condition prevents every subsequent
+  active command after a refused attribution, and a contradictory
+  persistent identifier is detected even when the serial number agrees;
+  an unfulfilled mandatory observation cannot yield a complete
+  acquisition, and an explicit failure is sticky; the numeric
+  normalisation conserves the companion consistency, and the identifier
+  namespaces follow the protocol-specific representation of each
+  identifier.
+* **Next step:** the operator requalification on the storage host
+  (procedure in the evidence directory), and the operator decision on the
+  public-history remediation. The successor ACT is
+  ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01, which inherits the
+  corrected production authority boundaries and not merely a green CI
+  badge.
+
 ### IRK-05 — Safety and device ownership detection
 
 * **Status:** planned
@@ -226,7 +258,15 @@ storage device.
   Debian package installs the binary, the configuration and the schema
   documentation; the service starts unprivileged where possible and
   escalates only where it must.
-* **Next step:** Decide the privilege model of the running service.
+* **PCRE1 runtime portability (P1, recorded by
+  ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01):** the binary loads PCRE1
+  dynamically, and a host without the library cannot run the binary at
+  all. The packaging must therefore either link the runtime statically or
+  declare the library as a hard dependency of the package. This is
+  **mandatory before the production daemon is deployed**; it is not
+  resolved by the M1 invariant closure.
+* **Next step:** Decide the privilege model of the running service, and
+  decide the PCRE1 runtime portability of the packaged artefact.
 
 ### IRK-11 — Persistent scheduler
 

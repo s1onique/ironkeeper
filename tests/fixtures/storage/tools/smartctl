@@ -77,6 +77,21 @@ JSON
 JSON
     exit 0
     ;;
+  *sdi*)
+    # A device whose tool-reported **persistent identifier** contradicts
+    # the selected identity, while the serial number still agrees. The
+    # serial agreement must not rescue the contradiction.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0021",
+ "wwn": "0x5000c500ffffffff",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true}}
+JSON
+    exit 0
+    ;;
   *sde*)
     # A device whose tool-reported serial number contradicts the serial
     # number of the selected device. The evidence must be unbound.

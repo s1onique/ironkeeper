@@ -71,41 +71,71 @@ type
       ## The mandatory observations of the operation and their coverage.
     reasons*: seq[string]
       ## Human-readable explanations of the incomplete coverage.
+    sticky*: bool
+      ## True when an explicit failure or a contradiction has been
+      ## recorded.
+      ##
+      ## A sticky result never becomes complete again within the
+      ## collection boundary that owns it: an explicit failure and a
+      ## contradiction are facts about the collection, and a later
+      ## successful observation does not erase them.
 
 proc newAcquisitionResult*(): AcquisitionResult =
   ## A result that claims nothing yet.
   result.state = asComplete
   result.mandatory = @[]
   result.reasons = @[]
+  result.sticky = false
 
 proc require*(result: var AcquisitionResult, name: string) =
   ## Declare one mandatory observation of the operation.
+  ##
+  ## A declared but unfulfilled mandatory observation is **not** covered:
+  ## the result becomes incomplete immediately, so that a requirement
+  ## that is never satisfied cannot leave a complete acquisition behind.
   result.mandatory.add MandatoryObservation(name: name, obtained: false,
                                             reason: "")
+  result.state = asIncomplete
 
 proc obtained*(result: var AcquisitionResult, name: string) =
   ## Record that a mandatory observation was obtained.
+  ##
+  ## The completeness is **recomputed** from the mandatory coverage: the
+  ## result is complete only when every declared mandatory observation was
+  ## obtained and no explicit failure or contradiction was recorded.
   for m in result.mandatory.mitems:
     if m.name == name:
       m.obtained = true
       m.reason = ""
-      return
+      break
+  var allObtained = true
+  for m in result.mandatory:
+    if not m.obtained:
+      allObtained = false
+      break
+  if allObtained and not result.sticky:
+    result.state = asComplete
 
 proc missing*(result: var AcquisitionResult, name: string, reason: string) =
   ## Record that a mandatory observation is missing.
+  ##
+  ## The failure is **sticky**: within the collection boundary that owns
+  ## the result, a later successful observation of the same name does not
+  ## restore the completeness.
+  var found = false
   for m in result.mandatory.mitems:
     if m.name == name:
       m.obtained = false
       m.reason = reason
-      if reason.len > 0 and reason notin result.reasons:
-        result.reasons.add reason
-      result.state = asIncomplete
-      return
-  result.mandatory.add MandatoryObservation(name: name, obtained: false,
-                                            reason: reason)
+      found = true
+      break
+  if not found:
+    result.mandatory.add MandatoryObservation(name: name, obtained: false,
+                                              reason: reason)
   if reason.len > 0 and reason notin result.reasons:
     result.reasons.add reason
   result.state = asIncomplete
+  result.sticky = true
 
 proc contradicted*(result: var AcquisitionResult, name: string,
                     reason: string) =
@@ -118,12 +148,17 @@ proc refuseAttribution*(result: var AcquisitionResult, reason: string) =
   ## Refused attribution makes the acquisition incomplete: the evidence
   ## exists, but it is not evidence *of the selected device*.
   result.state = asIncomplete
+  result.sticky = true
   if reason.len > 0 and reason notin result.reasons:
     result.reasons.add reason
 
 proc incomplete*(result: var AcquisitionResult, reason: string) =
   ## Record that the acquisition did not complete.
+  ##
+  ## The failure is sticky for the same reason as an explicit missing
+  ## observation: it is a fact about this collection.
   result.state = asIncomplete
+  result.sticky = true
   if reason.len > 0 and reason notin result.reasons:
     result.reasons.add reason
 

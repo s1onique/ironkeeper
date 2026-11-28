@@ -112,6 +112,42 @@ var
     ## released before `execve` has read it. The arrays are therefore
     ## retained for the lifetime of the process.
 
+var simulateUnreapableChild* = false
+  ## The **controlled syscall seam** of the reaping path.
+  ##
+  ## When the flag is set, the reaping loop does not call `waitpid` at
+  ## all. The child therefore behaves like a child that cannot be reaped
+  ## - for example a task that is blocked in uninterruptible kernel I/O -
+  ## and the execution boundary has to report that state instead of
+  ## waiting for it.
+  ##
+  ## The seam exists so that the boundedness of the reaping path can be
+  ## witnessed without inducing uninterruptible I/O on real storage. It
+  ## is **never** set by the production code paths; only the regression
+  ## witness sets it.
+
+var simulateSlowLaunch* = false
+  ## The **controlled syscall seam** of the launch handshake.
+  ##
+  ## When the flag is set, the child waits before it calls `execve`, and
+  ## the launch-status pipe therefore stays open. The handshake must
+  ## still be bound by the deadline of the invocation.
+  ##
+  ## The seam exists so that the boundedness of the handshake can be
+  ## witnessed without an uncooperative program. It is **never** set by
+  ## the production code paths.
+
+var simulateCaptureFailure* = false
+  ## The **controlled syscall seam** of the capture path.
+  ##
+  ## When the flag is set, the capture of the streams reports a failure
+  ## exactly as a failing `poll` or a failing `read` would. The result
+  ## must then never be reported as a complete capture.
+  ##
+  ## The seam exists so that the authority of a capture failure can be
+  ## witnessed without a failing device. It is **never** set by the
+  ## production code paths.
+
 proc toCStringArray(items: seq[string]): ptr UncheckedArray[cstring] =
   ## Build a NUL-terminated `char**` from a sequence of strings.
   ##
@@ -134,6 +170,24 @@ proc decodeStatus(status: cint): tuple[exited: bool, code: int, signal: int] =
   else:
     (exited: false, code: 0, signal: raw and 0x7f)
 
+proc reapChild(pid: Pid, status: var cint): int =
+  ## Try to reap the child without blocking.
+  ##
+  ## The call never waits: it asks the kernel whether the child has
+  ## already terminated. When the controlled syscall seam is active, the
+  ## kernel is not asked at all, so that the child behaves like a child
+  ## that cannot be reaped.
+  ##
+  ## The result is `1` when the child was reaped, `0` when it has not
+  ## terminated yet, and `-1` when the kernel reported an error.
+  if simulateUnreapableChild:
+    return 0
+  let got = waitpid(pid, status, WNOHANG)
+  if got == pid:
+    return 1
+  if got < 0:
+    return -1
+  0
 
 proc runTool*(req: ExecRequest): ExecResult =
   ## Execute one trusted tool under the documented bounds.
@@ -208,6 +262,12 @@ proc runTool*(req: ExecRequest): ExecResult =
     discard close(outPipe[0]); discard close(outPipe[1])
     discard close(errPipe[0]); discard close(errPipe[1])
     discard close(execPipe[0])
+    if simulateSlowLaunch:
+      # The controlled seam of the launch handshake: the child delays
+      # its `execve`, so that the handshake stays open. The delay is
+      # expressed in **seconds**: `os.sleep` counts milliseconds, and a
+      # millisecond delay would not keep the handshake open.
+      discard posix.sleep(30)
     let cargv = toCStringArray(argv)
     let cenv = toCStringArray(env)
     discard execve(req.path.cstring, cargv, cenv)
@@ -234,23 +294,98 @@ proc runTool*(req: ExecRequest): ExecResult =
   # ---- did the program start? ---------------------------------------------
   # End of file on the launch-status pipe means that `execve` succeeded.
   # A code on it means that the program never started.
+  #
+  # The handshake **participates in the deadline**: the read is performed
+  # through a poll, and a child that neither starts nor reports an error
+  # within the deadline is terminated like any other timeout. An
+  # unbounded blocking read here would escape the deadline entirely.
   var launchCode = 0'i32
   var launchBytes: array[4, char]
   var launchRead = 0
+  var launchFailed = false
+  var launchTimedOut = false
+  let launchDeadline = started + initDuration(milliseconds = limits.deadlineMs)
   while launchRead < 4:
+    let now = getMonoTime()
+    if now >= launchDeadline:
+      launchTimedOut = true
+      break
+    var launchFds = [TPollfd(fd: execPipe[0], events: int16(POLLIN))]
+    # The wait is never negative: a negative timeout means "wait
+    # forever" to the kernel, and the handshake must never wait forever.
+    let waitMs = max(0'i64, min((launchDeadline - now).inMilliseconds, 100)).cint
+    let ready = poll(addr launchFds[0], Tnfds(1), waitMs)
+    if ready < 0:
+      if osLastError() == OSErrorCode(EINTR):
+        # An interrupted poll is not a failure: the call is repeated.
+        continue
+      launchFailed = true
+      break
+    if ready == 0:
+      continue
     let n = posix.read(execPipe[0], addr launchBytes[launchRead], 4 - launchRead)
-    if n <= 0:
+    if n < 0:
+      if osLastError() == OSErrorCode(EINTR):
+        continue
+      launchFailed = true
+      break
+    if n == 0:
+      # End of file: `execve` succeeded and closed the pipe.
       break
     launchRead += n
   discard close(execPipe[0])
+  if launchTimedOut or launchFailed:
+    # The handshake did not complete within its bound. The child is
+    # terminated and reaped under the same bound, and the outcome says
+    # that the launch was not confirmed.
+    discard kill(-pid, SIGKILL)
+    var reapStatus: cint = 0
+    let reapDeadline = getMonoTime() + initDuration(seconds = 5)
+    var reaped = false
+    while getMonoTime() < reapDeadline:
+      let attempt = reapChild(pid, reapStatus)
+      if attempt == 1:
+        reaped = true
+        break
+      if attempt < 0:
+        break
+      sleep(10)
+    discard close(outPipe[0]); discard close(errPipe[0])
+    result.unreaped = not reaped
+    if launchTimedOut:
+      result.outcome = eoTimedOut
+      result.message = "the tool did not complete its launch handshake within " &
+        "the deadline of " & $limits.deadlineMs & " ms and was terminated"
+    else:
+      result.outcome = eoLaunchFailed
+      result.message = "the launch handshake of the tool failed"
+    if not reaped:
+      result.message = result.message & "; the process could not be reaped and " &
+        "its state is unresolved"
+    return
   if launchRead == 4:
     copyMem(addr launchCode, addr launchBytes[0], 4)
     discard close(outPipe[0])
     discard close(errPipe[0])
     var status: cint = 0
-    discard waitpid(pid, status, 0)
+    # The child is reaped under a bound: the launch failure path never
+    # waits without a limit.
+    var reaped = false
+    let reapDeadline = getMonoTime() + initDuration(seconds = 5)
+    while getMonoTime() < reapDeadline:
+      let attempt = reapChild(pid, status)
+      if attempt == 1:
+        reaped = true
+        break
+      if attempt < 0:
+        break
+      sleep(10)
+    result.unreaped = not reaped
     result.message = "the tool could not be executed: " & osErrorMsg(
       OSErrorCode(launchCode))
+    if not reaped:
+      result.message = result.message &
+        "; the process could not be reaped and its state is unresolved"
     return
 
   var stdoutBuf = newStringOfCap(4096)
@@ -299,7 +434,19 @@ proc runTool*(req: ExecRequest): ExecResult =
       inc count
 
     if count > 0:
-      let waitMs = min(remaining, 100).cint
+      if simulateCaptureFailure:
+        # The controlled seam of the capture path: the capture of the
+        # streams fails, exactly as a failing `poll` would report it.
+        ioFailed = true
+        break
+      # The poll waits at most a hundred milliseconds, so that the
+      # deadline is checked frequently. The wait is derived from the
+      # remaining time, so that it never exceeds the deadline.
+      #
+      # The wait is never negative: a negative timeout means "wait for
+      # ever" to the kernel on some platforms, and the executor must
+      # never wait for ever.
+      let waitMs = max(0'i64, min(remaining, 100)).cint
       let ready = poll(addr fds[0], Tnfds(count), waitMs)
       if ready < 0:
         if osLastError() == OSErrorCode(EINTR):
@@ -341,11 +488,11 @@ proc runTool*(req: ExecRequest): ExecResult =
       # Both streams reached end of file. The child may still be running,
       # so the deadline still applies: the child is awaited, and it is
       # terminated when the deadline expires.
-      let got = waitpid(pid, status, WNOHANG)
-      if got == pid:
+      let attempt = reapChild(pid, status)
+      if attempt == 1:
         reaped = true
         break
-      if got < 0:
+      if attempt < 0:
         break
       sleep(10)
 
@@ -411,21 +558,25 @@ proc runTool*(req: ExecRequest): ExecResult =
   if not reaped:
     let reapDeadline = getMonoTime() + initDuration(seconds = 5)
     while getMonoTime() < reapDeadline:
-      let got = waitpid(pid, status, WNOHANG)
-      if got == pid:
+      let attempt = reapChild(pid, status)
+      if attempt == 1:
         reaped = true
         break
-      if got < 0:
+      if attempt < 0:
         break
       sleep(10)
   if not reaped:
     # The process could not be reaped within the supported policy. Its
     # state is **unresolved**, and the result says so instead of claiming
     # a clean completion.
+    #
+    # The child is signalled once more, but the result never **waits**
+    # without a bound: an unresolved child is reported as unresolved, and
+    # it is not waited for a second time. The durable ownership of an
+    # unresolved process belongs to the future daemon (IRK-06); in this
+    # milestone the state is reported honestly.
     discard kill(-pid, SIGKILL)
-    let got = waitpid(pid, status, 0)
-    if got == pid:
-      reaped = true
+    result.unreaped = true
 
   discard close(outPipe[0])
   discard close(errPipe[0])
@@ -436,6 +587,17 @@ proc runTool*(req: ExecRequest): ExecResult =
   result.stderrTruncated = errTruncated
   result.ioFailed = ioFailed
   result.durationMs = (getMonoTime() - started).inMilliseconds
+
+  if ioFailed:
+    # The capture of the output failed. The process may have run
+    # perfectly well, but the **capture** of what it said did not, so the
+    # bytes that were read are not a complete capture of the response.
+    #
+    # The outcome of the **process** is still reported below, because it
+    # is a separate fact; the failure of the capture is carried by
+    # `ioFailed` and by the message, and it makes the acquisition
+    # incomplete at the collection boundary.
+    result.message = "the capture of the output of the tool failed"
 
   if timedOut:
     result.outcome = eoTimedOut

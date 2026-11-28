@@ -10,11 +10,18 @@
 ##
 ## ## The companions that actually exist
 ##
-## With the verbose JSON option (`--json=ov`, smartmontools 7.4 and
-## later) `smartctl` emits, for a value that may exceed 53 bits, the
-## number itself under `KEY`, the exact decimal value as a string under
-## `KEY_s`, and - for a value that exceeds 64 bits - the raw bytes as a
-## little-endian byte array under `KEY_le` (`smartmontools/json.cpp`).
+## `smartctl` emits, for a value that may exceed the JSON safe integer
+## range, the number itself under `KEY`, the exact decimal value as a
+## string under `KEY_s`, and - for a value that exceeds 64 bits - the raw
+## bytes as a little-endian byte array under `KEY_le`
+## (`smartmontools/json.cpp`).
+##
+## The **qualified** invocation of the tool is `smartctl -x --json=o`
+## (see `docs/architecture/storage-observation.md`). The production
+## build does **not** claim that `--json=ov` is qualified, and it does
+## not rely on the companions being present: a companion that the tool
+## did not emit is simply absent, and the value is then read from the
+## single representation that is present.
 ##
 ## These are the companions the module reads. A companion that the tool
 ## did not emit is simply absent; a field with a different name is an

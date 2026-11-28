@@ -26,8 +26,9 @@ from ironkeeper/storage/externaljson import ExtNode, member, hasMember,
   asString, ekNumber, ekString, ekBool, ekArray, ekObject
 from ironkeeper/storage/smartfields import readExactField, observationFrom
 from ironkeeper/storage/externaljson import exactIntegerText
+from ironkeeper/json/exactdecimal import isDecimalText
 from ironkeeper/storage/types import Observation, ObservationStatus, osObserved,
-  osUnsupported, osUnavailable
+  osUnsupported, osUnavailable, osInvalid, osConflicting
 
 type
   SmartProtocol* = enum
@@ -110,18 +111,60 @@ proc addNumber*(outcomes: var seq[Observation], name: string, parent: ExtNode,
   ## `smartctl` writes some counters as strings, for example
   ## `"gigabytes_processed": "5405.300"`. A non-integral string is kept
   ## as it is: it is not rounded and not turned into an integer.
+  ##
+  ## The field is read through the **companion-aware** reader, so that a
+  ## counter never bypasses the comparison with its `KEY_s` and `KEY_le`
+  ## companions. A string that is not a decimal literal is **not**
+  ## observed telemetry: it is reported as an invalid observation, and it
+  ## never becomes a number.
   let node = member(parent, key)
   if node.isNil:
     return
-  var text = ""
   if node.kind == ekNumber:
-    text = exactIntegerText(node.str)
-  elif node.kind == ekString:
-    text = node.str.strip()
-  else:
+    let exact = readExactField(parent, key)
+    if exact.ok:
+      outcomes.add Observation(name: name, status: osObserved, value: exact.text,
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt)
+    else:
+      findings.add exact.reason
+      outcomes.add Observation(name: name, status: exact.status, value: "",
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt, reason: exact.reason)
     return
+  if node.kind != ekString:
+    return
+  let text = node.str.strip()
   if text.len == 0:
     return
+  if not isDecimalText(text):
+    # The value is not a decimal literal. It is preserved as an invalid
+    # observation and never as observed numeric telemetry.
+    let reason = key & " is not a decimal number"
+    findings.add reason
+    outcomes.add Observation(name: name, status: osInvalid, value: "",
+                             unit: unit, source: source, sourceField: key,
+                             collectedAt: collectedAt, reason: reason)
+    return
+  # A string that carries the exact decimal representation is compared
+  # with its `KEY_s` companion, when the tool emitted one.
+  let companion = member(parent, key & "_s")
+  if not companion.isNil:
+    if companion.kind != ekString:
+      let reason = key & "_s is not a string"
+      findings.add reason
+      outcomes.add Observation(name: name, status: osInvalid, value: "",
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt, reason: reason)
+      return
+    if companion.str.strip() != text:
+      let reason = key & " and its companion " & key & "_s disagree"
+      findings.add reason
+      outcomes.add Observation(name: name, status: osConflicting, value: "",
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt, reason: reason)
+      return
+  # The exact decimal representation is preserved digit by digit.
   outcomes.add Observation(name: name, status: osObserved, value: text,
                            unit: unit, source: source, sourceField: key,
                            collectedAt: collectedAt)
@@ -149,10 +192,22 @@ proc addScsiDirection*(outcomes: var seq[Observation], direction: string,
               source, collectedAt, findings)
   let processed = member(parent, "gigabytes_processed")
   if not processed.isNil and processed.kind == ekString:
-    outcomes.add Observation(name: "scsi." & direction & "_gigabytes_processed",
-      status: osObserved, value: processed.str.strip(), unit: "gigabytes",
-      source: source, sourceField: "gigabytes_processed",
-      collectedAt: collectedAt)
+    let text = processed.str.strip()
+    if not isDecimalText(text):
+      # The value is not a decimal literal. It is never observed
+      # telemetry.
+      let reason = "gigabytes_processed is not a decimal number"
+      findings.add reason
+      outcomes.add Observation(
+        name: "scsi." & direction & "_gigabytes_processed", status: osInvalid,
+        value: "", unit: "gigabytes", source: source,
+        sourceField: "gigabytes_processed", collectedAt: collectedAt,
+        reason: reason)
+    else:
+      outcomes.add Observation(name: "scsi." & direction & "_gigabytes_processed",
+        status: osObserved, value: text, unit: "gigabytes",
+        source: source, sourceField: "gigabytes_processed",
+        collectedAt: collectedAt)
 
 proc addSasPhyObservations*(outcomes: var seq[Observation], root: ExtNode,
                             source: string, collectedAt: string,
