@@ -1,6 +1,6 @@
 ACT_ID: ACT-IRONKEEPER-M1-NATIVE-ABI-CORRECTION-01
 ENTRY_HEAD: bff6a545ffeb249a41ed9446d39b32621caa37f5
-IMPLEMENTATION_HEAD: a359995fc13d52947939906a7e8ae5ce209a059f - the
+IMPLEMENTATION_HEAD: 669028b153fda7edc532889cf5c77dc4de007ae2 - the
   commit that changed the production code, the tests, the fixtures and
   the gate scripts. It is the executable source that the native runs
   qualified
@@ -9,7 +9,7 @@ FINAL_HEAD: the branch head that carries this receipt. Every commit
   this directory, so the executable source of the branch head is the
   executable source of the implementation head
 QUALIFICATION_SUBJECT: the executable source of the implementation
-  head a359995fc13d52947939906a7e8ae5ce209a059f, exercised by the
+  head 669028b153fda7edc532889cf5c77dc4de007ae2, exercised by the
   complete tree of the branch act/ironkeeper-m1-invariant-closure-01
 
 NATIVE_ABI_AUTHORITY: the open flags come from the **target platform's
@@ -109,12 +109,14 @@ LOCAL_GATES: the build, the three test suites, the test isolation gate,
   locally. The non-vacuity gate reverses each new correction and shows
   that its witness fails
 NATIVE_CI_HEAD: the executable source of the implementation head
-  a359995fc13d52947939906a7e8ae5ce209a059f, which is also the
+  669028b153fda7edc532889cf5c77dc4de007ae2, which is also the
   executable source of the branch head that carries this receipt
-NATIVE_CI_RUN_ID: 46169248217 - the run that qualified the
-  implementation commit, and 46170000137 - the run that qualified the
-  branch head c6ee1beef27a66266b44b098408da77ce9451f9e, which carries
-  the same executable source. Both runs succeeded on both
+NATIVE_CI_RUN_ID: 46174397136 - the run that qualified the
+  implementation head 669028b153fda7edc532889cf5c77dc4de007ae2. The
+  earlier runs 46169248217 and 46170000137 qualified the earlier
+  implementation head a359995fc13d52947939906a7e8ae5ce209a059f, whose
+  executable source predates the test isolation correction, and they do
+  not qualify the current subject. The current run succeeded on both
   architectures
 LINUX_AMD64_NATIVE: VERIFIED - the job "build and test (amd64)" of the
   run above succeeded on the native runner `ubuntu-24.04`. The native
@@ -122,11 +124,13 @@ LINUX_AMD64_NATIVE: VERIFIED - the job "build and test (amd64)" of the
   refused by the directory-only operation, a symbolic link is refused
   under the no-follow policy, the descriptor identifies a directory and
   close-on-exec is established - are part of the unit suite that the job
-  runs, and they passed on that runner
+  runs, and they passed on that runner. The test isolation gate also
+  ran on that runner, as a step of the authoritative build and test gate
 LINUX_ARM64_NATIVE: VERIFIED - the job "build and test (arm64)" of the
   run above succeeded on the native runner `ubuntu-24.04-arm`. No
   emulation and no local virtual machine was used, and the result is a
-  genuine arm64 execution
+  genuine arm64 execution. The test isolation gate ran on that runner
+  too
 INDEPENDENT_SCHEMA_VALIDATION: VERIFIED - the job "build and test" of
   the run above runs the independent schema validation and the
   cross-check of the published documents against the schema index, and

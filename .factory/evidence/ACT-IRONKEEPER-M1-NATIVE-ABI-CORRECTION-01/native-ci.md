@@ -31,13 +31,13 @@ The branch was pushed and the CI workflow ran the corrected subject:
 
 | field | value |
 |---|---|
-| the qualified commit | `a359995fc13d52947939906a7e8ae5ce209a059f` (the implementation head) |
-| the run | `46169248217` |
+| the qualified commit | `669028b153fda7edc532889cf5c77dc4de007ae2` (the implementation head) |
+| the run | `46174397136` |
 | the result | completed, successful |
 
-The run `46170000137` qualified the branch head `c6ee1be`, which carries
-the same executable source, and it succeeded as well. The difference
-between the two commits is the evidence directory alone.
+The runs `46169248217` and `46170000137` qualified the earlier
+implementation head `a359995`, whose executable source predates the test
+isolation correction. They do not qualify the current subject.
 
 The four jobs of the run:
 
@@ -51,3 +51,7 @@ The four jobs of the run:
 The native ABI witnesses are part of the unit suite that the two
 `build and test` jobs run. They therefore executed **natively** on both
 architectures, and they passed on both.
+
+The test isolation gate of the correction is a step of the
+authoritative build and test gate, so it executed natively on both
+architectures as well.
