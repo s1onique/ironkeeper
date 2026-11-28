@@ -94,10 +94,16 @@ sudo ironkeeper device inspect \
 `--allow-wake` is mandatory: a read-only SMART acquisition may wake a
 sleeping device.
 
+The `--smart` option requests the **core** SMART acquisition and the
+`--capacity` option requests the SCSI capacity acquisition. The core
+acquisition runs `smartctl -a --json=ov`, and the capacity acquisition
+runs `sg_readcap --readonly --long --json`. No extended log page is
+requested in this stage.
+
 Cross-check against the tools directly:
 
 ```sh
-smartctl -x --json=o "$DEVICE"
+smartctl -a --json=ov "$DEVICE"
 sg_readcap --readonly --long "$DEVICE"
 ```
 
@@ -109,12 +115,11 @@ Compare:
 | Capacity | `capacity.total_bytes` | `sg_readcap --long` |
 | Protection format | `protection.enabled`, `protection.raw_type`, `protection.type` | `sg_readcap --long` |
 | SMART health | `device_reported_health` | `smart_status.passed` |
-| Temperature | `scsi.temperature_current` | `smartctl -x` |
-| Grown defects | `scsi.grown_defect_count` | `smartctl -x` |
-| Corrected / uncorrected errors | `scsi.read_corrected`, `scsi.read_uncorrected` | `smartctl -x` |
-| Non-medium errors | `scsi.non_medium_errors` | `smartctl -x` |
-| Self-test history | `scsi.self_test_log_entries` | `smartctl -x` |
-| SAS PHY observations | `sas.port_N.phy_M.*` | `smartctl -x`, `sg_ses` |
+| Temperature | `scsi.temperature_current` | `smartctl -a` |
+| Grown defects | `scsi.grown_defect_count` | `smartctl -a` |
+| Corrected / uncorrected errors | `scsi.read_corrected`, `scsi.read_uncorrected` | `smartctl -a` |
+| Non-medium errors | `scsi.non_medium_errors` | `smartctl -a` |
+| Self-test history | `scsi.self_test_log_entries` | `smartctl -a` |
 
 Check the evidence bundle:
 
@@ -125,6 +130,66 @@ sha256sum "$EVIDENCE_PARENT"/*/smartctl.stdout
 ```
 
 The digest in the manifest must match the preserved file.
+
+## Stage B2 — the optional extended observations
+
+The extended observations of a SAS device are optional and are requested
+explicitly. Each of them is a separately bounded command, so that a
+failing extended observation never removes the core observations:
+
+```sh
+sudo ironkeeper device inspect \
+  --wwn "$EXPECTED_WWN" \
+  --smart \
+  --smart-extended \
+  --capacity \
+  --allow-wake \
+  --evidence-dir "$EVIDENCE_PARENT" \
+  --json
+```
+
+The document carries one **scope record** per scope in its
+`acquisition_groups` member. Check:
+
+* the `core_smart` scope is `complete`;
+* each requested extended scope is `complete`, or is explicitly
+  `partial` with the exit status of the process, or is `unsupported`
+  **with positive evidence** in the tool output - an exit status alone
+  never establishes an unsupported capability;
+* the scopes that were not requested are `not_requested`;
+* the attribution of the collection is `bound`.
+
+A scope that is `partial` is an **explicit classification**, not a
+failure of the device: the core observations of the same device remain
+in the document and remain `observed`.
+
+The extended observations are cross-checked directly:
+
+```sh
+smartctl -i -l background --json=ov "$DEVICE"
+smartctl -i -l sasphy --json=ov "$DEVICE"
+smartctl -i -l defects --json=ov "$DEVICE"
+```
+
+The evidence bundle of the extended run carries one artefact set per
+scope, and the artefacts of one scope never overwrite the artefacts of
+another scope:
+
+```sh
+ls -l "$EVIDENCE_PARENT"/*/
+```
+
+Every public document of the run is validated independently:
+
+```sh
+check-jsonschema --schemafile schemas/v1/observation.schema.json obs.json
+```
+
+The observation document carries the optional `acquisition_groups`
+member. A consumer that validates the documents of this build must use
+the schema copy of the same build: the version 1 contract forbids
+unknown properties, so the previous copy of the schema rejects a
+document that carries the scope records.
 
 ## Stage C — the selected SAS fleet
 
@@ -146,6 +211,9 @@ that:
   check-jsonschema --schemafile schemas/v1/observation.schema.json obs.json
   ```
 
+The scope records of the extended run are part of that check: the
+document validates against the schema copy of the qualified build.
+
 ## What must **not** happen
 
 * No self-test may be started, aborted or modified.
@@ -153,6 +221,18 @@ that:
 * No disk may be qualified, admitted, retired or erased.
 * No PHY counter may be reset.
 * No Proxmox configuration may be changed.
+
+## What this qualification repeats
+
+This qualification covers the acquisition **granularity**. The operator
+repeats the affected live observations only:
+
+* the core SMART and capacity acceptance of the selected device
+  (Stage B);
+* the optional extended observations of the selected device (Stage B2);
+* the inspection of the remaining selected devices (Stage C).
+
+The historical M1 observations are **not** repeated.
 
 ## Live acceptance criteria
 
@@ -162,7 +242,11 @@ that:
 * The explicit inspection produces the correct normalised observations.
 * The protection formats are represented correctly.
 * The missing fields are classified honestly.
-* The evidence bundles are internally consistent.
+* The core acquisition is complete, and a failing extended observation
+  is classified explicitly as `partial` or `unsupported` without
+  removing the core observations.
+* The evidence bundles are internally consistent, and every scope owns
+  its own artefacts.
 * All public JSON documents validate.
 * No unauthorised storage operation occurred.
 

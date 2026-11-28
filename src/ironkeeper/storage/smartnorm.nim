@@ -29,6 +29,9 @@ from ironkeeper/storage/externaljson import exactIntegerText
 from ironkeeper/json/exactdecimal import isDecimalText, leBytesToDecimal
 from ironkeeper/storage/types import Observation, ObservationStatus, osObserved,
   osUnsupported, osUnavailable, osInvalid, osConflicting
+from ironkeeper/storage/profiles import SmartScope, ssCoreSmart,
+  ssExtendedBackground, ssExtendedSasPhy, ssExtendedDefects
+from ironkeeper/storage/nonmedium import extractNonMediumCount, NonMediumCount
 
 type
   SmartProtocol* = enum
@@ -55,6 +58,28 @@ proc detectProtocol*(root: ExtNode): SmartProtocol =
   if hasMember(root, "smart_status"):
     return spScsi
   spUnknown
+
+proc originalOutputText*(root: ExtNode): string =
+  ## The original textual output that the tool preserved in its document.
+  ##
+  ## `smartctl --json=o` keeps the lines that it printed in the
+  ## `smartctl.output` array of its document. That array **is** the
+  ## original textual output of the tool, and it is the source of the
+  ## values that the structured part of the document does not carry.
+  ##
+  ## A document without that array carries no original textual output:
+  ## the result is the empty string, and never a reconstructed text.
+  let toolNode = member(root, "smartctl")
+  if toolNode.isNil:
+    return ""
+  let output = member(toolNode, "output")
+  if output.isNil or output.kind != ekArray:
+    return ""
+  var lines: seq[string] = @[]
+  for item in output.items:
+    if item.kind == ekString:
+      lines.add item.str
+  lines.join("\n")
 
 proc addUnavailable*(outcomes: var seq[Observation], name: string, unit: string,
                      source: string, field: string, collectedAt: string,
@@ -336,7 +361,92 @@ proc addSasPhyObservations*(outcomes: var seq[Observation], root: ExtNode,
       inc phyIndex
     inc portIndex
 
+proc addNonMediumObservation*(outcomes: var seq[Observation], root: ExtNode,
+                               originalText: string, source: string,
+                               collectedAt: string,
+                               findings: var seq[string]) =
+  ## The non-medium error count of a SCSI device.
+  ##
+  ## The count is recovered from the **structured** document when the
+  ## document carries it, and from the **preserved original textual
+  ## output** when it does not. When both sources are present, they are
+  ## reconciled: a disagreement between them is a conflict, and neither
+  ## of them wins.
+  ##
+  ## A count that is absent is **unavailable** and a count that cannot be
+  ## interpreted is **invalid**. Neither of them is ever a zero.
+  let name = "scsi.non_medium_errors"
+  let unit = "errors"
+  var structuredValue = ""
+  var structuredPresent = false
+  if not member(root, "non_medium_error_count").isNil:
+    let exact = readExactField(root, "non_medium_error_count")
+    if not exact.ok:
+      findings.add exact.reason
+      outcomes.add Observation(name: name, status: exact.status, value: "",
+                               unit: unit, source: source,
+                               sourceField: "non_medium_error_count",
+                               collectedAt: collectedAt, reason: exact.reason)
+      return
+    structuredValue = exact.text
+    structuredPresent = true
+
+  var textual = NonMediumCount()
+  if originalText.len > 0:
+    textual = extractNonMediumCount(originalText)
+
+  if structuredPresent and textual.occurrences > 0 and
+     textual.status == osObserved and textual.value != structuredValue:
+    let reason = "the non-medium error count of the document (" &
+                 structuredValue & ") and the non-medium error count of the " &
+                 "original textual output (" & textual.value & ") disagree"
+    findings.add reason
+    outcomes.add Observation(name: name, status: osConflicting, value: "",
+                             unit: unit, source: source,
+                             sourceField: "non_medium_error_count",
+                             collectedAt: collectedAt, reason: reason)
+    return
+
+  if structuredPresent:
+    outcomes.add Observation(name: name, status: osObserved,
+                             value: structuredValue, unit: unit, source: source,
+                             sourceField: "non_medium_error_count",
+                             collectedAt: collectedAt)
+    return
+
+  if textual.occurrences == 0:
+    # The document carries no count and the original textual output
+    # carries no count either. The observation is unavailable: the
+    # absence of the evidence is not a zero.
+    addUnavailable(outcomes, name, unit, source, "non_medium_error_count",
+                   collectedAt,
+                   "the tool did not report a non-medium error count")
+    return
+
+  case textual.status
+  of osObserved:
+    outcomes.add Observation(name: name, status: osObserved,
+                             value: textual.value, unit: unit, source: source,
+                             sourceField: "original textual output",
+                             collectedAt: collectedAt, reason: textual.reason)
+  of osConflicting:
+    findings.add textual.reason
+    outcomes.add Observation(name: name, status: osConflicting, value: "",
+                             unit: unit, source: source,
+                             sourceField: "original textual output",
+                             collectedAt: collectedAt, reason: textual.reason)
+  of osInvalid:
+    findings.add textual.reason
+    outcomes.add Observation(name: name, status: osInvalid, value: "",
+                             unit: unit, source: source,
+                             sourceField: "original textual output",
+                             collectedAt: collectedAt, reason: textual.reason)
+  else:
+    addUnavailable(outcomes, name, unit, source, "original textual output",
+                   collectedAt, textual.reason)
+
 proc normalizeScsi*(root: ExtNode, source: string, collectedAt: string,
+                    originalText: string,
                     result: var NormalizedSmart) =
   ## Normalise a SCSI SMART document.
   result.protocol = spScsi
@@ -433,15 +543,8 @@ proc normalizeScsi*(root: ExtNode, source: string, collectedAt: string,
   # ---- the non-medium error count ----------------------------------------
   # The counter is reported by some tool versions and not by others. When
   # it is absent, the observation is **unavailable**, not zero.
-  let nonMedium = member(root, "non_medium_error_count")
-  if nonMedium.isNil:
-    addUnavailable(result.observations, "scsi.non_medium_errors", "errors",
-                   source, "non_medium_error_count", collectedAt,
-                   "the tool did not report a non-medium error count")
-  else:
-    addNumber(result.observations, "scsi.non_medium_errors", root,
-              "non_medium_error_count", "errors", source, collectedAt,
-              result.findings)
+  addNonMediumObservation(result.observations, root, originalText, source,
+                          collectedAt, result.findings)
 
   # ---- the current self-test state ---------------------------------------
   # The tool reports the self-test *log*. It does not report whether a
@@ -594,15 +697,69 @@ proc normalizeNvme*(root: ExtNode, source: string, collectedAt: string,
            result.findings)
 
 proc normalizeSmart*(root: ExtNode, source: string,
-                     collectedAt: string): NormalizedSmart =
+                     collectedAt: string,
+                     originalText: string = ""): NormalizedSmart =
   ## Normalise a SMART document into observations.
+  ##
+  ## The `originalText` is the preserved original textual output of the
+  ## tool. It is the source of the quantities that the structured part of
+  ## the document does not carry.
   result.protocol = detectProtocol(root)
   result.observations = @[]
   result.findings = @[]
   case result.protocol
-  of spScsi: normalizeScsi(root, source, collectedAt, result)
+  of spScsi: normalizeScsi(root, source, collectedAt, originalText, result)
   of spAta: normalizeAta(root, source, collectedAt, result)
   of spNvme: normalizeNvme(root, source, collectedAt, result)
   of spUnknown:
     result.findings.add "the protocol of the SMART document could not be " &
       "determined; no observation was normalised"
+
+proc normalizeExtended*(root: ExtNode, scope: SmartScope, source: string,
+                        collectedAt: string): NormalizedSmart =
+  ## Normalise the document of one extended scope.
+  ##
+  ## An extended scope observes **only** the quantity that it asks for.
+  ## The observations of the core scope are never repeated here, and the
+  ## absence of the extended quantity is reported as an unavailable
+  ## observation: it is never a zero.
+  result.protocol = detectProtocol(root)
+  result.observations = @[]
+  result.findings = @[]
+  case scope
+  of ssCoreSmart:
+    result.findings.add "the core scope is normalised by normalizeSmart"
+  of ssExtendedDefects:
+    let defects = member(root, "scsi_grown_defect_list")
+    if defects.isNil:
+      addUnavailable(result.observations, "scsi.grown_defect_count", "defects",
+                     source, "scsi_grown_defect_list", collectedAt,
+                     "the grown defect list was not present")
+    elif defects.kind == ekNumber:
+      addNumber(result.observations, "scsi.grown_defect_count", root,
+                "scsi_grown_defect_list", "defects", source, collectedAt,
+                result.findings)
+    else:
+      addField(result.observations, "scsi.grown_defect_count", defects, "count",
+               "defects", source, collectedAt, result.findings)
+  of ssExtendedSasPhy:
+    addSasPhyObservations(result.observations, root, source, collectedAt,
+                          result.findings)
+  of ssExtendedBackground:
+    let scan = member(root, "scsi_background_scan")
+    if scan.isNil:
+      addUnavailable(result.observations, "scsi.background_scans_performed",
+                     "scans", source, "scsi_background_scan", collectedAt,
+                     "the device did not report a background scan result")
+    else:
+      let status = member(scan, "status")
+      if status.isNil:
+        addUnavailable(result.observations, "scsi.background_scans_performed",
+                       "scans", source, "scsi_background_scan.status",
+                       collectedAt,
+                       "the background scan status could not be read")
+      else:
+        addNumber(result.observations, "scsi.background_scans_performed", status,
+                  "number_scans_performed", "scans", source, collectedAt,
+                  result.findings)
+

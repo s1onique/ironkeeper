@@ -12,6 +12,7 @@ import qualification_tests
 import schemapolicy_tests
 import storage_invariant_tests
 import storage_native_tests
+import storage_profiles_tests
 import storage_scsi_serial_tests
 import storage_tests
 import storage_witness_tests
@@ -28,6 +29,7 @@ proc main(): int =
   failures += schemapolicy_tests.runSuite()
   failures += storage_invariant_tests.runSuite()
   failures += storage_native_tests.runSuite()
+  failures += storage_profiles_tests.runSuite()
   failures += storage_scsi_serial_tests.runSuite()
   failures += storage_tests.runSuite()
   failures += storage_witness_tests.runSuite()

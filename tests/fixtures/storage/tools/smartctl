@@ -11,6 +11,16 @@
 #   * an **ATA** device reports its world-wide name as the **object**
 #     `wwn` with the members `naa`, `oui` and `id`, which the tool
 #     derives from the `IDENTIFY DEVICE` words 108 to 111.
+# The extended scopes are separate, bounded invocations. The fixture
+# answers them differently from the core invocation, so that a witness
+# can exercise a failing extended scope next to a succeeding core one.
+group=core
+case "$*" in
+  *"-l background"*) group=background ;;
+  *"-l sasphy"*) group=sasphy ;;
+  *"-l defects"*) group=defects ;;
+esac
+
 case "$*" in
   *sdc*)
     # A device that reports a failing SMART status: exit bit 3.
@@ -325,6 +335,21 @@ JSON
     # The synthetic unit of the live counterexample: the tool reports the
     # **unit** serial of the logical unit and the world-wide name that
     # matches the selected device.
+    #
+    # An **extended** invocation of the same device reports a persistent
+    # identifier that contradicts the selected identity. The attribution
+    # of that scope must be refused, and the continuation must stop.
+    if [ "$group" != core ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH001",
+ "logical_unit_id": "0x5000c500ffffffff",
+ "firmware_version": "0004"}
+JSON
+      exit 0
+    fi
     cat <<'JSON'
 {"json_format_version": [1, 0],
  "smartctl": {"version": [7, 5], "exit_status": 0},
@@ -356,8 +381,148 @@ STDERR
 JSON
     exit 2
     ;;
+  *sdb*)
+    # A healthy enterprise SAS HDD. Its **extended** acquisitions
+    # succeed and report the extended quantities.
+    if [ "$group" = background ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0006",
+ "logical_unit_id": "0x5000c500a1b2c3d4",
+ "firmware_version": "0004",
+ "scsi_background_scan": {"status": {"value": 2, "number_scans_performed": 7}}}
+JSON
+      exit 0
+    fi
+    if [ "$group" = sasphy ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0006",
+ "logical_unit_id": "0x5000c500a1b2c3d4",
+ "firmware_version": "0004",
+ "scsi_sas_port_0": {"phy_0": {"invalid_dword_count": 0,
+   "running_disparity_error_count": 0,
+   "loss_of_dword_synchronization_count": 0,
+   "phy_reset_problem_count": 0,
+   "negotiated_logical_link_rate": "6.0 Gb/s",
+   "sas_address": "0x5000c500a1b2c3d4"}}}
+JSON
+      exit 0
+    fi
+    if [ "$group" = defects ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0006",
+ "logical_unit_id": "0x5000c500a1b2c3d4",
+ "firmware_version": "0004",
+ "scsi_grown_defect_list": 3}
+JSON
+      exit 0
+    fi
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0006",
+ "logical_unit_id": "0x5000c500a1b2c3d4",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_error_counter_log": {"read_errors_corrected": 0, "read_errors_total": 0,
+   "write_errors_corrected": 0, "write_errors_total": 0,
+   "verify_errors_corrected": 0, "verify_errors_total": 0,
+   "non_medium_error_count": 0, "correction_algorithm_invocations": 0},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000},
+ "rotation_rate": 10000,
+ "start_stop_cycle_counter": {"cycle_count": 700},
+ "load_unload_cycle_counter": {"cycle_count": 120000}}
+JSON
+    exit 0
+    ;;
+  *sdx*)
+    # A device whose **extended** acquisition fails with the status that
+    # reports a failed device command. The cause of the failure is
+    # unknown, and the exit status alone does not establish an
+    # unsupported capability.
+    #
+    # The core response preserves the original textual output that the
+    # non-medium error count is recovered from.
+    if [ "$group" != core ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 4},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH003",
+ "logical_unit_id": "0x5000c50000000003",
+ "firmware_version": "0004"}
+JSON
+      exit 4
+    fi
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0,
+   "output": ["Non-medium error count:        0"]},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH003",
+ "logical_unit_id": "0x5000c50000000003",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000}}
+JSON
+    exit 0
+    ;;
+  *sdw*)
+    # A device whose background scan results log is **not supported**. The
+    # tool says so explicitly, and the scope is unsupported rather than
+    # failed. The exit status of that invocation is zero.
+    if [ "$group" = background ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0,
+   "output": ["Device does not support Background scan results logging"]},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH",
+ "logical_unit_id": "0x5000c50000000004",
+ "firmware_version": "0004"}
+JSON
+      exit 0
+    fi
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH",
+ "logical_unit_id": "0x5000c50000000004",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000}}
+JSON
+    exit 0
+    ;;
   *)
     # A healthy enterprise SAS HDD.
+    if [ "$group" != core ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0006",
+ "logical_unit_id": "0x5000c500a1b2c3d4",
+ "firmware_version": "0004"}
+JSON
+      exit 0
+    fi
     cat <<'JSON'
 {"json_format_version": [1, 0],
  "smartctl": {"version": [7, 5], "exit_status": 0},

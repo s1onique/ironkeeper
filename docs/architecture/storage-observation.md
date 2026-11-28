@@ -41,6 +41,7 @@ Each arrow is a boundary owned by exactly one module:
 | Identity | `src/ironkeeper/storage/identity.nim` | none |
 | Selection | `src/ironkeeper/storage/identity.nim` | none |
 | Execution | `src/ironkeeper/storage/procexec.nim` | **runs the process** |
+| Scopes | `src/ironkeeper/storage/scopeexecution.nim` | **runs the process of one scope** |
 | Ingestion | `src/ironkeeper/storage/externaljson.nim` | none |
 | Normalisation | `src/ironkeeper/storage/smartnorm.nim`, `scsicap.nim`, `sasphy.nim` | none |
 | Rendering | `src/ironkeeper/storage/documents.nim` | none |
@@ -370,19 +371,79 @@ qualification uses the production variant.
 
 ## SMART acquisition
 
-The acquisition command is:
+The acquisition is performed in **profiles**: a small, closed set of
+individually bounded commands. A profile is the unit of authority, and
+the profiles are independent of each other.
+
+### The core profile
+
+For a SAS or a SCSI device:
+
+```bash
+smartctl -a --json=ov DEVICE
+```
+
+The core profile obtains the mandatory observations of a device: its
+identity, its device-reported health, its temperature, its power-on
+time, its grown defect count, its available read, write and verify
+error counters and its available self-test history. It does **not** ask
+for the extended log pages.
+
+For an ATA or an NVMe device the core profile keeps the command that it
+always had:
 
 ```bash
 smartctl -x --json=o DEVICE
 ```
 
 The `-jv` spelling of the `-j` option is ambiguous in smartctl 7.x and
-is refused by the tool, so the explicit `--json=o` form is used. The
-supported tool version range is smartctl 7.2 to 7.5; the version that
-produced a response is recorded from the document itself.
+is refused by the tool, so the explicit `--json=o` and `--json=ov` forms
+are used. The supported tool version range is smartctl 7.2 to 7.5; the
+version that produced a response is recorded from the document itself.
 
-The **complete** original response is preserved, including the fields
-that M1 does not normalise.
+### The extended profiles
+
+The extended observations of a SAS or a SCSI device are obtained by
+separately bounded commands, one extended log at a time:
+
+```bash
+smartctl -i -l background --json=ov DEVICE
+smartctl -i -l sasphy --json=ov DEVICE
+smartctl -i -l defects --json=ov DEVICE
+```
+
+The whole extended output is never requested in one command, and a
+counter-reset variant is never invoked.
+
+### The scope record
+
+Every executed profile produces a **scope record**: the scope that was
+requested, the invocation that was actually made, the outcome and the
+exit status of the process, the observations that the scope produced,
+the attribution of those observations, the completeness of the scope,
+its findings and the names of its evidence artefacts. The scope record
+is published in the `acquisition_groups` member of the observation
+document.
+
+The rules of the scope records are:
+
+* a scope that was **not** requested is reported as `not_requested`; an
+  operation that was not requested is never a failed operation;
+* a successful core acquisition stays **complete** when an independent
+  optional acquisition fails;
+* a failed extended scope stays explicitly `partial`, and the exit
+  status of the process is preserved;
+* the completeness of the collection is derived from the scopes that
+  were actually requested;
+* `unsupported` is only ever reported with **positive evidence** of an
+  unsupported capability; the exit status alone is never such an
+  evidence;
+* a successful acquisition never erases an earlier failure, and a
+  failing acquisition never contributes a fabricated measurement.
+
+The **complete** original response of every command is preserved,
+including the fields that M1 does not normalise, and the evidence of one
+scope never overwrites the evidence of another scope.
 
 ### Exit status
 
@@ -549,6 +610,25 @@ and the SAS PHY observations.
 
 The correction algorithm invocations are kept **distinct** from the
 corrected-error counts: they count something different.
+
+The **non-medium error count** is a special case. The supported upstream
+versions print it in their textual output but do not publish it in the
+structured part of their JSON document:
+
+```text
+Non-medium error count:        0
+```
+
+The count is therefore recovered from the **preserved original textual
+output** of the tool, which the document keeps in its `smartctl.output`
+array. The recovery is deliberately narrow: only the exact label is
+recognised, only a nonnegative decimal literal is accepted, no value is
+ever guessed or defaulted, two occurrences that disagree are a
+**conflict**, two occurrences that agree are reported as an explicit
+duplicate, and a malformed occurrence is **invalid**. A count that is
+absent is **unavailable** and is never a zero. When the document carries
+a structured representation as well, the two sources are reconciled and a
+disagreement between them is a conflict.
 
 **SATA/ATA.** Identity and firmware; the device-reported SMART health;
 the temperature; the power-on hours; the power-cycle count; the presence

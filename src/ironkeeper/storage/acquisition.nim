@@ -54,6 +54,12 @@ type
       ## Every mandatory observation of the operation was obtained.
     asIncomplete
       ## At least one mandatory observation is missing or contradicted.
+    asUnsupported
+      ## The device does not support the requested operation.
+      ##
+      ## The state is only reached with **positive evidence** of an
+      ## unsupported capability. A nonzero exit status alone is never
+      ## such an evidence.
 
   MandatoryObservation* = object
     ## One mandatory observation of a requested operation.
@@ -63,6 +69,40 @@ type
       ## True when the observation was obtained and is not contradicted.
     reason*: string
       ## Why the observation is missing or contradicted.
+
+  AcquisitionGroup* = object
+    ## The independent outcome of one acquisition scope.
+    ##
+    ## A group is the unit of authority: it names the scope that was
+    ## requested, the invocation that was actually made, the outcome of
+    ## the process, the observations that it produced, the attribution of
+    ## those observations and the evidence that they rest on. The
+    ## groups of one collection are independent of each other: a group
+    ## that failed never removes the observations of another group.
+    scope*: string
+      ## The stable wire name of the scope.
+    requested*: bool
+      ## True when the scope was requested by the operator.
+    invoked*: bool
+      ## True when the tool was actually invoked for this scope.
+    command*: string
+      ## The actual invocation.
+    outcome*: string
+      ## The outcome of the process.
+    exitStatus*: int
+      ## The exit status of the process.
+    state*: AcquisitionState
+      ## The completeness of this scope.
+    reasons*: seq[string]
+      ## Why this scope is not complete.
+    findings*: seq[string]
+      ## The findings of this scope.
+    observationCount*: int
+      ## How many observations this scope produced.
+    evidence*: seq[string]
+      ## The names of the evidence artefacts of this scope.
+    attribution*: string
+      ## The attribution of the observations of this scope.
 
   AcquisitionResult* = object
     ## The coverage of one requested observation operation.
@@ -162,6 +202,54 @@ proc incomplete*(result: var AcquisitionResult, reason: string) =
   if reason.len > 0 and reason notin result.reasons:
     result.reasons.add reason
 
+proc unsupported*(result: var AcquisitionResult, reason: string) =
+  ## Record that the device does not support the requested operation.
+  ##
+  ## The state is **not** a failure of the acquisition: the tool
+  ## succeeded and it reported that the capability is absent. The reason
+  ## carries the evidence.
+  result.state = asUnsupported
+  result.sticky = true
+  if reason.len > 0 and reason notin result.reasons:
+    result.reasons.add reason
+
+proc newAcquisitionGroup*(scope: string): AcquisitionGroup =
+  ## A group that claims nothing yet.
+  result.scope = scope
+  result.requested = false
+  result.invoked = false
+  result.command = ""
+  result.outcome = ""
+  result.exitStatus = 0
+  result.state = asComplete
+  result.reasons = @[]
+  result.findings = @[]
+  result.observationCount = 0
+  result.evidence = @[]
+  result.attribution = "bound"
+
+proc mergeGroup*(target: var AcquisitionGroup, source: AcquisitionGroup) =
+  ## Fold the result of one scope into the group of that scope.
+  target.requested = target.requested or source.requested
+  target.invoked = target.invoked or source.invoked
+  if source.command.len > 0:
+    target.command = source.command
+  if source.outcome.len > 0:
+    target.outcome = source.outcome
+  target.exitStatus = source.exitStatus
+  target.state = source.state
+  target.observationCount = source.observationCount
+  target.attribution = source.attribution
+  for r in source.reasons:
+    if r notin target.reasons:
+      target.reasons.add r
+  for f in source.findings:
+    if f notin target.findings:
+      target.findings.add f
+  for e in source.evidence:
+    if e notin target.evidence:
+      target.evidence.add e
+
 proc isComplete*(acquisition: AcquisitionResult): bool =
   ## True when the acquisition covered every mandatory observation.
   acquisition.state == asComplete
@@ -173,6 +261,7 @@ proc completenessName*(state: AcquisitionState): string =
   case state
   of asComplete: "complete"
   of asIncomplete: "partial"
+  of asUnsupported: "unsupported"
 
 proc completenessReason*(acquisition: AcquisitionResult): string =
   ## The single-line reason of the completeness state.

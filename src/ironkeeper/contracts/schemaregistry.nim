@@ -978,6 +978,109 @@ let
         }
       }
     },
+    "acquisition_groups": {
+      "description": "The independent acquisition scopes of this collection. Every scope names the scope that was requested, the invocation that was actually made, the outcome of the process, the exit status, the observations that the scope produced, the attribution of those observations and the evidence that they rest on. A scope that was not requested is reported as not_requested: an operation that was not requested is never a failed operation. The completeness of the collection is derived from the scopes that were requested.",
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scope",
+          "requested",
+          "invoked",
+          "exit_status",
+          "state",
+          "attribution",
+          "observation_count"
+        ],
+        "properties": {
+          "scope": {
+            "description": "The stable wire name of the acquisition scope.",
+            "type": "string",
+            "enum": [
+              "core_smart",
+              "extended_background",
+              "extended_sasphy",
+              "extended_defects",
+              "capacity"
+            ]
+          },
+          "requested": {
+            "description": "True when the scope was requested by the operator.",
+            "type": "boolean"
+          },
+          "invoked": {
+            "description": "True when the tool was actually invoked for this scope.",
+            "type": "boolean"
+          },
+          "command": {
+            "description": "The actual invocation of the scope, with its fixed arguments.",
+            "type": "string",
+            "maxLength": 1024
+          },
+          "outcome": {
+            "description": "The outcome of the process of this scope.",
+            "type": "string",
+            "maxLength": 64
+          },
+          "exit_status": {
+            "description": "The exit status of the process of this scope.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "The completeness of this scope. A scope that was not requested is not_requested, and a scope whose capability the device does not support is unsupported. An unsupported scope is only ever reported with positive evidence of an unsupported capability.",
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial",
+              "unsupported",
+              "not_requested"
+            ]
+          },
+          "attribution": {
+            "description": "Whether the observations of this scope are bound to the selected device.",
+            "type": "string",
+            "enum": [
+              "bound",
+              "refused"
+            ]
+          },
+          "observation_count": {
+            "description": "How many observations this scope produced.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "reasons": {
+            "description": "Why this scope is not complete.",
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          "findings": {
+            "description": "The findings of this scope.",
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          "evidence": {
+            "description": "The names of the evidence artefacts of this scope. Every scope owns its own artefacts, so that the evidence of one scope never overwrites the evidence of another scope.",
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        }
+      }
+    },
     "findings": {
       "description": "The findings of the collection.",
       "type": "array",

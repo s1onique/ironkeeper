@@ -59,7 +59,7 @@ Usage:
   ironkeeper report validate --file <path> [--json]
   ironkeeper inventory list [--transport <name>] [--json]
   ironkeeper device inspect (--wwn <wwn> | --serial <serial> | --path <path>)
-                     [--smart] [--capacity] [--allow-wake]
+                     [--smart] [--smart-extended] [--capacity] [--allow-wake]
                      [--evidence-dir <parent>] [--json]
 
 Exit codes:
@@ -108,13 +108,22 @@ it opens no physical device and runs no observation tool.
 
   InspectUsage = """
 Usage: ironkeeper device inspect (--wwn <wwn> | --serial <serial> | --path <path>)
-                     [--smart] [--capacity] [--allow-wake]
+                     [--smart] [--smart-extended] [--capacity] [--allow-wake]
                      [--evidence-dir <parent>] [--json]
 
 Inspects one explicitly selected device. Without `--smart` and
 `--capacity` the command is passive. With them it performs read-only
 interrogations, and `--allow-wake` is required, because a read-only SMART
 acquisition may wake a sleeping device.
+
+`--smart` requests the core SMART acquisition: the identity, the
+reported health, the temperature, the power-on time, the grown defect
+count, the available error counters and the available self-test history
+of the device. `--smart-extended` adds the extended observations of a
+SAS or SCSI device: the background scan results, the SAS PHY counters
+and the defect lists. Each extended observation is a separate, bounded
+command, so that a failing extended observation never removes the core
+observations. `--smart-extended` requires `--smart`.
 """
 
 type
@@ -463,8 +472,12 @@ proc cmdDeviceInspect(ctx: var CliContext, args: argmod.ParsedArgs) =
   if selected > 1:
     failInvocation("device inspect accepts exactly one of --wwn, --serial or --path")
   let wantsSmart = args.hasFlag("smart")
+  let wantsSmartExtended = args.hasFlag("smart-extended")
   let wantsCapacity = args.hasFlag("capacity")
   let allowWake = args.hasFlag("allow-wake")
+  if wantsSmartExtended and not wantsSmart:
+    failInvocation("--smart-extended requires --smart: the extended " &
+      "observations are a part of the SMART acquisition")
   if (wantsSmart or wantsCapacity) and not allowWake:
     failInvocation("an active interrogation requires --allow-wake: a read-only " &
       "SMART acquisition may wake a sleeping device")
@@ -479,6 +492,7 @@ proc cmdDeviceInspect(ctx: var CliContext, args: argmod.ParsedArgs) =
     selector = identitymod.Selector(kind: identitymod.skPath,
                                    value: args.requireOption("path"))
   var options = storagemod.InspectOptions(selector: selector, smart: wantsSmart,
+    smartExtended: wantsSmartExtended,
     capacity: wantsCapacity, allowWake: allowWake,
     evidenceDir: args.optionalOption("evidence-dir"),
     roots: storagemod.requireRoots(), limits: storagemod.defaultLimits())
@@ -575,7 +589,7 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
       failInvocation("unknown device subcommand: " & command[1])
     let sub = argmod.parseArgs(argv[2 .. ^1],
       @["wwn", "serial", "path", "evidence-dir"],
-      @["smart", "capacity", "allow-wake"])
+      @["smart", "smart-extended", "capacity", "allow-wake"])
     if sub.help:
       ctx.writeOut(InspectUsage.strip())
       return

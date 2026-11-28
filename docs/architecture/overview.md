@@ -84,7 +84,7 @@ close the race.
 ### 4. Protocol-specific adapters
 
 Owns the translation of a protocol's output into Ironkeeper's normalised
-observation model. `smartctl -x -j`, SCSI inquiry data, NVMe
+observation model. The `smartctl` profiles, SCSI inquiry data, NVMe
 health logs and SAS PHY state each have an adapter. An adapter observes
 and normalises; it does not judge.
 
@@ -92,9 +92,12 @@ Prefer proven external tooling over reimplementing protocol-specific
 hardware support. See
 [ADR-0008](adr/0008-external-tooling-and-native-boundaries.md).
 
-*Present in M1:* `src/ironkeeper/storage/smartnorm.nim`,
-`src/ironkeeper/storage/scsicap.nim`, `src/ironkeeper/storage/sasphy.nim`.
-See [storage-observation.md](storage-observation.md).
+*Present in M1:* `src/ironkeeper/storage/profiles.nim`,
+`src/ironkeeper/storage/smartnorm.nim`,
+`src/ironkeeper/storage/scsicap.nim`, `src/ironkeeper/storage/sasphy.nim`,
+`src/ironkeeper/storage/nonmedium.nim`.
+See [storage-observation.md](storage-observation.md) and
+[ADR-0014](adr/0014-protocol-specific-acquisition-profiles.md).
 
 ### 5. Safety and ownership detection
 

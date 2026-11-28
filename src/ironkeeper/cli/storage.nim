@@ -5,7 +5,7 @@
 ## ```text
 ## ironkeeper inventory list [--transport <name>] [--json]
 ## ironkeeper device inspect --wwn <wwn> | --serial <serial> | --path <path>
-##                     [--smart] [--capacity] [--allow-wake]
+##                     [--smart] [--smart-extended] [--capacity] [--allow-wake]
 ##                     [--evidence-dir <parent>] [--json]
 ## ```
 ##
@@ -13,6 +13,12 @@
 ## observation tool. The active command requires an **explicitly selected**
 ## target and an explicit `--allow-wake`, because a read-only SMART
 ## acquisition may wake a sleeping device.
+##
+## The active command acquires **independent scopes**: the core SMART
+## acquisition, the optional extended SMART observations and the SCSI
+## capacity acquisition. Every scope owns its own evidence, and the
+## completeness of the collection is derived from the scopes that were
+## actually requested.
 ##
 ## The CLI never prints an admission verdict and never prints `PASS`.
 
@@ -23,17 +29,20 @@ from ironkeeper/storage/types import DeviceRecord, Inventory, Observation,
 from ironkeeper/storage/sysfs import discover, defaultRoots, DiscoveryRoots
 from ironkeeper/core/version import TestingBuild, BuildVariant
 from ironkeeper/storage/identity import reconcile, selectDevice, Selector,
-  SelectorKind, skWwn, skSerial, skPath, identityFingerprint
-from ironkeeper/storage/collect import collectSmart, collectCapacity,
-  CollectionResult, ToolExecution
+  SelectorKind, skWwn, skSerial, skPath
+from ironkeeper/storage/collection import CollectionResult, ToolExecution
 from ironkeeper/storage/acquisition import AcquisitionResult, newAcquisitionResult,
   asIncomplete, completenessName, completenessReason, isComplete,
-  refuseAttribution, incomplete
+  refuseAttribution, incomplete, AcquisitionGroup, newAcquisitionGroup
+from ironkeeper/storage.profiles import AcquisitionScope, acsCoreSmart,
+  acsCapacity, scopeName, scopeOfSmart, extendedSmartScopes
 import ironkeeper/storage/procexec as procexec
 from ironkeeper/storage/procexec import ExecLimits
 from ironkeeper/storage/toolpaths import defaultToolPaths
-from ironkeeper/storage/documents import inventoryDocument, deviceJson,
-  observationJson, executionJson, nowUtc
+from ironkeeper/storage.scopeexecution import runScope, continuationAllowed,
+  refuse, ScopeExecution
+from ironkeeper/storage.documents import inventoryDocument, deviceJson,
+  observationJson, executionJson, acquisitionGroupJson, nowUtc
 from ironkeeper/storage/evidence import EvidenceArtifact, writeBundle
 from ironkeeper/contracts/validator import newValidator, validateAgainst
 from ironkeeper/contracts/schemaregistry import schemaText
@@ -48,6 +57,11 @@ type
     ## The options of `ironkeeper device inspect`.
     selector*: Selector
     smart*: bool
+    smartExtended*: bool
+      ## True when the extended SMART observations were requested.
+      ##
+      ## The extended observations are a part of the SMART acquisition:
+      ## they are never requested on their own.
     capacity*: bool
     allowWake*: bool
     evidenceDir*: string
@@ -165,95 +179,13 @@ proc cmdInventoryList*(options: InventoryOptions): StorageResult =
   result.humanLines = humanInventory(inventory)
   result.exitCode = 0
 
-type
-  IdentityCheck* = enum
-    ## The result of one identity check around a backend invocation.
-    icUnchanged
-      ## The device is still there and its identity is unchanged.
-    icChanged
-      ## The device is still there, but its identity changed.
-    icMissing
-      ## The device is gone.
-    icIncomplete
-      ## The rediscovery did not complete, so the identity could not be
-      ## established as unchanged.
-
-proc checkIdentity(roots: DiscoveryRoots, device: DeviceRecord): IdentityCheck =
-  ## Check that the selected device is still the same device.
-  ##
-  ## The rediscovery is **not** allowed to default to the original device:
-  ## a device that disappeared must be reported as missing, and a
-  ## rediscovery that did not complete must be reported as incomplete.
-  ## Neither may be reported as "unchanged".
-  var inventory = discover(roots)
-  if not inventory.complete:
-    return icIncomplete
-  var found = false
-  var current: DeviceRecord
-  for d in inventory.devices:
-    if d.kernelName == device.kernelName:
-      current = d
-      found = true
-      break
-  if not found:
-    return icMissing
-  reconcile(inventory)
-  for d in inventory.devices:
-    if d.kernelName == device.kernelName:
-      current = d
-      break
-  if identityFingerprint(current) != identityFingerprint(device):
-    return icChanged
-  icUnchanged
-
-proc attributionReasonFor(check: IdentityCheck, device: DeviceRecord): string =
-  ## The reason why the attribution of a collection was refused.
-  case check
-  of icUnchanged: ""
-  of icChanged:
-    "the identity of " & device.kernelName & " changed during the " &
-    "collection; the observations are retained as unbound evidence"
-  of icMissing:
-    "the device " & device.kernelName & " disappeared during the " &
-    "collection; the observations are retained as unbound evidence"
-  of icIncomplete:
-    "the rediscovery of " & device.kernelName & " did not complete, so the " &
-    "identity could not be established as unchanged; the observations are " &
-    "retained as unbound evidence"
-
-type
-  Continuation* = object
-    ## The single authoritative continuation condition of a collection.
-    ##
-    ## The condition is **one** decision, not a set of independent flags.
-    ## Every condition that prevents a further active command sets the
-    ## same field, so that a refused attribution, a changed device, an
-    ## incomplete rediscovery, an unresolved process and a contradictory
-    ## tool-reported identity all have the **same** effect: no further
-    ## backend invocation follows.
-    allowed*: bool
-    reason*: string
-      ## Why the continuation was refused. Empty when it was allowed.
-
-proc continuationAllowed*(): Continuation =
-  ## The initial continuation state: the collection may proceed.
-  Continuation(allowed: true, reason: "")
-
-proc refuse*(continuation: var Continuation, reason: string) =
-  ## Refuse the continuation.
-  ##
-  ## The first reason is kept: it is the condition that stopped the
-  ## collection, and the later ones are consequences of it.
-  if continuation.allowed:
-    continuation.allowed = false
-    continuation.reason = reason
-
 proc mergeAcquisition(target: var AcquisitionResult, source: AcquisitionResult) =
-  ## Merge the coverage of one operation into the coverage of the whole
+  ## Merge the coverage of one scope into the coverage of the whole
   ## collection.
   ##
-  ## The merged coverage is incomplete when **any** of the merged
-  ## operations is incomplete.
+  ## The merged coverage is incomplete when **any** of the merged scopes
+  ## is incomplete. A scope that was not requested is never merged: an
+  ## operation that was not requested is not a failed operation.
   if not isComplete(source):
     target.state = asIncomplete
   for m in source.mandatory:
@@ -271,17 +203,37 @@ proc mergeAcquisition(target: var AcquisitionResult, source: AcquisitionResult) 
     if r notin target.reasons:
       target.reasons.add r
 
+proc requestedScopes*(options: InspectOptions): seq[AcquisitionScope] =
+  ## The scopes that the operator requested.
+  ##
+  ## The extended SMART observations are a part of the SMART
+  ## acquisition: they are never requested on their own.
+  result = @[]
+  if options.smart:
+    result.add acsCoreSmart
+    if options.smartExtended:
+      for s in extendedSmartScopes():
+        result.add scopeOfSmart(s)
+  if options.capacity:
+    result.add acsCapacity
+
+proc allScopes*(): seq[AcquisitionScope] =
+  ## Every scope that Ironkeeper supports, in the order of the
+  ## acquisition.
+  result = @[acsCoreSmart]
+  for s in extendedSmartScopes():
+    result.add scopeOfSmart(s)
+  result.add acsCapacity
+
 proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
   ## `ironkeeper device inspect`
   ##
   ## The passive part always runs. The active part runs only when it was
   ## explicitly requested, and only against an unambiguous target.
   ##
-  ## Every backend invocation is surrounded by an identity check: the
-  ## identity is captured **before** the invocation and again **after**
-  ## it. A device that disappeared, a device whose identity changed and a
-  ## rediscovery that did not complete all **refuse** the attribution, and
-  ## a detected change prevents the subsequent active commands.
+  ## Every scope is acquired independently: the scope owns its
+  ## observations, its evidence and its completeness. A scope that was
+  ## not requested is reported as such and is never a failed scope.
   var inventory = discover(options.roots)
   reconcile(inventory)
 
@@ -294,6 +246,7 @@ proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
   var executions: seq[ToolExecution] = @[]
   var findings: seq[string] = @[]
   var artifacts: seq[EvidenceArtifact] = @[]
+  var groups: seq[AcquisitionGroup] = @[]
   var attributionBound = true
   var attributionReason = ""
   var acquisition = newAcquisitionResult()
@@ -303,94 +256,44 @@ proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
   var continuation = continuationAllowed()
 
   let paths = defaultToolPaths()
+  let requested = requestedScopes(options)
 
-  if options.smart:
-    let pre = checkIdentity(options.roots, device)
-    if pre != icUnchanged:
-      let reason = attributionReasonFor(pre, device)
-      attributionBound = false
-      attributionReason = reason
-      findings.add reason
-      acquisition.refuseAttribution(reason)
-      continuation.refuse(reason)
+  for scope in allScopes():
+    let isRequested = scope in requested
+    var scopeResult: ScopeExecution
+    if isRequested and continuation.allowed:
+      scopeResult = runScope(device, options.roots, paths, options.limits,
+                             scope, true, continuation)
+    elif isRequested:
+      # The continuation was refused: the scope is **not** invoked, and
+      # the reason of the refusal is the reason of the scope.
+      scopeResult = ScopeExecution(
+        group: newAcquisitionGroup(scopeName(scope)),
+        attributionBound: false, attributionReason: continuation.reason)
+      scopeResult.group.requested = true
+      scopeResult.group.state = asIncomplete
+      scopeResult.group.reasons.add continuation.reason
+      scopeResult.group.attribution = "refused"
+      scopeResult.findings.add continuation.reason
+      scopeResult.acquisition.incomplete(continuation.reason)
     else:
-      let smart = collectSmart(device, paths, options.limits)
-      for o in smart.result.observations:
-        observations.add o
-      for f in smart.result.findings:
-        findings.add f
-      executions.add smart.execution
-      mergeAcquisition(acquisition, smart.result.acquisition)
-      artifacts.add EvidenceArtifact(name: "smartctl.stdout",
-        content: smart.execution.stdout, kind: "tool_stdout", tool: "smartctl",
-        outcome: $smart.execution.outcome, exitStatus: smart.execution.exitCode,
-        note: (if smart.execution.truncated: "the output was truncated by the " &
-          "configured bound" else: ""))
-      artifacts.add EvidenceArtifact(name: "smartctl.stderr",
-        content: smart.execution.stderr, kind: "tool_stderr", tool: "smartctl",
-        outcome: $smart.execution.outcome, exitStatus: smart.execution.exitCode)
-      if not smart.result.attributionBound:
-        attributionBound = false
-        attributionReason = smart.result.attributionReason
-        # A contradictory tool-reported identity refuses the continuation:
-        # the capacity command must not run against a device that the
-        # SMART response did not describe.
-        continuation.refuse(smart.result.attributionReason)
-      if smart.execution.unreaped:
-        # An unresolved process ownership refuses the continuation: the
-        # previous invocation is not finished, and a second backend
-        # invocation would race with it.
-        continuation.refuse("the SMART tool process could not be reaped and " &
-          "its state is unresolved")
-      let post = checkIdentity(options.roots, device)
-      if post != icUnchanged:
-        let reason = attributionReasonFor(post, device)
-        attributionBound = false
-        attributionReason = reason
-        findings.add reason
-        acquisition.refuseAttribution(reason)
-        continuation.refuse(reason)
-
-  if options.capacity and continuation.allowed:
-    let pre = checkIdentity(options.roots, device)
-    if pre != icUnchanged:
-      let reason = attributionReasonFor(pre, device)
+      scopeResult = ScopeExecution(group: newAcquisitionGroup(scopeName(scope)))
+      scopeResult.attributionBound = true
+    for o in scopeResult.observations:
+      observations.add o
+    for f in scopeResult.findings:
+      findings.add f
+    for e in scopeResult.executions:
+      executions.add e
+    for a in scopeResult.artifacts:
+      artifacts.add a
+    if scopeResult.group.requested and not scopeResult.attributionBound:
       attributionBound = false
-      attributionReason = reason
-      findings.add reason
-      acquisition.refuseAttribution(reason)
-      continuation.refuse(reason)
-    else:
-      let capacity = collectCapacity(device, paths, options.limits)
-      for o in capacity.result.observations:
-        observations.add o
-      for f in capacity.result.findings:
-        findings.add f
-      executions.add capacity.execution
-      mergeAcquisition(acquisition, capacity.result.acquisition)
-      artifacts.add EvidenceArtifact(name: "capacity.stdout",
-        content: capacity.execution.stdout, kind: "tool_stdout",
-        tool: "sg_readcap", outcome: $capacity.execution.outcome,
-        exitStatus: capacity.execution.exitCode)
-      artifacts.add EvidenceArtifact(name: "capacity.stderr",
-        content: capacity.execution.stderr, kind: "tool_stderr",
-        tool: "sg_readcap", outcome: $capacity.execution.outcome,
-        exitStatus: capacity.execution.exitCode)
-      if not capacity.result.attributionBound:
-        attributionBound = false
-        attributionReason = capacity.result.attributionReason
-        continuation.refuse(capacity.result.attributionReason)
-      if capacity.execution.unreaped:
-        continuation.refuse("the capacity tool process could not be reaped and " &
-          "its state is unresolved")
-      let post = checkIdentity(options.roots, device)
-      if post != icUnchanged:
-        let reason = attributionReasonFor(post, device)
-        attributionBound = false
-        attributionReason = reason
-        findings.add reason
-        acquisition.refuseAttribution(reason)
-        continuation.refuse(reason)
+      if scopeResult.attributionReason.len > 0:
+        attributionReason = scopeResult.attributionReason
+    groups.add scopeResult.group
+    if scopeResult.group.requested:
+      mergeAcquisition(acquisition, scopeResult.acquisition)
 
   # ---- the document --------------------------------------------------------
   var document = newJObject()
@@ -406,6 +309,10 @@ proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
     executionArray.add executionJson(e.tool, e.outcome, e.exitCode, e.signal,
                                       e.durationMs, e.message)
   document["executions"] = executionArray
+  var groupArray = newJArray()
+  for g in groups:
+    groupArray.add acquisitionGroupJson(g)
+  document["acquisition_groups"] = groupArray
   var attribution = newJObject()
   attribution["status"] = newJString(if attributionBound: "bound" else: "refused")
   if attributionReason.len > 0:
@@ -446,6 +353,13 @@ proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
   result.humanLines.add "completeness: " & completenessName(acquisition.state)
   if completenessText.len > 0:
     result.humanLines.add "completeness reason: " & completenessText
+  for g in groups:
+    if not g.requested:
+      continue
+    result.humanLines.add "acquisition " & g.scope & ": " &
+      completenessName(g.state) &
+      (if g.command.len > 0: " (" & g.command & ")" else: "") &
+      (if g.observationCount > 0: ", " & $g.observationCount & " observations" else: "")
   for o in observations:
     if o.status == osObserved or o.status == osDerived:
       result.humanLines.add o.name & ": " & o.value &

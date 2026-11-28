@@ -1,0 +1,111 @@
+ACT_ID: ACT-IRONKEEPER-M1-SAS-ACQUISITION-PROFILES-01
+ENTRY_HEAD: d6b246034cbd949ea8804f1fe47806ba490da2dd
+IMPLEMENTATION_HEAD: PENDING
+FINAL_HEAD: PENDING
+
+CORE_SMART_AUTHORITY: >
+  The core SMART acquisition is the scope `core_smart`. It runs
+  `smartctl -a --json=ov DEVICE` for a SAS or a SCSI device and keeps
+  `smartctl -x --json=o DEVICE` for an ATA or an NVMe device. It carries
+  the identity, the device-reported health, the temperature, the
+  power-on time, the grown defect count, the available error counters,
+  the available self-test history, the process status and the JSON
+  status, the exact numeric representations and the original textual
+  output. Its completeness is its own: it stays complete when an
+  independent optional acquisition fails.
+EXTENDED_SMART_AUTHORITY: >
+  The extended observations are the scopes `extended_background`,
+  `extended_sasphy` and `extended_defects`. Each is a separately
+  bounded command (`smartctl -i -l background|sasphy|defects --json=ov
+  DEVICE`). They are requested explicitly with `--smart-extended`, which
+  requires `--smart`. A failing extended scope is explicitly partial; an
+  unsupported capability is reported only with positive evidence.
+REQUESTED_SCOPE_COMPLETENESS: >
+  The completeness of the collection is derived from the scopes that
+  were actually requested. A scope that was not requested is reported as
+  `not_requested` and is never a failed scope. The scope records are
+  published in the `acquisition_groups` member of the observation
+  document.
+SMART_EXIT_STATUS_AUTHORITY: >
+  The exit-bit classification of `smartctl` is unchanged. A status that
+  reports the health or the history of the device does not break the
+  coverage; a status that reports a failed command does. The exit status
+  4 alone never establishes an unsupported capability, and the blanket
+  suppression of a nonzero status was not introduced.
+CONTINUATION_AUTHORITY: >
+  The continuation authority is unchanged: the identity is reconciled
+  before and after every invocation, and a refused attribution, a
+  changed device, a disappearing device, an incomplete rediscovery, an
+  unresolved process and a contradictory tool-reported identity all stop
+  the further invocations. The scope that follows a refusal is reported
+  as requested but not invoked.
+EVIDENCE_GROUP_AUTHORITY: >
+  Every executed scope owns its evidence artefacts, which are named
+  after the scope. The core evidence is never overwritten by the
+  extended output, and an unrequested scope requires no artefact.
+NON_MEDIUM_ERROR_NORMALIZATION: >
+  The non-medium error count is recovered from the preserved original
+  textual output of the tool with a narrowly scoped extraction: the
+  exact label only, a nonnegative decimal literal only, no guessed or
+  defaulted value, an explicit conflict for two occurrences that
+  disagree, an explicit duplicate for two occurrences that agree, an
+  invalid observation for a malformed occurrence and an unavailable
+  observation for an absent one. A structured representation, when the
+  document carries one, is reconciled with the textual one.
+
+REGRESSION_WITNESSES: >
+  tests/integration/storage_profiles_tests.nim (44 checks) and
+  tests/unit/storage_profiles_tests.nim (43 checks). The compiled-CLI
+  witnesses cover the core scope, the failing extended scope, the
+  core-only request, the successful extended scope, the unsupported
+  capability, the identity contradiction inside an extended scope, the
+  evidence ownership and the non-medium error count. The unit witnesses
+  cover the closed set of profiles, the extraction and the exit-bit
+  classification.
+NON_VACUITY: >
+  The separation was reversed in src/ironkeeper/storage/profiles.nim
+  (the monolithic extended acquisition) and the compiled-CLI suite
+  failed on the witnesses of this ACT. The mutation is part of
+  tools/gate_storage_non_vacuity.sh, which restores the implementation
+  and shows that the restored implementation is green.
+ATA_NVME_REGRESSIONS: >
+  The ATA and NVMe acquisition is unchanged: the core profile of an ATA
+  or an NVMe device is `smartctl -x --json=o DEVICE`. The unchanged
+  storage suites, the storage-native suite and the storage-witness
+  suite are green.
+CONTRACT_VALIDATION: >
+  The observation contract gained the optional `acquisition_groups`
+  member. The document is validated at the production boundary before
+  it is published, the embedded schema bytes are regenerated, and the
+  schema drift gate is green. The compatibility implication - a
+  consumer that validates against the previous copy of the version 1
+  schema rejects a document that carries the scope records - is
+  documented in contract-compatibility.md and in ADR-0014.
+
+CI_HEAD: PENDING
+CI_RUN_ID: PENDING
+LINUX_AMD64_NATIVE: PENDING
+LINUX_ARM64_NATIVE: PENDING
+VALIDATOR_QUALIFICATION: PENDING
+SECRET_SCAN: PENDING
+PRODUCTION_AMD64_SHA256: PENDING
+
+HARDWARE_OPERATIONS: >
+  None. The development agent performed no hardware operation, opened no
+  physical device and changed no host.
+HOST_MODIFICATIONS: >
+  None. The development agent modified no host configuration and no
+  service.
+LIVE_REQUALIFICATION: >
+  Pending. The operator repeats the core SMART and capacity acceptance
+  of the selected device, the optional extended observations of the same
+  device and the inspection of the remaining selected devices. The
+  historical M1 observations are not repeated.
+OPEN_FINDINGS: >
+  The upstream publication of the non-medium error count in the
+  structured part of the JSON document remains absent in the supported
+  versions; the count is recovered from the preserved original textual
+  output. The exact log page that fails on the affected fleet devices is
+  still unidentified; the ACT addresses the granularity of the
+  acquisition and does not claim that any log page is unsupported.
+FINAL_VERDICT: IMPLEMENTATION_READY_OPERATOR_ACCEPTANCE_PENDING

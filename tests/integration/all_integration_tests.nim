@@ -5,10 +5,12 @@
 
 import cli_tests
 import storage_cli_tests
+import storage_profiles_tests
 
 proc main(): int =
   var failures = cli_tests.runSuite()
   failures += storage_cli_tests.runSuite()
+  failures += storage_profiles_tests.runSuite()
   if failures == 0:
     echo "ok   integration-suites"
     return 0

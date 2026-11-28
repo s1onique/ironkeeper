@@ -245,7 +245,7 @@ new = """    let acquisitionFailureBit = bits.commandLine or bits.deviceOpen or
 assert old in text, "the health mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYHEALTH
-mutate src/ironkeeper/storage/collect.nim "$WORK/mutate_health.py"
+mutate src/ironkeeper/storage/smartcollect.nim "$WORK/mutate_health.py"
 build_unit
 expect_unit_failure health-acquisition "a complete failing-health response is a complete acquisition"
 restore
@@ -404,6 +404,36 @@ expect_integration_failure() {
   fi
   echo "gate: ok   $label (the witness failed as expected)"
 }
+
+echo "=== non-vacuity: the extended scopes are separately bounded ==="
+# The mutation restores the **monolithic** extended acquisition: every
+# extended scope asks the tool for the whole extended output with one
+# command, exactly as the predecessor did. The extended scopes are then
+# no longer independent of each other, and the witness of the compiled-CLI
+# suite catches it.
+cat > "$WORK/mutate_profiles.py" <<'PYPROFILES'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  of ssExtendedBackground:
+    @["-i", "-l", "background", "--json=ov", devicePath]
+  of ssExtendedSasPhy:
+    @["-i", "-l", "sasphy", "--json=ov", devicePath]
+  of ssExtendedDefects:
+    @["-i", "-l", "defects", "--json=ov", devicePath]"""
+new = """  of ssExtendedBackground:
+    @["-x", "--json=ov", devicePath]
+  of ssExtendedSasPhy:
+    @["-x", "--json=ov", devicePath]
+  of ssExtendedDefects:
+    @["-x", "--json=ov", devicePath]"""
+assert old in text, "the profile mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYPROFILES
+mutate src/ironkeeper/storage/profiles.nim "$WORK/mutate_profiles.py"
+build_integration
+expect_integration_failure acquisition-separation "the failing extended scope is partial"
+restore
 
 echo "=== non-vacuity: the production binary has no test seams ==="
 # The production build must not honour the test seams. The mutation

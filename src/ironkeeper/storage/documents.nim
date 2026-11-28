@@ -14,6 +14,7 @@ import std/[json, times]
 from ironkeeper/storage/types import DeviceRecord, Inventory, Observation,
   ExecOutcome, statusName, confidenceName, outcomeName, identifierKindName,
   identifierNamespaceName, className, transportName
+from ironkeeper/storage/acquisition import AcquisitionGroup, completenessName
 
 proc nowUtc*(): string =
   ## The current time as an RFC 3339 timestamp in UTC.
@@ -136,3 +137,38 @@ proc executionJson*(tool: string, outcome: ExecOutcome, exitStatus: int,
     result["duration_ms"] = newJInt(durationMs)
   if message.len > 0:
     result["message"] = newJString(message)
+
+proc acquisitionGroupJson*(group: AcquisitionGroup): JsonNode =
+  ## Render the record of one acquisition scope.
+  ##
+  ## A scope that was not requested is rendered as `not_requested`: an
+  ## operation that was not requested is never a failed operation.
+  result = newJObject()
+  result["scope"] = newJString(group.scope)
+  result["requested"] = newJBool(group.requested)
+  result["invoked"] = newJBool(group.invoked)
+  if group.command.len > 0:
+    result["command"] = newJString(group.command)
+  if group.outcome.len > 0:
+    result["outcome"] = newJString(group.outcome)
+  result["exit_status"] = newJInt(group.exitStatus)
+  result["state"] = newJString(
+    (if group.requested: completenessName(group.state) else: "not_requested"))
+  result["attribution"] = newJString(group.attribution)
+  result["observation_count"] = newJInt(group.observationCount)
+  if group.reasons.len > 0:
+    var reasons = newJArray()
+    for r in group.reasons:
+      reasons.add newJString(r)
+    result["reasons"] = reasons
+  if group.findings.len > 0:
+    var findings = newJArray()
+    for f in group.findings:
+      findings.add newJString(f)
+    result["findings"] = findings
+  if group.evidence.len > 0:
+    var evidence = newJArray()
+    for e in group.evidence:
+      evidence.add newJString(e)
+    result["evidence"] = evidence
+
