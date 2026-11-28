@@ -180,8 +180,13 @@ proc reapChild(pid: Pid, status: var cint): int =
   ##
   ## The result is `1` when the child was reaped, `0` when it has not
   ## terminated yet, and `-1` when the kernel reported an error.
+  ##
+  ## The seam reports an **error**, so that the caller stops asking.
+  ## A seam that always reported "not yet" would make the caller ask
+  ## again for ever, and an unresolved child must never turn into an
+  ## endless wait.
   if simulateUnreapableChild:
-    return 0
+    return -1
   let got = waitpid(pid, status, WNOHANG)
   if got == pid:
     return 1
