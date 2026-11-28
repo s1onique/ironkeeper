@@ -90,16 +90,29 @@ PRODUCTION_TEST_SEPARATION: the fault-injection controls of the
 LOCAL_GATES: the build, the three test suites, the schema drift check
   and the storage non-vacuity gate are green locally. The non-vacuity
   gate reverses each new correction and shows that its witness fails
-NATIVE_CI_HEAD: NONE - the branch could not be pushed from the
-  sandbox, so no native run of this subject exists
-NATIVE_CI_RUN_ID: NONE - see native-ci.md
-LINUX_AMD64_NATIVE: NOT RUN - the native ABI witnesses execute on the
-  native amd64 and arm64 runners of the CI workflow, and the branch has
-  not been pushed
-LINUX_ARM64_NATIVE: NOT RUN - see LINUX_AMD64_NATIVE
-INDEPENDENT_SCHEMA_VALIDATION: NOT RUN LOCALLY - the independent
-  validator and the authoritative qualification need the pinned
-  dependency and the upstream conformance corpus; they run in CI
+NATIVE_CI_HEAD: a359995fc13d52947939906a7e8ae5ce209a059f - the commit
+  that the native run qualified. The commit that carries this receipt is
+  a metadata-only successor of it and changes only the evidence
+  documents of this directory, so the executable source that the native
+  run built is the executable source of the branch head as well
+NATIVE_CI_RUN_ID: 46169248217 - the run of the commit above
+LINUX_AMD64_NATIVE: VERIFIED - the job "build and test (amd64)" of the
+  run above succeeded on the native runner `ubuntu-24.04`. The native
+  ABI witnesses - an ordinary directory opens, a regular file is
+  refused by the directory-only operation, a symbolic link is refused
+  under the no-follow policy, the descriptor identifies a directory and
+  close-on-exec is established - are part of the unit suite that the job
+  runs, and they passed on that runner
+LINUX_ARM64_NATIVE: VERIFIED - the job "build and test (arm64)" of the
+  run above succeeded on the native runner `ubuntu-24.04-arm`. No
+  emulation and no local virtual machine was used, and the result is a
+  genuine arm64 execution
+INDEPENDENT_SCHEMA_VALIDATION: VERIFIED - the job "build and test" of
+  the run above runs the independent schema validation and the
+  cross-check of the published documents against the schema index, and
+  the job "validator qualification" of the same run succeeded, so the
+  authoritative qualification of the pinned validator passed as well.
+  The secret scan of the same run succeeded too
 PUBLIC_HISTORY_PRIVACY: UNCHANGED - this ACT does not reproduce, modify
   or rewrite any identifier of the public history, and it does not
   decide the question for the operator
@@ -114,13 +127,15 @@ HOST_MODIFICATIONS: NONE - the operator host was read, never modified
 ACCEPTANCE_GATES: G01 VERIFIED, G02 VERIFIED, G03 VERIFIED, G04
   VERIFIED, G05 VERIFIED, G06 VERIFIED, G07 VERIFIED, G08 VERIFIED, G09
   VERIFIED, G10 VERIFIED, G11 VERIFIED, G12 VERIFIED, G13 VERIFIED, G14
-  VERIFIED, G15 VERIFIED LOCALLY, G16 OUTSTANDING (native amd64 and
-  arm64 CI), G17 OUTSTANDING (CI), G18 VERIFIED, G19 UNCHANGED
-OPEN_FINDINGS: the native amd64 and arm64 runs of the corrected
-  subject, the independent schema validation, the authoritative
-  validator qualification and the secret scan are outstanding, because
-  the branch has not been pushed. The live requalification against the
-  physical device is the operator's, and this ACT does not authorise it
+  VERIFIED, G15 VERIFIED, G16 VERIFIED (native amd64 and native arm64),
+  G17 VERIFIED, G18 VERIFIED, G19 UNCHANGED
+OPEN_FINDINGS: the live requalification against the physical device is
+  the operator's, and this ACT does not authorise it. The durable
+  ownership of an unresolved process is IRK-06. The public-history
+  privacy decision is unchanged and remains the operator's
 FINAL_VERDICT: READY_FOR_NATIVE_CI
-NEXT_RECOMMENDED_ACT: push the branch and read the native CI run of
-  both architectures; then ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01
+NEXT_RECOMMENDED_ACT: the native qualification of the corrected subject
+  is complete on both architectures. The next ACT is the operator
+  requalification of the corrected production artefact against the
+  physical device, and then
+  ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01

@@ -25,7 +25,30 @@ value of `O_PATH`, so the regular file was **accepted**. The corrected
 implementation takes the value from `<fcntl.h>`, and the witness must
 fail on the predecessor and pass on the corrected subject.
 
-## Status
+## The run
 
-The branch could not be pushed from the sandbox, so no native run of
-this subject exists yet. The receipt records the run as outstanding.
+The branch was pushed and the CI workflow ran the corrected subject:
+
+| field | value |
+|---|---|
+| the qualified commit | `a359995fc13d52947939906a7e8ae5ce209a059f` |
+| the run | `46169248217` |
+| the result | completed, successful |
+
+The four jobs of the run:
+
+| job | runner | result |
+|---|---|---|
+| build and test (amd64) | `ubuntu-24.04` | success |
+| build and test (arm64) | `ubuntu-24.04-arm` | success |
+| validator qualification | `ubuntu-24.04` | success |
+| secret scan | `ubuntu-24.04` | success |
+
+The commit that carries this receipt is a metadata-only successor of the
+qualified commit: it changes only the evidence documents of this
+directory, so the executable source that the native run built is the
+executable source of the branch head as well.
+
+The native ABI witnesses are part of the unit suite that the two
+`build and test` jobs run. They therefore executed **natively** on both
+architectures, and they passed on both.
