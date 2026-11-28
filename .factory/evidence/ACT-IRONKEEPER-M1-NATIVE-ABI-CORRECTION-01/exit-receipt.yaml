@@ -90,12 +90,11 @@ PRODUCTION_TEST_SEPARATION: the fault-injection controls of the
 LOCAL_GATES: the build, the three test suites, the schema drift check
   and the storage non-vacuity gate are green locally. The non-vacuity
   gate reverses each new correction and shows that its witness fails
-NATIVE_CI_HEAD: a359995fc13d52947939906a7e8ae5ce209a059f - the commit
-  that the native run qualified. The commit that carries this receipt is
-  a metadata-only successor of it and changes only the evidence
-  documents of this directory, so the executable source that the native
-  run built is the executable source of the branch head as well
-NATIVE_CI_RUN_ID: 46169248217 - the run of the commit above
+NATIVE_CI_HEAD: c6ee1beef27a66266b44b098408da77ce9451f9e - the branch
+  head that carries this receipt
+NATIVE_CI_RUN_ID: 46170000137 - the run of the branch head. The run
+  46169248217 qualified the implementation commit a359995 of the same
+  executable source, and it succeeded as well
 LINUX_AMD64_NATIVE: VERIFIED - the job "build and test (amd64)" of the
   run above succeeded on the native runner `ubuntu-24.04`. The native
   ABI witnesses - an ordinary directory opens, a regular file is

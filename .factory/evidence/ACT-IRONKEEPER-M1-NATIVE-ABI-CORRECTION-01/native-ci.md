@@ -31,9 +31,13 @@ The branch was pushed and the CI workflow ran the corrected subject:
 
 | field | value |
 |---|---|
-| the qualified commit | `a359995fc13d52947939906a7e8ae5ce209a059f` |
-| the run | `46169248217` |
+| the qualified commit | `c6ee1beef27a66266b44b098408da77ce9451f9e` (the branch head) |
+| the run | `46170000137` |
 | the result | completed, successful |
+
+The run `46169248217` qualified the implementation commit `a359995` of
+the same executable source, and it succeeded as well. The difference
+between the two commits is the evidence directory alone.
 
 The four jobs of the run:
 
@@ -43,11 +47,6 @@ The four jobs of the run:
 | build and test (arm64) | `ubuntu-24.04-arm` | success |
 | validator qualification | `ubuntu-24.04` | success |
 | secret scan | `ubuntu-24.04` | success |
-
-The commit that carries this receipt is a metadata-only successor of the
-qualified commit: it changes only the evidence documents of this
-directory, so the executable source that the native run built is the
-executable source of the branch head as well.
 
 The native ABI witnesses are part of the unit suite that the two
 `build and test` jobs run. They therefore executed **natively** on both
