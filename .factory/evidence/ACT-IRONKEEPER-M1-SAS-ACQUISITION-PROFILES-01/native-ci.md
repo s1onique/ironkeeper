@@ -80,6 +80,22 @@ The executable identity of that run, as published by the jobs:
 | production, arm64 | `9610c7db55d448e745977a8f6127a39cef7b1a31362a81c1d83105164f7b9bfb` | 1267736 |
 | testing, arm64 | `c4e0b62734ceac0c868081f658a1383e9e30450a661beeadab2c0424cb499cd7` | 1268952 |
 
+## The run of the final branch head
+
+The commit that carries the exit receipt is a metadata-only successor of
+the implementation head. The workflow ran on it as well:
+
+| Identity | Value |
+|---|---|
+| Head that carries the exit receipt | `4c772fcdd901fe7186c9d6a6d53a1f7745ebb6d2` |
+| Run | `46203281182` |
+| Conclusion | `success` (all four jobs) |
+
+That head changes only this evidence directory and the epic board, so
+the executable source of the implementation head and the executable
+source of that head are the same. The commit that records this run is a
+further metadata-only successor of it.
+
 ## The executable identity
 
 The identity of the qualified artefact is published by the job as an
