@@ -265,6 +265,36 @@ build_unit
 expect_unit_failure ata-reconstruction "an NAA that does not fit its four bits is malformed"
 restore
 
+echo "=== non-vacuity: the unit serial is protocol specific ==="
+# The mutation restores the **predecessor** discovery behaviour: the
+# generic udev identifier of a SCSI device is taken as its unit serial.
+# On a SAS unit that identifier is the world-wide name of the unit, so
+# the restored behaviour reproduces the live counterexample of the
+# operator. The witness that catches it is the unit-serial suite.
+cat > "$WORK/mutate_serial.py" <<'PYSERIAL'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = '''    if scsiSerial.len > 0:
+      result.serial = scsiSerial
+      result.source = "udev:ID_SCSI_SERIAL"
+    elif cached.valid:
+      result.serial = cached.value
+      result.source = "vpd:page_0x80"'''
+new = '''    if genericShort.len > 0:
+      result.serial = genericShort
+      result.source = "udev:ID_SERIAL_SHORT"
+    elif generic.len > 0:
+      result.serial = generic
+      result.source = "udev:ID_SERIAL"'''
+assert old in text, "the serial mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYSERIAL
+mutate src/ironkeeper/storage/unitserial.nim "$WORK/mutate_serial.py"
+build_unit
+expect_unit_failure unit-serial "the unit serial of a SCSI device is the udev-recorded unit serial"
+restore
+
 echo "=== non-vacuity: the trust policy of the parent is enforced ==="
 cat > "$WORK/mutate_trust.py" <<'PYTRUST'
 import sys

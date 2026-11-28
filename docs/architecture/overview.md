@@ -73,7 +73,9 @@ distinct observations and are recorded as such. Multipath aliases are
 reconciled before any physical-device operation.
 
 *Present in M1:* `src/ironkeeper/storage/sysfs.nim`,
-`src/ironkeeper/storage/identity.nim`. See
+`src/ironkeeper/storage/identity.nim`,
+`src/ironkeeper/storage/unitserial.nim`,
+`src/ironkeeper/storage/vpdunit.nim`. See
 [storage-observation.md](storage-observation.md). The **handle-bound**
 identity authority is not implemented; the tools are executed by
 pathname, and the pre/post identity comparison narrows but does not

@@ -39,6 +39,9 @@ from ironkeeper/storage/types import DeviceRecord, DeviceClass, Transport,
   Inventory, dcPhysical, dcPartition, dcMapper, dcRaid, dcLoop, dcRam,
   dcOptical, dcVirtual, dcUnknown, trSas, trSata, trNvme, trScsi, trUnknown,
   icUnresolved
+from ironkeeper/storage/unitserial import selectUnitSerial
+from ironkeeper/storage/vpdunit import decodeCachedUnitPage, CachedUnitPage,
+  VpdUnitSerialAttribute, MaxCachedPageBytes
 
 const
   SysfsSectorBytes* = 512
@@ -91,6 +94,30 @@ proc readUdevProps(path: string): Table[string, string] =
     if eq <= 0:
       continue
     result[pair[0 ..< eq]] = pair[eq + 1 .. ^1]
+
+proc readCachedUnitPage(path: string): CachedUnitPage =
+  ## Read the cached vital product data page 0x80 of one logical unit.
+  ##
+  ## The read is bounded, and a file that is not a page is refused by the
+  ## decoder. The absence of the cache is an **absent observation**, not a
+  ## failure: nothing is ever read from the device to replace it.
+  result.present = false
+  result.valid = false
+  result.value = ""
+  result.reason = ""
+  if not fileExists(path):
+    return
+  result.present = true
+  try:
+    let size = getFileSize(path)
+    if size > int64(MaxCachedPageBytes):
+      result.reason = "the cached page is larger than the supported bound"
+      return
+    result = decodeCachedUnitPage(readFile(path))
+  except IOError, OSError:
+    result.valid = false
+    result.value = ""
+    result.reason = "the cached page could not be read"
 
 proc isPartitionName(name: string): bool =
   ## True when a kernel block name denotes a partition.
@@ -428,22 +455,14 @@ proc discoverDevice(name: string, blockDir: string, roots: DiscoveryRoots,
       # Two namespaces behind one controller share it, so it is never the
       # serial number of the namespace.
       let isNvme = name.startsWith("nvme")
-      if isNvme:
-        if props.hasKey("ID_SERIAL_SHORT"):
-          result.controllerSerial = props["ID_SERIAL_SHORT"]
-        elif props.hasKey("ID_SERIAL"):
-          result.controllerSerial = props["ID_SERIAL"]
-      elif result.serial.len == 0 and props.hasKey("ID_SERIAL_SHORT"):
-        result.serial = props["ID_SERIAL_SHORT"]
-      elif result.serial.len == 0 and props.hasKey("ID_SERIAL"):
-        result.serial = props["ID_SERIAL"]
-      if result.model.len == 0 and props.hasKey("ID_MODEL"):
-        result.model = props["ID_MODEL"]
-      if result.vendor.len == 0 and props.hasKey("ID_VENDOR"):
-        result.vendor = props["ID_VENDOR"]
       # udev's bus attribution refines the transport, but it does not
       # override a stronger observation: a device that exposes a SAS
       # address stays SAS even when udev calls the bus `scsi`.
+      #
+      # The transport is decided **before** the serial number is read,
+      # because the protocol of the device decides which observation
+      # carries the serial number at all. The bus attribution alone never
+      # decides the protocol: the kernel's own observation comes first.
       if props.hasKey("ID_BUS"):
         case props["ID_BUS"]
         of "ata":
@@ -457,13 +476,33 @@ proc discoverDevice(name: string, blockDir: string, roots: DiscoveryRoots,
             result.transport = trScsi
         else:
           discard
+      if isNvme:
+        if props.hasKey("ID_SERIAL_SHORT"):
+          result.controllerSerial = props["ID_SERIAL_SHORT"]
+        elif props.hasKey("ID_SERIAL"):
+          result.controllerSerial = props["ID_SERIAL"]
+      else:
+        # The unit serial number is **protocol specific**. The selection
+        # is made by the protocol of the device and not by the mere
+        # presence of a udev property; see `unitserial.nim`.
+        let cached = readCachedUnitPage(deviceDir / VpdUnitSerialAttribute)
+        let selection = selectUnitSerial(result.transport, props, cached)
+        result.serial = selection.serial
+        result.serialSource = selection.source
+        result.serialObservations = selection.observations
+        for f in selection.findings:
+          result.findings.add "the device " & name & ": " & f
+        if cached.present and not cached.valid:
+          result.findings.add "the cached vital product data page 0x80 of " &
+            name & " is not usable: " & cached.reason
+      if result.model.len == 0 and props.hasKey("ID_MODEL"):
+        result.model = props["ID_MODEL"]
+      if result.vendor.len == 0 and props.hasKey("ID_VENDOR"):
+        result.vendor = props["ID_VENDOR"]
       if props.hasKey("ID_WWN_WITH_EXTENSION"):
         result.wwnUdev = props["ID_WWN_WITH_EXTENSION"]
       elif props.hasKey("ID_WWN"):
         result.wwnUdev = props["ID_WWN"]
-      if not isNvme and result.serial.len == 0 and
-         result.controllerSerial.len > 0:
-        result.serial = result.controllerSerial
     else:
       result.findings.add "no udev properties were available for " & name
 

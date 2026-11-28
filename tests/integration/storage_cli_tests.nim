@@ -602,6 +602,91 @@ proc runSuite*(): int =
   t.checkEq("a health-only status without the mandatory telemetry is incomplete",
             missingDoc["completeness"]["status"].getStr, "partial")
 
+  # ======================================================================
+  # The protocol-specific unit serial discovery
+  # ======================================================================
+  #
+  # The synthetic unit `sdz` is the synthetic equivalent of the live
+  # counterexample of the operator: the generic udev identifier of the
+  # unit carries the world-wide name of the unit, and the unit serial is
+  # the serial of the unit. The witnesses below read the **inventory**
+  # that the shipped binary produces, so they exercise the discovery of
+  # the binary and not a device record that the test injected.
+  r = runBinary(@["inventory", "list", "--json"], storageEnv())
+  inventory = parseDoc(r.stdoutText)
+  var unitSerial = ""
+  var unitWwn = ""
+  var unitClass = ""
+  var unitWithoutSerial = 0
+  for d in inventory["devices"]:
+    if d["kernel_name"].getStr == "sdz":
+      unitSerial = d["serial"].getStr
+      unitWwn = d["wwn"].getStr
+      unitClass = d["device_class"].getStr
+    if d["kernel_name"].getStr == "sdx" or d["kernel_name"].getStr == "sdw":
+      if not d.hasKey("serial"):
+        inc unitWithoutSerial
+  t.checkEq("the unit serial of the SAS unit is the unit serial",
+            unitSerial, "SYNTH001")
+  t.checkEq("the world-wide name of the SAS unit is preserved",
+            unitWwn, "naa.5000c50000000001")
+  t.checkEq("the SAS unit is a physical disk candidate", unitClass, "physical")
+  t.checkEq("a unit without a genuine serial reports no serial",
+            unitWithoutSerial, 2)
+
+  # The inspection of the unit: the SMART response carries the unit
+  # serial and the world-wide name of the unit, and the attribution
+  # stays bound.
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c50000000001",
+                         "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("the unit serial keeps the attribution bound", witness.exitCode, 0)
+  witnessDoc = parseDoc(witness.stdoutText)
+  t.checkEq("the unit serial keeps the attribution bound",
+            witnessDoc["attribution"]["status"].getStr, "bound")
+  t.checkEq("the unit serial yields a complete acquisition",
+            witnessDoc["completeness"]["status"].getStr, "complete")
+
+  # An accepted identity is followed by the capacity command.
+  mutableRoot = mutableFixture()
+  let acceptedMarker = mutableRoot / "tools/capacity.marker"
+  writeFile(mutableRoot / "tools/sg_readcap", capacityMarkerScript)
+  setFilePermissions(mutableRoot / "tools/sg_readcap",
+                     {fpUserRead, fpUserWrite, fpUserExec})
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c50000000001",
+                         "--smart", "--capacity", "--allow-wake", "--json"],
+                       mutableEnv(mutableRoot))
+  t.check("the capacity command executes after an accepted identity",
+          fileExists(acceptedMarker))
+
+  # A unit whose two genuine serial sources disagree is never selected,
+  # and no observation is taken of it.
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c50000000002",
+                         "--smart", "--capacity", "--allow-wake", "--json"],
+                       storageEnv())
+  t.checkEq("a contradicted unit identity is not a CLI success",
+            witness.exitCode, 3)
+  t.checkContains("the contradicted identity is reported", witness.stdoutText,
+                  "is ambiguous")
+  t.checkNotContains("no observation is taken of a contradicted identity",
+                     witness.stdoutText, "observations")
+
+  # A unit that cannot be opened: the status of the **process** decides,
+  # and the status that the documents claim does not override it.
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c50000000005",
+                         "--smart", "--capacity", "--allow-wake", "--json"],
+                       storageEnv())
+  t.checkEq("a unit that cannot be opened is not a CLI success",
+            witness.exitCode, 3)
+  witnessDoc = parseDoc(witness.stdoutText)
+  t.checkEq("the acquisition of a unit that cannot be opened is partial",
+            witnessDoc["completeness"]["status"].getStr, "partial")
+  t.checkContains("the status of the SMART process is authoritative",
+                  witness.stdoutText, "exited with status 2")
+  t.checkContains("the status of the capacity process is authoritative",
+                  witness.stdoutText, "exited with status 56")
+  t.checkContains("the claimed status does not override the process status",
+                  witness.stdoutText, "contradicts the exit status of the process")
+
   # ---- the production build has no test seams ----------------------------
   # The marker executable records every execution. It is supplied to the
   # **production** binary through the very environment variable that the

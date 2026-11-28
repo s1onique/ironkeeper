@@ -121,6 +121,13 @@ type
     inController
       ## An NVMe controller.
 
+  SerialObservation* = object
+    ## One genuine observation of a unit serial number.
+    value*: string
+      ## The serial number exactly as it was observed.
+    source*: string
+      ## Where the observation came from, for example `udev:ID_SCSI_SERIAL`.
+
   Identifier* = object
     ## One observed persistent identifier.
     kind*: IdentifierKind
@@ -173,6 +180,20 @@ type
     vendor*: string
     model*: string
     serial*: string
+      ## The unit serial number of the device.
+      ##
+      ## The serial is **protocol specific**: the serial of an ATA device
+      ## is the serial of the device, and the serial of a SCSI or SAS
+      ## logical unit is the serial of the unit. An absent serial is
+      ## reported as an empty string, never as a placeholder.
+    serialSource*: string
+      ## The provenance of `serial`, for example `udev:ID_SCSI_SERIAL`.
+    serialObservations*: seq[SerialObservation]
+      ## Every genuine observation of the unit serial number.
+      ##
+      ## The observations are kept apart, so that two sources of the same
+      ## quantity can be compared with each other instead of being
+      ## merged by precedence.
     firmware*: string
     wwn*: string
       ## The effective world-wide name of the device.

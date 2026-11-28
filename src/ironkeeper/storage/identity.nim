@@ -322,11 +322,34 @@ proc reconcile*(inv: var Inventory) =
           " is not a usable persistent identifier"
 
     # ---- the serial number --------------------------------------------------
+    # Two genuine observations of the **same** quantity are compared with
+    # each other: the udev-recorded unit serial and the cached unit serial
+    # page are two observations of one serial number, and a disagreement
+    # between them is a contradiction, not a disagreement to be resolved
+    # by preferring one source.
+    var observedSerials: seq[tuple[key: string, source: string]] = @[]
+    for obs in d.serialObservations:
+      let key = canonicalizeSerial(obs.value)
+      if key.len == 0:
+        continue
+      var known = false
+      for o in observedSerials:
+        if o.key == key:
+          known = true
+      if known:
+        continue
+      if observedSerials.len > 0:
+        identity.conflicts.add "the unit serial number of " & d.kernelName &
+          " is reported as '" & observedSerials[0].key & "' by " &
+          observedSerials[0].source & " and as '" & key & "' by " & obs.source
+      observedSerials.add (key: key, source: obs.source)
+
     if d.serial.len > 0:
       let key = canonicalizeSerial(d.serial)
       identity.identifiers.add Identifier(
         kind: ikSerial, namespace: inLogicalUnit, value: key,
-        original: d.serial, source: "sysfs:udev")
+        original: d.serial,
+        source: (if d.serialSource.len > 0: d.serialSource else: "sysfs:udev"))
       if d.deviceClass == dcPhysical and serialCounts.getOrDefault(key) > 1:
         identity.duplicateSerial = true
         identity.conflicts.add "the serial number " & d.serial &

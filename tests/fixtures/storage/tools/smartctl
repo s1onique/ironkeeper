@@ -321,6 +321,41 @@ JSON
 JSON
     exit 0
     ;;
+  *sdz*)
+    # The synthetic unit of the live counterexample: the tool reports the
+    # **unit** serial of the logical unit and the world-wide name that
+    # matches the selected device.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH001",
+ "logical_unit_id": "0x5000c50000000001",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_grown_defect_list": 0}
+JSON
+    exit 0
+    ;;
+  *sdv*)
+    # A device that cannot be opened. The process exits with the status
+    # of the failed open, while the document it prints claims a
+    # successful exit status of zero. The status of the **process** is
+    # the authoritative one.
+    cat >&2 <<'STDERR'
+smartctl: Device open failed: /dev/sdv: No such device or address
+STDERR
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH005",
+ "logical_unit_id": "0x5000c50000000005",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true}}
+JSON
+    exit 2
+    ;;
   *)
     # A healthy enterprise SAS HDD.
     cat <<'JSON'

@@ -13,6 +13,21 @@ case "$*" in
 JSON
     exit 0
     ;;
+  *sdv*)
+    # A device that cannot be opened. The process exits with the status
+    # of the failed open, while the document it prints claims a
+    # successful exit status of zero. The status of the **process** is
+    # the authoritative one.
+    cat >&2 <<'STDERR'
+sg_open: /dev/sdv: No such device or address
+STDERR
+    cat <<'JSON'
+{"exit_status": 0,
+ "read_capacity": {"last_lba": 1758174767, "block_length": 512,
+  "prot_en": 0, "p_type": 0, "logical_blocks_per_physical_block_exponent": 3}}
+JSON
+    exit 56
+    ;;
   *)
     cat <<'JSON'
 {"read_capacity": {"last_lba": 1758174767, "block_length": 512,

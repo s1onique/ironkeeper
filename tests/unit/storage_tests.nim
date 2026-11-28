@@ -86,8 +86,13 @@ proc buildSysfs(root: string) =
 proc buildUdev(root: string, devRoot: string) =
   ## Build the synthetic udev records and the aliases.
   createDir(root)
+  # The generic `ID_SERIAL` is the device identification page identifier of
+  # the unit, and the unit serial is the udev-recorded unit serial. The
+  # duplicate-serial witness needs the **unit** serial, because only a
+  # genuine unit serial is ever an identity.
   writeFixture(root / "b8:16",
-    "E:ID_BUS=scsi\nE:ID_SERIAL=WD-0WX12\nE:ID_MODEL=WDC\n")
+    "E:ID_BUS=scsi\nE:ID_SERIAL=WD-0WX12\nE:ID_SCSI_SERIAL=WD-0WX12\n" &
+    "E:ID_MODEL=WDC\n")
   createDir(devRoot / "disk/by-id")
   let aliasPath = devRoot / "disk/by-id/scsi-0x5000c500a1b2c3d4"
   if not fileExists(aliasPath):

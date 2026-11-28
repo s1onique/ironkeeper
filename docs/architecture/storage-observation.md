@@ -160,6 +160,51 @@ an operator explicitly asked for.
   **controller-wide**, so its counters are attributed to the controller
   and never presented as namespace-specific measurements.
 
+### The unit serial number
+
+A serial number is a property of the **protocol** of the device, and the
+protocol decides which observation carries it:
+
+* **ATA** - the serial of the device itself. The udev properties
+  `ID_SERIAL_SHORT` and `ID_SERIAL` carry it. A SATA disk that the
+  Linux SCSI subsystem exposes keeps these ATA-specific semantics.
+* **SCSI / SAS** - the serial of the **logical unit**, which is the
+  payload of the vital product data page 0x80. The genuine observations
+  of it are the udev property `ID_SCSI_SERIAL` and the cached page 0x80
+  of the SCSI device directory (`device/vpd_pg80`).
+* **NVMe** - the serial belongs to the **controller**, never to the
+  namespace.
+
+The generic udev properties `ID_SERIAL` and `ID_SERIAL_SHORT` of a SCSI
+device are derived from the **device identification** page 0x83. On a
+SAS disk that identifier is the world-wide name of the unit, and a
+world-wide name is **not** a manufacturer serial number. Ironkeeper
+therefore never takes those properties as an established unit serial of
+a SCSI device: a unit without a genuine unit serial reports its serial
+as **unavailable**, and its world-wide name is preserved. The absence of
+a serial is never a placeholder and never a zero.
+
+Two genuine observations of the same unit serial are **compared**, not
+merged: the udev-recorded unit serial and the cached page 0x80 are two
+observations of one quantity, and a disagreement between them is an
+explicit **identity contradiction**. The identity of such a unit is
+ambiguous, and the active interrogation of it is refused.
+
+The cached page 0x80 is read as it is. The page code, the declared
+payload length, the available bytes and the text representation are
+validated, and the padding of the payload is removed. A page that fails
+any of these checks names nothing: it is reported as invalid, and it
+never yields a serial number.
+
+Ironkeeper never issues an active SCSI INQUIRY to fill a missing
+passive observation. A missing observation stays missing.
+
+The implementation lives in `src/ironkeeper/storage/unitserial.nim`
+(the protocol-specific selection) and
+`src/ironkeeper/storage/vpdunit.nim` (the decoding of the cached
+page). See
+[ADR-0012](../adr/0012-protocol-specific-unit-serial-discovery.md).
+
 ### Reconciliation
 
 * Identifier formats are canonicalised (`naa.5000c50001234567`,
