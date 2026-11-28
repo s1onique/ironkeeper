@@ -1,9 +1,12 @@
 ACT_ID: ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01
 ENTRY_HEAD: d7461238234e3e4e31afbf38c610e3e3153f2e20
-FINAL_HEAD: the branch head that carries this receipt. This ACT changes
-  the production code under src/, so the qualification subject and the
-  executable source identity are the same commit: the final head of the
-  branch, 23ad83e020e549ad189d0c8eb460cd446652fceb
+FINAL_HEAD: the branch head that carries this receipt. The commit
+  23ad83e020e549ad189d0c8eb460cd446652fceb is the implementation head of
+  this ACT: it is the last commit that changed the production code, the
+  tests and the fixtures. The commit that carries this receipt is a
+  metadata-only successor of it and changes only the evidence documents
+  of this directory, so the executable source that a native run must
+  qualify is the executable source of the final branch head as well
 QUALIFICATION_SUBJECT: the final head of the branch
   act/ironkeeper-m1-invariant-closure-01 - the complete tree that a
   native run of this subject must exercise. It is different from the
