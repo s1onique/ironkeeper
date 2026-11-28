@@ -10,6 +10,7 @@ import config_semantics_tests
 import outputbounds_tests
 import qualification_tests
 import schemapolicy_tests
+import storage_coverage_tests
 import storage_invariant_tests
 import storage_native_tests
 import storage_profiles_tests
@@ -27,6 +28,7 @@ proc main(): int =
   failures += outputbounds_tests.runSuite()
   failures += qualification_tests.runSuite()
   failures += schemapolicy_tests.runSuite()
+  failures += storage_coverage_tests.runSuite()
   failures += storage_invariant_tests.runSuite()
   failures += storage_native_tests.runSuite()
   failures += storage_profiles_tests.runSuite()

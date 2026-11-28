@@ -23,49 +23,109 @@ import std/strutils
 
 from ironkeeper/storage/types import DeviceRecord, Observation, ExecOutcome,
   eoLaunchFailed, eoTimedOut, eoOutputLimit, eoSignalled, eoNonZeroExit,
-  eoSucceeded, osObserved, osUnavailable, osUnsupported, osConflicting
+  eoSucceeded, osObserved, osDerived, osUnavailable, osUnsupported, osConflicting
 from ironkeeper/storage/procexec import ExecRequest, ExecLimits, runTool
 from ironkeeper/storage/toolpaths import ToolPaths
 from ironkeeper/storage/externaljson import parseExternal, ExtNode, member,
   ekArray, ekNumber, ekString
 from ironkeeper/storage/smartfields import readExactField, ExactValue
 from ironkeeper/storage/smartnorm import normalizeSmart, normalizeExtended,
-  originalOutputText, spNvme
+  originalOutputText, originalOutputLines, spNvme
 from ironkeeper/storage/smartstatus import decodeSmartExit, exitBitObservations
 from ironkeeper/storage/toolidentity import reconcileReportedIdentity
 from ironkeeper/storage/acquisition import newAcquisitionResult, require,
   missing, obtained, incomplete, unsupported, refuseAttribution, asUnsupported
 from ironkeeper/storage/collection import CollectionResult, ToolExecution,
-  SmartHealthObservation, NvmeHealthObservation, SmartAcquisitionObservation
-from ironkeeper/storage/profiles import SmartScope, ssCoreSmart,
-  smartctlArguments, isScsiTransport, unsupportedMarker, scopeObservationName
+  SmartHealthObservation, NvmeHealthObservation, SmartAcquisitionObservation,
+  PendingDefectCountObservation, BackgroundScanObservation,
+  SasPhyCountersObservation, SasPhyCounterSuffixes
+from ironkeeper/storage/profiles import SmartScope, ssCoreSmart, ssExtendedBackground,
+  ssExtendedSasPhy, ssExtendedDefects, smartctlArguments, isScsiTransport,
+  unsupportedMarker, scopeObservationName, scopeName, scopeOfSmart
 from ironkeeper/storage/documents import nowUtc
 
 const
   ExtendedAcquisitionObservation* = "smart.extended.acquisition"
     ## The observation that reports a failed extended acquisition.
 
+proc scopeMandatoryObservation*(scope: SmartScope): string =
+  ## The name of the mandatory observation of a scope.
+  ##
+  ## The core scope has **no** single mandatory observation: its
+  ## mandatory observation depends on the protocol of the device, and it
+  ## is declared by the collector itself. Every extended scope requests
+  ## exactly one quantity, and that quantity is the mandatory
+  ## observation of the scope.
+  case scope
+  of ssCoreSmart: ""
+  of ssExtendedBackground: BackgroundScanObservation
+  of ssExtendedSasPhy: SasPhyCountersObservation
+  of ssExtendedDefects: PendingDefectCountObservation
+
+proc scopeCoverageSatisfied*(scope: SmartScope,
+                             observations: seq[Observation]): bool =
+  ## True when the scope obtained the quantity that it requested.
+  ##
+  ## The coverage is a **scope-specific predicate**, never a test on the
+  ## length of the observation sequence: a scope that produced an
+  ## unavailable or an invalid observation of its quantity has not
+  ## obtained that quantity.
+  case scope
+  of ssCoreSmart:
+    # The core scope declares its own mandatory observation, which
+    # depends on the protocol of the device.
+    return true
+  of ssExtendedBackground:
+    for o in observations:
+      if o.name == BackgroundScanObservation and
+         (o.status == osObserved or o.status == osDerived):
+        return true
+    return false
+  of ssExtendedDefects:
+    # The **pending** defect count is the quantity of the scope. The
+    # grown defect count is a different quantity, and it never satisfies
+    # this coverage.
+    for o in observations:
+      if o.name == PendingDefectCountObservation and
+         (o.status == osObserved or o.status == osDerived):
+        return true
+    return false
+  of ssExtendedSasPhy:
+    # The counters of the PHYs are the quantity of the scope. A PHY
+    # object that carries the identity of a PHY but none of its counters
+    # has not obtained a counter.
+    for o in observations:
+      if o.status != osObserved and o.status != osDerived:
+        continue
+      for suffix in SasPhyCounterSuffixes:
+        if o.name.endsWith(suffix):
+          return true
+    return false
+
 proc failScope(result: var CollectionResult, failureObservation: string,
-               isCore: bool, reason: string) =
+               scope: SmartScope, reason: string) =
   ## Record that a scope did not produce a usable response.
   ##
   ## The core scope has a mandatory observation that names the failure;
-  ## an extended scope has none, and its coverage is incomplete instead.
+  ## an extended scope has the mandatory observation of **its** scope,
+  ## and the coverage of that scope is incomplete instead.
   result.findings.add reason
   result.observations.add Observation(
     name: failureObservation, status: osUnavailable, value: "",
     unit: "state", source: "smartctl", sourceField: "process outcome",
     collectedAt: nowUtc(), reason: reason)
-  if isCore:
+  if scope == ssCoreSmart:
     result.acquisition.require(SmartAcquisitionObservation)
     result.acquisition.missing(SmartAcquisitionObservation, reason)
   else:
-    result.acquisition.incomplete(reason)
+    let mandatory = scopeMandatoryObservation(scope)
+    result.acquisition.require(mandatory)
+    result.acquisition.missing(mandatory, reason)
 
-proc collectSmartScope*(device: DeviceRecord, paths: ToolPaths,
-                         limits: ExecLimits,
-                         scope: SmartScope): tuple[result: CollectionResult,
-                                                 execution: ToolExecution] =
+proc collectSmartScopeInner(device: DeviceRecord, paths: ToolPaths,
+                             limits: ExecLimits,
+                             scope: SmartScope): tuple[result: CollectionResult,
+                                                     execution: ToolExecution] =
   ## Collect the SMART observations of one scope of one device.
   ##
   ## The exit status is decoded as a bitmask and is preserved as an
@@ -108,12 +168,12 @@ proc collectSmartScope*(device: DeviceRecord, paths: ToolPaths,
      exec.outcome == eoOutputLimit:
     let reason = "the SMART acquisition of the scope did not complete: " &
                  exec.message
-    failScope(result.result, failureObservation, isCore, reason)
+    failScope(result.result, failureObservation, scope, reason)
     return
 
   if exec.stdoutTruncated or exec.stderrTruncated:
     let reason = "the SMART response was truncated by the configured bound"
-    failScope(result.result, failureObservation, isCore, reason)
+    failScope(result.result, failureObservation, scope, reason)
     return
 
   if exec.unreaped:
@@ -140,7 +200,7 @@ proc collectSmartScope*(device: DeviceRecord, paths: ToolPaths,
   if not parsed.ok:
     # The raw response is retained as evidence, but it is **not**
     # represented as successfully normalised telemetry.
-    failScope(result.result, failureObservation, isCore,
+    failScope(result.result, failureObservation, scope,
               "the SMART response could not be ingested: " &
               parsed.error.message)
     return
@@ -186,17 +246,24 @@ proc collectSmartScope*(device: DeviceRecord, paths: ToolPaths,
   # evidence**: the exact line that the tool prints when the device does
   # not support the requested log. A nonzero exit status is never such
   # an evidence.
+  #
+  # The evidence is an **exact recognized line** of the original textual
+  # output of the tool. A substring of the serialised JSON document is
+  # never such an evidence: the document repeats the line of the tool
+  # inside a string, and the repetition of a line is not a second
+  # observation of it.
+  #
+  # The classification itself is applied at the **end** of the
+  # acquisition: an unsupported capability never overwrites a failed
+  # capture, an unresolved execution, a refused attribution, a
+  # contradiction or a failed execution.
+  var unsupportedEvidence = ""
   let marker = unsupportedMarker(scope)
-  if not isCore and marker.len > 0 and exec.outcome == eoSucceeded and
-     originalText.contains(marker):
-    let reason = "the device does not support the requested observation: " &
-                 marker
-    result.result.findings.add reason
-    result.result.observations.add Observation(
-      name: scopeObservationName(scope), status: osUnsupported, value: "",
-      unit: "state", source: "smartctl", sourceField: "tool output",
-      collectedAt: nowUtc(), reason: reason)
-    result.result.acquisition.unsupported(reason)
+  if not isCore and marker.len > 0 and exec.outcome == eoSucceeded:
+    for line in originalOutputLines(parsed.root):
+      if line.strip() == marker:
+        unsupportedEvidence = marker
+        break
 
   let normalized =
     if isCore: normalizeSmart(parsed.root, "smartctl", nowUtc(), originalText)
@@ -260,6 +327,27 @@ proc collectSmartScope*(device: DeviceRecord, paths: ToolPaths,
           $exec.exitCode & ", which reports the health or the history of " &
           "the device and not a failed acquisition"
 
+  # ---- the coverage of an extended scope -----------------------------------
+  # An extended scope requests exactly one quantity, and the coverage of
+  # the scope is that quantity. The coverage is decided by a
+  # **scope-specific predicate** and never by the length of the
+  # normalised observation sequence: an unavailable, an invalid or a
+  # conflicting observation of the requested quantity is not an
+  # observation of it.
+  #
+  # A scope whose capability the device does not support is not
+  # incomplete: it is unsupported, and that classification is applied at
+  # the end of the acquisition.
+  if not isCore and unsupportedEvidence.len == 0:
+    let mandatory = scopeMandatoryObservation(scope)
+    result.result.acquisition.require(mandatory)
+    if scopeCoverageSatisfied(scope, normalized.observations):
+      result.result.acquisition.obtained(mandatory)
+    else:
+      result.result.acquisition.missing(mandatory,
+        "the scope did not obtain the quantity that it requested: " &
+        mandatory)
+
   # ---- the mandatory observation ------------------------------------------
   # The mandatory health observation depends on the protocol: an ATA or
   # SCSI device reports its health through `smart_status.passed`, and an
@@ -305,6 +393,37 @@ proc collectSmartScope*(device: DeviceRecord, paths: ToolPaths,
       sourceField: "smartctl_exit_status", collectedAt: nowUtc(),
       reason: "the document and the process disagree about the exit status")
     result.result.acquisition.incomplete(reason)
+
+  # ---- the classification of an unsupported capability ----------------------
+  # The classification is applied **last**, so that it never overwrites
+  # a failure that the acquisition has already recorded. A scope that
+  # failed a capture, whose execution is unresolved, whose attribution
+  # was refused, whose observations contradict each other or whose
+  # execution failed keeps that failure: an unsupported capability does
+  # not hide it.
+  if unsupportedEvidence.len > 0 and not result.result.acquisition.sticky:
+    let reason = "the device does not support the requested observation: " &
+                  unsupportedEvidence
+    result.result.findings.add reason
+    result.result.observations.add Observation(
+      name: scopeObservationName(scope), status: osUnsupported, value: "",
+      unit: "state", source: "smartctl", sourceField: "tool output",
+      collectedAt: nowUtc(), reason: reason)
+    result.result.acquisition.unsupported(reason)
+
+proc collectSmartScope*(device: DeviceRecord, paths: ToolPaths,
+                         limits: ExecLimits,
+                         scope: SmartScope): tuple[result: CollectionResult,
+                                                 execution: ToolExecution] =
+  ## Collect the SMART observations of one scope of one device.
+  ##
+  ## Every observation that the scope produced carries the scope that
+  ## produced it: the provenance of an observation is part of the
+  ## observation, and two scopes that report observations of the same
+  ## name are told apart by it.
+  result = collectSmartScopeInner(device, paths, limits, scope)
+  for o in result.result.observations.mitems:
+    o.scope = scopeName(scopeOfSmart(scope))
 
 proc collectSmart*(device: DeviceRecord, paths: ToolPaths,
                    limits: ExecLimits): tuple[result: CollectionResult,

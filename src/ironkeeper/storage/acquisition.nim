@@ -91,6 +91,13 @@ type
       ## The outcome of the process.
     exitStatus*: int
       ## The exit status of the process.
+    exitStatusPresent*: bool
+      ## True when the scope was actually invoked, and the exit status is
+      ## the one that the process produced.
+      ##
+      ## A scope that was not invoked has **no** exit status. The
+      ## absence of the status is reported as the absence of the status,
+      ## and never as a fabricated observed zero.
     state*: AcquisitionState
       ## The completeness of this scope.
     reasons*: seq[string]
@@ -221,6 +228,7 @@ proc newAcquisitionGroup*(scope: string): AcquisitionGroup =
   result.command = ""
   result.outcome = ""
   result.exitStatus = 0
+  result.exitStatusPresent = false
   result.state = asComplete
   result.reasons = @[]
   result.findings = @[]
@@ -236,7 +244,9 @@ proc mergeGroup*(target: var AcquisitionGroup, source: AcquisitionGroup) =
     target.command = source.command
   if source.outcome.len > 0:
     target.outcome = source.outcome
-  target.exitStatus = source.exitStatus
+  if source.exitStatusPresent:
+    target.exitStatus = source.exitStatus
+    target.exitStatusPresent = true
   target.state = source.state
   target.observationCount = source.observationCount
   target.attribution = source.attribution

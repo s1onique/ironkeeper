@@ -21,7 +21,10 @@
 ##   * two occurrences that disagree are a **conflict**, not a choice;
 ##   * two occurrences that agree are reported as an explicit duplicate;
 ##   * a malformed occurrence is **invalid**, and a missing one is
-##     **unavailable**. Neither of them is a zero.
+##     **unavailable**. Neither of them is a zero;
+##   * the malformation is recorded by an **explicit flag**, and never by
+##     an empty value: an occurrence that carries nothing after the label
+##     is a malformed occurrence, not an absent one.
 ##
 ## This is not a textual SMART parser: it recognises exactly one label
 ## and nothing else.
@@ -53,6 +56,14 @@ type
       ## Why the count is unavailable, invalid or conflicting.
     occurrences*: int
       ## How many occurrences of the label were found.
+    malformed*: bool
+      ## True when at least one occurrence did not carry a nonnegative
+      ## decimal number.
+      ##
+      ## The flag is **explicit**: an occurrence that carries nothing after
+      ## the label is a malformed occurrence, and it is never reported as
+      ## an absent value. The absence of the value is carried by the
+      ## status, and the malformation by this flag.
 
 proc isDigits(text: string): bool =
   ## True when the text is a nonempty run of decimal digits.
@@ -82,9 +93,9 @@ proc extractNonMediumCount*(text: string): NonMediumCount =
   result.reason = "the original textual output does not carry a non-medium " &
                   "error count"
   result.occurrences = 0
+  result.malformed = false
 
   var values: seq[string] = @[]
-  var malformed = ""
   for rawLine in text.splitLines():
     let line = rawLine.strip()
     if not line.startsWith(NonMediumLabel):
@@ -92,14 +103,17 @@ proc extractNonMediumCount*(text: string): NonMediumCount =
     inc result.occurrences
     let rest = line[NonMediumLabel.len .. ^1].strip()
     if not isDigits(rest):
-      if malformed.len == 0:
-        malformed = rest
+      # The occurrence carries no nonnegative decimal number. The
+      # malformation is recorded by the **explicit flag**, so that an
+      # occurrence that carries nothing at all is not mistaken for the
+      # absence of a value.
+      result.malformed = true
       continue
     values.add canonicalDecimal(rest)
 
   if result.occurrences == 0:
     return
-  if malformed.len > 0:
+  if result.malformed:
     # A malformed occurrence is never repaired and never ignored: the
     # quantity could not be interpreted.
     result.status = osInvalid

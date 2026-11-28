@@ -26,6 +26,39 @@ case "$*" in
     # A device that reports a failing SMART status: exit bit 3.
     # The status is a **health** observation, not a failed acquisition,
     # so the acquisition of this device is complete.
+    #
+    # The **background** scope of this device exits with the status zero
+    # and reports **no** background scan result. The scope has not
+    # obtained the quantity that it requested, and it does not claim a
+    # complete coverage of it.
+    if [ "$group" = background ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0007",
+ "logical_unit_id": "0x5000c500a1b2c3d5",
+ "firmware_version": "0004"}
+JSON
+      exit 0
+    fi
+    # The **SAS PHY** scope of this device reports a PHY object that
+    # carries the identity of the PHY but none of its counters. The
+    # scope has not obtained a counter, and it does not claim a complete
+    # coverage of the quantity that it requested.
+    if [ "$group" = sasphy ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0007",
+ "logical_unit_id": "0x5000c500a1b2c3d5",
+ "firmware_version": "0004",
+ "scsi_sas_port_0": {"phy_0": {"sas_address": "0x5000c500a1b2c3d5",
+  "negotiated_logical_link_rate": "6.0 Gb/s"}}}
+JSON
+      exit 0
+    fi
     cat <<'JSON'
 {"json_format_version": [1, 0],
  "smartctl": {"version": [7, 5], "exit_status": 8},
@@ -421,6 +454,8 @@ JSON
  "serial_number": "SEAGATE-ST900MM0006",
  "logical_unit_id": "0x5000c500a1b2c3d4",
  "firmware_version": "0004",
+ "scsi_pending_defects": {"count": 1,
+  "table": [{"lba": 123456, "accum_power_on_hours": 30000}]},
  "scsi_grown_defect_list": 3}
 JSON
       exit 0
@@ -521,6 +556,7 @@ JSON
  "serial_number": "SYNTH",
  "logical_unit_id": "0x5000c50000000004",
  "firmware_version": "0004",
+ "scsi_pending_defects": {"count": 0, "table": []},
  "scsi_grown_defect_list": 0}
 JSON
       exit 0
@@ -536,6 +572,74 @@ JSON
  "scsi_grown_defect_list": {"count": 0},
  "temperature": {"current": 33, "drive_trip": {"min": 68}},
  "power_on_time": {"hours": 39000}}
+JSON
+    exit 0
+    ;;
+  *sdt*)
+    # The synthetic unit of the **scope sequence**: the core acquisition
+    # succeeds, the first extended scope fails with the status that
+    # reports a failed device command, and the **next** extended scope
+    # succeeds. The document must preserve the exit status of every
+    # process and the provenance of every observation.
+    if [ "$group" = background ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 4},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH-SDT-00000006",
+ "logical_unit_id": "0x5000c50000000006",
+ "firmware_version": "0004"}
+JSON
+      exit 4
+    fi
+    if [ "$group" = sasphy ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH-SDT-00000006",
+ "logical_unit_id": "0x5000c50000000006",
+ "firmware_version": "0004",
+ "scsi_sas_port_0": {"phy_0": {"invalid_dword_count": 0,
+  "running_disparity_error_count": 0,
+  "loss_of_dword_synchronization_count": 0,
+  "phy_reset_problem_count": 0,
+  "negotiated_logical_link_rate": "6.0 Gb/s",
+  "sas_address": "0x5000c50000000006"}}}
+JSON
+      exit 0
+    fi
+    if [ "$group" = defects ]; then
+      cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH-SDT-00000006",
+ "logical_unit_id": "0x5000c50000000006",
+ "firmware_version": "0004",
+ "scsi_pending_defects": {"count": 0, "table": []},
+ "scsi_grown_defect_list": 0}
+JSON
+      exit 0
+    fi
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH-SDT-00000006",
+ "logical_unit_id": "0x5000c50000000006",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_error_counter_log": {"read_errors_corrected": 0, "read_errors_total": 0,
+  "write_errors_corrected": 0, "write_errors_total": 0,
+  "verify_errors_corrected": 0, "verify_errors_total": 0,
+  "non_medium_error_count": 0, "correction_algorithm_invocations": 0},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000},
+ "rotation_rate": 10000,
+ "start_stop_cycle_counter": {"cycle_count": 700},
+ "load_unload_cycle_counter": {"cycle_count": 120000}}
 JSON
     exit 0
     ;;

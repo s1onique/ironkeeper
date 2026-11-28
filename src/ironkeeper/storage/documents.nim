@@ -122,6 +122,11 @@ proc observationJson*(observation: Observation): JsonNode =
   result["collected_at"] = newJString(observation.collectedAt)
   if observation.reason.len > 0:
     result["reason"] = newJString(observation.reason)
+  if observation.scope.len > 0:
+    # The scope is the **provenance** of the observation: two scopes may
+    # report observations of the same name, and the scope is what tells
+    # them apart.
+    result["scope"] = newJString(observation.scope)
 
 proc executionJson*(tool: string, outcome: ExecOutcome, exitStatus: int,
                     signalNumber: int, durationMs: int,
@@ -151,7 +156,10 @@ proc acquisitionGroupJson*(group: AcquisitionGroup): JsonNode =
     result["command"] = newJString(group.command)
   if group.outcome.len > 0:
     result["outcome"] = newJString(group.outcome)
-  result["exit_status"] = newJInt(group.exitStatus)
+  if group.exitStatusPresent:
+    # The exit status of a scope that was **not** invoked is absent: it
+    # is never rendered as an observed zero.
+    result["exit_status"] = newJInt(group.exitStatus)
   result["state"] = newJString(
     (if group.requested: completenessName(group.state) else: "not_requested"))
   result["attribution"] = newJString(group.attribution)

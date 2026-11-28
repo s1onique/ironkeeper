@@ -166,6 +166,14 @@ type
       ## RFC 3339 timestamp of the collection.
     reason*: string
       ## Why the value is unavailable, unsupported, invalid or conflicting.
+    scope*: string
+      ## The stable wire name of the acquisition scope that produced the
+      ## observation, for example `core_smart` or `extended_defects`.
+      ##
+      ## The scope is part of the **provenance** of the observation: two
+      ## scopes may report observations of the same name, and the scope is
+      ## what tells them apart. An observation that no scope produced
+      ## carries an empty scope, and never a fabricated one.
 
   DeviceRecord* = object
     ## One discovered block device.

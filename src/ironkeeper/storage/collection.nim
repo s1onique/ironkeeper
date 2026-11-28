@@ -27,6 +27,29 @@ const
     ## The mandatory observation of a capacity acquisition.
   CapacityBlockLengthObservation* = "capacity.logical_block_length"
     ## The second mandatory observation of a capacity acquisition.
+  PendingDefectCountObservation* = "scsi.pending_defect_count"
+    ## The mandatory observation of the defect-list scope.
+    ##
+    ## The defect-list scope reads the **pending** defect list of the
+    ## device. The pending defect count and the grown defect count are
+    ## two distinct quantities: the grown defect count never satisfies
+    ## the coverage of the pending defect count.
+  BackgroundScanObservation* = "scsi.background_scans_performed"
+    ## The mandatory observation of the background scan scope.
+  SasPhyCountersObservation* = "sas.phy_counters"
+    ## The mandatory observation of the SAS PHY scope.
+    ##
+    ## The scope requests the **counters** of the PHYs of the device. The
+    ## observation name is the name of the coverage, and the coverage is
+    ## satisfied when at least one counter of a PHY was observed.
+  SasPhyCounterSuffixes* = [".invalid_dword_count",
+    ".running_disparity_error_count",
+    ".loss_of_dword_synchronization_count",
+    ".phy_reset_problem_count"]
+    ## The name suffixes of the SAS PHY counters.
+    ##
+    ## A PHY object that carries none of them does not satisfy the
+    ## coverage of the scope: the identity of a PHY is not a counter.
 
 type
   ToolExecution* = object

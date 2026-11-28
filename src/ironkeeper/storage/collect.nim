@@ -38,6 +38,7 @@ from ironkeeper/storage/acquisition import AcquisitionResult, newAcquisitionResu
 from ironkeeper/storage/collection import CollectionResult, ToolExecution,
   SmartHealthObservation, NvmeHealthObservation, SmartAcquisitionObservation,
   CapacityTotalObservation, CapacityBlockLengthObservation
+from ironkeeper/storage/profiles import CapacityScopeName
 from ironkeeper/storage/smartcollect import collectSmart, collectSmartScope,
   ExtendedAcquisitionObservation
 from ironkeeper/storage/documents import nowUtc
@@ -192,7 +193,12 @@ proc collectCapacity*(device: DeviceRecord, paths: ToolPaths,
     protection.pTypeValid = pType >= 0 and pType <= MaxPType
   let reading = decodeCapacity(lba.text, int(lengthValue), protection)
   for o in capacityObservations(reading, "sg_readcap", nowUtc()):
-    result.result.observations.add o
+    # The provenance of the observation is part of the observation: the
+    # capacity scope owns its own observations.
+    result.result.observations.add Observation(name: o.name, status: o.status,
+      value: o.value, unit: o.unit, source: o.source,
+      sourceField: o.sourceField, collectedAt: o.collectedAt,
+      reason: o.reason, scope: CapacityScopeName)
 
   # ---- the mandatory observations -----------------------------------------
   if reading.capacityBytes.len > 0:

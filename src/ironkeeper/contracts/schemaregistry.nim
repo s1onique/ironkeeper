@@ -883,6 +883,17 @@ let
             "description": "Why the value is unavailable, unsupported, invalid or conflicting.",
             "type": "string",
             "maxLength": 2048
+          },
+          "scope": {
+            "description": "The stable wire name of the acquisition scope that produced the observation. The scope is the provenance of the observation: two scopes may report observations of the same name, and the scope is what tells them apart.",
+            "type": "string",
+            "enum": [
+              "core_smart",
+              "extended_background",
+              "extended_sasphy",
+              "extended_defects",
+              "capacity"
+            ]
           }
         }
       }
@@ -989,7 +1000,6 @@ let
           "scope",
           "requested",
           "invoked",
-          "exit_status",
           "state",
           "attribution",
           "observation_count"
@@ -1025,7 +1035,7 @@ let
             "maxLength": 64
           },
           "exit_status": {
-            "description": "The exit status of the process of this scope.",
+            "description": "The exit status of the process of this scope. It is absent when the scope was not invoked: the absence of a status is never a fabricated observed zero.",
             "type": "integer"
           },
           "state": {

@@ -6,6 +6,13 @@ extended observations, plus the SCSI capacity acquisition.
 
 ## What the ACT changed
 
+The **coverage correction** of the same ACT is recorded in
+`coverage-correction.md`. It corrects the coverage of the extended
+scopes, the wire format of the defect scope, the authority of the
+unsupported capability, the provenance of the observations and the
+extraction of the non-medium error count. The acquisition-profile
+architecture itself is unchanged.
+
 * `smartctl -x --json=o` is no longer the acquisition of a SAS or a SCSI
   device. The core profile is `smartctl -a --json=ov`, and the extended
   observations are `smartctl -i -l background`, `-l sasphy` and
@@ -40,6 +47,7 @@ extended observations, plus the SCSI capacity acquisition.
 |---|---|
 | `entry-identity.md` | the entry and the implementation subject |
 | `acquisition-profiles.md` | the profiles, the scope record and the CLI contract |
+| `coverage-correction.md` | the coverage correction of the scopes, the pending defect wire format, the unsupported-capability authority and the scope provenance |
 | `non-medium-normalization.md` | the recovery of the non-medium error count |
 | `regression-witnesses.md` | the witnesses of the required scenarios |
 | `non-vacuity.md` | the demonstration that the witnesses are not vacuous |

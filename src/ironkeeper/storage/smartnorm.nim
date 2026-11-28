@@ -81,6 +81,24 @@ proc originalOutputText*(root: ExtNode): string =
       lines.add item.str
   lines.join("\n")
 
+proc originalOutputLines*(root: ExtNode): seq[string] =
+  ## The original textual output of the tool, line by line.
+  ##
+  ## The lines are the **exact** lines that the tool printed. They are
+  ## not trimmed here: the caller decides what an exact match means.
+  ## A document without that array carries no original textual output:
+  ## the result is an empty sequence, and never a reconstructed text.
+  result = @[]
+  let toolNode = member(root, "smartctl")
+  if toolNode.isNil:
+    return
+  let output = member(toolNode, "output")
+  if output.isNil or output.kind != ekArray:
+    return
+  for item in output.items:
+    if item.kind == ekString:
+      result.add item.str
+
 proc addUnavailable*(outcomes: var seq[Observation], name: string, unit: string,
                      source: string, field: string, collectedAt: string,
                      reason: string) =
@@ -361,6 +379,74 @@ proc addSasPhyObservations*(outcomes: var seq[Observation], root: ExtNode,
       inc phyIndex
     inc portIndex
 
+proc isNonNegativeInteger(text: string): bool =
+  ## True when the text is a nonempty run of decimal digits.
+  ##
+  ## A count is never negative, and it is never signed: a leading minus
+  ## sign makes the value invalid, and it is not turned into an
+  ## absolute value.
+  if text.len == 0:
+    return false
+  for c in text:
+    if c < '0' or c > '9':
+      return false
+  true
+
+proc addPendingDefectObservation*(outcomes: var seq[Observation], root: ExtNode,
+                                   source: string, collectedAt: string,
+                                   findings: var seq[string]) =
+  ## The count of the **pending** defect list of a SCSI device.
+  ##
+  ## The upstream representation of the pending defect list is the member
+  ## `scsi_pending_defects`, with the member `count` and the member
+  ## `table`:
+  ##
+  ## ```json
+  ## {"scsi_pending_defects": {"count": 1,
+  ##   "table": [{"lba": 123456, "accum_power_on_hours": 30000}]}}
+  ## ```
+  ##
+  ## The count is a **distinct** quantity. It is never the length of the
+  ## table, and it is never the grown defect count: the two counts are
+  ## reported separately and they never substitute for each other.
+  ##
+  ## The table itself is preserved in the raw evidence of the scope; the
+  ## detailed normalisation of the individual records is deferred.
+  let name = "scsi.pending_defect_count"
+  let unit = "defects"
+  let pending = member(root, "scsi_pending_defects")
+  if pending.isNil:
+    addUnavailable(outcomes, name, unit, source, "scsi_pending_defects",
+                   collectedAt, "the pending defect list was not present")
+    return
+  if member(pending, "count").isNil:
+    addUnavailable(outcomes, name, unit, source, "scsi_pending_defects.count",
+                   collectedAt,
+                   "the pending defect list does not carry a count")
+    return
+  let exact = readExactField(pending, "count")
+  if not exact.ok:
+    # A count that could not be interpreted, or two representations of it
+    # that disagree, is never observed telemetry.
+    findings.add exact.reason
+    outcomes.add Observation(name: name, status: exact.status, value: "",
+                             unit: unit, source: source,
+                             sourceField: "scsi_pending_defects.count",
+                             collectedAt: collectedAt, reason: exact.reason)
+    return
+  if not isNonNegativeInteger(exact.text):
+    let reason = "the pending defect count is not a nonnegative integer"
+    findings.add reason
+    outcomes.add Observation(name: name, status: osInvalid, value: "",
+                             unit: unit, source: source,
+                             sourceField: "scsi_pending_defects.count",
+                             collectedAt: collectedAt, reason: reason)
+    return
+  outcomes.add Observation(name: name, status: osObserved, value: exact.text,
+                           unit: unit, source: source,
+                           sourceField: "scsi_pending_defects.count",
+                           collectedAt: collectedAt)
+
 proc addNonMediumObservation*(outcomes: var seq[Observation], root: ExtNode,
                                originalText: string, source: string,
                                collectedAt: string,
@@ -395,17 +481,37 @@ proc addNonMediumObservation*(outcomes: var seq[Observation], root: ExtNode,
   if originalText.len > 0:
     textual = extractNonMediumCount(originalText)
 
-  if structuredPresent and textual.occurrences > 0 and
-     textual.status == osObserved and textual.value != structuredValue:
-    let reason = "the non-medium error count of the document (" &
-                 structuredValue & ") and the non-medium error count of the " &
-                 "original textual output (" & textual.value & ") disagree"
-    findings.add reason
-    outcomes.add Observation(name: name, status: osConflicting, value: "",
-                             unit: unit, source: source,
-                             sourceField: "non_medium_error_count",
-                             collectedAt: collectedAt, reason: reason)
-    return
+  if structuredPresent:
+    # A structured count never **hides** a contradictory or a malformed
+    # textual count: the two sources are reconciled, and neither of them
+    # wins by default.
+    if textual.malformed or textual.status == osInvalid:
+      let reason = "the non-medium error count of the original textual " &
+                   "output is not a nonnegative decimal number"
+      findings.add reason
+      outcomes.add Observation(name: name, status: osInvalid, value: "",
+                               unit: unit, source: source,
+                               sourceField: "original textual output",
+                               collectedAt: collectedAt, reason: reason)
+      return
+    if textual.status == osConflicting:
+      findings.add textual.reason
+      outcomes.add Observation(name: name, status: osConflicting, value: "",
+                               unit: unit, source: source,
+                               sourceField: "original textual output",
+                               collectedAt: collectedAt, reason: textual.reason)
+      return
+    if textual.occurrences > 0 and textual.status == osObserved and
+       textual.value != structuredValue:
+      let reason = "the non-medium error count of the document (" &
+                   structuredValue & ") and the non-medium error count of the " &
+                   "original textual output (" & textual.value & ") disagree"
+      findings.add reason
+      outcomes.add Observation(name: name, status: osConflicting, value: "",
+                               unit: unit, source: source,
+                               sourceField: "non_medium_error_count",
+                               collectedAt: collectedAt, reason: reason)
+      return
 
   if structuredPresent:
     outcomes.add Observation(name: name, status: osObserved,
@@ -730,6 +836,11 @@ proc normalizeExtended*(root: ExtNode, scope: SmartScope, source: string,
   of ssCoreSmart:
     result.findings.add "the core scope is normalised by normalizeSmart"
   of ssExtendedDefects:
+    # The scope reads the **pending** defect list. The pending defect
+    # count and the grown defect count are two distinct quantities, and
+    # the coverage of the scope is the pending defect count alone.
+    addPendingDefectObservation(result.observations, root, source, collectedAt,
+                                 result.findings)
     let defects = member(root, "scsi_grown_defect_list")
     if defects.isNil:
       addUnavailable(result.observations, "scsi.grown_defect_count", "defects",

@@ -193,6 +193,7 @@ proc runScope*(device: DeviceRecord, roots: DiscoveryRoots, paths: ToolPaths,
   result.group.command = command
   result.group.outcome = outcomeName(execution.outcome)
   result.group.exitStatus = execution.exitCode
+  result.group.exitStatusPresent = true
   result.group.state = collected.acquisition.state
   result.group.observationCount = collected.observations.len
   for r in collected.acquisition.reasons:

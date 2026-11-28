@@ -432,7 +432,71 @@ open(path, "w").write(text.replace(old, new, 1))
 PYPROFILES
 mutate src/ironkeeper/storage/profiles.nim "$WORK/mutate_profiles.py"
 build_integration
-expect_integration_failure acquisition-separation "the failing extended scope is partial"
+# The witness that catches the mutation is the unsupported scope: an
+# extended scope that does not ask for its own log can never obtain its
+# own quantity, and it can never report the unsupported capability of
+# that log.
+expect_integration_failure acquisition-separation "the unsupported scope is unsupported"
+restore
+
+echo "=== non-vacuity: a scope that obtained no quantity is not complete ==="
+# The mutation restores the **sequence-length** coverage of the extended
+# scopes: a scope that produced any observation at all claims that it
+# obtained the quantity that it requested. An unavailable observation of
+# the requested quantity then satisfies the coverage, and the scope
+# claims a completeness that the evidence does not have.
+cat > "$WORK/mutate_coverage.py" <<'PYCOVERAGE'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  of ssExtendedBackground:
+    for o in observations:
+      if o.name == BackgroundScanObservation and
+         (o.status == osObserved or o.status == osDerived):
+        return true
+    return false"""
+new = """  of ssExtendedBackground:
+    return observations.len > 0"""
+assert old in text, "the coverage mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYCOVERAGE
+mutate src/ironkeeper/storage/smartcollect.nim "$WORK/mutate_coverage.py"
+build_integration
+expect_integration_failure scope-coverage "a background scope without a background scan result is partial"
+restore
+
+echo "=== non-vacuity: the pending defect count is never fabricated ==="
+# The mutation fabricates the pending defect count from the length of the
+# pending defect table. The count is a distinct quantity of the device:
+# it is never the length of the table.
+cat > "$WORK/mutate_pending.py" <<'PYPENDING'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if member(pending, "count").isNil:
+    addUnavailable(outcomes, name, unit, source, "scsi_pending_defects.count",
+                   collectedAt,
+                   "the pending defect list does not carry a count")
+    return"""
+new = """  if member(pending, "count").isNil:
+    let table = member(pending, "table")
+    if not table.isNil and table.kind == ekArray:
+      outcomes.add Observation(name: name, status: osObserved,
+                               value: $table.items.len, unit: unit,
+                               source: source,
+                               sourceField: "scsi_pending_defects.table",
+                               collectedAt: collectedAt)
+      return
+    addUnavailable(outcomes, name, unit, source, "scsi_pending_defects.count",
+                   collectedAt,
+                   "the pending defect list does not carry a count")
+    return"""
+assert old in text, "the pending-defect mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYPENDING
+mutate src/ironkeeper/storage/smartnorm.nim "$WORK/mutate_pending.py"
+build_unit
+expect_unit_failure pending-defect-count "a pending defect list without a count is unavailable"
 restore
 
 echo "=== non-vacuity: the production binary has no test seams ==="

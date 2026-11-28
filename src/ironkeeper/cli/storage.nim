@@ -35,7 +35,8 @@ from ironkeeper/storage/acquisition import AcquisitionResult, newAcquisitionResu
   asIncomplete, completenessName, completenessReason, isComplete,
   refuseAttribution, incomplete, AcquisitionGroup, newAcquisitionGroup
 from ironkeeper/storage.profiles import AcquisitionScope, acsCoreSmart,
-  acsCapacity, scopeName, scopeOfSmart, extendedSmartScopes
+  acsCapacity, scopeName, scopeOfSmart, extendedSmartScopes, isScsiTransport
+from ironkeeper/core/errors import newIrkError, EInvalidInvocation
 import ironkeeper/storage/procexec as procexec
 from ironkeeper/storage/procexec import ExecLimits
 from ironkeeper/storage/toolpaths import defaultToolPaths
@@ -242,6 +243,18 @@ proc cmdDeviceInspect*(options: InspectOptions): StorageResult =
     raise newException(ValueError, selection.message)
 
   let device = selection.device
+
+  # The extended observations are the extended log pages of a SAS or a
+  # SCSI device. The option is refused **before** any backend
+  # invocation when the selected device cannot provide them: an ATA or
+  # an NVMe device keeps its ordinary core behaviour, and the refusal
+  # never reaches a tool.
+  if options.smartExtended and not isScsiTransport(device.transport):
+    raise newIrkError(EInvalidInvocation,
+      "the extended SMART observations require a SAS or a SCSI device; " &
+      "the transport of " & device.kernelName & " is " &
+      transportName(device.transport))
+
   var observations: seq[Observation] = @[]
   var executions: seq[ToolExecution] = @[]
   var findings: seq[string] = @[]

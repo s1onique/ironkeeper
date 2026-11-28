@@ -117,6 +117,7 @@ Compare:
 | SMART health | `device_reported_health` | `smart_status.passed` |
 | Temperature | `scsi.temperature_current` | `smartctl -a` |
 | Grown defects | `scsi.grown_defect_count` | `smartctl -a` |
+| Pending defects | `scsi.pending_defect_count` | `smartctl -l defects` |
 | Corrected / uncorrected errors | `scsi.read_corrected`, `scsi.read_uncorrected` | `smartctl -a` |
 | Non-medium errors | `scsi.non_medium_errors` | `smartctl -a` |
 | Self-test history | `scsi.self_test_log_entries` | `smartctl -a` |
@@ -156,7 +157,13 @@ The document carries one **scope record** per scope in its
   `partial` with the exit status of the process, or is `unsupported`
   **with positive evidence** in the tool output - an exit status alone
   never establishes an unsupported capability;
-* the scopes that were not requested are `not_requested`;
+* an extended scope is `complete` only when it obtained the quantity
+  that it requested: the background scan result, a PHY counter and the
+  pending defect count respectively. A scope that reported none of them
+  is `partial`, even when the tool exited with the status zero;
+* the scopes that were not requested are `not_requested`, and they carry
+  **no** exit status;
+* every observation carries the scope that produced it;
 * the attribution of the collection is `bound`.
 
 A scope that is `partial` is an **explicit classification**, not a
@@ -169,6 +176,22 @@ The extended observations are cross-checked directly:
 smartctl -i -l background --json=ov "$DEVICE"
 smartctl -i -l sasphy --json=ov "$DEVICE"
 smartctl -i -l defects --json=ov "$DEVICE"
+```
+
+The defect scope reads the **pending** defect list of the device. Its
+count is a distinct quantity:
+
+```json
+{"scsi_pending_defects": {"count": 1,
+  "table": [{"lba": 123456, "accum_power_on_hours": 30000}]}}
+```
+
+The pending defect count and the grown defect count are never the same
+quantity, and the pending count is never the length of the table. The
+table itself is preserved in the evidence of the scope:
+
+```sh
+cat "$EVIDENCE_PARENT"/*/smartctl.extended.defects.stdout
 ```
 
 The evidence bundle of the extended run carries one artefact set per

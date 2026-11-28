@@ -415,6 +415,50 @@ smartctl -i -l defects --json=ov DEVICE
 The whole extended output is never requested in one command, and a
 counter-reset variant is never invoked.
 
+Each extended scope requests **exactly one quantity**, and the coverage
+of the scope is that quantity. The coverage is decided by a
+**scope-specific predicate** and never by the length of the normalised
+observation sequence: a scope that produced an *unavailable*, an
+*invalid* or a *conflicting* observation of its quantity has not obtained
+that quantity.
+
+| Scope | Requested quantity | Satisfied when |
+|---|---|---|
+| `extended_background` | the background scan result | `scsi.background_scans_performed` is observed |
+| `extended_sasphy` | the counters of the PHYs | at least one PHY counter is observed |
+| `extended_defects` | the **pending** defect count | `scsi.pending_defect_count` is observed |
+
+The **grown** defect count never satisfies the coverage of the defect
+scope. The two counts are distinct quantities, and neither of them is
+derived from the other.
+
+The `--smart-extended` option is refused on a device that is neither a
+SAS nor a SCSI device, **before** any backend invocation: the extended
+log pages do not exist for an ATA or an NVMe device, and the ordinary
+core behaviour of those devices is preserved.
+
+### The unsupported capability
+
+An unsupported capability is only ever reported with **positive
+evidence**: the exact line that the tool prints when the device does not
+support the requested log, for example
+
+```text
+Device does not support Background scan results logging
+```
+
+The evidence is an **exact recognized line** of the preserved original
+textual output of the tool. A substring of the serialised JSON document
+is never such an evidence, and an exit status alone is never such an
+evidence either.
+
+The classification is applied at the **end** of the acquisition, so that
+it never overwrites a failure that the acquisition has already recorded.
+A scope that failed a capture, whose execution is unresolved, whose
+attribution was refused, whose observations contradict each other or
+whose execution failed keeps that failure: an unsupported capability
+never hides it.
+
 ### The scope record
 
 Every executed profile produces a **scope record**: the scope that was
@@ -439,7 +483,12 @@ The rules of the scope records are:
   unsupported capability; the exit status alone is never such an
   evidence;
 * a successful acquisition never erases an earlier failure, and a
-  failing acquisition never contributes a fabricated measurement.
+  failing acquisition never contributes a fabricated measurement;
+* the exit status of a scope that was **not** invoked is **absent**. It
+  is never rendered as an observed zero;
+* every observation carries the **scope** that produced it. Two scopes
+  may report observations of the same name - the exit-bit observations
+  are one example - and the scope is what tells them apart.
 
 The **complete** original response of every command is preserved,
 including the fields that M1 does not normalise, and the evidence of one
@@ -611,6 +660,24 @@ and the SAS PHY observations.
 The correction algorithm invocations are kept **distinct** from the
 corrected-error counts: they count something different.
 
+The **pending defect count** is a special case as well. The upstream
+representation of the pending defect list is the member
+`scsi_pending_defects`, with the member `count` and the member `table`:
+
+```json
+{"scsi_pending_defects": {"count": 1,
+  "table": [{"lba": 123456, "accum_power_on_hours": 30000}]}}
+```
+
+The count is normalised as the distinct exact nonnegative observation
+`scsi.pending_defect_count`. It is never the length of the table, and
+it is never the grown defect count. A count that is absent is
+**unavailable**, a count that cannot be interpreted is **invalid**, a
+count that is negative is **invalid**, and two representations of it
+that disagree are **conflicting**. The table itself is preserved in the
+raw evidence of the scope; the detailed normalisation of the individual
+records is deferred.
+
 The **non-medium error count** is a special case. The supported upstream
 versions print it in their textual output but do not publish it in the
 structured part of their JSON document:
@@ -628,7 +695,10 @@ ever guessed or defaulted, two occurrences that disagree are a
 duplicate, and a malformed occurrence is **invalid**. A count that is
 absent is **unavailable** and is never a zero. When the document carries
 a structured representation as well, the two sources are reconciled and a
-disagreement between them is a conflict.
+disagreement between them is a conflict. A structured count never
+**hides** a contradictory or a malformed textual count: the malformed
+occurrence is recorded by an explicit flag, and the observation is
+reported as invalid or conflicting instead of as the structured value.
 
 **SATA/ATA.** Identity and firmware; the device-reported SMART health;
 the temperature; the power-on hours; the power-cycle count; the presence
@@ -740,6 +810,18 @@ The mandatory observations are:
 | SMART (ATA, SCSI) | `device_reported_health` |
 | SMART (NVMe) | `nvme.critical_warning` |
 | capacity | `capacity.total_bytes`, `capacity.logical_block_length` |
+| background scope | `scsi.background_scans_performed` |
+| SAS PHY scope | `sas.phy_counters` |
+| defect scope | `scsi.pending_defect_count` |
+
+The mandatory observation of the **core** SMART acquisition is the
+device-reported health and nothing else. Every other quantity of the
+core acquisition is **optional or capability-dependent**: the
+temperature, the grown defect count, the error counters and the
+self-test history depend on what the device reports, and a complete
+acquisition therefore does **not** guarantee their availability. Their
+absence is reported as `unavailable`, `unsupported`, `invalid` or
+`conflicting`, and never as a zero.
 
 The authoritative completeness value is the same in the observation
 document, the evidence manifest, the human-readable output and the

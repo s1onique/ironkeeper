@@ -67,3 +67,48 @@ ok   storage-integration (129 checks, 3932 ms)
 ok   storage-profiles (46 checks, 883 ms)
 ok   integration-suites
 ```
+
+## The coverage of a scope that obtained no quantity
+
+The coverage correction added a second critical check: the coverage of
+an extended scope is decided by a scope-specific predicate and never by
+the length of the normalised observation sequence. The mutation
+restores the sequence-length coverage in
+`src/ironkeeper/storage/smartcollect.nim`:
+
+```python
+old = """  of ssExtendedBackground:
+    for o in observations:
+      if o.name == BackgroundScanObservation and
+         (o.status == osObserved or o.status == osDerived):
+        return true
+    return false"""
+new = """  of ssExtendedBackground:
+    return observations.len > 0"""
+```
+
+The compiled-CLI suite then fails, and it fails on the witness of the
+coverage correction:
+
+```text
+FAIL storage-profiles (1 of 101 checks failed)
+  - T: a background scope without a background scan result is partial: expected partial but got complete
+```
+
+## The pending defect count is never fabricated
+
+The mutation fabricates the pending defect count from the length of the
+pending defect table in `src/ironkeeper/storage/smartnorm.nim`. The
+unit suite then fails, and it fails on the witnesses of the pending
+defect count:
+
+```text
+FAIL storage-coverage (2 of 39 checks failed)
+  - T: a pending defect list without a count is unavailable: expected osUnavailable but got osObserved
+  - T: a pending defect list without a count is not a zero: expected  but got 1
+```
+
+Both mutations are part of the repository gate
+`tools/gate_storage_non_vacuity.sh`, which reverses them, shows the
+failure, restores the implementation and shows that the restored
+implementation is green again.
