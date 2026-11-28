@@ -53,14 +53,51 @@ The failing check is the one that asserts that an invalid manifest is
 not published. The implementation was restored and the suite returned to
 green.
 
+## N4 - the bounded deadline (W2)
+
+The repository gate `tools/gate_storage_non_vacuity.sh` reverses the
+deadline enforcement of the execution boundary and shows that the
+witness fails:
+
+```
+=== non-vacuity: the backend deadline is enforced ===
+gate: ok   backend-timeout (the witness failed as expected)
+```
+
+with the failing witness
+
+```
+FAIL storage (1 of 74 checks failed)
+  - T: a timeout is classified as a timeout: expected eoTimedOut but got eoSucceeded
+```
+
+## N5 - the whole repository gate
+
+The repository gate reverses **eleven** critical storage checks, shows
+that each of them makes its witness fail, restores the implementation and
+proves that the restored implementation is green:
+
+```
+$ bash tools/gate_storage_non_vacuity.sh
+gate: ok   identity-conflict (the witness failed as expected)
+gate: ok   exact-precision (the witness failed as expected)
+gate: ok   missing-counter (the witness failed as expected)
+gate: ok   backend-timeout (the witness failed as expected)
+gate: ok   smart-bitmask (the witness failed as expected)
+gate: ok   scsi-protection (the witness failed as expected)
+gate: ok   production-seam (the witness failed as expected)
+gate: ok   pipe-stream-identity (the witness failed as expected)
+gate: ok   capacity-trailing-zero (the witness failed as expected)
+gate: ok   missing-protection (the witness failed as expected)
+gate: ok   smart-bitmask-2 (the witness failed as expected)
+gate: ok   restored-binaries (the shipped binaries are the restored ones)
+gate: ok   restored-implementation (the suite is green)
+gate: PASS storage-non-vacuity
+```
+
 ## The rest of the corrections
 
-The remaining corrections are covered by the **existing** repository
-gate `tools/gate_storage_non_vacuity.sh`, which reverses each critical
-storage check, shows that its witness fails, and restores the
-implementation. Its result is recorded in `native-ci.md` and in the
-receipt.
-
 The number of reversals was **not** expanded to increase the count of
-witnesses. The three reversals above are the ones that cover the
-corrections that the predecessor did not have a gate for.
+witnesses. The three reversals of this ACT cover the corrections that
+the predecessor did not have a gate for; the repository gate covers the
+rest.

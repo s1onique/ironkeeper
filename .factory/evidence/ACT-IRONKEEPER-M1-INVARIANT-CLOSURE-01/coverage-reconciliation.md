@@ -18,8 +18,8 @@ evidence that establishes it.
 | C11 | numeric companion authority conserved through normalisation | MET | `repairs.md` W5; `green-witnesses.md`: `addNumber` reads through the companion-aware reader, and an invalid numeric string is not observed telemetry |
 | C12 | protocol-specific identifier namespaces preserved | MET | `green-witnesses.md`: the EUI-64, the NGUID and the UUID are distinguished, and the SCSI and the ATA world-wide names are distinguished |
 | C13 | exact qualification subject and final head reconciled | MET | `entry-identity.md`: the qualification subject and the executable source identity are separated and are named explicitly |
-| C14 | native amd64 and arm64 verification successful | see `native-ci.md` | the native CI run of the final subject |
-| C15 | authoritative validator and secret scan successful | see `native-ci.md` | the jobs of the same run |
+| C14 | native amd64 and arm64 verification successful | **NOT RUN** | the branch could not be pushed: the SSH key is not readable by the sandbox and the `gh` token is invalid. This is an environment failure; the requirement was not weakened. See `native-ci.md` |
+| C15 | authoritative validator and secret scan successful | **MET locally** | `tools/qualify_validator.sh` passed with `qualification_authoritative=true` and the pinned validator commit; `tools/gate_secret_scan.sh` passed with gitleaks 8.30.1 and no findings. The CI jobs of a native run were **not** run, for the same reason as C14 |
 | C16 | no hardware operations or unauthorized modifications | MET | no device was opened, no storage host was touched, no credential was accessed, and no history was rewritten |
 | C17 | privacy status accurately retained | MET | `privacy-history.md`: the status is `UNRESOLVED` and remains an operator decision |
 | C18 | operator live requalification accurately retained | PENDING | `live-requalification.md`: the procedure is written for the final subject; no live execution was authorised for this ACT |

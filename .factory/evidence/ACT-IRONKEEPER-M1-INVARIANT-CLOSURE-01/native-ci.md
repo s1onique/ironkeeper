@@ -45,21 +45,81 @@ compile-time seam separation of the tool and discovery roots.
 
 ## Native amd64 and arm64 CI
 
-The native CI runs are recorded in the receipt. The qualification
-subject of this ACT is the final head of the branch, and the
-executable source identity is the same commit, because this ACT changes
-the production code under `src/`.
+**The native CI runs of this subject are NOT recorded, because the
+development agent could not push the branch.**
+
+The single authenticated write-access preflight that the ACT permits was
+performed, and it failed:
+
+```
+$ git push -u origin act/ironkeeper-m1-invariant-closure-01
+Load key "/Volumes/UserData/Users/chistyakov/.ssh/id_ed25519": Operation not permitted
+git@github.com: Permission denied (publickey).
+fatal: Could not read from remote repository.
+
+$ gh auth status
+  X Failed to log in to github.com account alexclear (default)
+  - The token in default is invalid.
+```
+
+The HTTPS path is not available either:
+
+```
+$ git push --dry-run https://github.com/s1onique/ironkeeper.git ...
+fatal: could not read Username for 'https://github.com': Device not configured
+```
+
+This is an **environment failure**, not a defect of the implementation and
+not a defect of the requirement that the gate was meant to satisfy. The
+requirement of the native amd64 and arm64 runs is **unmet** in this
+session, and the receipt says `PENDING` for it. The requirement was not
+weakened, and no success was fabricated.
+
+No credential reconnaissance was performed beyond the preflight above,
+and no credential was created, rotated or repaired.
+
+The qualification subject of this ACT is the final head of the branch,
+and the executable source identity is the same commit, because this ACT
+changes the production code under `src/`.
 
 The historical run history of the predecessor, including the failures
 and their conclusions, is preserved in
 `.factory/evidence/ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01/native-ci.md`
 and is not rewritten by this ACT.
 
+## The local runs of the authoritative gates
+
+The gates that do not need a native Linux runner were run **once**
+against the final implementation subject:
+
+| gate | result |
+|---|---|
+| `tools/gate_build_test.sh` | PASS - the build, the three test suites and the four type-checks |
+| `tools/gate_storage_non_vacuity.sh` | PASS - eleven reversals, each of which makes its witness fail, and the restoration is green |
+| `tools/gate_schema_drift.sh` | PASS - ten schemas, no drift |
+| `tools/qualify_validator.sh` | PASS - `qualification_authoritative=true`, `qualification_classification=pinned-verified`, the pinned validator commit `a936862556f24fde475059c560c1a13f00291457`, 1300 mandatory cases |
+| `tools/gate_secret_scan.sh` | PASS - gitleaks 8.30.1, 91 commits scanned, no findings |
+| `tools/gate_independent_check.sh` | NOT RUN - the independent `check-jsonschema` validator is not installed on this host. The gate is fail-closed and reports the missing executable; it was not weakened |
+
+The gate outputs are the ones of the local runs; they are **not** a
+substitute for the native CI runs, and the receipt does not present them
+as one.
+
 ## The validator qualification and the secret scan
 
 The authoritative validator qualification and the secret scan are the
-**existing** jobs of the same workflow. Their results for the
-qualification subject of this ACT are recorded in the receipt.
+**existing** jobs of the same workflow. They were run locally against
+the final implementation subject, with the pinned inputs:
+
+* the validator qualification passed: `qualification_authoritative=true`,
+  `qualification_classification=pinned-verified`, the pinned validator
+  commit `a936862556f24fde475059c560c1a13f00291457` and the pinned
+  tree digest, 1300 mandatory cases and 1074 optional cases;
+* the secret scan passed: gitleaks 8.30.1 over the whole history, 91
+  commits, no findings.
+
+The local runs are the local runs: they are **not** the CI jobs of the
+native run, and the receipt does not present them as such.
 
 The qualification subject of the predecessor was `11824b7`. The
 qualification subject of this ACT is the final head of the branch,

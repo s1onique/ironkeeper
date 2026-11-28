@@ -1,0 +1,130 @@
+ACT_ID: ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01
+ENTRY_HEAD: d7461238234e3e4e31afbf38c610e3e3153f2e20
+FINAL_HEAD: the branch head that carries this receipt. This ACT changes
+  the production code under src/, so the qualification subject and the
+  executable source identity are the same commit: the final head of the
+  branch.
+QUALIFICATION_SUBJECT: the final head of the branch
+  act/ironkeeper-m1-invariant-closure-01 - the complete tree that the
+  native run of this subject exercised. It is different from the
+  qualification subject of the predecessor (11824b7), because this ACT
+  changes the production code
+EXECUTABLE_SOURCE_IDENTITY: the final head of the branch - the state of
+  the production code under src/ that the qualified run built. It is the
+  same commit as the qualification subject, because this ACT changes the
+  production code
+CI_HEAD: NONE - the branch could not be pushed, so no native run of this
+  subject exists
+CI_RUN_ID: NONE - see native-ci.md for the single authenticated
+  write-access preflight and its failure
+
+BOUNDED_EVIDENCE_CREATION: VERIFIED - the directory creation is retried
+  only on EEXIST and only within MaxDirectoryCollisions (32); every other
+  filesystem error is propagated as an IOError that names the errno. The
+  permission-denied witness terminates promptly
+HANDLE_BOUND_EVIDENCE_WRITES: VERIFIED - the parent directory is opened
+  once with O_DIRECTORY and O_NOFOLLOW, the bundle directory is created
+  with mkdirat relative to that handle, and every artefact is created
+  with openat relative to the bundle handle with O_EXCL and O_NOFOLLOW.
+  The pathname of the bundle is never used to open a file
+ATOMIC_MANIFEST_PUBLICATION: VERIFIED - the manifest is written under
+  .manifest.json.partial and published by an atomic renameat inside the
+  owned directory; the partial name is renamed away
+RUNTIME_MANIFEST_VALIDATION: VERIFIED - the manifest is validated against
+  schemas/v1/evidence.schema.json through the production validator before
+  it is written; an invalid manifest is refused and no manifest.json is
+  published
+BOUNDED_LAUNCH_HANDSHAKE: VERIFIED - the launch-status pipe is read
+  through a poll that is bound by the deadline; a handshake that does not
+  complete within its bound terminates the child and is reported as a
+  timeout
+BOUNDED_REAP: VERIFIED - the blocking waitpid(pid, status, 0) is gone;
+  every reaping attempt is a WNOHANG call inside a bounded loop, and an
+  unresolved child is reported as unresolved instead of being waited for
+CAPTURE_FAILURE_AUTHORITY: VERIFIED - a failed capture is carried by the
+  result, it is explained in the message, and the acquisition that
+  carries it is incomplete
+CONTINUATION_AUTHORITY: VERIFIED - one Continuation value replaces the
+  split decision; a refused attribution, a changed or missing device, an
+  incomplete rediscovery, an unresolved process and a contradictory
+  tool-reported identity all prevent every subsequent active command
+PERSISTENT_IDENTIFIER_CONTRADICTION: VERIFIED - the world-wide name that
+  the tool reports is reconciled against the selected identity with the
+  normalisation of its own representation, and a contradiction refuses the
+  attribution even when the serial number agrees
+MANDATORY_OBSERVATION_COVERAGE: VERIFIED - an unfulfilled mandatory
+  observation cannot yield a complete acquisition, and the completeness is
+  recomputed from the coverage
+ACQUISITION_COMPLETENESS: VERIFIED - an explicit failure and a
+  contradiction are sticky; a signalled, timed-out, truncated,
+  capture-failed, unresolved and nonzero-exit execution cannot establish a
+  complete acquisition; a kernel/device capacity disagreement cannot
+  either; a device-reported unhealthy SMART status may still accompany a
+  complete acquisition
+SMART_NORMALIZATION_AUTHORITY: VERIFIED - every counter is read through
+  the companion-aware reader, a string that is not a decimal literal is
+  an invalid observation and never observed telemetry, and the exact
+  decimal representation is preserved
+IDENTIFIER_NAMESPACE_AUTHORITY: VERIFIED - the SCSI WWN, the ATA WWN, the
+  NVMe EUI-64, the NGUID, the UUID, the controller serial and the disk
+  sequence number are distinguished, and an identifier that does not
+  satisfy the representation of its protocol names nothing
+
+RED_WITNESSES: 15 - red-reproductions.md
+GREEN_WITNESSES: 56 new unit checks in tests/unit/storage_invariant_tests.nim
+  and 15 new compiled-CLI checks in tests/integration/storage_cli_tests.nim,
+  on top of the 82 reused predecessor unit witnesses and the 89
+  compiled-CLI checks - green-witnesses.md
+NON_VACUITY: the three reversals of non-vacuity.md, each of which makes
+  its witness fail and is then restored, plus the repository gate
+  tools/gate_storage_non_vacuity.sh - non-vacuity.md
+
+LINUX_AMD64_NATIVE: NOT RUN - the development agent could not push the
+  branch: the SSH key is not readable by the sandbox and the gh token is
+  invalid. This is an environment failure, not a defect of the
+  implementation, and the requirement was not weakened. See native-ci.md
+LINUX_ARM64_NATIVE: NOT RUN - the same preflight failure
+VALIDATOR_QUALIFICATION: PASS (local run against the final subject) -
+  qualification_authoritative=true, the pinned validator commit
+  a936862556f24fde475059c560c1a13f00291457, 1300 mandatory cases. The
+  local run is not the CI job of a native run
+SECRET_SCAN: PASS (local run against the final subject) - gitleaks
+  8.30.1, 91 commits, no findings. The local run is not the CI job of a
+  native run
+
+PUBLIC_HISTORY_PRIVACY: UNRESOLVED - unchanged from the predecessor; the
+  remediation needs an operator-authorised history rewrite, which this ACT
+  is not authorised to perform. See privacy-history.md
+PCRE_RUNTIME_PORTABILITY: IRK-10 / P1 - OPEN - the binary loads PCRE1
+  dynamically; the packaging must link the runtime statically or declare
+  it as a hard dependency. Mandatory before the production daemon is
+  deployed. It is not resolved by this ACT
+LIVE_SAS_REQUALIFICATION: PENDING - the operator procedure is in
+  live-requalification.md; no live execution by the development agent was
+  authorised
+
+HARDWARE_OPERATIONS: NONE - no physical device was opened, no self-test
+  was started or aborted, no surface was scanned, nothing was written to a
+  block device and no power state was changed
+HOST_MODIFICATIONS: NONE - no storage host was touched and no package was
+  installed anywhere
+PATCH_HYGIENE: CLEAN - the changed files are the production sources, the
+  tests, the synthetic fixtures, the evidence of this ACT and the board.
+  The only fixture whitespace is the intentional one of the synthetic
+  fixture files that carry a trailing space in the model and the vendor
+  attribute, exactly as the predecessor fixtures do. No other whitespace
+  defect was introduced
+TRACKED_DIRT: NONE - the working tree is clean at the final head
+HELD_OBSERVATIONS: the public history still carries the predecessor's
+  private identifiers; the individual self-test history records and the
+  ATA attribute records are preserved but not interpreted
+OPEN_FINDINGS: the public-history privacy remediation needs an
+  operator-authorised history rewrite; the live acceptance is pending; the
+  PCRE1 runtime portability is IRK-10/P1; the durable ownership of an
+  unresolved process remains IRK-06
+ACCEPTANCE_GATES: C01 MET, C02 MET, C03 MET, C04 MET, C05 MET, C06 MET,
+  C07 MET, C08 MET, C09 MET, C10 MET, C11 MET, C12 MET, C13 MET, C14 NOT
+  RUN (the branch could not be pushed), C15 MET for the local runs and
+  NOT RUN for the CI jobs, C16 MET, C17 MET, C18 PENDING
+FINAL_VERDICT: PARTIAL_INVENTORY
+NEXT_RECOMMENDED_ACT: ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01
