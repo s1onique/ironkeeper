@@ -185,6 +185,37 @@ storage device.
   corrected production authority boundaries and not merely a green CI
   badge.
 
+### ACT-IRONKEEPER-M1-NATIVE-ABI-CORRECTION-01 — the M1 native ABI correction
+
+* **Status:** done (the implementation, the witnesses and the native
+  qualification); the live acceptance and the public-history remediation
+  are open
+* **Owning ACT:** ACT-IRONKEEPER-M1-NATIVE-ABI-CORRECTION-01
+* **Predecessor:** ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01, independent
+  review disposition `PARTIAL_INVENTORY`
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M1-NATIVE-ABI-CORRECTION-01/`
+* **Acceptance criteria:** the filesystem flags come from the headers of
+  the target platform and not from a table of numbers, so they are
+  correct on every architecture by construction; the opened directory is
+  verified through its descriptor; the evidence parent is trusted only
+  when it is owned by the effective user and is not writable by the group
+  or the other users; the artefacts are written relative to a verified
+  handle and the manifest is published without overwriting an existing
+  destination; the persistent identifier is reconciled in the namespace
+  and the wire format of its own protocol - the SCSI logical unit
+  identifier and the structured ATA world-wide name - and a contradiction
+  refuses the attribution and stops every later command; the health of
+  the device is separated from the completeness of the acquisition; the
+  Linux NVMe identifier ABI is honoured and the composite fallback of the
+  kernel is given no authority; the reaping of a child is bounded by a
+  monotonic deadline, and the three distinct outcomes are witnessed
+  separately; and two runs of a suite never share a temporary tree.
+* **Next step:** the operator requalification of the corrected, natively
+  qualified production artefact against the physical device, and the
+  operator decision on the public-history remediation. The successor ACT
+  is ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01.
+
 ### IRK-05 — Safety and device ownership detection
 
 * **Status:** planned

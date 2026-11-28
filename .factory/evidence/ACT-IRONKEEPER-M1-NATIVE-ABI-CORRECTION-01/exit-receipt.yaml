@@ -88,9 +88,26 @@ PRODUCTION_TEST_SEPARATION: the fault-injection controls of the
   compiles them; the production binary contains neither the variables
   nor the code that reads them, so the control is a property of the
   build and not of the run
-LOCAL_GATES: the build, the three test suites, the schema drift check
-  and the storage non-vacuity gate are green locally. The non-vacuity
-  gate reverses each new correction and shows that its witness fails
+TEST_SUITE_ISOLATION: the suites used a **fixed** temporary name and
+  removed that name before they built their fixtures. A concurrent run
+  therefore deleted the fixtures of the other run while the other run
+  was still reading them, so the result of a run depended on the
+  presence of another run. The observable symptom was a suite that
+  reported five block devices and then found three, and an integration
+  witness that attributed a device that had disappeared. Every temporary
+  root now belongs to the process that created it: the name carries the
+  process id and a counter, and the shared helper in tests/unit/testkit.nim
+  is the only way to obtain one. The regression witness is
+  tools/gate_test_isolation.sh: it runs the suites concurrently, requires
+  every run to succeed, and then counts the temporary trees that the runs
+  left behind. Four concurrent runs must leave four trees; a shared tree
+  leaves one, and the gate fails on that count on every execution. The
+  gate was shown to fail on the implementation without the correction
+  and to pass on the implementation with it
+LOCAL_GATES: the build, the three test suites, the test isolation gate,
+  the schema drift check and the storage non-vacuity gate are green
+  locally. The non-vacuity gate reverses each new correction and shows
+  that its witness fails
 NATIVE_CI_HEAD: the executable source of the implementation head
   a359995fc13d52947939906a7e8ae5ce209a059f, which is also the
   executable source of the branch head that carries this receipt
@@ -136,7 +153,7 @@ OPEN_FINDINGS: the live requalification against the physical device is
   the operator's, and this ACT does not authorise it. The durable
   ownership of an unresolved process is IRK-06. The public-history
   privacy decision is unchanged and remains the operator's
-FINAL_VERDICT: READY_FOR_NATIVE_CI
+FINAL_VERDICT: IMPLEMENTATION_READY_OPERATOR_ACCEPTANCE_PENDING
 NEXT_RECOMMENDED_ACT: the native qualification of the corrected subject
   is complete on both architectures. The next ACT is the operator
   requalification of the corrected production artefact against the

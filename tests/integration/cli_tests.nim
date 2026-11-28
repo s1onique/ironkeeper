@@ -229,8 +229,7 @@ proc runSuite*(): int =
   # A timestamp must denote a real calendar time, not merely match a
   # regular expression. The structural layer accepts `2026-02-30`; the
   # semantic layer must not.
-  let semTmp = getTempDir() / "ironkeeper-report-semantics"
-  createDir(semTmp)
+  let semTmp = uniqueTempDir("ironkeeper-report-semantics")
 
   proc writeReport(name, timestamp, state, verdict: string): string =
     ## Write a minimal but well-formed report document.
@@ -362,8 +361,7 @@ proc runSuite*(): int =
   # Every machine-readable result must be exactly one JSON document that
   # satisfies its authoritative contract, and it must stay within the
   # contract's limits.
-  let outTmp = getTempDir() / "ironkeeper-output-contracts"
-  createDir(outTmp)
+  let outTmp = uniqueTempDir("ironkeeper-output-contracts")
   defer: removeDir(outTmp)
 
   # (1) An oversized numeric lexeme in a parser diagnostic. The strict

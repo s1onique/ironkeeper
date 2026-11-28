@@ -97,8 +97,9 @@ proc runSuite*(): int =
   var t = newTestSuite("storage")
 
   # ---- the discovery of a synthetic tree ---------------------------------
-  let base = getTempDir() / "ironkeeper-storage-tests"
-  removeDir(base)
+  # The temporary tree belongs to this process alone. A shared name would
+  # let a concurrent run delete the fixtures of this one.
+  let base = uniqueTempDir("ironkeeper-storage-tests")
   let sysfs = base / "sys"
   let dev = base / "dev"
   buildSysfs(sysfs)

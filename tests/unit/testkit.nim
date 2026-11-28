@@ -12,7 +12,7 @@
 ##   t.checkEq("reports the right count", parseStrict("{}").node.len, 0)
 ##   t.finish()
 
-import std/[strutils, times]
+import std/[os, strutils, times]
 
 type
   TestSuite = ref object
@@ -20,6 +20,28 @@ type
     total: int
     failures: seq[string]
     startedAt: DateTime
+
+var tempPathCounter {.global.}: int = 0
+
+proc uniqueTempPath*(prefix: string): string =
+  ## A temporary path that belongs to this process alone.
+  ##
+  ## The name carries the process id and a counter, so that two suites of
+  ## the same process and two concurrent runs of the same suite never
+  ## share a directory. A fixed name lets one run delete the fixtures of
+  ## the other while the other is still reading them, which makes the
+  ## result of a run depend on the presence of another run.
+  inc tempPathCounter
+  getTempDir() / (prefix & "-" & $getCurrentProcessId() & "-" &
+                  $tempPathCounter)
+
+proc uniqueTempDir*(prefix: string): string =
+  ## A fresh, empty temporary directory that belongs to this process
+  ## alone.
+  let target = uniqueTempPath(prefix)
+  removeDir(target)
+  createDir(target)
+  target
 
 proc newTestSuite*(name: string): TestSuite =
   TestSuite(name: name, total: 0, failures: @[], startedAt: now())

@@ -165,8 +165,9 @@ proc runSuite*(): int =
   # ---- the passive discovery runs no observation tool ---------------------
   # The controlled `smartctl` records every execution in a marker file.
   # A passive command must never create it.
-  let markerDir = getTempDir() / "ironkeeper-passive-marker"
-  removeDir(markerDir)
+  # `copyTree` requires a destination that does not exist, so the path is
+  # reserved without being created.
+  let markerDir = uniqueTempPath("ironkeeper-passive-marker")
   copyTree(fixtureRoot() / "tools-marker", markerDir)
   let marker = markerDir / "executed.marker"
   var markerEnv = storageEnv()
@@ -275,9 +276,7 @@ proc runSuite*(): int =
   t.checkEq("an unambiguous selector is accepted", r.exitCode, 0)
 
   # ---- the evidence bundle ------------------------------------------------
-  let evidenceParent = getTempDir() / "ironkeeper-evidence-tests"
-  removeDir(evidenceParent)
-  createDir(evidenceParent)
+  let evidenceParent = uniqueTempDir("ironkeeper-evidence-tests")
   r = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3d4", "--smart",
                   "--capacity", "--allow-wake", "--evidence-dir", evidenceParent,
                   "--json"], storageEnv())
@@ -331,8 +330,9 @@ proc runSuite*(): int =
   # fixture is never modified.
   proc mutableFixture(): string =
     ## A fresh copy of the synthetic fixture tree.
-    let target = getTempDir() / "ironkeeper-mutable-fixture"
-    removeDir(target)
+    ## The copy is reserved under a name that belongs to this process
+    ## alone, so that a concurrent run cannot delete it.
+    let target = uniqueTempPath("ironkeeper-mutable-fixture")
     copyTree(fixtureRoot(), target)
     target
 
@@ -439,9 +439,7 @@ proc runSuite*(): int =
 
   # The raw SMART output is preserved in the evidence bundle, and the
   # bundle carries the refused attribution and the incomplete collection.
-  let contradictionEvidence = getTempDir() / "ironkeeper-contradiction-evidence"
-  removeDir(contradictionEvidence)
-  createDir(contradictionEvidence)
+  let contradictionEvidence = uniqueTempDir("ironkeeper-contradiction-evidence")
   mutableRoot = mutableFixture()
   witness = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3d9",
                         "--smart", "--capacity", "--allow-wake",
@@ -612,8 +610,7 @@ proc runSuite*(): int =
   t.check("the production binary exists (" & production & ")",
           fileExists(production))
   if fileExists(production):
-    let prodMarkerDir = getTempDir() / "ironkeeper-production-marker"
-    removeDir(prodMarkerDir)
+    let prodMarkerDir = uniqueTempPath("ironkeeper-production-marker")
     copyTree(fixtureRoot() / "tools-marker", prodMarkerDir)
     let prodMarker = prodMarkerDir / "executed.marker"
     var prodEnv = initTable[string, string]()
@@ -639,8 +636,7 @@ proc runSuite*(): int =
     # same environment variables, so the marker *is* created and the
     # synthetic device *is* found. Without this control the isolation
     # witness would pass on a binary that simply failed.
-    let controlMarkerDir = getTempDir() / "ironkeeper-control-marker"
-    removeDir(controlMarkerDir)
+    let controlMarkerDir = uniqueTempPath("ironkeeper-control-marker")
     copyTree(fixtureRoot() / "tools-marker", controlMarkerDir)
     var controlEnv = prodEnv
     controlEnv["IRONKEEPER_TEST_TOOL_DIR"] = controlMarkerDir

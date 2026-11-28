@@ -388,8 +388,7 @@ proc runSuite*(): int =
   # Two NVMe namespaces behind one controller: the shared controller
   # serial is not a contradiction, and the namespace identities are kept
   # apart.
-  let base = getTempDir() / "ironkeeper-witness-identity"
-  removeDir(base)
+  let base = uniqueTempDir("ironkeeper-witness-identity")
   let sysfs = base / "sys"
   let dev = base / "dev"
   writeFixture(sysfs / "class/block/nvme0n1/dev", "259:0\n")
@@ -425,8 +424,7 @@ proc runSuite*(): int =
           ns1.namespaceIds[0] != ns2.namespaceIds[0])
 
   # Conflicting udev and sysfs world-wide names are a contradiction.
-  let conflictBase = getTempDir() / "ironkeeper-witness-conflict"
-  removeDir(conflictBase)
+  let conflictBase = uniqueTempDir("ironkeeper-witness-conflict")
   let conflictSysfs = conflictBase / "sys"
   writeFixture(conflictSysfs / "class/block/sda/dev", "8:0\n")
   writeFixture(conflictSysfs / "class/block/sda/size", "1000\n")

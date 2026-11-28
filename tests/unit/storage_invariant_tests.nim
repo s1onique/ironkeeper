@@ -5,7 +5,7 @@
 ## model, the identifier namespaces and the numeric normalisation
 ## authority. They never reimplement the logic they test.
 
-import std/[os, strutils, json, posix, times]
+import std/[os, strutils, json, times]
 
 import testkit
 
@@ -30,14 +30,6 @@ from ironkeeper/storage.toolpaths import ToolPaths
 from ironkeeper/storage.externaljson import parseExternal
 from ironkeeper/json/exactdecimal import isDecimalText
 
-proc tempDir(prefix: string): string =
-  ## A fresh, empty temporary directory.
-  let target = getTempDir() / (prefix & "-" & $getCurrentProcessId() & "-" &
-                              $now().toTime().nanosecond)
-  removeDir(target)
-  createDir(target)
-  target
-
 proc sampleDevice(): DeviceRecord =
   ## A minimal device record for the evidence export.
   result.kernelName = "sdb"
@@ -60,7 +52,7 @@ proc runSuite*(): int =
   # The parent directory exists and is readable, but it does not permit
   # the creation of a directory. The export must report the error
   # instead of retrying it forever.
-  let locked = tempDir("irk-evidence-locked")
+  let locked = uniqueTempDir("irk-evidence-locked")
   setFilePermissions(locked, {fpUserRead, fpUserExec})
   var permissionReported = false
   var permissionMessage = ""
@@ -82,7 +74,7 @@ proc runSuite*(): int =
   # The provider always returns the same base name, so every attempt
   # collides with the directory that was created in advance. The export
   # must stop at the documented bound instead of retrying forever.
-  let collisionParent = tempDir("irk-evidence-collision")
+  let collisionParent = uniqueTempDir("irk-evidence-collision")
   let collisionName = "fixed-collision-name"
   createDir(collisionParent / collisionName)
   directoryNameProvider = proc(): string = collisionName
@@ -103,7 +95,7 @@ proc runSuite*(): int =
   removeDir(collisionParent)
 
   # ---- the exported bundle is complete and published atomically --------
-  let bundleParent = tempDir("irk-evidence-bundle")
+  let bundleParent = uniqueTempDir("irk-evidence-bundle")
   let bundle = writeBundle(bundleParent, "bundle-3", sampleDevice(),
     @[EvidenceArtifact(name: "smartctl.stdout", content: "raw output",
                         kind: "tool_stdout", tool: "smartctl",
@@ -136,7 +128,7 @@ proc runSuite*(): int =
   # requires a nonempty name. A device without one therefore produces an
   # **invalid** manifest, and the export must refuse it rather than
   # publish it.
-  let invalidParent = tempDir("irk-evidence-invalid")
+  let invalidParent = uniqueTempDir("irk-evidence-invalid")
   var invalidDevice = sampleDevice()
   invalidDevice.kernelName = ""
   var invalidReported = false
@@ -162,7 +154,7 @@ proc runSuite*(): int =
   # artefact is created relative to that handle. A replacement of the
   # parent pathname therefore cannot redirect the write: the artefact
   # still lands in the directory that the handle names.
-  let replaceParent = tempDir("irk-evidence-replace-parent")
+  let replaceParent = uniqueTempDir("irk-evidence-replace-parent")
   let realParent = replaceParent / "real"
   createDir(realParent)
   let attackerParent = replaceParent / "attacker"

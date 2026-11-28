@@ -65,6 +65,14 @@ record test-unit ./build/unit_tests
 record test-contract ./build/contract_tests
 record test-integration ./build/integration_tests
 
+# Two runs of a suite must never share a temporary tree. The suites used
+# a fixed temporary name, so a concurrent run deleted the fixtures of the
+# other run and the result of a run depended on the presence of another
+# run. The check runs the suites concurrently and requires every run to
+# own its temporary tree.
+echo "=== test isolation ==="
+record test-isolation tools/gate_test_isolation.sh
+
 if [ "${#FAILED[@]}" -gt 0 ]; then
   gate_summarise "build-test" "${FAILED[@]}" || exit 1
   exit 1

@@ -38,14 +38,6 @@ from ironkeeper.storage.toolidentity import ataWwnFromComponents,
 from ironkeeper.storage.externaljson import parseExternal
 from ironkeeper.json.exactdecimal import isDecimalText
 
-proc tempDir(prefix: string): string =
-  ## A fresh, empty temporary directory.
-  let target = getTempDir() / (prefix & "-" & $getCurrentProcessId() & "-" &
-                              $now().toTime().nanosecond)
-  removeDir(target)
-  createDir(target)
-  target
-
 proc sampleDevice(): DeviceRecord =
   ## A minimal device record for the evidence export.
   result.kernelName = "sdb"
@@ -89,7 +81,7 @@ proc runSuite*(): int =
   # fail against the predecessor's hardcoded table, which used the value
   # of `O_PATH` under the name of `O_DIRECTORY` and therefore accepted a
   # regular file.
-  let ordinary = tempDir("irk-native-directory")
+  let ordinary = uniqueTempDir("irk-native-directory")
   let regular = ordinary / "regular-file"
   writeFile(regular, "not a directory")
   let link = ordinary / "symbolic-link"
@@ -159,7 +151,7 @@ proc runSuite*(): int =
   # ---- the trust policy of the parent ----------------------------------
   # A parent that the group or the other users may write is refused: the
   # export has no authority over the entries of such a directory.
-  let shared = tempDir("irk-evidence-shared")
+  let shared = uniqueTempDir("irk-evidence-shared")
   setFilePermissions(shared, {fpUserRead, fpUserWrite, fpUserExec,
                                fpGroupRead, fpGroupWrite, fpGroupExec})
   var sharedReported = false
@@ -182,7 +174,7 @@ proc runSuite*(): int =
   # Every artefact name is one safe path component. A name that carries a
   # path is refused **before** the first write, so that no artefact ever
   # lands outside the owned directory.
-  let escaping = tempDir("irk-evidence-escaping")
+  let escaping = uniqueTempDir("irk-evidence-escaping")
   var escapeReported = false
   var escapeMessage = ""
   try:
@@ -218,7 +210,7 @@ proc runSuite*(): int =
   # pathname of the parent **after** the handle was acquired, at the
   # intended execution boundary, and the artefact must land in the
   # directory that the handle names.
-  let replaceParent = tempDir("irk-evidence-replace-parent")
+  let replaceParent = uniqueTempDir("irk-evidence-replace-parent")
   let realParent = replaceParent / "real"
   createDir(realParent)
   let attackerParent = replaceParent / "attacker"
@@ -255,7 +247,7 @@ proc runSuite*(): int =
   # replaces it in between, at the intended execution boundary. The
   # export must acquire the directory that it created, and never the
   # directory that the replacement put in its place.
-  let replaceInvocation = tempDir("irk-evidence-replace-invocation")
+  let replaceInvocation = uniqueTempDir("irk-evidence-replace-invocation")
   var replacedInvocation = ""
   invocationDirectoryCreatedHook = proc() =
     # The invocation directory is replaced by a directory of another
@@ -287,7 +279,7 @@ proc runSuite*(): int =
   # published name only when it does not exist. A destination that is
   # already there is therefore never overwritten, and the export refuses
   # the publication.
-  let preserved = tempDir("irk-evidence-preserved")
+  let preserved = uniqueTempDir("irk-evidence-preserved")
   let preservedDirectory = preserved / "invocation-fixed"
   directoryNameProvider = proc(): string = "invocation-fixed"
   invocationDirectoryCreatedHook = proc() =
@@ -318,7 +310,7 @@ proc runSuite*(): int =
   # An artefact name that already names a symbolic link is never written
   # through: the link is not followed, and the target of the link keeps
   # its content.
-  let linked = tempDir("irk-evidence-link")
+  let linked = uniqueTempDir("irk-evidence-link")
   let linkTarget = linked / "target"
   writeFile(linkTarget, "the target content")
   let linkedDirectory = linked / "invocation-fixed"
@@ -346,7 +338,7 @@ proc runSuite*(): int =
   # **invalid** manifest, and the export must refuse it rather than
   # publish it. The witness inspects the **whole** invocation bundle, not
   # only the immediate children of the parent.
-  let invalidParent = tempDir("irk-evidence-invalid")
+  let invalidParent = uniqueTempDir("irk-evidence-invalid")
   var invalidDevice = sampleDevice()
   invalidDevice.kernelName = ""
   var invalidReported = false
