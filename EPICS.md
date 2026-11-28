@@ -223,9 +223,9 @@ storage device.
 
 ### ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01 — the SAS unit serial correction
 
-* **Status:** in progress (the implementation and the witnesses of the
-  wire-format correction are complete; the native CI qualification of
-  the corrected subject and the live acceptance are open)
+* **Status:** done (the implementation, the witnesses and the native CI
+  qualification of the corrected subject, run `46182873515`); the live
+  acceptance is open
 * **Owning ACT:** ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01
 * **Predecessor:** the entry head `7d29948` of the branch
   `act/ironkeeper-m1-invariant-closure-01`, independent review
@@ -247,9 +247,8 @@ storage device.
   refused rather than accepted as a compatibility format. The cached
   page is a kernel observation and is read independently of the udev
   record, with a bounded read.
-* **Next step:** the native CI qualification of the corrected subject
-  and the operator requalification on the storage host (procedure in
-  the evidence directory). The correction is recorded in
+* **Next step:** the operator requalification on the storage host
+  (procedure in the evidence directory). The correction is recorded in
   [ADR-0013](../docs/adr/0013-four-byte-header-of-the-cached-vpd-page.md).
 
 ### IRK-05 — Safety and device ownership detection

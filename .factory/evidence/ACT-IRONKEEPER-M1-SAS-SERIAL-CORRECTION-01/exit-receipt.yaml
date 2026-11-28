@@ -1,85 +1,82 @@
 ACT_ID: ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01
-ENTRY_HEAD: 7d29948df8992f6e4aca8b50da7b94ac9651f7db
-SUBJECT_HEAD: 8451b9c9d5c6639ff5ecb59677720d741e6bebfb
+ENTRY_HEAD: 2bed3660a3c75203256fb7da6c3d118ca0f50dec
+SUBJECT_HEAD: e972c3afd56be74026189ee4d8f0e399a9f3ab41
 FINAL_HEAD: the branch head that carries this receipt. The commit
-  8451b9c9d5c6639ff5ecb59677720d741e6bebfb is the implementation head of
-  this ACT: it is the last commit that changed the production code, the
-  tests, the fixtures and the gates. The commit that carries this
-  receipt is a metadata-only successor of it and changes only the
-  evidence documents of this directory, so the executable source that a
-  native run must qualify is the executable source of the final branch
-  head as well
+  e972c3afd56be74026189ee4d8f0e399a9f3ab41 is the implementation head
+  of the wire-format correction; it is the last commit that changed the
+  production code, the tests, the fixtures and the gates. The commit
+  that carries this receipt is a metadata-only successor of it and
+  changes only the evidence documents of this directory, so the
+  executable source that the native run qualified is the executable
+  source of the final branch head as well
 
-LIVE_COUNTEREXAMPLE_RED: REPRODUCED - the predecessor discovery
-  behaviour, restored in the production module
-  src/ironkeeper/storage/unitserial.nim, reports the world-wide name of
-  the synthetic unit as its serial number, the SMART response
-  contradicts it, the attribution is refused and the capacity command
-  does not execute. The unit suite fails on seven witnesses of this ACT
+WIRE_FORMAT_DEFECT: REPRODUCED - the predecessor decoder of
+  src/ironkeeper/storage/vpdunit.nim assumed a three byte header and
+  read the peripheral device type as the page code, so it refused every
+  real page. The unit suite fails on nine witnesses of the correction
   under the same restoration - red-reproductions.md
-PROTOCOL_SPECIFIC_SERIAL_DISCOVERY: VERIFIED - the transport of the
-  device is decided before the serial is read, and the protocol then
-  decides the source of the serial number: ATA uses its own udev
-  properties, a SCSI or SAS unit uses the udev-recorded unit serial and
-  the cached page 0x80, and the NVMe controller serial stays in the
-  controller namespace. The generic udev identifier of a SCSI unit, which
-  is the page 0x83 identifier of the unit, is never taken as a
-  manufacturer serial; a unit without a genuine unit serial reports the
-  serial as unavailable and keeps its world-wide name. No active SCSI
-  INQUIRY is issued to fill a missing passive observation
-SERIAL_SOURCE_PROVENANCE: VERIFIED - the effective serial keeps the
-  source it came from (`udev:ID_SCSI_SERIAL`, `vpd:page_0x80` or
-  `udev:ID_SERIAL_SHORT`), and every genuine observation is preserved
-  beside it
-COMPARABLE_IDENTITY_RECONCILIATION: VERIFIED - the udev-recorded unit
-  serial and the cached page 0x80 are two observations of one quantity
-  and are compared with each other; the cached page is validated by its
-  page code, its declared payload length, its available bytes and its
-  text representation, the padding of the payload is removed and the
-  identity data is never repaired
+VPD_FOUR_BYTE_HEADER: VERIFIED - the decoder reads the page code from
+  the second byte of the four byte header, the declared payload length
+  from the two bytes that follow it and the payload after the header.
+  The real four byte page of the synthetic unit decodes to SYNTH001 and
+  the padding of the payload is removed
+INVENTED_THREE_BYTE_HEADER_REFUSED: VERIFIED - the invented three byte
+  header is refused by the decoder and is not accepted as a
+  compatibility format. It is a witness constant of the unit suite and
+  it is not a fixture of the tree
+INDEPENDENT_CACHED_OBSERVATION: VERIFIED - the protocol-specific serial
+  selection moved to its own boundary, so that the cached page is read
+  and consumed independently of the availability of the udev record; a
+  unit whose udev record is missing still yields its unit serial
+  through the actual discovery, with its provenance. The read is
+  bounded to MaxCachedPageBytes + 1 bytes. The transport classification,
+  the ATA semantics and the NVMe semantics are unchanged
+REFUSED_CACHED_PAGES: VERIFIED - a truncated page, a page that declares
+  more payload than it carries, a page that is larger than the supported
+  bound, a page that is not the unit serial page and a page whose
+  payload is not printable text are all refused, and a page that is not
+  usable never yields a serial number
 TRUE_CONTRADICTION_REFUSAL: VERIFIED - two genuine sources of the unit
-  serial that disagree are an explicit identity contradiction: the
+  serial that disagree are an explicit identity contradiction; the
   identity of the unit is ambiguous, the unit is never selected and no
   observation is taken of it
-CAPACITY_CONTINUATION_AUTHORITY: VERIFIED - the continuation mechanism
-  is unchanged: an accepted identity is followed by the capacity
-  command, and a refused attribution prevents every subsequent active
-  command. The refusal of the corrected implementation is a refusal of a
-  **contradicted** identity and not of a healthy one
-NON_VACUITY: VERIFIED - the reversal of the unit-serial selection makes
-  the seven unit witnesses of this ACT fail and is then restored; the
-  reversal is part of the repository gate
-  tools/gate_storage_non_vacuity.sh, which passes with it - non-vacuity.md
+CAPACITY_CONTINUATION_AUTHORITY: VERIFIED - an accepted identity is
+  followed by the capacity command, and a refused attribution prevents
+  every subsequent active command. The refusal of the corrected
+  implementation is a refusal of a **contradicted** identity and not of
+  a healthy one
+NO_ACTIVE_INQUIRY: VERIFIED - no SCSI INQUIRY is issued. The passive
+  runbook of the live acceptance inspects the cached sysfs page and
+  issues no command against the device
+NON_VACUITY: VERIFIED - the reversal of the header of the cached page
+  makes the witnesses of the correction fail, and the reversal of the
+  boundary of the cached page makes exactly the two witnesses of the
+  independent observation fail. Both reversals were restored and the
+  restored implementation is green - non-vacuity.md
 
-LINUX_AMD64_NATIVE: NOT RUN - the development agent could not push the
-  branch: the SSH key is not accepted by the remote and the gh token is
-  invalid. This is an environment failure, not a defect of the
-  implementation, and the requirement was not weakened. See native-ci.md
-LINUX_ARM64_NATIVE: NOT RUN - the same preflight failure
-CI_HEAD: NONE - the branch could not be pushed, so no native run of this
-  subject exists
-CI_RUN_ID: NONE - see native-ci.md for the single authenticated
-  write-access preflight and its failure
-EXECUTABLE_SHA256: NONE for the CI artefact - no CI artefact exists for
-  this subject, because the branch could not be pushed. The digest of the
-  locally built production binary of the subject is
-  1e5d0ed86e3901e2cd53012bd674613c5e937386863ac3de9b0be0a115ac99b2
-  (`build/ironkeeper`, built from the subject with
-  `-d:release --opt:speed`); it is a local artefact and it is not the
-  qualified artefact of the ACT
+LINUX_AMD64_NATIVE: PASS - the run 46182873515, the job
+  "build and test (amd64)" on the runner ubuntu-24.04, no emulation
+LINUX_ARM64_NATIVE: PASS - the run 46182873515, the job
+  "build and test (arm64)" on the runner ubuntu-24.04-arm, no emulation
+VALIDATOR_QUALIFICATION: PASS - the job "validator qualification" of
+  the run 46182873515 was successful. The correction changes no
+  validator, no adapter and no numeric policy
+SECRET_SCAN: PASS - the job "secret scan" of the run 46182873515 was
+  successful
+CI_HEAD: e972c3afd56be74026189ee4d8f0e399a9f3ab41
+CI_RUN_ID: 46182873515
+EXECUTABLE_SHA256: f18ba21085ba5c17dc3b98dd43682762d14fa92cee5b93d982e59626d91a68a9
+  - the production amd64 executable of the run 46182873515
+  (build/ironkeeper, 1227864 bytes, the release build of
+  src/ironkeeper.nim). The arm64 production executable of the same run
+  is 8aac5599f63d4cf804ec120555409abd4c3162fc4747e7da11c2f94653a0b88c.
+  The digest is an integrity check of the artefact of the run and not
+  a proof of its provenance
 
 LOCAL_QUALIFICATION: PASS - tools/gate_build_test.sh (type check, build,
-  unit, contract, integration and isolation), tools/gate_storage_non_vacuity.sh,
-  tools/gate_schema_drift.sh, tools/gate_requalification_decision.sh,
-  tools/gate_remote_schema_integrity.sh, tools/gate_secret_scan.sh
-  (gitleaks 8.30.1, 101 commits, no findings) and
-  tools/gate_independent_check.sh (check-jsonschema 0.31.2). The local
-  runs are not the CI jobs of a native run
-VALIDATOR_QUALIFICATION: NOT NEEDED - tools/requalification_needed.sh
-  reports `requalification=not-needed`: no path relevant to the
-  qualification changed, so the authoritative qualification of the
-  predecessor remains valid for this subject. The ACT changes no
-  validator, no adapter and no numeric policy
+  unit, contract, integration and isolation) and
+  tools/gate_storage_non_vacuity.sh were run against the subject before
+  the push. The local runs are not the CI jobs of a native run
 
 HARDWARE_OPERATIONS: NONE - no physical device was opened, no self-test
   was started or aborted, no surface was scanned, nothing was written to
@@ -89,16 +86,17 @@ HOST_MODIFICATIONS: NONE - no storage host was touched and no package was
   installed anywhere. The only host change of the development machine was
   the writable Nim cache directory that the sandbox required
 PATCH_HYGIENE: CLEAN - the changed files are the production sources, the
-  tests, the synthetic fixtures, the gates, the documentation, the
-  evidence of this ACT and the board. No identifier of the operator's
-  host and no raw hardware capture is committed
+  tests, the synthetic fixtures, the documentation, the workflow, the
+  evidence of this ACT and the board. The eight space bytes of the
+  cached page fixture of the synthetic unit are the **intentional
+  padding of the payload** of a SCSI page and are recorded in
+  patch-hygiene.md. No identifier of the operator's host and no raw
+  hardware capture is committed
 TRACKED_DIRT: NONE - the working tree is clean at the final head
-OPEN_FINDINGS: the native CI qualification of this subject is open; the
-  live acceptance is pending; the public-history privacy remediation
-  needs an operator-authorised history rewrite; the PCRE1 runtime
-  portability is IRK-10/P1; the non-medium error counter of the SCSI
-  error counter log is a recorded normalisation follow-up
+OPEN_FINDINGS: the live acceptance is pending; the public-history
+  privacy remediation needs an operator-authorised history rewrite; the
+  PCRE1 runtime portability is IRK-10/P1; the non-medium error counter
+  of the SCSI error counter log is a recorded normalisation follow-up
 FINAL_VERDICT: PARTIAL_INVENTORY
-NEXT_RECOMMENDED_ACT: the native CI qualification of the subject and the
-  operator requalification on the storage host (procedure in
-  live-requalification.md)
+NEXT_RECOMMENDED_ACT: the operator requalification on the storage host
+  (procedure in live-requalification.md)
