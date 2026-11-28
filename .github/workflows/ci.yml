@@ -278,6 +278,18 @@ jobs:
             echo "testing_variant: testing"
           } | tee executable-identity.txt
           cat executable-identity.txt
+          # The identity of the qualified artefact is published as an
+          # annotation of the job, so that the digest of the executable
+          # that this run produced can be read without an authenticated
+          # download of the artefact. The annotation reports what the job
+          # has already computed; it decides nothing.
+          echo "::notice title=Executable identity::production sha256=$(sha256sum build/ironkeeper | cut -d' ' -f1) size=$(stat -c %s build/ironkeeper); testing sha256=$(sha256sum build/ironkeeper-testing | cut -d' ' -f1) size=$(stat -c %s build/ironkeeper-testing)"
+          {
+            echo "### Executable identity"
+            echo '```'
+            cat executable-identity.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Diagnostics are collected after the gates have run, so that a
       # failure can be diagnosed without repository admin rights. They are

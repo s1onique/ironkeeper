@@ -84,3 +84,41 @@ FAIL storage-scsi-serial (7 of 33 checks failed)
 
 The last failure is the live defect in its shortest form: with the
 predecessor behaviour the attribution of a healthy unit is refused.
+
+## The wire-format defect — the correction of this ACT
+
+The decoder of the cached page assumed a **three byte** header, and the
+real header of a vital product data page is **four bytes**. The
+reproduction restores the predecessor decoder and the predecessor
+boundary of the production modules `src/ironkeeper/storage/vpdunit.nim`
+and `src/ironkeeper/storage/sysfs.nim`, and it runs the witnesses of
+the correction against it:
+
+```text
+$ git stash push -- src/ironkeeper/storage/vpdunit.nim \
+      src/ironkeeper/storage/sysfs.nim
+$ nim c --mm:orc --hints:off --path:src --path:tests/unit \
+      --path:tests/contract --path:tests/integration \
+      -d:ironkeeperTestSeams -o:build/focus_tests_red build/focus_harness.nim
+$ ./build/focus_tests_red
+FAIL storage-scsi-serial (9 of 39 checks failed)
+  - T: both genuine observations of the unit serial are kept: expected 2 but got 1
+  - T: two genuine serial sources that disagree are an identity contradiction: expected icAmbiguous but got icAuthoritative
+  - T: expected the contradiction names both sources
+  - T: expected a contradicted identity is never selected
+  - T: expected a valid cached page decodes
+  - T: the padding of the payload is removed: expected SYNTH001 but got
+  - T: expected the invented three byte header is refused
+  - T: a valid cached page without a udev record yields the unit serial: expected SYNTH001 but got
+  - T: the provenance of the cached page is preserved: expected vpd:page_0x80 but got
+```
+
+The failures are the defects themselves:
+
+* the four byte header of the real page is **refused** by the
+  predecessor decoder, so the cached page never yields a unit serial;
+* the cached page is not an observation at all, so the udev-recorded
+  unit serial is the only observation and a genuine disagreement
+  between the two sources is **not** a contradiction;
+* the invented three byte header is **accepted** by the predecessor
+  decoder, which is the compatibility format that must not exist.

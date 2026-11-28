@@ -196,6 +196,28 @@ validated, and the padding of the payload is removed. A page that fails
 any of these checks names nothing: it is reported as invalid, and it
 never yields a serial number.
 
+The cached page carries the **four byte header** of a vital product
+data page:
+
+```text
+byte 0      the peripheral qualifier and the peripheral device type
+byte 1      the page code, 0x80 for the unit serial number page
+byte 2..3   the length of the payload, big endian
+byte 4..    the payload itself
+```
+
+The page code is the **second** byte of the header. The first byte
+names the shape of the peripheral and not the page, and a decoder that
+reads it as the page code refuses every real page. The invented
+three-byte header is not accepted as a compatibility format: it is not a
+page of the SCSI wire format, and a page that carries it is refused.
+
+The cached page is a **kernel** observation, and it is read
+independently of the udev record: a unit whose udev record is missing
+still carries its cached page, and its unit serial is still observed.
+The read is bounded to one byte more than the largest supported page,
+so an oversized attribute is refused rather than read.
+
 Ironkeeper never issues an active SCSI INQUIRY to fill a missing
 passive observation. A missing observation stays missing.
 

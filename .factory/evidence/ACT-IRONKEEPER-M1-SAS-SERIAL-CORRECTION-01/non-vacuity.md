@@ -65,3 +65,47 @@ gate: ok   health-acquisition (the witness failed as expected)
 gate: ok   ata-reconstruction (the witness failed as expected)
 gate: ok   unit-serial (the witness failed as expected)
 ```
+
+## The reversal of the header of the cached page
+
+The decoder of the cached page is reverted to the predecessor
+assumption — a three byte header, the page code in the first byte and
+the payload after it — and the witnesses of the correction are run
+against it:
+
+```text
+FAIL storage-scsi-serial (9 of 39 checks failed)
+  - T: expected a valid cached page decodes
+  - T: the padding of the payload is removed: expected SYNTH001 but got
+  - T: expected the invented three byte header is refused
+  ...
+```
+
+The witness that fails when the header is wrong is therefore not
+vacuous, and the witness that refuses the invented three byte header
+fails when that form is accepted. The reversal is **not** added to the
+global mutation framework: it is a local experiment of this ACT, and
+the gate `tools/gate_storage_non_vacuity.sh` is unchanged.
+
+## The reversal of the boundary of the cached page
+
+The cached page is read only when the udev property table is nonempty
+again — the predecessor boundary — and the witnesses are run against
+it:
+
+```text
+FAIL storage-scsi-serial (2 of 39 checks failed)
+  - T: a valid cached page without a udev record yields the unit serial: expected SYNTH001 but got
+  - T: the provenance of the cached page is preserved: expected vpd:page_0x80 but got
+```
+
+Exactly the two witnesses of the independent cached observation fail,
+and every other witness of the suite still passes. The witnesses of
+the correction are therefore not vacuous either, and the reversal was
+restored afterwards:
+
+```text
+$ cp /tmp/sysfs_fixed.nim src/ironkeeper/storage/sysfs.nim
+$ ./build/focus_tests
+ok   storage-scsi-serial (39 checks, 29 ms)
+```

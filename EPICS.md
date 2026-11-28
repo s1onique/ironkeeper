@@ -19,7 +19,7 @@ storage device.
 | Milestone | Scope | Status |
 |---|---|---|
 | M0 — Foundations | Architecture, contracts, CLI, tests, CI | **accepted** — the qualified commit `b85fa0bb9b7f50e3ce170cf6ab9ae776207a4336` passed all four CI jobs (runs `45935432045` and `45935427044`); the tree is identical to the current `main` (`c2c34e34721fced22080a3b6ead6d7c3c77041bd`), so M0 is accepted on the basis of the qualified identical tree. The later main-run failure (`45935586165`) was an external environment failure: the amd64 dependency installation step received HTTP 403 from `packages.microsoft.com`. The other three jobs succeeded. |
-| M1 — Read-only inventory and SMART observations | Discovery, identity, SMART acquisition | **implementation repaired twice, live acceptance pending** — the amendment ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01 repaired the safety, attribution and observation-correctness defects of the implementation: the test seams are compile-time properties, the exit status uses the upstream bit definitions and the real numeric companions, the capacity arithmetic conserves every digit, the collection completeness follows the requested observation coverage, and the attribution is refused when the device disappears, is replaced, cannot be rediscovered or contradicts the tool. The live acceptance is executed by the operator against the qualified production artefact; the procedure is in `.factory/evidence/ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01/live-requalification.md`. The public-history privacy status is **unresolved** and needs an operator-authorised remediation. The follow-up ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01 closed the remaining concrete invariants of the same milestone: the evidence export is bound to verified directory handles with a bounded collision retry, a validated and atomically published manifest, a bounded launch handshake and reaping with an explicit unresolved state, a single continuation condition that prevents every subsequent active command after a refused attribution, the detection of a contradictory persistent identifier even when the serial number agrees, an acquisition completeness that follows the mandatory observation coverage with sticky failures, and protocol-specific identifier namespaces. The live acceptance is still executed by the operator; the procedure is in `.factory/evidence/ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01/live-requalification.md`. The follow-up ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01 corrected the unit-serial discovery that the operator found during the live acceptance: the serial number of a device is now taken from the observation that its **protocol** defines, the generic udev identifier of a SCSI unit is never taken as its manufacturer serial, a unit without a genuine unit serial reports the serial as unavailable, and two genuine sources of the unit serial that disagree are an explicit identity contradiction. The native CI qualification of that subject and the live acceptance are open; the procedure is in `.factory/evidence/ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01/live-requalification.md`. |
+| M1 — Read-only inventory and SMART observations | Discovery, identity, SMART acquisition | **implementation repaired twice, live acceptance pending** — the amendment ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01 repaired the safety, attribution and observation-correctness defects of the implementation: the test seams are compile-time properties, the exit status uses the upstream bit definitions and the real numeric companions, the capacity arithmetic conserves every digit, the collection completeness follows the requested observation coverage, and the attribution is refused when the device disappears, is replaced, cannot be rediscovered or contradicts the tool. The live acceptance is executed by the operator against the qualified production artefact; the procedure is in `.factory/evidence/ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01/live-requalification.md`. The public-history privacy status is **unresolved** and needs an operator-authorised remediation. The follow-up ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01 closed the remaining concrete invariants of the same milestone: the evidence export is bound to verified directory handles with a bounded collision retry, a validated and atomically published manifest, a bounded launch handshake and reaping with an explicit unresolved state, a single continuation condition that prevents every subsequent active command after a refused attribution, the detection of a contradictory persistent identifier even when the serial number agrees, an acquisition completeness that follows the mandatory observation coverage with sticky failures, and protocol-specific identifier namespaces. The live acceptance is still executed by the operator; the procedure is in `.factory/evidence/ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01/live-requalification.md`. The follow-up ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01 corrected the unit-serial discovery that the operator found during the live acceptance: the serial number of a device is now taken from the observation that its **protocol** defines, the generic udev identifier of a SCSI unit is never taken as its manufacturer serial, a unit without a genuine unit serial reports the serial as unavailable, and two genuine sources of the unit serial that disagree are an explicit identity contradiction. The same ACT corrects the **wire format** of the cached vital product data page 0x80: the page carries a four byte header, the invented three byte header is refused, and the cached page is read independently of the udev record with a bounded read (ADR-0013). The native CI qualification of that subject and the live acceptance are open; the procedure is in `.factory/evidence/ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01/live-requalification.md`. |
 | M2 — Operational qualification daemon | Qualification profiles, assessment engine, job engine | planned |
 | M3 — Autonomous housekeeping and observability | Scheduling, metrics, production workloads | planned |
 | M4 — Advanced lifecycle management | Admission, retirement, multi-host aggregation | planned |
@@ -223,9 +223,9 @@ storage device.
 
 ### ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01 — the SAS unit serial correction
 
-* **Status:** done (the implementation, the witnesses and the local
-  qualification); the native CI qualification and the live acceptance are
-  open
+* **Status:** in progress (the implementation and the witnesses of the
+  wire-format correction are complete; the native CI qualification of
+  the corrected subject and the live acceptance are open)
 * **Owning ACT:** ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01
 * **Predecessor:** the entry head `7d29948` of the branch
   `act/ironkeeper-m1-invariant-closure-01`, independent review
@@ -240,10 +240,17 @@ storage device.
   world-wide name; two genuine sources of the unit serial that disagree
   are an explicit identity contradiction; the cached page 0x80 is
   validated and never repaired; the ATA and the NVMe semantics are
-  unchanged; and the continuation authority is unchanged.
-* **Next step:** the native CI qualification of the subject and the
-  operator requalification on the storage host (procedure in the
-  evidence directory).
+  unchanged; and the continuation authority is unchanged. The cached
+  page carries the **four byte header** of a vital product data page —
+  the peripheral qualifier and device type, the page code, the two byte
+  payload length and the payload — and the invented three byte header is
+  refused rather than accepted as a compatibility format. The cached
+  page is a kernel observation and is read independently of the udev
+  record, with a bounded read.
+* **Next step:** the native CI qualification of the corrected subject
+  and the operator requalification on the storage host (procedure in
+  the evidence directory). The correction is recorded in
+  [ADR-0013](../docs/adr/0013-four-byte-header-of-the-cached-vpd-page.md).
 
 ### IRK-05 — Safety and device ownership detection
 

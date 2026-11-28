@@ -48,3 +48,22 @@ generic page 0x83 identifier (`ID_SERIAL`).
 The observation of the predecessor suite that the duplicated serial is
 ambiguous therefore still holds, and it now holds through a genuine unit
 serial.
+
+## The witnesses of the wire-format correction
+
+| Case | Expected behaviour | Witness |
+|---|---|---|
+| the cached page of the real four byte header form | the page decodes and the padding of the payload is removed | `a valid cached page decodes`, `the padding of the payload is removed` |
+| the invented three byte header | the page is refused and is not accepted as a compatibility format | `the invented three byte header is refused` |
+| a cached page without a udev record | the unit serial is discovered from the cached page alone, with its provenance | `a valid cached page without a udev record yields the unit serial`, `the provenance of the cached page is preserved` |
+| a truncated page | the page is refused | `a page that is shorter than its header is refused` |
+| a page that declares more payload than it carries | the page is refused | `a page whose declared length does not match is refused` |
+| a page that is larger than the supported bound | the page is refused | `a page that is larger than the supported bound is refused` |
+| a page that is not the unit serial page | the page is refused | `a page that is not the unit serial page is refused` |
+| a page whose payload is not printable text | the page is refused | `a page whose payload is not printable text is refused` |
+| a cached page that contradicts the udev unit serial | the identity of the unit is ambiguous and the unit is never selected | `two genuine serial sources that disagree are an identity contradiction`, `a contradicted identity is never selected` |
+| a SMART response that matches the unit serial and the world-wide name | the attribution stays bound and the capacity command executes | `a matching SMART serial and world-wide name keep the attribution bound`, `the capacity command executes after an accepted identity` |
+
+The compiled-CLI witnesses read the documents that the shipped binary
+produces, so the correction is exercised through the **production**
+discovery and not through an injected device record.

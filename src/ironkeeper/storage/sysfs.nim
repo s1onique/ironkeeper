@@ -98,9 +98,11 @@ proc readUdevProps(path: string): Table[string, string] =
 proc readCachedUnitPage(path: string): CachedUnitPage =
   ## Read the cached vital product data page 0x80 of one logical unit.
   ##
-  ## The read is bounded, and a file that is not a page is refused by the
-  ## decoder. The absence of the cache is an **absent observation**, not a
-  ## failure: nothing is ever read from the device to replace it.
+  ## The read is **bounded**: at most `MaxCachedPageBytes + 1` bytes are
+  ## read from the file, and one byte more than the supported bound is
+  ## already enough to refuse the page. The absence of the cache is an
+  ## **absent observation**, not a failure: nothing is ever read from
+  ## the device to replace it.
   result.present = false
   result.valid = false
   result.value = ""
@@ -109,11 +111,19 @@ proc readCachedUnitPage(path: string): CachedUnitPage =
     return
   result.present = true
   try:
-    let size = getFileSize(path)
-    if size > int64(MaxCachedPageBytes):
+    var handle = open(path, fmRead)
+    defer: handle.close()
+    let buffer = newString(MaxCachedPageBytes + 1)
+    var total = 0
+    while total < buffer.len:
+      let read = handle.readBuffer(addr buffer[total], buffer.len - total)
+      if read <= 0:
+        break
+      total += read
+    if total > MaxCachedPageBytes:
       result.reason = "the cached page is larger than the supported bound"
       return
-    result = decodeCachedUnitPage(readFile(path))
+    result = decodeCachedUnitPage(buffer[0 ..< total])
   except IOError, OSError:
     result.valid = false
     result.value = ""
@@ -447,14 +457,17 @@ proc discoverDevice(name: string, blockDir: string, roots: DiscoveryRoots,
     result.aliases = aliases[name]
 
   # ---- udev properties -----------------------------------------------------
+  #
+  # The udev record is **one** of the two passive interfaces of the host.
+  # Its absence is not the absence of the device, and it never decides
+  # what the kernel itself observed.
+  var props = initTable[string, string]()
   if result.major.len > 0 and result.minor.len > 0:
     let udevPath = roots.udevDataDir / ("b" & result.major & ":" & result.minor)
-    let props = readUdevProps(udevPath)
-    if props.len > 0:
-      # The serial number of an NVMe device belongs to the **controller**.
-      # Two namespaces behind one controller share it, so it is never the
-      # serial number of the namespace.
-      let isNvme = name.startsWith("nvme")
+    props = readUdevProps(udevPath)
+    if props.len == 0:
+      result.findings.add "no udev properties were available for " & name
+    else:
       # udev's bus attribution refines the transport, but it does not
       # override a stronger observation: a device that exposes a SAS
       # address stays SAS even when udev calls the bus `scsi`.
@@ -476,25 +489,14 @@ proc discoverDevice(name: string, blockDir: string, roots: DiscoveryRoots,
             result.transport = trScsi
         else:
           discard
-      if isNvme:
+      # The serial number of an NVMe device belongs to the **controller**.
+      # Two namespaces behind one controller share it, so it is never the
+      # serial number of the namespace.
+      if name.startsWith("nvme"):
         if props.hasKey("ID_SERIAL_SHORT"):
           result.controllerSerial = props["ID_SERIAL_SHORT"]
         elif props.hasKey("ID_SERIAL"):
           result.controllerSerial = props["ID_SERIAL"]
-      else:
-        # The unit serial number is **protocol specific**. The selection
-        # is made by the protocol of the device and not by the mere
-        # presence of a udev property; see `unitserial.nim`.
-        let cached = readCachedUnitPage(deviceDir / VpdUnitSerialAttribute)
-        let selection = selectUnitSerial(result.transport, props, cached)
-        result.serial = selection.serial
-        result.serialSource = selection.source
-        result.serialObservations = selection.observations
-        for f in selection.findings:
-          result.findings.add "the device " & name & ": " & f
-        if cached.present and not cached.valid:
-          result.findings.add "the cached vital product data page 0x80 of " &
-            name & " is not usable: " & cached.reason
       if result.model.len == 0 and props.hasKey("ID_MODEL"):
         result.model = props["ID_MODEL"]
       if result.vendor.len == 0 and props.hasKey("ID_VENDOR"):
@@ -503,8 +505,32 @@ proc discoverDevice(name: string, blockDir: string, roots: DiscoveryRoots,
         result.wwnUdev = props["ID_WWN_WITH_EXTENSION"]
       elif props.hasKey("ID_WWN"):
         result.wwnUdev = props["ID_WWN"]
-    else:
-      result.findings.add "no udev properties were available for " & name
+
+  # ---- the protocol-specific unit serial -----------------------------------
+  #
+  # The unit serial number is **protocol specific**. The selection is
+  # made by the protocol of the device and not by the mere presence of a
+  # udev property; see `unitserial.nim`.
+  #
+  # The cached vital product data page is a **kernel** observation, and it
+  # is read independently of the udev record: a unit whose udev record is
+  # missing still carries its cached page, and its unit serial is still
+  # observed. The cached page is only read for the protocols that define
+  # it, and it never replaces a missing observation by an active command.
+  if result.transport != trNvme:
+    var cached = CachedUnitPage(present: false, valid: false, value: "",
+                                reason: "")
+    if result.transport == trScsi or result.transport == trSas:
+      cached = readCachedUnitPage(deviceDir / VpdUnitSerialAttribute)
+    let selection = selectUnitSerial(result.transport, props, cached)
+    result.serial = selection.serial
+    result.serialSource = selection.source
+    result.serialObservations = selection.observations
+    for f in selection.findings:
+      result.findings.add "the device " & name & ": " & f
+    if cached.present and not cached.valid:
+      result.findings.add "the cached vital product data page 0x80 of " &
+        name & " is not usable: " & cached.reason
 
   # ---- the world-wide name -------------------------------------------------
   # The kernel observation and the udev observation are kept **separately**.

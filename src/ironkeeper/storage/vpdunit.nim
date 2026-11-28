@@ -11,13 +11,22 @@
 ##
 ## ## The format of the cached page
 ##
-## The cached page is the **raw page**:
+## The cached page is the **raw page**, and a vital product data page
+## carries a **four byte header**:
 ##
 ## ```text
-## byte 0      the page code, 0x80 for the unit serial number page
-## byte 1..2   the length of the payload, big endian
-## byte 3..    the payload itself
+## byte 0      the peripheral qualifier and the peripheral device type
+## byte 1      the page code, 0x80 for the unit serial number page
+## byte 2..3   the length of the payload, big endian
+## byte 4..    the payload itself
 ## ```
+##
+## The first header byte names the **shape** of the peripheral and not
+## the page, so it is not the page code: the page code is the **second**
+## byte of the header. A page that is decoded as if its header were
+## three bytes long reads the peripheral device type as the page code
+## and the page code as the high byte of the length, and it therefore
+## refuses every real page.
 ##
 ## The payload of the page 0x80 is a **byte string**, not a text of a
 ## declared length: the device pads it to the length it declares. The
@@ -38,6 +47,10 @@ const
   MaxCachedPageBytes* = 4096
     ## The largest cached page that is read. A larger file is not a
     ## vital product data page, and it is refused rather than read.
+  VpdPageHeaderBytes* = 4
+    ## The size of the header of a vital product data page: the
+    ## peripheral qualifier and device type, the page code and the
+    ## two byte length of the payload.
 
 type
   CachedUnitPage* = object
@@ -56,7 +69,8 @@ proc decodeCachedUnitPage*(bytes: string): CachedUnitPage =
   ##
   ## The page is accepted only when **all** of the following hold:
   ##
-  ##   * the page carries the page code `0x80`;
+  ##   * the page carries the page code `0x80` in the second byte of its
+  ##     four byte header;
   ##   * the declared payload length equals the number of the available
   ##     payload bytes;
   ##   * the payload is printable text after the padding is removed.
@@ -70,23 +84,28 @@ proc decodeCachedUnitPage*(bytes: string): CachedUnitPage =
   if bytes.len > MaxCachedPageBytes:
     result.reason = "the cached page is larger than the supported bound"
     return
-  if bytes.len < 4:
+  if bytes.len < VpdPageHeaderBytes:
     result.reason = "the cached page is too short to carry a unit serial"
     return
-  let code = ord(bytes[0])
+  # The page code is the **second** byte of the header. The first byte
+  # is the peripheral qualifier and the peripheral device type, and it
+  # names the shape of the unit rather than the page.
+  let code = ord(bytes[1])
   if code != UnitSerialPageCode:
     result.reason = "the cached page carries the page code " & $code &
       " and not the unit serial number page"
     return
-  let declared = (ord(bytes[1]) shl 8) or ord(bytes[2])
-  let available = bytes.len - 3
+  let declared = (ord(bytes[2]) shl 8) or ord(bytes[3])
+  let available = bytes.len - VpdPageHeaderBytes
   if declared != available:
     result.reason = "the cached page declares " & $declared &
       " payload bytes and carries " & $available
     return
   # The padding of the payload is removed. The identity data itself is
   # never repaired: what remains must be printable text.
-  let payload = bytes[3 .. ^1]
+  var payload = ""
+  if available > 0:
+    payload = bytes[VpdPageHeaderBytes .. ^1]
   var first = 0
   while first < payload.len and (payload[first] == ' ' or payload[first] == '\0'):
     inc first

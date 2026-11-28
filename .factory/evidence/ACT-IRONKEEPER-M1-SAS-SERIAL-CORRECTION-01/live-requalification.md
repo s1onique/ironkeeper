@@ -10,13 +10,24 @@ agent is not authorised to run any live physical storage operation.
    is run.
 
 2. Run the passive inventory and compare the unit serial of every SAS
-   disk with the unit serial that the device itself reports:
+   disk with the unit serial that the kernel itself cached for the unit:
 
    ```sh
    ironkeeper inventory list --json
    udevadm info --query=property --name=/dev/sdX | grep -E 'ID_SCSI_SERIAL|ID_SERIAL'
-   sg_inq -p 0x80 /dev/sdX
+   # the cached page 0x80 of the unit, as the kernel cached it:
+   cat /sys/class/block/sdX/device/vpd_pg80 | xxd
    ```
+
+   The cached page carries the **four byte header** of a vital product
+   data page: the peripheral qualifier and device type, the page code
+   `0x80`, the two byte payload length and the payload. The unit serial
+   is the payload of that page without its padding.
+
+   The procedure is **passive**: it reads the cached sysfs page that the
+   kernel already holds and it issues **no** SCSI INQUIRY to the device.
+   An `sg_inq -p 0x80` would be an active command against the disk, and
+   the discovery under qualification never issues one.
 
    The expected result is that `device.serial` of a SAS unit is the
    **unit** serial of the logical unit — the serial of the page 0x80 —

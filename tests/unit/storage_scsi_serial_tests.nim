@@ -22,29 +22,37 @@ from ironkeeper/storage/identity import reconcile, selectDevice, Selector,
   SelectorKind, skWwn
 from ironkeeper/storage/externaljson import parseExternal
 from ironkeeper/storage.toolidentity import reconcileReportedIdentity
-from ironkeeper/storage.vpdunit import decodeCachedUnitPage
+from ironkeeper/storage.vpdunit import decodeCachedUnitPage, MaxCachedPageBytes
 
 const
-  UnitSerialPage* = "\x80\x00\x10        SYNTH001"
-    ## The cached page 0x80 of the synthetic unit: the page code, the
-    ## payload length and sixteen payload bytes that are eight spaces and
+  UnitSerialPage* = "\x00\x80\x00\x10        SYNTH001"
+    ## The cached page 0x80 of the synthetic unit: the four header bytes
+    ## (the peripheral qualifier and device type, the page code and the
+    ## payload length) and sixteen payload bytes that are eight spaces and
     ## the unit serial.
-  DisagreeingPage* = "\x80\x00\x08SYNTH003"
+  DisagreeingPage* = "\x00\x80\x00\x08SYNTH003"
     ## A cached page 0x80 that carries another unit serial.
-  MalformedPage* = "\x80\x00\x20SYNTH"
+  MalformedPage* = "\x00\x80\x00\x20SYNTH"
     ## A cached page that declares thirty-two payload bytes and carries
     ## four of them.
+  InventedThreeBytePage* = "\x80\x00\x10        SYNTH001"
+    ## The **invented** three byte header that an earlier implementation
+    ## assumed. It is not a page of the SCSI wire format, and it must be
+    ## refused rather than accepted as a compatibility format.
 
 proc writeFixture(path: string, content: string) =
   ## Write one file of the synthetic tree, creating its directories.
   createDir(path.parentDir())
   system.writeFile(path, content)
 
-proc scsiTree(name: string, udevLines: seq[string], vpd: string): Inventory =
+proc scsiTree(name: string, udevLines: seq[string], vpd: string,
+               withUdev: bool = true): Inventory =
   ## Discover one synthetic SAS logical unit.
   ##
   ## The tree is the passive interface of the discovery adapter: the
-  ## kernel's own view of the device and the udev record of it.
+  ## kernel's own view of the device and the udev record of it. The udev
+  ## record is optional, because the cached page of the kernel is an
+  ## observation of its own.
   let base = uniqueTempDir("ironkeeper-scsi-serial")
   let sysfs = base / "sys"
   let deviceDir = sysfs / "class/block" / name
@@ -63,10 +71,11 @@ proc scsiTree(name: string, udevLines: seq[string], vpd: string): Inventory =
   writeFixture(deviceDir / "device/state", "running\n")
   if vpd.len > 0:
     writeFixture(deviceDir / "device/vpd_pg80", vpd)
-  var content = ""
-  for line in udevLines:
-    content.add line & "\n"
-  writeFixture(base / "run/udev/data/b8:64", content)
+  if withUdev:
+    var content = ""
+    for line in udevLines:
+      content.add line & "\n"
+    writeFixture(base / "run/udev/data/b8:64", content)
   result = discover(DiscoveryRoots(sysfsRoot: sysfs, devRoot: base / "dev",
                                    udevDataDir: base / "run/udev/data"))
   reconcile(result)
@@ -202,14 +211,36 @@ proc runSuite*(): int =
   let good = decodeCachedUnitPage(UnitSerialPage)
   t.check("a valid cached page decodes", good.valid)
   t.checkEq("the padding of the payload is removed", good.value, "SYNTH001")
-  let short = decodeCachedUnitPage("\x80\x00\x10SYNTH001")
+  let invented = decodeCachedUnitPage(InventedThreeBytePage)
+  t.check("the invented three byte header is refused", not invented.valid)
+  let short = decodeCachedUnitPage("\x00\x80\x00\x10SYNTH001")
   t.check("a page whose declared length does not match is refused", not short.valid)
-  let wrongPage = decodeCachedUnitPage("\x83\x00\x08SYNTH003")
+  let truncated = decodeCachedUnitPage("\x00\x80\x00")
+  t.check("a page that is shorter than its header is refused", not truncated.valid)
+  let wrongPage = decodeCachedUnitPage("\x00\x83\x00\x08SYNTH003")
   t.check("a page that is not the unit serial page is refused", not wrongPage.valid)
-  let empty = decodeCachedUnitPage("\x80\x00\x08        ")
+  let empty = decodeCachedUnitPage("\x00\x80\x00\x08        ")
   t.check("a page without any text is refused", not empty.valid)
-  let binary = decodeCachedUnitPage("\x80\x00\x02\x01\x02")
+  let binary = decodeCachedUnitPage("\x00\x80\x00\x02\x01\x02")
   t.check("a page whose payload is not printable text is refused", not binary.valid)
+  let oversized = decodeCachedUnitPage("\x00\x80\x00\x00" &
+                                       repeat("A", MaxCachedPageBytes + 1))
+  t.check("a page that is larger than the supported bound is refused",
+          not oversized.valid)
+
+  # ======================================================================
+  # The cached page is a kernel observation of its own
+  # ======================================================================
+  #
+  # The udev record is not the source of the cached page, and its absence
+  # never removes the observation that the kernel already made.
+  let withoutUdev = scsiTree("sdv", @[], UnitSerialPage, withUdev = false)
+  t.checkEq("a valid cached page without a udev record yields the unit serial",
+            withoutUdev.devices[0].serial, "SYNTH001")
+  t.checkEq("the provenance of the cached page is preserved",
+            withoutUdev.devices[0].serialSource, "vpd:page_0x80")
+  t.check("the missing udev record is reported",
+          findingsOf(withoutUdev.devices[0]).contains("no udev properties"))
 
   # ======================================================================
   # The attribution of the tool-reported identity

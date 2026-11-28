@@ -19,6 +19,7 @@ The evidence of this directory is:
 | `native-ci.md` | the native CI qualification of the subject |
 | `live-requalification.md` | the operator procedure for the live acceptance |
 | `follow-up-non-medium.md` | the recorded non-medium error counter follow-up |
+| `patch-hygiene.md` | the patch hygiene of the correction and the intentional padding of the fixtures |
 | `exit-receipt.yaml` | the exit receipt of the ACT |
 
 The synthetic evidence of this ACT carries **no** identifier of the

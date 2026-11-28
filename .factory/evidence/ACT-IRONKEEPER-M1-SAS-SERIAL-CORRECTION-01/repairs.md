@@ -52,3 +52,21 @@ is **unchanged**.
   fixtures of both are unchanged.
 * The world-wide-name reconciliation, the tool-identity reconciliation
   and the continuation authority are unchanged.
+
+## The correction of the wire format of the cached page
+
+The correction of this ACT is the correction of the **wire format** of
+the cached page 0x80 and of the **boundary** at which it is read.
+
+| File | Change |
+|---|---|
+| `src/ironkeeper/storage/vpdunit.nim` | the header of a vital product data page is **four bytes**: the page code is the second byte, the declared payload length is the two bytes that follow it and the payload starts after the header. The invented three byte header is refused and is not a compatibility format. The padding removal and the printable-text validation are unchanged |
+| `src/ironkeeper/storage/sysfs.nim` | the protocol-specific serial selection moved to its own boundary, so that the cached page is read and consumed independently of the availability of the udev record. The read is bounded to `MaxCachedPageBytes + 1` bytes instead of a size check followed by an unbounded `readFile`. The transport classification, the ATA semantics and the NVMe semantics are unchanged |
+| `tests/unit/storage_scsi_serial_tests.nim` | every fixture constant uses the four byte header; the invented three byte header is a witness of its own; the truncated, the oversized, the wrong page and the invalid text cases are witnessed; a cached page without a udev record is discovered |
+| `tests/fixtures/storage/sys/class/block/sdz/device/vpd_pg80` | the cached page of the synthetic unit, in the four byte header form |
+| `tests/fixtures/storage/sys/class/block/sdy/device/vpd_pg80` | the cached page that contradicts the udev unit serial, in the four byte header form |
+| `tests/fixtures/storage/sys/class/block/sdw/device/vpd_pg80` | the malformed cached page, in the four byte header form |
+| `docs/adr/0013-four-byte-header-of-the-cached-vpd-page.md` (new) | the decision |
+| `docs/architecture/storage-observation.md` | the header of the cached page and the boundary of its read |
+| `.github/workflows/ci.yml` | the identity of the qualified executable is published as an annotation of the job, so that the digest of the artefact can be read without an authenticated download of it. The annotation reports what the job has already computed and decides nothing |
+| `.factory/evidence/ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01/live-requalification.md` | the passive runbook inspects the cached sysfs page instead of issuing an active `sg_inq` inquiry |
