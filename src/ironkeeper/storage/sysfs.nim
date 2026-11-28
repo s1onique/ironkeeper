@@ -165,6 +165,12 @@ proc classifyByName(name: string): DeviceClass =
 
 proc transportOf(name: string, deviceDir: string, driver: string): Transport =
   ## Decide the transport of a device from its sysfs shape.
+  ##
+  ## The driver `sd` is the driver of **both** an SATA and a plain SCSI
+  ## disk, so the driver alone does not decide between them: a disk whose
+  ## driver is `sd` and that exposes no SAS address is a **SCSI** disk,
+  ## and udev's `ID_BUS` decides the rest. A driver that contains `ata`
+  ## is an ATA driver, and an SAS address is the mark of a SAS device.
   if name.startsWith("nvme"):
     return trNvme
   # A SAS device exposes its own SAS address in the SCSI device directory.
@@ -173,7 +179,7 @@ proc transportOf(name: string, deviceDir: string, driver: string): Transport =
   if driver.contains("ata"):
     return trSata
   if driver.contains("sd") or driver.contains("sr"):
-    return trSata
+    return trScsi
   # A SCSI device without a more specific attribution.
   if readAttr(deviceDir / "type").ok:
     return trScsi
@@ -232,6 +238,67 @@ proc collectAliases(devRoot: string, wanted: seq[string]): Table[string, seq[str
         result.mgetOrPut(target, @[]).add alias
   for key in result.keys:
     result[key].sort()
+
+proc normalizeByteHex(text: string): string =
+  ## Normalise the hexadecimal byte representation of a sysfs attribute.
+  ##
+  ## The kernel writes some identifier attributes as **space separated
+  ## bytes**, for example `00 25 38 5a 01 b0 e9 23`, and not as one
+  ## hexadecimal string. The normal form of the identifier is the
+  ## hexadecimal string without the separators, and it is produced here
+  ## so that the comparison of two observations of the same identifier
+  ## is a comparison of the same representation.
+  var digits = ""
+  for part in text.splitWhitespace():
+    if part.len == 0 or part.len > 2:
+      return ""
+    for ch in part:
+      if ch notin {'0' .. '9'} and ch notin {'a' .. 'f'} and
+         ch notin {'A' .. 'F'}:
+        return ""
+    digits.add part.toLowerAscii
+  digits
+
+proc normaliseIdentifierAttribute(name: string, text: string): string =
+  ## Normalise one identifier attribute of the kernel.
+  ##
+  ## The kernel writes the `eui` and the `nguid` attributes as **space
+  ## separated bytes** and the `uuid` attribute in the canonical
+  ## 8-4-4-4-12 form. The normal form of every one of them is the
+  ## hexadecimal string without the separators, and it is produced here
+  ## so that two observations of the same identifier are compared in the
+  ## same representation.
+  ##
+  ## A value that does not satisfy the representation of its own
+  ## attribute is **not** normalised: it is dropped, and the identifier is
+  ## then reported as unusable instead of being compared as something
+  ## else.
+  if name == "uuid":
+    let trimmed = text.strip().toLowerAscii
+    if trimmed.len != 36:
+      return ""
+    for pos in [8, 13, 18, 23]:
+      if trimmed[pos] != '-':
+        return ""
+    return trimmed
+  var digits = ""
+  if not text.contains(' '):
+    # A single hexadecimal string: the kernel writes some attributes in
+    # that form.
+    let trimmed = text.strip().toLowerAscii
+    for ch in trimmed:
+      if ch notin {'0' .. '9'} and ch notin {'a' .. 'f'}:
+        return ""
+    digits = trimmed
+  else:
+    digits = normalizeByteHex(text)
+  if digits.len == 0:
+    return ""
+  if name == "eui" and digits.len != 16:
+    return ""
+  if name == "nguid" and digits.len != 32:
+    return ""
+  digits
 
 proc parseCapacityBytes(sectors: string): tuple[ok: bool, value: string] =
   ## Convert the sysfs `size` attribute into an exact byte count.
@@ -430,12 +497,21 @@ proc discoverDevice(name: string, blockDir: string, roots: DiscoveryRoots,
     # The namespace identifiers are the ones that name the **namespace**:
     # the EUI-64, the NGUID and the UUID. The controller serial is kept
     # apart and never becomes a namespace identifier.
+    #
+    # The kernel writes the identifier attributes as **space separated
+    # bytes**, so they are normalised into the hexadecimal string before
+    # they are recorded.
     for candidate in ["eui", "nguid", "uuid"]:
       let value = readAttr(dir / candidate)
       if value.ok and value.value.len > 0:
-        result.namespaceIds.add candidate & ":" & value.value
-    if result.namespaceIds.len == 0 and result.wwnSysfs.len > 0:
+        let normalised = normaliseIdentifierAttribute(candidate,
+                                                      value.value)
+        if normalised.len > 0:
+          result.namespaceIds.add candidate & ":" & normalised
+    if result.wwnSysfs.len > 0:
       # The kernel's `wwid` of an NVMe namespace names the **namespace**.
+      # It is recorded as a further observation of the same namespace, so
+      # that two observations of the same identifier can be compared.
       result.namespaceIds.add "wwid:" & result.wwnSysfs
     # The serial of an NVMe device belongs to the controller.
     let serialAttr = readAttr(deviceDir / "serial")

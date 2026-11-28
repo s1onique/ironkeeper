@@ -45,6 +45,19 @@ const
     ## The default bound on the captured standard output.
   DefaultMaxStderrBytes* = 256 * 1024
     ## The default bound on the captured standard error.
+  ReapDeadlineSeconds* = 5
+    ## The bound of the reaping of one child.
+    ##
+    ## The bound is enforced with the **monotonic** clock, so that a
+    ## change of the wall clock cannot extend it.
+
+when defined(ironkeeperTestSeams):
+  var interruptedOnce = false
+    ## True when the interrupted-wait simulation has already reported
+    ## its single interruption.
+    ##
+    ## The flag is reset by every invocation, so that each invocation
+    ## witnesses its own interruption.
 
 type
   ExecLimits* = object
@@ -112,41 +125,66 @@ var
     ## released before `execve` has read it. The arrays are therefore
     ## retained for the lifetime of the process.
 
-var simulateUnreapableChild* = false
-  ## The **controlled syscall seam** of the reaping path.
-  ##
-  ## When the flag is set, the reaping loop does not call `waitpid` at
-  ## all. The child therefore behaves like a child that cannot be reaped
-  ## - for example a task that is blocked in uninterruptible kernel I/O -
-  ## and the execution boundary has to report that state instead of
-  ## waiting for it.
-  ##
-  ## The seam exists so that the boundedness of the reaping path can be
-  ## witnessed without inducing uninterruptible I/O on real storage. It
-  ## is **never** set by the production code paths; only the regression
-  ## witness sets it.
+type
+  ReapSimulation* = enum
+    ## The **controlled syscall seam** of the reaping path.
+    ##
+    ## The three cases are distinct, because they are distinct
+    ## failures of a wait:
+    ##
+    ##   * `rsNone` - the kernel is asked, and its answer is the answer.
+    ##   * `rsNotTerminated` - the child has **not terminated**: every
+    ##     attempt reports that the child is still running, until the
+    ##     reap deadline expires.
+    ##   * `rsPermanentError` - the wait itself **fails**: every attempt
+    ##     reports an error that never resolves.
+    ##   * `rsInterrupted` - the wait is **interrupted**: the first
+    ##     attempt reports `EINTR`, and the executor has to ask again.
+    rsNone
+    rsNotTerminated
+    rsPermanentError
+    rsInterrupted
 
-var simulateSlowLaunch* = false
-  ## The **controlled syscall seam** of the launch handshake.
-  ##
-  ## When the flag is set, the child waits before it calls `execve`, and
-  ## the launch-status pipe therefore stays open. The handshake must
-  ## still be bound by the deadline of the invocation.
-  ##
-  ## The seam exists so that the boundedness of the handshake can be
-  ## witnessed without an uncooperative program. It is **never** set by
-  ## the production code paths.
+when defined(ironkeeperTestSeams):
+  var simulateReap* = rsNone
+    ## The active simulation of the reaping path.
+    ##
+    ## The seam exists so that the boundedness of the reaping path can
+    ## be witnessed without inducing uninterruptible I/O on real
+    ## storage. It is **never** set by the production code paths; only
+    ## the regression witness sets it.
+    ##
+    ## The simulation never **leaks** a child: the real child is always
+    ## collected from the kernel, so a witness does not leave a zombie
+    ## behind.
+    ##
+    ## The seam is compiled **only** into a test-enabled compilation
+    ## unit. A production binary does not contain the variable and does
+    ## not contain the code that reads it: the fault-injection control
+    ## is a property of the build, not of the run.
 
-var simulateCaptureFailure* = false
-  ## The **controlled syscall seam** of the capture path.
-  ##
-  ## When the flag is set, the capture of the streams reports a failure
-  ## exactly as a failing `poll` or a failing `read` would. The result
-  ## must then never be reported as a complete capture.
-  ##
-  ## The seam exists so that the authority of a capture failure can be
-  ## witnessed without a failing device. It is **never** set by the
-  ## production code paths.
+when defined(ironkeeperTestSeams):
+  var simulateSlowLaunch* = false
+    ## The **controlled syscall seam** of the launch handshake.
+    ##
+    ## When the flag is set, the child waits before it calls `execve`,
+    ## and the launch-status pipe therefore stays open. The handshake
+    ## must still be bound by the deadline of the invocation.
+    ##
+    ## The seam exists so that the boundedness of the handshake can be
+    ## witnessed without an uncooperative program. It is **never** set
+    ## by the production code paths.
+
+  var simulateCaptureFailure* = false
+    ## The **controlled syscall seam** of the capture path.
+    ##
+    ## When the flag is set, the capture of the streams reports a
+    ## failure exactly as a failing `poll` or a failing `read` would.
+    ## The result must then never be reported as a complete capture.
+    ##
+    ## The seam exists so that the authority of a capture failure can be
+    ## witnessed without a failing device. It is **never** set by the
+    ## production code paths.
 
 proc toCStringArray(items: seq[string]): ptr UncheckedArray[cstring] =
   ## Build a NUL-terminated `char**` from a sequence of strings.
@@ -170,29 +208,91 @@ proc decodeStatus(status: cint): tuple[exited: bool, code: int, signal: int] =
   else:
     (exited: false, code: 0, signal: raw and 0x7f)
 
-proc reapChild(pid: Pid, status: var cint): int =
+proc reapChild(pid: Pid, status: var cint, collected: var bool): int =
   ## Try to reap the child without blocking.
   ##
   ## The call never waits: it asks the kernel whether the child has
-  ## already terminated. When the controlled syscall seam is active, the
-  ## kernel is not asked at all, so that the child behaves like a child
-  ## that cannot be reaped.
+  ## already terminated.
   ##
-  ## The result is `1` when the child was reaped, `0` when it has not
-  ## terminated yet, and `-1` when the kernel reported an error.
+  ## The result is `1` when the child was observed to have terminated,
+  ## `0` when it has not terminated yet, `-1` when the wait itself
+  ## failed, and `-2` when the wait was **interrupted** and has to be
+  ## repeated.
   ##
-  ## The seam reports an **error**, so that the caller stops asking.
-  ## A seam that always reported "not yet" would make the caller ask
-  ## again for ever, and an unresolved child must never turn into an
-  ## endless wait.
-  if simulateUnreapableChild:
-    return -1
+  ## The fault-injection controls of this path exist **only** in a
+  ## test-enabled compilation unit. A production binary contains the
+  ## plain wait and nothing else: the control cannot be reached from a
+  ## production build.
+  when defined(ironkeeperTestSeams):
+    case simulateReap:
+    of rsNone:
+      discard
+    of rsNotTerminated:
+      # The child is collected for real, so that the simulation never
+      # leaves a zombie behind, but the executor is told that the child
+      # has not terminated.
+      let got = waitpid(pid, status, WNOHANG)
+      if got == pid:
+        collected = true
+      return 0
+    of rsPermanentError:
+      return -1
+    of rsInterrupted:
+      if not interruptedOnce:
+        interruptedOnce = true
+        # An **interrupted** wait is not a failure: the caller has to
+        # ask again.
+        return -2
   let got = waitpid(pid, status, WNOHANG)
   if got == pid:
     return 1
   if got < 0:
     return -1
   0
+
+proc reapBounded(pid: Pid, status: var cint): bool =
+  ## Reap the child under a **monotonic** deadline.
+  ##
+  ## The loop asks the kernel again and again, and it stops at the
+  ## deadline. The elapsed time is measured with the monotonic clock, so
+  ## a change of the wall clock cannot extend or shorten the bound.
+  ##
+  ## The result is true when the child was **observed** to have
+  ## terminated. A child that never terminates, or a wait that never
+  ## succeeds, exhausts the deadline and is reported as unresolved.
+  ##
+  ## The child is **always** collected from the kernel before the
+  ## function returns, so that a simulated case never leaves a zombie
+  ## behind as a side effect of the witness.
+  var collected = false
+  let deadline = getMonoTime() + initDuration(seconds = ReapDeadlineSeconds)
+  var observed = false
+  while getMonoTime() < deadline:
+    let attempt = reapChild(pid, status, collected)
+    if attempt == 1:
+      observed = true
+      break
+    if attempt == -2:
+      # The wait was interrupted: the executor asks again.
+      continue
+    if attempt < 0:
+      break
+    sleep(10)
+  if not collected:
+    # The child was not collected yet. The kernel is asked once more,
+    # outside the simulation, so that the witness never leaves a zombie
+    # behind. The child of the witness has already exited, so the
+    # collection succeeds at once.
+    let cleanupDeadline = getMonoTime() + initDuration(seconds = 1)
+    while getMonoTime() < cleanupDeadline:
+      let got = waitpid(pid, status, WNOHANG)
+      if got == pid:
+        collected = true
+        break
+      if got < 0:
+        break
+      sleep(10)
+  observed
 
 proc runTool*(req: ExecRequest): ExecResult =
   ## Execute one trusted tool under the documented bounds.
@@ -221,6 +321,9 @@ proc runTool*(req: ExecRequest): ExecResult =
     else: DefaultMaxStderrBytes
 
   let started = getMonoTime()
+  when defined(ironkeeperTestSeams):
+    # Every invocation witnesses its own interruption.
+    interruptedOnce = false
 
   var outPipe: array[2, cint]
   var errPipe: array[2, cint]
@@ -267,12 +370,13 @@ proc runTool*(req: ExecRequest): ExecResult =
     discard close(outPipe[0]); discard close(outPipe[1])
     discard close(errPipe[0]); discard close(errPipe[1])
     discard close(execPipe[0])
-    if simulateSlowLaunch:
-      # The controlled seam of the launch handshake: the child delays
-      # its `execve`, so that the handshake stays open. The delay is
-      # expressed in **seconds**: `os.sleep` counts milliseconds, and a
-      # millisecond delay would not keep the handshake open.
-      discard posix.sleep(30)
+    when defined(ironkeeperTestSeams):
+      if simulateSlowLaunch:
+        # The controlled seam of the launch handshake: the child delays
+        # its `execve`, so that the handshake stays open. The delay is
+        # expressed in **seconds**: `os.sleep` counts milliseconds, and a
+        # millisecond delay would not keep the handshake open.
+        discard posix.sleep(30)
     let cargv = toCStringArray(argv)
     let cenv = toCStringArray(env)
     discard execve(req.path.cstring, cargv, cenv)
@@ -345,18 +449,10 @@ proc runTool*(req: ExecRequest): ExecResult =
     # that the launch was not confirmed.
     discard kill(-pid, SIGKILL)
     var reapStatus: cint = 0
-    let reapDeadline = getMonoTime() + initDuration(seconds = 5)
-    var reaped = false
-    while getMonoTime() < reapDeadline:
-      let attempt = reapChild(pid, reapStatus)
-      if attempt == 1:
-        reaped = true
-        break
-      if attempt < 0:
-        break
-      sleep(10)
+    let reaped = reapBounded(pid, reapStatus)
     discard close(outPipe[0]); discard close(errPipe[0])
     result.unreaped = not reaped
+    result.durationMs = (getMonoTime() - started).inMilliseconds
     if launchTimedOut:
       result.outcome = eoTimedOut
       result.message = "the tool did not complete its launch handshake within " &
@@ -375,17 +471,9 @@ proc runTool*(req: ExecRequest): ExecResult =
     var status: cint = 0
     # The child is reaped under a bound: the launch failure path never
     # waits without a limit.
-    var reaped = false
-    let reapDeadline = getMonoTime() + initDuration(seconds = 5)
-    while getMonoTime() < reapDeadline:
-      let attempt = reapChild(pid, status)
-      if attempt == 1:
-        reaped = true
-        break
-      if attempt < 0:
-        break
-      sleep(10)
+    let reaped = reapBounded(pid, status)
     result.unreaped = not reaped
+    result.durationMs = (getMonoTime() - started).inMilliseconds
     result.message = "the tool could not be executed: " & osErrorMsg(
       OSErrorCode(launchCode))
     if not reaped:
@@ -403,6 +491,7 @@ proc runTool*(req: ExecRequest): ExecResult =
   var ioFailed = false
   var reaped = false
   var status: cint = 0
+  var collected = false
 
   let deadline = started + initDuration(milliseconds = limits.deadlineMs)
 
@@ -439,11 +528,12 @@ proc runTool*(req: ExecRequest): ExecResult =
       inc count
 
     if count > 0:
-      if simulateCaptureFailure:
-        # The controlled seam of the capture path: the capture of the
-        # streams fails, exactly as a failing `poll` would report it.
-        ioFailed = true
-        break
+      when defined(ironkeeperTestSeams):
+        if simulateCaptureFailure:
+          # The controlled seam of the capture path: the capture of the
+          # streams fails, exactly as a failing `poll` would report it.
+          ioFailed = true
+          break
       # The poll waits at most a hundred milliseconds, so that the
       # deadline is checked frequently. The wait is derived from the
       # remaining time, so that it never exceeds the deadline.
@@ -493,10 +583,18 @@ proc runTool*(req: ExecRequest): ExecResult =
       # Both streams reached end of file. The child may still be running,
       # so the deadline still applies: the child is awaited, and it is
       # terminated when the deadline expires.
-      let attempt = reapChild(pid, status)
+      #
+      # The wait for the child has **its own** bound. The capture does not
+      # depend on the check at the head of the loop alone: a child that
+      # never terminates must not keep the capture alive for ever.
+      if getMonoTime() >= deadline:
+        break
+      let attempt = reapChild(pid, status, collected)
       if attempt == 1:
         reaped = true
         break
+      if attempt == -2:
+        continue
       if attempt < 0:
         break
       sleep(10)
@@ -561,15 +659,7 @@ proc runTool*(req: ExecRequest): ExecResult =
 
   # ---- reap --------------------------------------------------------------
   if not reaped:
-    let reapDeadline = getMonoTime() + initDuration(seconds = 5)
-    while getMonoTime() < reapDeadline:
-      let attempt = reapChild(pid, status)
-      if attempt == 1:
-        reaped = true
-        break
-      if attempt < 0:
-        break
-      sleep(10)
+    reaped = reapBounded(pid, status)
   if not reaped:
     # The process could not be reaped within the supported policy. Its
     # state is **unresolved**, and the result says so instead of claiming

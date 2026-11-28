@@ -26,7 +26,7 @@ from ironkeeper/storage/externaljson import ExtNode, member, hasMember,
   asString, ekNumber, ekString, ekBool, ekArray, ekObject
 from ironkeeper/storage/smartfields import readExactField, observationFrom
 from ironkeeper/storage/externaljson import exactIntegerText
-from ironkeeper/json/exactdecimal import isDecimalText
+from ironkeeper/json/exactdecimal import isDecimalText, leBytesToDecimal
 from ironkeeper/storage/types import Observation, ObservationStatus, osObserved,
   osUnsupported, osUnavailable, osInvalid, osConflicting
 
@@ -103,6 +103,85 @@ proc addField*(outcomes: var seq[Observation], name: string, parent: ExtNode,
     findings.add value.reason
   outcomes.add observationFrom(name, value, unit, source, key, collectedAt)
 
+proc checkStringCompanions*(outcomes: var seq[Observation], name: string,
+                           parent: ExtNode, key: string, unit: string,
+                           source: string, text: string,
+                           collectedAt: string,
+                           findings: var seq[string]): bool =
+  ## Compare a decimal string with the companions that the tool emitted
+  ## for it.
+  ##
+  ## The companion of a value is part of its **exactness**: the tool
+  ## emits `KEY_s` for the exact decimal representation of a value and
+  ## `KEY_le` for its raw bytes. A value that carries a companion and
+  ## disagrees with it is a **contradiction**, and it is never observed
+  ## as telemetry.
+  ##
+  ## The check is the same for a value that the tool wrote as a number
+  ## and for a value that it wrote as a string: the representation of
+  ## the value does not change what a companion means.
+  let stringCompanion = member(parent, key & "_s")
+  if not stringCompanion.isNil:
+    if stringCompanion.kind != ekString:
+      let reason = key & "_s is not a string"
+      findings.add reason
+      outcomes.add Observation(name: name, status: osInvalid, value: "",
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt, reason: reason)
+      return false
+    if stringCompanion.str.strip() != text:
+      let reason = key & " and its companion " & key & "_s disagree"
+      findings.add reason
+      outcomes.add Observation(name: name, status: osConflicting, value: "",
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt, reason: reason)
+      return false
+  let byteCompanion = member(parent, key & "_le")
+  if not byteCompanion.isNil:
+    if byteCompanion.kind != ekArray:
+      let reason = key & "_le is not an array of bytes"
+      findings.add reason
+      outcomes.add Observation(name: name, status: osInvalid, value: "",
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt, reason: reason)
+      return false
+    var bytes: seq[int] = @[]
+    for item in byteCompanion.items:
+      if item.kind != ekNumber:
+        let reason = key & "_le contains a non-numeric byte"
+        findings.add reason
+        outcomes.add Observation(name: name, status: osInvalid, value: "",
+                                 unit: unit, source: source, sourceField: key,
+                                 collectedAt: collectedAt, reason: reason)
+        return false
+      var byteValue = 0
+      try:
+        byteValue = parseInt(item.str)
+      except ValueError:
+        let reason = key & "_le contains a byte that is not an integer"
+        findings.add reason
+        outcomes.add Observation(name: name, status: osInvalid, value: "",
+                                 unit: unit, source: source, sourceField: key,
+                                 collectedAt: collectedAt, reason: reason)
+        return false
+      bytes.add byteValue
+    let decimal = leBytesToDecimal(bytes)
+    if not decimal.ok:
+      let reason = key & "_le is malformed: " & decimal.reason
+      findings.add reason
+      outcomes.add Observation(name: name, status: osInvalid, value: "",
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt, reason: reason)
+      return false
+    if decimal.value != text:
+      let reason = key & " and its companion " & key & "_le disagree"
+      findings.add reason
+      outcomes.add Observation(name: name, status: osConflicting, value: "",
+                               unit: unit, source: source, sourceField: key,
+                               collectedAt: collectedAt, reason: reason)
+      return false
+  true
+
 proc addNumber*(outcomes: var seq[Observation], name: string, parent: ExtNode,
                 key: string, unit: string, source: string,
                 collectedAt: string, findings: var seq[string]) =
@@ -147,23 +226,13 @@ proc addNumber*(outcomes: var seq[Observation], name: string, parent: ExtNode,
                              collectedAt: collectedAt, reason: reason)
     return
   # A string that carries the exact decimal representation is compared
-  # with its `KEY_s` companion, when the tool emitted one.
-  let companion = member(parent, key & "_s")
-  if not companion.isNil:
-    if companion.kind != ekString:
-      let reason = key & "_s is not a string"
-      findings.add reason
-      outcomes.add Observation(name: name, status: osInvalid, value: "",
-                               unit: unit, source: source, sourceField: key,
-                               collectedAt: collectedAt, reason: reason)
-      return
-    if companion.str.strip() != text:
-      let reason = key & " and its companion " & key & "_s disagree"
-      findings.add reason
-      outcomes.add Observation(name: name, status: osConflicting, value: "",
-                               unit: unit, source: source, sourceField: key,
-                               collectedAt: collectedAt, reason: reason)
-      return
+  # with its `KEY_s` companion, when the tool emitted one, and with its
+  # `KEY_le` companion as well. The companion check does not depend on
+  # the representation of the value: a value that the tool wrote as a
+  # string is held to the same rule as a value that it wrote as a number.
+  if not checkStringCompanions(outcomes, name, parent, key, unit, source,
+                               text, collectedAt, findings):
+    return
   # The exact decimal representation is preserved digit by digit.
   outcomes.add Observation(name: name, status: osObserved, value: text,
                            unit: unit, source: source, sourceField: key,

@@ -44,13 +44,14 @@
 ## directory is performed. A power loss may leave a bundle without its
 ## manifest; the bundle then never masquerades as a complete one.
 
-import std/[os, json, strutils, times, posix]
+import std/[os, json, times, posix]
 
 from ironkeeper/storage/types import DeviceRecord, Observation, ExecOutcome,
   confidenceName
 from ironkeeper/storage/documents import nowUtc
-from ironkeeper/storage/fsauth import FsResult, openDirectory, mkdirAt, openAt,
-  renameAt, ONoFollow, ODirectory
+from ironkeeper/storage/fsauth import FsResult, openDirectory, openDirectoryComponents,
+  mkdirAt, openAt, linkAt, unlinkAt, directoryIdentityAt, descriptorIdentity,
+  ONoFollow, ODirectory, isDirectoryDescriptor, isCloseOnExec
 from ironkeeper/contracts/validator import newValidator, validateAgainst
 from ironkeeper/contracts/schemaregistry import schemaText
 from ironkeeper/util/sha256 import sha256
@@ -109,6 +110,29 @@ var directoryNameProvider*: proc(): string = nil
   ## at the documented bound instead of retrying forever.
   ##
   ## The seam is **never** set by the production code paths.
+
+when defined(ironkeeperTestSeams):
+  var parentAcquiredHook*: proc() = nil
+    ## The **controlled seam** of the acquisition of the parent.
+    ##
+    ## The hook is called **after** the export has acquired the handle of
+    ## the parent directory and **before** it creates the bundle
+    ## directory. A witness can therefore replace the pathname of the
+    ## parent at exactly that boundary, and the export continues against
+    ## the handle.
+    ##
+    ## The seam is **never** set by the production code paths.
+
+  var invocationDirectoryCreatedHook*: proc() = nil
+    ## The **controlled seam** of the creation of the invocation
+    ## directory.
+    ##
+    ## The hook is called **after** the export has created the
+    ## invocation directory and **before** it acquires the handle of that
+    ## directory. A witness can therefore replace the invocation
+    ## directory at exactly that boundary.
+    ##
+    ## The seam is **never** set by the production code paths.
 
 proc candidateDirectoryName(attempt: int): string =
   ## The candidate name of one bundle directory.
@@ -172,7 +196,7 @@ proc writeExclusiveAt(dirfd: cint, name: string, content: string): bool =
   ## are 0600 at creation. A failure of the write **or of the close** is
   ## reported: a file whose close failed is not a complete file.
   let opened = openAt(dirfd, name, O_WRONLY or O_CREAT or O_EXCL or
-                      ONoFollow, ArtifactFileMode)
+                      ONoFollow(), ArtifactFileMode)
   if not opened.ok:
     return false
   let fd = opened.fd
@@ -194,8 +218,54 @@ proc openBundleDirectory(parentFd: cint, name: string): FsResult =
   ## Open the created directory and obtain the **handle** that owns it.
   ##
   ## The handle is opened with `O_DIRECTORY` and `O_NOFOLLOW`, so that
-  ## the export owns a directory and never a symbolic link.
-  openAt(parentFd, name, O_RDONLY or ODirectory or ONoFollow, Mode(0))
+  ## the export owns a directory and never a symbolic link. The flags
+  ## are the ones of the target platform.
+  openAt(parentFd, name, O_RDONLY or ODirectory() or ONoFollow(), Mode(0))
+
+proc trustedParent*(fd: cint): tuple[ok: bool, reason: string] =
+  ## Check the trust policy of the opened evidence parent directory.
+  ##
+  ## The policy of M1 is narrow and explicit: the parent directory must
+  ## be a **real directory**, owned by the **effective user** of the
+  ## export, and it must not be writable by the group or by the other
+  ## users. Such a directory is a private directory of the operator, and
+  ## only the operator can replace its entries.
+  ##
+  ## The check is made on the **descriptor**, not on the pathname: the
+  ## pathname could name another directory by the time it is examined.
+  var st: Stat
+  if posix.fstat(fd, st) != 0:
+    return (ok: false, reason: "the evidence parent directory could not be " &
+            "examined")
+  if not posix.S_ISDIR(st.st_mode):
+    return (ok: false, reason: "the evidence parent is not a directory")
+  if st.st_uid != posix.geteuid():
+    return (ok: false, reason: "the evidence parent directory is not owned " &
+            "by the user that runs the export")
+  if (st.st_mode and (Mode(0o022))) != 0:
+    return (ok: false, reason: "the evidence parent directory is writable by " &
+            "the group or by the other users")
+  (ok: true, reason: "")
+
+proc safeArtifactName*(name: string): bool =
+  ## True when the artefact name is one safe path component.
+  ##
+  ## The name must not be empty, must not contain a path separator,
+  ## must not be a relative-directory element, and must not be one of
+  ## the reserved names of the bundle. A name that carries a path is
+  ## refused: an artefact of the bundle is always a member of the
+  ## bundle directory and never a member of a directory outside it.
+  if name.len == 0 or name.len > 255:
+    return false
+  if name == "." or name == "..":
+    return false
+  if name.contains('/') or name.contains('\\'):
+    return false
+  if name.contains('\0'):
+    return false
+  if name == ManifestName or name == ManifestTemporaryName:
+    return false
+  true
 
 proc writeBundle*(parent: string, bundleId: string, device: DeviceRecord,
                   artifacts: seq[EvidenceArtifact],
@@ -214,14 +284,45 @@ proc writeBundle*(parent: string, bundleId: string, device: DeviceRecord,
       parent)
 
   # ---- the parent handle --------------------------------------------------
-  # The handle is the authority over the directory. A symbolic link in
-  # place of the parent is refused: the export does not follow a link
-  # that it did not verify.
-  let parentFd = openDirectory(parent)
+  # The handle is the authority over the directory. The path is
+  # resolved **component by component**, with `O_NOFOLLOW`, so a
+  # symbolic link in place of a directory component is refused and a
+  # component cannot be swapped between two operations.
+  let parentFd = openDirectoryComponents(parent)
   if not parentFd.ok:
     raise newException(IOError, "the evidence parent directory could not be " &
       "opened as a directory: " & parent & " (" &
       osErrorMsg(OSErrorCode(parentFd.errorCode)) & ")")
+
+  # The trust policy of the parent is checked on the **descriptor**. A
+  # parent that is not a private directory of the operator is refused:
+  # the export then has no authority over its own bundle.
+  let trust = trustedParent(parentFd.fd)
+  if not trust.ok:
+    raise newException(IOError, "the evidence parent directory is not " &
+      "trusted: " & trust.reason & " (" & parent & ")")
+
+  # The controlled seam of the acquisition of the parent: a witness can
+  # replace the pathname of the parent here, at the boundary between the
+  # acquisition of the handle and the creation of the bundle.
+  when defined(ironkeeperTestSeams):
+    if parentAcquiredHook != nil:
+      parentAcquiredHook()
+
+  # Every artefact name is checked **before** anything is written: a name
+  # that is not one safe path component, a reserved name of the bundle or
+  # a duplicate of another artefact is refused. The check precedes the
+  # creation of the bundle directory, so a refused export leaves nothing
+  # behind at all.
+  var seenNames: seq[string] = @[]
+  for a in artifacts:
+    if not safeArtifactName(a.name):
+      raise newException(IOError, "the evidence artefact name is not a " &
+        "safe path component: '" & a.name & "'")
+    if a.name in seenNames:
+      raise newException(IOError, "the evidence artefact name is used " &
+        "more than once: '" & a.name & "'")
+    seenNames.add a.name
 
   var directoryName = ""
   var bundleFd = -1.cint
@@ -246,14 +347,53 @@ proc writeBundle*(parent: string, bundleId: string, device: DeviceRecord,
         raise newException(IOError, "the evidence bundle directory could not " &
           "be created after " & $MaxDirectoryCollisions & " name collisions in " &
           parent)
+    # The controlled seam of the creation of the invocation directory: a
+    # witness can replace the invocation directory here, at the boundary
+    # between its creation and the acquisition of its handle.
+    when defined(ironkeeperTestSeams):
+      if invocationDirectoryCreatedHook != nil:
+        invocationDirectoryCreatedHook()
+
     let opened = openBundleDirectory(parentFd.fd, directoryName)
     if not opened.ok:
       raise newException(IOError, "the evidence bundle directory could not be " &
         "opened: " & parent & "/" & directoryName & " (" &
         osErrorMsg(OSErrorCode(opened.errorCode)) & ")")
     bundleFd = opened.fd
+    # The acquired directory is compared with the directory that the
+    # export created: the identity of the name inside the parent and the
+    # identity of the descriptor have to be the same. A directory that
+    # was replaced between its creation and its acquisition has another
+    # identity, and the export refuses it instead of writing into it.
+    let created = directoryIdentityAt(parentFd.fd, directoryName)
+    let acquired = descriptorIdentity(bundleFd)
+    if not created.ok or not acquired.ok or created.dev != acquired.dev or
+       created.ino != acquired.ino:
+      raise newException(IOError, "the evidence bundle directory was " &
+        "replaced between its creation and its acquisition: " & parent & "/" &
+        directoryName)
+    # The acquired directory is **verified**: it is a directory, it is
+    # owned by the user that runs the export, and it grants no access to
+    # the group or to the other users. A directory that was replaced
+    # between its creation and its acquisition - by a symbolic link or by
+    # a directory of another owner - is therefore refused instead of
+    # being written into.
+    var bundleStat: Stat
+    if posix.fstat(bundleFd, bundleStat) != 0:
+      raise newException(IOError, "the evidence bundle directory could not " &
+        "be examined: " & parent & "/" & directoryName)
+    if not posix.S_ISDIR(bundleStat.st_mode):
+      raise newException(IOError, "the evidence bundle directory is not a " &
+        "directory: " & parent & "/" & directoryName)
+    if bundleStat.st_uid != posix.geteuid():
+      raise newException(IOError, "the evidence bundle directory is not " &
+        "owned by the user that runs the export: " & parent & "/" &
+        directoryName)
+    if (bundleStat.st_mode and (Mode(0o022))) != 0:
+      raise newException(IOError, "the evidence bundle directory grants " &
+        "access to the group or to the other users: " & parent & "/" &
+        directoryName)
 
-    # ---- the artefacts -----------------------------------------------------
     var manifestArtifacts = newJArray()
     for a in artifacts:
       if not writeExclusiveAt(bundleFd, a.name, a.content):
@@ -305,17 +445,22 @@ proc writeBundle*(parent: string, bundleId: string, device: DeviceRecord,
         "its contract: " & issue)
 
     # The manifest is written under a temporary name and published by an
-    # atomic rename. The published name therefore never refers to a
-    # partially written manifest.
+    # atomic **link**. The kernel creates the published name only when it
+    # does not exist yet, so an existing manifest is never overwritten,
+    # and the published name never refers to a partially written
+    # manifest.
     if not writeExclusiveAt(bundleFd, ManifestTemporaryName,
                              manifest.pretty(2) & "\n"):
       raise newException(IOError, "the evidence manifest could not be " &
         "written: " & ManifestTemporaryName)
-    let published = renameAt(bundleFd, ManifestTemporaryName, ManifestName)
+    let published = linkAt(bundleFd, ManifestTemporaryName, ManifestName)
     if not published.ok:
       raise newException(IOError, "the evidence manifest could not be " &
         "published: " & ManifestName & " (" &
         osErrorMsg(OSErrorCode(published.errorCode)) & ")")
+    # The temporary name is removed again: the bundle carries exactly one
+    # name for the manifest.
+    discard unlinkAt(bundleFd, ManifestTemporaryName)
 
     EvidenceBundle(directory: parent / directoryName, manifest: manifest)
   finally:

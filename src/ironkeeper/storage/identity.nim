@@ -38,7 +38,7 @@
 import std/[strutils, tables, sets]
 
 from ironkeeper/storage/types import DeviceRecord, Inventory, Identity,
-  IdentityConfidence, Identifier, IdentifierKind, IdentifierNamespace,
+  IdentityConfidence, Identifier, IdentifierKind, IdentifierNamespace, Transport,
   icAuthoritative, icProbable, icAmbiguous, icUnresolved, ikScsiWwn,
   ikAtaWwn, ikNguid, ikEui64, ikNvmeUuid, ikSerial, ikDiskSeq, inLogicalUnit,
   inNamespace, inController, dcPhysical, trNvme, trSas, trSata, trScsi,
@@ -147,6 +147,35 @@ proc isUsableWwn*(raw: string): bool =
       break
   not allZero
 
+proc isUsableWwnFor*(raw: string, transport: Transport): bool =
+  ## True when the text is a usable world-wide name **of the protocol of
+  ## the transport**.
+  ##
+  ## The representation of a world-wide name is protocol specific: an
+  ## ATA world-wide name is sixteen hexadecimal digits, while a SCSI
+  ## world-wide name is the sixteen digits of the NAA identifier **or**
+  ## the thirty-two digits of the extended NAA formats. A name that
+  ## satisfies only the representation of the other protocol is not a
+  ## usable name of this one.
+  let canonical = canonicalizeWwn(raw)
+  case transport
+  of trSata:
+    if not isAtaWwnForm(canonical):
+      return false
+  of trScsi, trSas:
+    if not isScsiWwnForm(canonical):
+      return false
+  else:
+    # A device of an unknown transport carries no world-wide name that
+    # this module is able to judge.
+    return false
+  var allZero = true
+  for ch in canonical:
+    if ch != '0':
+      allZero = false
+      break
+  not allZero
+
 proc namespaceIdentifierOf*(raw: string): tuple[ok: bool,
                                                kind: IdentifierKind,
                                                value: string,
@@ -185,30 +214,35 @@ proc namespaceIdentifierOf*(raw: string): tuple[ok: bool,
     result.kind = ikNvmeUuid
     result.value = canonicalUuid(value)
   of "wwid":
-    # The kernel's NVMe `wwid` names the namespace, and it carries the
-    # representation in its prefix: `nvme-eui.`, `uuid.` or `nguid.`.
+    # The kernel's `wwid` of an NVMe namespace names the **namespace**,
+    # and it carries the representation in its prefix: `eui.` for the
+    # EUI-64 **and** for the NGUID, `uuid.` for the UUID, and the
+    # composite fallback for a namespace that carries neither.
     var text = value
     let dot = text.find('.')
     if dot <= 0:
       return
     let prefix = text[0 ..< dot].toLowerAscii
     let rest = text[dot + 1 .. ^1]
-    if prefix.endsWith("eui"):
-      if not isEui64Form(rest):
+    if prefix == "eui":
+      # The EUI-64 and the NGUID share the prefix and are distinguished
+      # by their length.
+      if isEui64Form(rest):
+        result.kind = ikEui64
+        result.value = canonicalHex(rest)
+      elif isNguidForm(rest):
+        result.kind = ikNguid
+        result.value = canonicalHex(rest)
+      else:
         return
-      result.kind = ikEui64
-      result.value = canonicalHex(rest)
     elif prefix == "uuid":
       if not isNvmeUuidForm(rest):
         return
       result.kind = ikNvmeUuid
       result.value = canonicalUuid(rest)
-    elif prefix == "nguid":
-      if not isNguidForm(rest):
-        return
-      result.kind = ikNguid
-      result.value = canonicalHex(rest)
     else:
+      # The composite fallback of the kernel names the namespace and no
+      # persistent identifier of it. It is given **no** authority.
       return
   else:
     return
@@ -263,20 +297,26 @@ proc reconcile*(inv: var Inventory) =
       # reports an ATA WWN. An NVMe device reports no logical-unit
       # world-wide name: its `wwid` names the **namespace**, and it is
       # recorded in the namespace identifiers below.
+      #
+      # A device whose transport is **unknown** is never classified as
+      # SCSI: an unknown transport is not evidence of a SCSI device.
       let wwnKind =
         if d.transport == trSata: ikAtaWwn
-        elif d.transport == trNvme: ikScsiWwn
+        elif d.transport == trScsi or d.transport == trSas: ikScsiWwn
         else: ikScsiWwn
       if d.transport == trNvme:
         # The world-wide name of an NVMe device is a namespace identifier,
         # not a logical-unit identifier. It is not recorded twice.
         discard
-      elif isUsableWwn(d.wwn):
+      elif isUsableWwnFor(d.wwn, d.transport):
         identity.identifiers.add identifierOfWwn(d.wwn, wwnKind)
         if d.deviceClass == dcPhysical and
            wwnCounts.getOrDefault(canonicalizeWwn(d.wwn)) > 1:
           identity.conflicts.add "the world-wide name " &
             canonicalizeWwn(d.wwn) & " is carried by more than one device"
+      elif d.transport == trUnknown:
+        identity.conflicts.add "the transport of " & d.kernelName &
+          " is unknown, so its world-wide name cannot be judged"
       else:
         identity.conflicts.add "the world-wide name of " & d.kernelName &
           " is not a usable persistent identifier"
@@ -306,6 +346,12 @@ proc reconcile*(inv: var Inventory) =
     # serial names the **controller**, and two namespaces behind one
     # controller share it - which is therefore not a contradiction and
     # never a namespace identity.
+    #
+    # Two observations of the **same** namespace identifier are compared
+    # with each other: the `eui` attribute and the `wwid` of the kernel
+    # name the same namespace, and a disagreement between them is a
+    # contradiction.
+    var namespaceValues = initTable[IdentifierKind, string]()
     for nsId in d.namespaceIds:
       # The representation of the identifier is decided by the value
       # itself: an EUI-64 is not an NGUID, and neither of them is a UUID.
@@ -316,6 +362,14 @@ proc reconcile*(inv: var Inventory) =
         identity.conflicts.add "the namespace identifier '" & nsId &
           "' of " & d.kernelName & " does not satisfy its representation"
         continue
+      if namespaceValues.hasKey(classified.kind):
+        if namespaceValues[classified.kind] != classified.value:
+          identity.conflicts.add "the namespace identifier of " &
+            d.kernelName & " is reported as '" &
+            namespaceValues[classified.kind] & "' and as '" &
+            classified.value & "'"
+        continue
+      namespaceValues[classified.kind] = classified.value
       identity.identifiers.add Identifier(
         kind: classified.kind, namespace: inNamespace,
         value: classified.value, original: nsId, source: "sysfs:namespace")

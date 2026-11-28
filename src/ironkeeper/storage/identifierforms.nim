@@ -125,11 +125,20 @@ proc classifyIdentifier*(text: string, namespaceIsNvme: bool,
   ## NVMe namespace identifier is an EUI-64, an NGUID or a UUID; a
   ## world-wide name of a SCSI device is a SCSI WWN, and the world-wide
   ## name of an ATA device is an ATA WWN.
+  ##
+  ## The **Linux namespace ABI** is the authority for the prefix of an
+  ## NVMe namespace identifier: the kernel reports the EUI-64 and the
+  ## NGUID of a namespace with the prefix `eui.`, and the two are
+  ## distinguished by their length - sixteen hexadecimal digits for the
+  ## EUI-64 and thirty-two for the NGUID. The UUID carries the prefix
+  ## `uuid.`, and the kernel's composite fallback carries the prefix
+  ## `nvme.`; the fallback names **no** persistent identifier and is
+  ## therefore never given authority.
   let raw = text.strip()
   if raw.len == 0:
     return ifUnknown
   # The kernel's NVMe `wwid` carries the namespace of the identifier in
-  # its prefix: `uuid.`, `eui.` or `nguid.`.
+  # its prefix: `uuid.`, `eui.` or the composite fallback `nvme.`.
   let dot = raw.find('.')
   if dot > 0:
     let prefix = raw[0 ..< dot].toLowerAscii
@@ -138,10 +147,17 @@ proc classifyIdentifier*(text: string, namespaceIsNvme: bool,
       if isNvmeUuidForm(rest): return ifNvmeUuid
       return ifUnknown
     if prefix == "eui":
+      # The EUI-64 and the NGUID share the prefix and are distinguished
+      # by their length.
       if isEui64Form(rest): return ifEui64
+      if isNguidForm(rest): return ifNguid
       return ifUnknown
     if prefix == "nguid":
       if isNguidForm(rest): return ifNguid
+      return ifUnknown
+    if prefix == "nvme":
+      # The kernel's composite fallback names the namespace, not a
+      # persistent identifier of it.
       return ifUnknown
   if namespaceIsNvme:
     # A bare NVMe namespace identifier: the representation decides.

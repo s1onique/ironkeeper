@@ -213,6 +213,14 @@ proc collectSmart*(device: DeviceRecord, paths: ToolPaths,
     result.result.observations.add o
   for f in normalized.findings:
     result.result.findings.add f
+  # A **contradictory** normalised observation - two representations of
+  # the same quantity that disagree - is a coverage failure under
+  # ADR-0011: the acquisition cannot claim completeness while the
+  # evidence contradicts itself. The observations are still published,
+  # and the reason says which quantity contradicts itself.
+  for o in normalized.observations:
+    if o.status == osConflicting:
+      result.result.acquisition.incomplete(o.reason)
 
   # ---- the exit status of the process --------------------------------------
   # A nonzero status is a **bitmask**, not a Boolean. A status that carries
@@ -221,14 +229,35 @@ proc collectSmart*(device: DeviceRecord, paths: ToolPaths,
   # reports that a command failed, and a failed command is a coverage
   # failure.
   if exec.outcome == eoNonZeroExit:
-    let failureBit = bits.commandLine or bits.deviceOpen or bits.commandFailed or
-                     bits.prefailThreshold or bits.historicalThreshold or
-                     bits.errorLog or bits.selfTestLog
-    if failureBit:
+    # Only the bits 0 to 2 concern the **acquisition**: the command line
+    # did not parse, the device could not be opened or identified, or a
+    # device command failed. The bits 3 to 7 concern the **health** of
+    # the device and its **history**: a failing SMART status, an
+    # attribute at or below its threshold, an attribute that failed in
+    # the past, an error log with error records and a self-test log with
+    # error records.
+    #
+    # A health-only status therefore never breaks the coverage of the
+    # acquisition: a failing disk is a device-reported health
+    # observation, and it may accompany a complete acquisition. The raw
+    # bitmask is preserved as an observation of its own.
+    let acquisitionFailureBit = bits.commandLine or bits.deviceOpen or
+                                bits.commandFailed
+    if acquisitionFailureBit:
       let reason = "the SMART tool exited with status " & $exec.exitCode &
         ", which reports that a command failed"
       result.result.findings.add reason
       result.result.acquisition.incomplete(reason)
+    else:
+      # The status reports health and history only. It is recorded as
+      # such, and the coverage of the acquisition is not affected.
+      let healthOnly = bits.failingStatus or bits.prefailThreshold or
+                       bits.historicalThreshold or bits.errorLog or
+                       bits.selfTestLog
+      if healthOnly:
+        result.result.findings.add "the SMART tool exited with status " &
+          $exec.exitCode & ", which reports the health or the history of " &
+          "the device and not a failed acquisition"
 
   # ---- the mandatory observation ------------------------------------------
   # The mandatory health observation depends on the protocol: an ATA or

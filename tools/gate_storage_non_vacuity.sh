@@ -76,7 +76,8 @@ NIMCACHE_TESTING="$WORK/nimcache-testing"
 mkdir -p "$NIMCACHE" "$NIMCACHE_TESTING"
 
 build_unit() {
-  $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" --path:src \
+  $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
+    -d:ironkeeperTestSeams --path:src \
     --path:tests/unit "${DEPS_ARG[@]}" \
     -o:"$WORK/unit_tests" tests/unit/all_unit_tests.nim > "$WORK/build.log" 2>&1
   return $?
@@ -229,6 +230,94 @@ PY
 mutate src/ironkeeper/storage/scsicap.nim "$WORK/mutate_protection.py"
 build_unit
 expect_unit_failure scsi-protection "PROT_EN 1 and P_TYPE 3 is reserved"
+restore
+
+
+echo "=== non-vacuity: the health status is not an acquisition failure ==="
+cat > "$WORK/mutate_health.py" <<'PYHEALTH'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """    let acquisitionFailureBit = bits.commandLine or bits.deviceOpen or
+                                bits.commandFailed"""
+new = """    let acquisitionFailureBit = bits.commandLine or bits.deviceOpen or
+                                bits.commandFailed or bits.failingStatus"""
+assert old in text, "the health mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYHEALTH
+mutate src/ironkeeper/storage/collect.nim "$WORK/mutate_health.py"
+build_unit
+expect_unit_failure health-acquisition "a complete failing-health response is a complete acquisition"
+restore
+
+echo "=== non-vacuity: the ATA world-wide name is reconstructed ==="
+cat > "$WORK/mutate_ata.py" <<'PYATA'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if naa > 0xF'u64:"""
+new = """  if false:"""
+assert old in text, "the ATA mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYATA
+mutate src/ironkeeper/storage/toolidentity.nim "$WORK/mutate_ata.py"
+build_unit
+expect_unit_failure ata-reconstruction "an NAA that does not fit its four bits is malformed"
+restore
+
+echo "=== non-vacuity: the trust policy of the parent is enforced ==="
+cat > "$WORK/mutate_trust.py" <<'PYTRUST'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if (st.st_mode and (Mode(0o022))) != 0:"""
+new = """  if false:"""
+assert old in text, "the trust mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYTRUST
+mutate src/ironkeeper/storage/evidence.nim "$WORK/mutate_trust.py"
+build_unit
+expect_unit_failure parent-trust "an unsafe parent permission is refused"
+restore
+
+echo "=== non-vacuity: the manifest is never overwritten ==="
+cat > "$WORK/mutate_publish.py" <<'PYPUB'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  let rc = c_linkat(dirfd, oldName.cstring, dirfd, newName.cstring, 0)"""
+new = """  let rc = c_renameat(dirfd, oldName.cstring, dirfd, newName.cstring)"""
+assert old in text, "the publication mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYPUB
+mutate src/ironkeeper/storage/fsauth.nim "$WORK/mutate_publish.py"
+build_unit
+expect_unit_failure manifest-no-overwrite "an existing manifest destination is refused"
+restore
+
+echo "=== non-vacuity: the directory-only open refuses a regular file ==="
+cat > "$WORK/mutate_flags.py" <<'PYFLAGS'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+# The directory-only guarantee is reversed: the open no longer requires a
+# directory, and the verification of the opened object is removed as well.
+old = """static int irk_fs_flag_directory(void) { return O_DIRECTORY; }"""
+new = """static int irk_fs_flag_directory(void) { return 0; }"""
+assert old in text, "the flag mutation anchor was not found"
+text = text.replace(old, new, 1)
+old2 = """  if not isDirectoryDescriptor(fd):
+    discard posix.close(fd)
+    return FsResult(ok: false, fd: -1, errorCode: OSErrorCode(ENOTDIR).cint)"""
+new2 = """  if false:
+    discard posix.close(fd)"""
+assert old2 in text, "the verification mutation anchor was not found"
+text = text.replace(old2, new2, 1)
+open(path, "w").write(text)
+PYFLAGS
+mutate src/ironkeeper/storage/fsauth.nim "$WORK/mutate_flags.py"
+build_unit
+expect_unit_failure native-flags "a regular file is refused by the directory-only operation"
 restore
 
 # The compiled-CLI suite is built for the mutations that change the

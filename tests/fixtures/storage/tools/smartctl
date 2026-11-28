@@ -1,19 +1,27 @@
 #!/bin/sh
 # A controlled `smartctl` for the test harness.
 #
-# It emits a synthetic SCSI verbose JSON response and exits with the
-# status that the fixture describes. It never touches a device.
+# It emits synthetic SMART JSON responses and exits with the status that
+# the fixture describes. It never touches a device.
+#
+# The wire shapes are the ones that `smartctl` actually produces:
+#
+#   * a **SCSI** device reports its logical unit identifier as the
+#     string member `logical_unit_id`;
+#   * an **ATA** device reports its world-wide name as the **object**
+#     `wwn` with the members `naa`, `oui` and `id`, which the tool
+#     derives from the `IDENTIFY DEVICE` words 108 to 111.
 case "$*" in
   *sdc*)
-    # A device that reports a failing condition: exit bit 3.
-    # The serial number is the one the udev record of this device
-    # carries, so that the failing status is a health observation and not
-    # an identity contradiction.
+    # A device that reports a failing SMART status: exit bit 3.
+    # The status is a **health** observation, not a failed acquisition,
+    # so the acquisition of this device is complete.
     cat <<'JSON'
 {"json_format_version": [1, 0],
  "smartctl": {"version": [7, 5], "exit_status": 8},
  "model_name": "ST900MM0006",
  "serial_number": "SEAGATE-ST900MM0007",
+ "logical_unit_id": "0x5000c500a1b2c3d5",
  "firmware_version": "0004",
  "smart_status": {"passed": false},
  "scsi_error_counter_log": {"read_errors_corrected": 120, "read_errors_total": 3,
@@ -40,6 +48,7 @@ JSON
  "smartctl": {"version": [7, 5], "exit_status": 0},
  "model_name": "ST900MM0006",
  "serial_number": "SEAGATE-ST900MM0009",
+ "logical_unit_id": "0x5000c500a1b2c3d6",
  "firmware_version": "0004",
  "smart_status": {"passed": true}}
 JSON
@@ -56,6 +65,7 @@ JSON
  "smartctl": {"version": [7, 5], "exit_status": 0},
  "model_name": "ST900MM0006",
  "serial_number": "SEAGATE-ST900MM0010",
+ "logical_unit_id": "0x5000c500a1b2c3d7",
  "firmware_version": "0004",
  "smart_status": {"passed": true}}
 JSON
@@ -72,6 +82,7 @@ JSON
  "smartctl": {"version": [7, 5], "exit_status": 0},
  "model_name": "ST900MM0006",
  "serial_number": "SEAGATE-ST900MM0011",
+ "logical_unit_id": "0x5000c500a1b2c3d8",
  "firmware_version": "0004",
  "smart_status": {"passed": true}}
 JSON
@@ -86,21 +97,188 @@ JSON
  "smartctl": {"version": [7, 5], "exit_status": 0},
  "model_name": "ST900MM0006",
  "serial_number": "SEAGATE-ST900MM0021",
- "wwn": "0x5000c500ffffffff",
+ "logical_unit_id": "0x5000c500ffffffff",
  "firmware_version": "0004",
  "smart_status": {"passed": true}}
 JSON
     exit 0
     ;;
-  *sde*)
-    # A device whose tool-reported serial number contradicts the serial
-    # number of the selected device. The evidence must be unbound.
+  *sdj*)
+    # A device whose tool-reported persistent identifier does **not**
+    # satisfy its own representation. The identifier names nothing, so
+    # the attribution is refused.
     cat <<'JSON'
 {"json_format_version": [1, 0],
  "smartctl": {"version": [7, 5], "exit_status": 0},
  "model_name": "ST900MM0006",
- "serial_number": "SEAGATE-DIFFERENT-SERIAL",
+ "serial_number": "SEAGATE-ST900MM0022",
+ "logical_unit_id": "not-a-logical-unit-id",
  "firmware_version": "0004",
+ "smart_status": {"passed": true}}
+JSON
+    exit 0
+    ;;
+  *sdk*)
+    # A device whose tool response carries **no** persistent identifier
+    # at all. The representation is unavailable; it is not a successful
+    # independent confirmation and not a contradiction.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0023",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true}}
+JSON
+    exit 0
+    ;;
+  *sdo*)
+    # A complete response whose exit status reports **historical**
+    # evidence: exit bit 5 (an attribute failed in the past). The
+    # acquisition is complete; the history is a health observation.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 32},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0024",
+ "logical_unit_id": "0x5000c500a1b2c3e0",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_error_counter_log": {"read_errors_corrected": 0, "read_errors_total": 0,
+   "write_errors_corrected": 0, "write_errors_total": 0,
+   "verify_errors_corrected": 0, "verify_errors_total": 0,
+   "non_medium_error_count": 0, "correction_algorithm_invocations": 0},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000},
+ "rotation_rate": 10000,
+ "start_stop_cycle_counter": {"cycle_count": 700},
+ "load_unload_cycle_counter": {"cycle_count": 120000}}
+JSON
+    exit 32
+    ;;
+  *sdp*)
+    # A complete response whose exit status reports **self-test error
+    # records**: exit bit 7. The acquisition is complete; the self-test
+    # log is a health observation.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 128},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0025",
+ "logical_unit_id": "0x5000c500a1b2c3e1",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_error_counter_log": {"read_errors_corrected": 0, "read_errors_total": 0,
+   "write_errors_corrected": 0, "write_errors_total": 0,
+   "verify_errors_corrected": 0, "verify_errors_total": 0,
+   "non_medium_error_count": 0, "correction_algorithm_invocations": 0},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000},
+ "rotation_rate": 10000,
+ "start_stop_cycle_counter": {"cycle_count": 700},
+ "load_unload_cycle_counter": {"cycle_count": 120000}}
+JSON
+    exit 128
+    ;;
+  *sdq*)
+    # A response whose exit status reports only the **health** of the
+    # device (exit bit 3), but whose mandatory telemetry is missing: the
+    # response carries no health status at all. The acquisition is
+    # incomplete, because a health-only status never manufactures a
+    # completeness that the evidence does not have.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 8},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0026",
+ "logical_unit_id": "0x5000c500a1b2c3e2",
+ "firmware_version": "0004"}
+JSON
+    exit 8
+    ;;
+  *sdr*)
+    # A response whose exit status mixes a **health** bit (bit 3) with
+    # an **acquisition** bit (bit 2, a device command failed). The
+    # acquisition is incomplete.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 12},
+ "model_name": "ST900MM0006",
+ "serial_number": "SEAGATE-ST900MM0027",
+ "logical_unit_id": "0x5000c500a1b2c3e3",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_error_counter_log": {"read_errors_corrected": 0, "read_errors_total": 0,
+   "write_errors_corrected": 0, "write_errors_total": 0,
+   "verify_errors_corrected": 0, "verify_errors_total": 0,
+   "non_medium_error_count": 0, "correction_algorithm_invocations": 0},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000},
+ "rotation_rate": 10000,
+ "start_stop_cycle_counter": {"cycle_count": 700},
+ "load_unload_cycle_counter": {"cycle_count": 120000}}
+JSON
+    exit 12
+    ;;
+  *sdm*)
+    # An **ATA** device whose tool-reported persistent identifier
+    # **matches** the identity of the selected device. The three
+    # components are the ones that the tool reports, and they are the
+    # fields of the `IDENTIFY DEVICE` words 108 to 111.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "Samsung SSD 870",
+ "serial_number": "SYNTHETIC-ATA-000000A",
+ "wwn": {"naa": 5, "oui": 50432, "id": 2712847316},
+ "firmware_version": "SVT02B6Q",
+ "smart_status": {"passed": true}}
+JSON
+    exit 0
+    ;;
+  *sdn*)
+    # An **ATA** device whose tool-reported persistent identifier
+    # **contradicts** the identity of the selected device, while the
+    # serial number agrees. The serial agreement must not rescue the
+    # contradiction.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "Samsung SSD 870",
+ "serial_number": "SYNTHETIC-ATA-000000B",
+ "wwn": {"naa": 5, "oui": 50432, "id": 2712847318},
+ "firmware_version": "SVT02B6Q",
+ "smart_status": {"passed": true}}
+JSON
+    exit 0
+    ;;
+  *sdl*)
+    # An **ATA** device whose tool-reported persistent identifier is
+    # **malformed**: the NAA does not fit its four bits.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "Samsung SSD 870",
+ "serial_number": "SYNTHETIC-ATA-000000C",
+ "wwn": {"naa": 16, "oui": 50432, "id": 2712847318},
+ "firmware_version": "SVT02B6Q",
+ "smart_status": {"passed": true}}
+JSON
+    exit 0
+    ;;
+  *sds*)
+    # An **ATA** device whose tool response carries **no** persistent
+    # identifier at all. The representation is unavailable; it is not a
+    # successful independent confirmation and not a contradiction.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "Samsung SSD 870",
+ "serial_number": "SYNTHETIC-ATA-000000D",
+ "firmware_version": "SVT02B6Q",
  "smart_status": {"passed": true}}
 JSON
     exit 0
@@ -130,6 +308,19 @@ JSON
 JSON
     exit 0
     ;;
+  *sdd*)
+    # An **ATA** device whose tool-reported **serial number** contradicts
+    # the serial number of the selected device. The evidence is unbound.
+    cat <<'JSON'
+{"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "Samsung SSD 870",
+ "serial_number": "SYNTHETIC-ATA-DIFFERENT",
+ "firmware_version": "SVT02B6Q",
+ "smart_status": {"passed": true}}
+JSON
+    exit 0
+    ;;
   *)
     # A healthy enterprise SAS HDD.
     cat <<'JSON'
@@ -137,6 +328,7 @@ JSON
  "smartctl": {"version": [7, 5], "exit_status": 0},
  "model_name": "ST900MM0006",
  "serial_number": "SEAGATE-ST900MM0006",
+ "logical_unit_id": "0x5000c500a1b2c3d4",
  "firmware_version": "0004",
  "smart_status": {"passed": true},
  "scsi_error_counter_log": {"read_errors_corrected": 0, "read_errors_total": 0,

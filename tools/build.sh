@@ -65,7 +65,12 @@ build_one() {
 build_one src/ironkeeper.nim build/ironkeeper "-d:release --opt:speed"
 build_one src/ironkeeper.nim build/ironkeeper-testing \
   "-d:release --opt:speed -d:ironkeeperTesting"
-build_one tests/unit/all_unit_tests.nim build/unit_tests
+# The unit tests exercise the **fault-injection controls** of the
+# bounded execution boundary. Those controls exist only in a
+# test-enabled compilation unit, so the unit tests are compiled with
+# their definition. The production binary is not, and therefore cannot
+# reach them.
+build_one tests/unit/all_unit_tests.nim build/unit_tests "-d:ironkeeperTestSeams"
 build_one tests/contract/all_contract_tests.nim build/contract_tests
 build_one tests/integration/all_integration_tests.nim build/integration_tests
 

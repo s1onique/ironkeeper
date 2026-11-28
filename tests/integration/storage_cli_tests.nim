@@ -380,8 +380,9 @@ proc runSuite*(): int =
             witnessDoc["attribution"]["status"].getStr, "refused")
 
   # A SMART response that reports a different persistent identifier
-  # produces unbound evidence.
-  witness = runBinary(@["device", "inspect", "--wwn", "5000c50012345678",
+  # produces unbound evidence. The device is the **SAS** disk whose
+  # logical unit identifier the tool contradicts.
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3d9",
                         "--smart", "--allow-wake", "--json"], storageEnv())
   t.checkEq("a contradicting tool identity is not a CLI success",
             witness.exitCode, 3)
@@ -396,7 +397,7 @@ proc runSuite*(): int =
   writeFile(mutableRoot / "tools/sg_readcap", capacityMarkerScript)
   setFilePermissions(mutableRoot / "tools/sg_readcap",
                      {fpUserRead, fpUserWrite, fpUserExec})
-  witness = runBinary(@["device", "inspect", "--wwn", "5000c50012345678",
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3d9",
                         "--smart", "--capacity", "--allow-wake", "--json"],
                        mutableEnv(mutableRoot))
   t.checkEq("a contradicting serial is not a CLI success", witness.exitCode, 3)
@@ -477,6 +478,131 @@ proc runSuite*(): int =
             witnessDoc["attribution"]["status"].getStr, "bound")
   t.checkEq("a stable identity yields a complete acquisition",
             witnessDoc["completeness"]["status"].getStr, "complete")
+
+
+  # ======================================================================
+  # The actual identity wire formats
+  # ======================================================================
+  #
+  # The witnesses use the shapes that `smartctl` actually produces: the
+  # string member `logical_unit_id` for a SCSI device and the **object**
+  # `wwn` with the members `naa`, `oui` and `id` for an ATA device.
+
+  # ---- a SAS device whose logical unit identifier agrees ---------------
+  var sas = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3d4",
+                        "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("a matching SAS logical unit identifier is a CLI success",
+            sas.exitCode, 0)
+  var sasDoc = parseDoc(sas.stdoutText)
+  t.checkEq("a matching SAS logical unit identifier stays bound",
+            sasDoc["attribution"]["status"].getStr, "bound")
+  t.checkEq("a matching SAS logical unit identifier is complete",
+            sasDoc["completeness"]["status"].getStr, "complete")
+
+  # ---- an ATA device whose world-wide name agrees -----------------------
+  var ata = runBinary(@["device", "inspect", "--wwn", "500c5000a1b2c3d4",
+                        "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("a matching ATA world-wide name is a CLI success", ata.exitCode, 0)
+  var ataDoc = parseDoc(ata.stdoutText)
+  t.checkEq("a matching ATA world-wide name stays bound",
+            ataDoc["attribution"]["status"].getStr, "bound")
+  t.checkEq("a matching ATA world-wide name is complete",
+            ataDoc["completeness"]["status"].getStr, "complete")
+
+  # ---- an ATA device whose world-wide name contradicts ------------------
+  # The serial number agrees and the persistent identifier disagrees. The
+  # serial agreement must not rescue the contradiction, the attribution is
+  # refused, the acquisition is incomplete, and the capacity command is
+  # never executed.
+  mutableRoot = mutableFixture()
+  let ataMarker = mutableRoot / "tools/capacity.marker"
+  writeFile(mutableRoot / "tools/sg_readcap", capacityMarkerScript)
+  setFilePermissions(mutableRoot / "tools/sg_readcap",
+                     {fpUserRead, fpUserWrite, fpUserExec})
+  witness = runBinary(@["device", "inspect", "--wwn", "500c5000a1b2c3d5",
+                        "--smart", "--capacity", "--allow-wake", "--json"],
+                       mutableEnv(mutableRoot))
+  t.checkEq("a contradicting ATA world-wide name is not a CLI success",
+            witness.exitCode, 3)
+  witnessDoc = parseDoc(witness.stdoutText)
+  t.checkEq("a contradicting ATA world-wide name refuses the attribution",
+            witnessDoc["attribution"]["status"].getStr, "refused")
+  t.checkEq("a contradicting ATA world-wide name makes the collection incomplete",
+            witnessDoc["completeness"]["status"].getStr, "partial")
+  t.check("the capacity command never executed after an ATA contradiction",
+          not fileExists(ataMarker))
+  t.check("the observations are retained as unbound evidence",
+          witnessDoc["observations"].len > 0)
+
+  # ---- an ATA device whose world-wide name is malformed -----------------
+  witness = runBinary(@["device", "inspect", "--wwn", "500c5000a1b2c3d6",
+                        "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("a malformed ATA world-wide name is not a CLI success",
+            witness.exitCode, 3)
+  witnessDoc = parseDoc(witness.stdoutText)
+  t.checkEq("a malformed ATA world-wide name refuses the attribution",
+            witnessDoc["attribution"]["status"].getStr, "refused")
+
+  # ---- an ATA device whose world-wide name is unavailable ---------------
+  witness = runBinary(@["device", "inspect", "--wwn", "500c5000a1b2c3d7",
+                        "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("an unavailable ATA world-wide name is a CLI success",
+            witness.exitCode, 0)
+  witnessDoc = parseDoc(witness.stdoutText)
+  t.checkEq("an unavailable ATA world-wide name does not refuse the attribution",
+            witnessDoc["attribution"]["status"].getStr, "bound")
+
+  # ---- a SCSI device whose logical unit identifier contradicts ---------
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3e2",
+                        "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("a contradicting SAS logical unit identifier is not a CLI success",
+            witness.exitCode, 3)
+
+  # ---- a SCSI device whose logical unit identifier is malformed ---------
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3e4",
+                        "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("a malformed SAS logical unit identifier is not a CLI success",
+            witness.exitCode, 3)
+
+  # ---- a SCSI device whose logical unit identifier is unavailable -------
+  witness = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3e5",
+                        "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("an unavailable SAS logical unit identifier is a CLI success",
+            witness.exitCode, 0)
+
+  # ======================================================================
+  # The separation of health and acquisition
+  # ======================================================================
+
+  # A complete response whose exit status reports only the health of the
+  # device: the acquisition is complete.
+  var healthOnly = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3e0",
+                               "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("a health-only status is a CLI success", healthOnly.exitCode, 0)
+  var healthDoc = parseDoc(healthOnly.stdoutText)
+  t.checkEq("a health-only status keeps the acquisition complete",
+            healthDoc["completeness"]["status"].getStr, "complete")
+
+  # A response whose status mixes a health bit with an acquisition bit:
+  # the acquisition is incomplete.
+  var mixed = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3e3",
+                          "--smart", "--allow-wake", "--json"], storageEnv())
+  t.checkEq("a mixed health and acquisition failure is not a CLI success",
+            mixed.exitCode, 3)
+  var mixedDoc = parseDoc(mixed.stdoutText)
+  t.checkEq("a mixed health and acquisition failure is incomplete",
+            mixedDoc["completeness"]["status"].getStr, "partial")
+
+  # A response whose mandatory telemetry is missing, despite a health-only
+  # status: the health-only status never manufactures a completeness.
+  var missingTelemetry = runBinary(@["device", "inspect", "--wwn",
+                                     "5000c500a1b2c3e2", "--smart",
+                                     "--allow-wake", "--json"], storageEnv())
+  t.checkEq("a health-only status without the mandatory telemetry is not a CLI success",
+            missingTelemetry.exitCode, 3)
+  var missingDoc = parseDoc(missingTelemetry.stdoutText)
+  t.checkEq("a health-only status without the mandatory telemetry is incomplete",
+            missingDoc["completeness"]["status"].getStr, "partial")
 
   # ---- the production build has no test seams ----------------------------
   # The marker executable records every execution. It is supplied to the

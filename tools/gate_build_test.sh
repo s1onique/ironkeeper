@@ -53,7 +53,7 @@ record() {
 
 echo "=== type-check ==="
 record typecheck-main "$NIM" check --mm:orc --path:src "${DEPS_ARG[@]}" src/ironkeeper.nim
-record typecheck-unit "$NIM" check --mm:orc --path:src --path:tests/unit "${DEPS_ARG[@]}" tests/unit/all_unit_tests.nim
+record typecheck-unit "$NIM" check --mm:orc -d:ironkeeperTestSeams --path:src --path:tests/unit "${DEPS_ARG[@]}" tests/unit/all_unit_tests.nim
 record typecheck-contract "$NIM" check --mm:orc --path:src --path:tests/unit --path:tests/contract "${DEPS_ARG[@]}" tests/contract/all_contract_tests.nim
 record typecheck-integration "$NIM" check --mm:orc --path:src --path:tests/unit --path:tests/integration "${DEPS_ARG[@]}" tests/integration/all_integration_tests.nim
 

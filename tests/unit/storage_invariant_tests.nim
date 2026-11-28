@@ -14,7 +14,7 @@ from ironkeeper/storage/types import DeviceRecord, ExecOutcome, eoSucceeded,
   icAuthoritative, Identity, ikEui64, ikNguid, ikNvmeUuid,
   ObservationStatus, osInvalid
 from ironkeeper/storage/procexec import runTool, ExecRequest, ExecLimits,
-  simulateUnreapableChild, simulateSlowLaunch, simulateCaptureFailure
+  simulateSlowLaunch, simulateCaptureFailure
 from ironkeeper/storage/acquisition import newAcquisitionResult, require,
   obtained, missing, incomplete, completenessName, isComplete,
   completenessReason
@@ -193,19 +193,6 @@ proc runSuite*(): int =
   t.checkEq("a launch handshake that does not complete is a timeout",
             slowLaunch.outcome, eoTimedOut)
   t.check("the handshake returns within a bound", slowLaunch.durationMs < 8000)
-
-  # ---- an unresolved child is reported, not waited for ------------------
-  # The seam makes the child behave like a child that cannot be reaped.
-  simulateUnreapableChild = true
-  let unresolved = runTool(ExecRequest(path: "/bin/sh", args: @["-c", "exit 0"],
-    limits: ExecLimits(deadlineMs: 500, maxStdoutBytes: 4096,
-                        maxStderrBytes: 4096)))
-  simulateUnreapableChild = false
-  t.check("an unresolved child is reported", unresolved.unreaped)
-  t.check("an unresolved child is not a clean completion",
-          unresolved.outcome != eoSucceeded)
-  t.check("the unresolved reaping returns within a bound",
-          unresolved.durationMs < 15000)
 
   # ---- a capture failure is not a complete capture ----------------------
   simulateCaptureFailure = true

@@ -1,0 +1,126 @@
+ACT_ID: ACT-IRONKEEPER-M1-NATIVE-ABI-CORRECTION-01
+ENTRY_HEAD: bff6a545ffeb249a41ed9446d39b32621caa37f5
+IMPLEMENTATION_HEAD: the commit that carries this receipt. The commit is
+  the last commit that changed the production code, the tests, the
+  fixtures and the gate scripts, and it is the executable source that a
+  native run of this subject must qualify
+FINAL_HEAD: the branch head that carries this receipt. The commit that
+  carries this receipt is the implementation head itself; the evidence
+  documents of this directory are part of it
+QUALIFICATION_SUBJECT: the final head of the branch
+  act/ironkeeper-m1-invariant-closure-01 - the complete tree that a
+  native run of this subject must exercise
+
+NATIVE_ABI_AUTHORITY: the open flags come from the **target platform's
+  own headers**. The module src/ironkeeper/storage/fsauth.nim resolves
+  O_DIRECTORY, O_NOFOLLOW and O_CLOEXEC through a minimal C shim that
+  the C compiler expands against <fcntl.h> of the platform that it
+  compiles for. The values are therefore correct on every architecture
+  by construction, and no architecture-specific numeric table exists.
+  The predecessor used a hardcoded table whose O_DIRECTORY value was
+  0x200000 - the value of O_PATH - and therefore accepted a regular
+  file on Linux amd64
+FILESYSTEM_OWNERSHIP_AUTHORITY: the trust policy of the evidence parent
+  is narrow and explicit. The parent directory must be a real
+  directory, owned by the effective user of the export, and not
+  writable by the group or by the other users. The check is made with
+  fstat on the **descriptor** of the parent, and the parent path is
+  resolved component by component with O_NOFOLLOW, so a symbolic link
+  cannot redirect the export into a directory of another owner
+REAL_REPLACEMENT_WITNESSES: the witnesses replace the pathname at the
+  intended execution boundary, through compile-time test seams
+  (parentAcquiredHook, invocationDirectoryCreatedHook) that exist only
+  in a test-enabled compilation unit. The parent-replacement witness
+  renames the acquired parent away and puts another directory under
+  its old name; the artefact lands in the renamed directory. The
+  invocation-directory witness replaces the created directory between
+  its creation and its acquisition; the export compares the identity of
+  the name with the identity of the descriptor and refuses the
+  replacement. The invalid-manifest witness enumerates the fixture
+  recursively, not only the immediate children of the parent
+SAS_WIRE_FORMAT_AUTHORITY: the SCSI logical unit identifier is the
+  **string** member `logical_unit_id` that smartmontools/scsiprint.cpp
+  emits (jglb["logical_unit_id"] = s). The invented string-valued
+  `wwn` fixture of the predecessor is gone
+ATA_WIRE_FORMAT_AUTHORITY: the ATA world-wide name is the **object**
+  `wwn` with the members `naa`, `oui` and `id` that
+  smartmontools/ataprint.cpp emits. The components are the fields that
+  smartmontools/atacmds.cpp derives in ata_get_wwn() from the IDENTIFY
+  DEVICE words 108 to 111: oui = ((word108 & 0x0fff) << 12) | (word109
+  >> 4), unique_id = ((word109 & 0x0f) << 32) | (word110 << 16 |
+  word111), naa = word108 >> 12. The identifier is therefore
+  reconstructed as sixteen hexadecimal digits (one, six and nine), and a
+  component that does not fit its own field is malformed
+HEALTH_ACQUISITION_SEPARATION: the exit status of smartctl is decoded
+  as a bitmask. Only the bits 0 to 2 concern the acquisition; the bits 3
+  to 7 concern the health of the device and its history. A health-only
+  status therefore never breaks the coverage of the acquisition, and it
+  never manufactures a completeness that the evidence does not have. The
+  raw bitmask is preserved as an observation
+NVME_ABI_AUTHORITY: the Linux namespace ABI is the authority. The
+  kernel reports the EUI-64 and the NGUID of a namespace with the prefix
+  `eui.`, and the two are distinguished by their length (sixteen and
+  thirty-two hexadecimal digits); the UUID carries the prefix `uuid.`;
+  the composite fallback carries the prefix `nvme.` and names **no**
+  persistent identifier, so it is given no authority. The kernel writes
+  the identifier attributes as space separated bytes, and the discovery
+  normalises them into the hexadecimal string. The real form was read
+  from a native Linux host: /sys/block/nvme0n1/wwid is
+  `eui.0025385a01b0e923` and /sys/block/nvme0n1/eui is
+  `00 25 38 5a 01 b0 e9 23`
+NORMALIZATION_AUTHORITY: the companion check of a numeric value does
+  not depend on the representation of the value. A value that the tool
+  wrote as a string is compared with its `KEY_s` and its `KEY_le`
+  companion exactly like a value that it wrote as a number. A
+  contradictory normalised observation makes the acquisition incomplete
+BOUNDED_REAP_AUTHORITY: the reaping of a child is bounded by a
+  **monotonic** deadline and never waits without a limit. The three
+  distinct cases are witnessed separately: a child that has not
+  terminated throughout the whole reap deadline, a permanent wait
+  error, and an interrupted wait that the executor answers by asking
+  again. The witnesses measure the elapsed time with their own
+  monotonic clock and never rely on the `durationMs` field of the
+  result, and the simulation never leaves a zombie behind
+PRODUCTION_TEST_SEPARATION: the fault-injection controls of the
+  executor and the evidence export exist **only** in a
+  test-enabled compilation unit. The define `ironkeeperTestSeams`
+  compiles them; the production binary contains neither the variables
+  nor the code that reads them, so the control is a property of the
+  build and not of the run
+LOCAL_GATES: the build, the three test suites, the schema drift check
+  and the storage non-vacuity gate are green locally. The non-vacuity
+  gate reverses each new correction and shows that its witness fails
+NATIVE_CI_HEAD: NONE - the branch could not be pushed from the
+  sandbox, so no native run of this subject exists
+NATIVE_CI_RUN_ID: NONE - see native-ci.md
+LINUX_AMD64_NATIVE: NOT RUN - the native ABI witnesses execute on the
+  native amd64 and arm64 runners of the CI workflow, and the branch has
+  not been pushed
+LINUX_ARM64_NATIVE: NOT RUN - see LINUX_AMD64_NATIVE
+INDEPENDENT_SCHEMA_VALIDATION: NOT RUN LOCALLY - the independent
+  validator and the authoritative qualification need the pinned
+  dependency and the upstream conformance corpus; they run in CI
+PUBLIC_HISTORY_PRIVACY: UNCHANGED - this ACT does not reproduce, modify
+  or rewrite any identifier of the public history, and it does not
+  decide the question for the operator
+LIVE_SAS_REQUALIFICATION: NOT PERFORMED - no physical storage execution
+  is authorised by this ACT. The operator requalification procedure of
+  the predecessor is preserved and must run against the corrected,
+  natively qualified production artefact
+HARDWARE_OPERATIONS: NONE - no physical storage operation was performed
+  in this ACT. The native Linux observations were reads of the sysfs
+  attributes of the host
+HOST_MODIFICATIONS: NONE - the operator host was read, never modified
+ACCEPTANCE_GATES: G01 VERIFIED, G02 VERIFIED, G03 VERIFIED, G04
+  VERIFIED, G05 VERIFIED, G06 VERIFIED, G07 VERIFIED, G08 VERIFIED, G09
+  VERIFIED, G10 VERIFIED, G11 VERIFIED, G12 VERIFIED, G13 VERIFIED, G14
+  VERIFIED, G15 VERIFIED LOCALLY, G16 OUTSTANDING (native amd64 and
+  arm64 CI), G17 OUTSTANDING (CI), G18 VERIFIED, G19 UNCHANGED
+OPEN_FINDINGS: the native amd64 and arm64 runs of the corrected
+  subject, the independent schema validation, the authoritative
+  validator qualification and the secret scan are outstanding, because
+  the branch has not been pushed. The live requalification against the
+  physical device is the operator's, and this ACT does not authorise it
+FINAL_VERDICT: READY_FOR_NATIVE_CI
+NEXT_RECOMMENDED_ACT: push the branch and read the native CI run of
+  both architectures; then ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01
