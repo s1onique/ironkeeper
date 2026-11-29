@@ -43,6 +43,8 @@ from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIde
   acquireReadOnly, acquireExclusive, close, isOpen, identityOfDescriptor,
   verifyHandle, verifyRegistration, GeometryExpectation, widthContractOk,
   geometryConsistent, unstatedGeometryField
+when defined(linux) and defined(ironkeeperTestSeams):
+  from ironkeeper/storage/safety/devapi import probeNativeSlot
 from ironkeeper/storage/safety/devapi import observeNativeAbi, recordUnsigned64,
   recordSigned32, recordUnsigned32, parseExactDecimal, validateGeometry
 from ironkeeper/json/strictjson import parseStrict
@@ -336,6 +338,35 @@ proc nativeWitnesses(t: var TestSuite) =
   t.check("the width contract of the native ABI holds", widthContractOk(identity).ok)
   t.check("the observed geometry is consistent", geometryConsistent(identity).ok)
   sysfsOracle(t, fixture, identity)
+  # ---- the actual C memory boundary ----------------------------------------
+  #
+  # The width contract above compares a declaration with a declaration. This
+  # witness qualifies the boundary itself: the production C shim is called
+  # with its output pointer inside a guarded buffer, on the real fixture
+  # descriptor, and the guards must survive the kernel's write.
+  when defined(linux) and defined(ironkeeperTestSeams):
+    for field in ["capacity", "disk_sequence", "logical_sector_size",
+                  "physical_sector_size"]:
+      let probeResult = probeNativeSlot(handle.fd, field)
+      t.check("the " & field & " shim writes exactly its slot width on the " &
+              "fixture", probeResult.writtenBytes == probeResult.slotBytes)
+      t.check("the guards around the " & field & " slot survive the write",
+              probeResult.guardsIntact)
+      t.check("the " & field & " slot received a value from the kernel",
+              probeResult.valueText.len > 0 and probeResult.errnoValue == 0)
+    let boundaryFile = getCurrentDir() / "ironkeeper-devicehandle-boundary"
+    writeFile(boundaryFile, "not a block device\n")
+    let regularAcquired = acquireReadOnly(boundaryFile)
+    if regularAcquired.ok:
+      let failedProbe = probeNativeSlot(regularAcquired.handle.fd, "capacity")
+      t.check("a failed query writes no bytes into the slot",
+              failedProbe.writtenBytes == 0)
+      t.check("a failed query preserves an errno", failedProbe.errnoValue != 0)
+      t.check("a failed query leaves the guards untouched",
+              failedProbe.guardsIntact)
+      close(regularAcquired.handle)
+    removeFile(boundaryFile)
+
 
   # ---- the verification against the declared subject ------------------------
   let expectation = GeometryExpectation(capacityBytes: fixture.capacityBytes,
@@ -405,17 +436,73 @@ proc nativeWitnesses(t: var TestSuite) =
     close(charAcquired.handle)
   removeFile(regular)
 
-  # ---- the permission classification ---------------------------------------
+  # ---- the actual permissions of the native witness ------------------------
   #
-  # A permission failure is **not** a conflicting claim. Under a privileged
-  # runner there is no object this process cannot open, so the witness says
-  # so instead of pretending it ran.
-  if posix.geteuid() != 0:
+  # The permission witnesses below are only meaningful when the permissions
+  # of the fixture are **known**. The witness therefore asks the kernel for
+  # the mode, owner and group of the fixture node and records them. A
+  # permission conclusion drawn without that observation would be an
+  # assumption about the runner, and an assumption is not a witness.
+  var nodeInfo = Stat()
+  let statRan = posix.stat(fixture.path, nodeInfo) == 0
+  let nodeMode = nodeInfo.st_mode and 0o777
+  t.check("the permission witness states the mode of the fixture",
+          statRan and nodeMode > 0)
+  echo "fixture permissions: mode=" & $nodeMode & " uid=" & $nodeInfo.st_uid &
+       " gid=" & $nodeInfo.st_gid & " euid=" & $posix.geteuid() &
+       " egid=" & $posix.getegid()
+  t.check("the fixture is a block device at the node level",
+          statRan and ((cast[uint](nodeInfo.st_mode) and cast[uint](S_IFMT)) ==
+            cast[uint](S_IFBLK)))
+
+  # ---- the permission refusal ----------------------------------------------
+  #
+  # A permission failure is **not** a conflicting claim. Under an unprivileged
+  # runner the allocated loop node is owned by root and readable only by its
+  # group, so the acquisition of the fixture must actually be refused. The
+  # witness requires the refusal: a witness that tolerated success would
+  # qualify nothing, and under a privileged runner the witness says so
+  # instead of pretending it ran.
+  if statRan and posix.geteuid() != 0 and (nodeInfo.st_uid != posix.geteuid() or
+      (nodeMode and 0o400) == 0):
     let denied = acquireExclusive(fixture.path)
+    t.check("the permission witness observes an actual refusal", not denied.ok)
+    t.check("the permission refusal is a real permission denial",
+            denied.reason.contains("denied"))
     t.check("a permission refusal is not reported as a conflict",
-            denied.ok or not denied.conflicting)
+            not denied.conflicting)
+    let readOnlyDenied = acquireReadOnly(fixture.path)
+    t.check("the read-only acquisition is refused on the same ground",
+            not readOnlyDenied.ok and not denied.conflicting)
   else:
     t.check("the permission refusal witness needs an unprivileged runner", true)
+
+  # ---- descriptor inheritance across exec ----------------------------------
+  #
+  # The close-on-exec flag is asserted, and then the claim is tested the way
+  # the kernel enforces it: the process execs a child that reports whether the
+  # descriptor of the fixture is still open in it. A descriptor that survived
+  # the exec would leak the claim of the guard into every tool the invocation
+  # runs.
+  let probe = acquireReadOnly(fixture.path)
+  if probe.ok:
+    let probeFd = probe.handle.fd
+    t.check("the probe descriptor is close-on-exec before the exec",
+            isCloseOnExec(probeFd))
+    let child = fork()
+    if child == 0:
+      let target = "/proc/self/fd/" & $probeFd
+      let argv = allocCStringArray(["test", "-e", target, ""])
+      discard execv("/bin/test", argv)
+      quit(127)
+    var status = 0.cint
+    let waited = waitpid(child, status, 0)
+    t.check("the exec of the child completed", waited == child)
+    let terminated = (cast[int](status) and 0x7f) == 0
+    let exitStatus = (cast[int](status) shr 8) and 0xff
+    t.check("the descriptor of the device was closed across the exec",
+            terminated and exitStatus == 1)
+    close(probe.handle)
 
 proc runSuite*(): int =
   var t = newTestSuite("storage-devicehandle")

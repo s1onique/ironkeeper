@@ -402,7 +402,7 @@ proc runSuite*(): int =
   # refused, even when its device number is the expected one.
   var wrongIdentity = DeviceHandleIdentity(isBlockDevice: true, major: "8",
                                            minor: "16", diskSequence: "99",
-                                           sizeBytes: "1000",
+                                           sizeBytes: "1024",
                                            diskSequenceSupported: true,
                                            diskSequenceWidthBytes: 8,
                                            sizeSupported: true, sizeWidthBytes: 8,
@@ -413,7 +413,7 @@ proc runSuite*(): int =
                                            physicalSectorSizeSupported: true,
                                            physicalSectorSizeWidthBytes: 4)
   var wrongHandle = DeviceHandle(fd: -1, identity: wrongIdentity, path: "/dev/sdb")
-  let statedGeometry = GeometryExpectation(capacityBytes: "1000",
+  let statedGeometry = GeometryExpectation(capacityBytes: "1024",
                                            logicalSectorSizeBytes: "512",
                                            physicalSectorSizeBytes: "512")
   let mismatchOutcome = verifyRegistration(wrongIdentity, "8", "16", "42",
@@ -512,11 +512,13 @@ proc runSuite*(): int =
           not isAfter(initialPass, overlappingPass))
   let forgedPass = CollectionIdentity(ordinal: youngerPass.ordinal,
     marker: "col-0000000000000000", startedAt: "2026-01-01T00:00:05Z",
-    finishedAt: "2026-01-01T00:00:06Z", subjectKey: "8:16", registration: "42")
+    finishedAt: "2026-01-01T00:00:06Z", subjectKey: "8:16", registration: "42",
+    digest: "0".repeat(64))
   t.check("a pass this process did not issue is not issued", not isIssued(forgedPass))
   let collidingPass = CollectionIdentity(ordinal: initialPass.ordinal,
     marker: initialPass.marker, startedAt: "2026-01-01T00:00:05Z",
-    finishedAt: "2026-01-01T00:00:06Z", subjectKey: "8:16", registration: "42")
+    finishedAt: "2026-01-01T00:00:06Z", subjectKey: "8:16", registration: "42",
+    digest: "1".repeat(64))
   t.check("a structure carrying the ordinal of another pass is not that pass",
           not isIssued(collidingPass))
   t.check("a refused issue is never issued",

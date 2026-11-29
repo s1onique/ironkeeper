@@ -172,6 +172,14 @@ proc evaluateCompleteness*(results: seq[ProviderResult],
     for outcome in outcomes:
       if outcome != outcomes[0]:
         agree = false
+    if outcomes.len == 0:
+      # `reported` said something about this provider and yet no result
+      # carries it. That is an inconsistency of the evidence set, and it is
+      # recorded as a missing obligation rather than read out of an empty
+      # container.
+      result.missing.add id
+      result.complete = false
+      continue
     if not agree or outcomes.len > 1:
       result.contradictions.add id
       result.unresolved.add id

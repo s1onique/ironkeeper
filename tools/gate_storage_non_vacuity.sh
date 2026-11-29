@@ -633,9 +633,11 @@ import sys
 path = sys.argv[1]
 text = open(path).read()
 old = """    if not results.reported(id):
-      result.missing.add id"""
-new = """    if false:
-      result.missing.add id"""
+      result.missing.add id
+      result.complete = false
+      continue"""
+new = """    if not results.reported(id):
+      continue"""
 assert old in text, "the provider manifest mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYPROVIDER
@@ -723,7 +725,9 @@ text = open(path).read()
 old = """  if expected.len == 0 or not isCanonicalDecimal(expected):
     return (ok: false, reason: "the operation states no canonical " & name &
       ", so the subject of the operation cannot be verified")"""
-new = """  if not isCanonicalDecimal(expected) and expected.len > 0:
+new = """  if expected.len == 0:
+    return (ok: true, reason: "")
+  if not isCanonicalDecimal(expected):
     return (ok: false, reason: "the operation states no canonical " & name &
       ", so the subject of the operation cannot be verified")"""
 assert old in text, "the mandatory geometry mutation anchor was not found"
@@ -786,7 +790,7 @@ open(path, "w").write(text.replace(old, new, 1))
 PYISSUED
 mutate src/ironkeeper/storage/ownership/collection.nim "$WORK/mutate_issued.py"
 build_unit
-expect_unit_failure unissued-identity "a pass this process did not issue is not issued"
+expect_unit_failure unissued-identity "a refused issue is never issued"
 restore
 
 echo "=== non-vacuity: the maintenance authority is matched to the subject ==="
@@ -820,7 +824,7 @@ open(path, "w").write(text.replace(old, new, 1))
 PYMAMGATE
 mutate src/ironkeeper/storage/safety/guard.nim "$WORK/mutate_maintenance_gate.py"
 build_unit
-expect_unit_failure maintenance-before-acquisition "the guard refuses a subject the maintenance window does not name"
+expect_unit_failure maintenance-before-acquisition "a refused maintenance authority caused no collection"
 restore
 
 echo "=== non-vacuity: sealed evidence is bound to its own content digest ==="

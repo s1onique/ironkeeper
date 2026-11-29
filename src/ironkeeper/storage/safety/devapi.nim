@@ -310,13 +310,13 @@ proc observeNativeAbi*(fd: cint): NativeAbiObservation =
     result.physicalSectorSize = recordUnsigned32(physical, physicalWidth.int,
                                                  physicalErr == 0, physicalErr)
 
-    for name, field in [("capacity", result.capacity),
-                        ("disk_sequence", result.diskSequence),
-                        ("logical_sector_size", result.logicalSectorSize),
-                        ("physical_sector_size", result.physicalSectorSize)]:
-      if not field.observed and result.firstErrorCode == 0:
-        result.firstErrorCode = field.errorCode
-        result.firstErrorField = name
+    for entry in [("capacity", result.capacity),
+                  ("disk_sequence", result.diskSequence),
+                  ("logical_sector_size", result.logicalSectorSize),
+                  ("physical_sector_size", result.physicalSectorSize)]:
+      if not entry[1].observed and result.firstErrorCode == 0:
+        result.firstErrorCode = entry[1].errorCode
+        result.firstErrorField = entry[0]
   else:
     result.major = $cast[culong](st.st_rdev)
     result.minor = ""
@@ -326,3 +326,75 @@ proc observeNativeAbi*(fd: cint): NativeAbiObservation =
                                           "block-device ABI")
     result.physicalSectorSize = unobserved("the target platform has no " &
                                            "block-device ABI")
+
+when defined(linux) and defined(ironkeeperTestSeams):
+  type
+    SlotProbe* = object
+      ## The result of qualifying one native slot against guarded memory.
+      field*: string
+        ## The query that was run.
+      slotBytes*: int
+        ## The width of the slot the C shim was told to write.
+      writtenBytes*: int
+        ## What the shim reports it wrote.
+      guardsIntact*: bool
+        ## True when the memory around the slot is untouched.
+      valueText*: string
+        ## The value the slot received, as exact decimal text.
+      errnoValue*: cint
+        ## The `errno` the shim reports, zero on success.
+
+  const probeGuard = 16
+    ## Guard bytes on each side of the slot. The value is deliberately not a
+    ## multiple of the slot width, so an off-by-one or an over-wide write is
+    ## caught by a guard rather than by luck.
+  const probePattern = 0xA5'u8
+    ## The byte the guards are filled with before the call.
+
+  proc probeNativeSlot*(fd: cint, field: string): SlotProbe =
+    ## Qualify the **actual C memory boundary** of one native query: the
+    ## production shim is called with its output pointer in the middle of a
+    ## caller-owned buffer whose surrounding bytes hold a known pattern, and
+    ## the probe reports what the shim wrote and whether the guards survived.
+    ## A binding of the wrong width fails here on a real kernel answer rather
+    ## than agreeing with the Nim declaration.
+    var buffer = newSeq[uint8](probeGuard * 2 + 8)
+    for i in 0 ..< buffer.len:
+      buffer[i] = probePattern
+    var written: cuint = 0
+    var code: cint = 0
+    var slotBytes = 0
+    var valueText = ""
+    let base = cast[ByteAddress](addr buffer[0])
+    case field
+    of "capacity":
+      slotBytes = 8
+      var interior = cast[ptr uint64](base + probeGuard)
+      code = c_blkgetsize64(fd, interior, addr written)
+      if code == 0: valueText = $interior[]
+    of "disk_sequence":
+      slotBytes = 8
+      var interior = cast[ptr uint64](base + probeGuard)
+      code = c_blkgetdiskseq(fd, interior, addr written)
+      if code == 0: valueText = $interior[]
+    of "logical_sector_size":
+      slotBytes = 4
+      var interior = cast[ptr cint](base + probeGuard)
+      code = c_blksszget(fd, interior, addr written)
+      if code == 0: valueText = $interior[]
+    of "physical_sector_size":
+      slotBytes = 4
+      var interior = cast[ptr cuint](base + probeGuard)
+      code = c_blkpbszget(fd, interior, addr written)
+      if code == 0: valueText = $interior[]
+    else:
+      slotBytes = 0
+      written = 0
+      code = -1
+    var intact = true
+    for i in 0 ..< probeGuard:
+      if buffer[i] != probePattern: intact = false
+    for i in (probeGuard + slotBytes) ..< buffer.len:
+      if buffer[i] != probePattern: intact = false
+    SlotProbe(field: field, slotBytes: slotBytes, writtenBytes: int(written),
+              guardsIntact: intact, valueText: valueText, errnoValue: code)
