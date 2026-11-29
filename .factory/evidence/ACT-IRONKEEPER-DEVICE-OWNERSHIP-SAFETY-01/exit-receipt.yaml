@@ -4,10 +4,11 @@ ENTRY_HEAD: fd614cd722a838acde8953ac546db46236da241b
 ENTRY_BRANCH: main
 IMPLEMENTATION_HEAD: 6a91c210a3de813c53485b8824ef42dc36d4da76
 QUALIFICATION_SUBJECT: 6a91c210a3de813c53485b8824ef42dc36d4da76
+# The qualification subject is the implementation commit. The receipt is
+# carried by the commit that follows it, so it names the subject rather
+# than its own commit, and it does not create a recursive sequence of
+# receipts.
 FINAL_HEAD: 6a91c210a3de813c53485b8824ef42dc36d4da76
-# The implementation, its evidence and its documentation are one commit.
-# The receipt therefore names the qualification subject and does not
-# attempt to contain the hash of the commit that carries it.
 BRANCH: act/ironkeeper-device-ownership-safety-01
 
 M1_TECHNICAL_ACCEPTANCE: M1_ACCEPTED
