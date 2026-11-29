@@ -118,6 +118,43 @@ jobs:
           test "${backing}" = "${image}"
           losetup -l | tee loop-state-before.txt
 
+      # The expectations of the fixture are recorded from the **kernel's own
+      # interfaces** — the sysfs attributes and the uevent of the allocated
+      # device — and never from what Ironkeeper reports. The witness
+      # compares its observations against this file, so a witness that
+      # compared an Ironkeeper observation with an Ironkeeper observation
+      # would fail here instead of agreeing with itself.
+      - name: Record the independent expectations of the fixture
+        run: |
+          set -euo pipefail
+          device="${device}"
+          name=$(basename "${device}")
+          echo "block_name=${name}" >> "$GITHUB_ENV"
+          sysfs="/sys/class/block/${name}"
+          test -r "${sysfs}/dev"
+          test -r "${sysfs}/uevent"
+          test -r "${sysfs}/queue/logical_block_size"
+          test -r "${sysfs}/queue/physical_block_size"
+          device_number=$(cat "${sysfs}/dev" | tr -d '[:space:]')
+          disk_sequence=$(sed -n 's/^DISKSEQ=//p' "${sysfs}/uevent" | tr -d '[:space:]')
+          # The capacity is taken from the 512-byte sector count of sysfs,
+          # which is a different kernel interface from BLKGETSIZE64.
+          sectors=$(cat "${sysfs}/size" | tr -d '[:space:]')
+          capacity=$(( sectors * 512 ))
+          logical=$(cat "${sysfs}/queue/logical_block_size" | tr -d '[:space:]')
+          physical=$(cat "${sysfs}/queue/physical_block_size" | tr -d '[:space:]')
+          test -n "${device_number}"
+          test -n "${disk_sequence}"
+          test "${capacity}" -eq 67108864
+          expectations="$RUNNER_TEMP/ironkeeper-kernel-fixture-expectations.json"
+          printf '{\n  "schema_version": "1",\n  "backing_file": "%s",\n  "backing_inode": "%s",\n  "device_number": "%s",\n  "disk_sequence": "%s",\n  "capacity_bytes": "%s",\n  "logical_sector_size": "%s",\n  "physical_sector_size": "%s"\n}\n' \
+            "${image}" "$(stat -c %i "${image}")" "${device_number}" \
+            "${disk_sequence}" "${capacity}" "${logical}" "${physical}" \
+            > "${expectations}"
+          cat "${expectations}" | tee fixture-expectations.json
+          echo "IRONKEEPER_TEST_BLOCK_EXPECTATIONS=${expectations}" >> "$GITHUB_ENV"
+          echo "IRONKEEPER_KERNEL_QUALIFICATION=mandatory" >> "$GITHUB_ENV"
+
       - name: Run the native device-handle witnesses
         run: |
           set -euo pipefail
@@ -127,8 +164,31 @@ jobs:
           nim c --hints:off --mm:orc -d:ironkeeperTestSeams \
             --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
             -o:build/devicehandle_tests tests/unit/storage_devicehandle_tests.nim
+          # The qualification of this job is **mandatory**: the witness
+          # refuses to report a pass when the fixture of the invocation is
+          # absent, and the exit status of the witness decides the job.
           IRONKEEPER_TEST_BLOCK_DEVICE="${device}" \
+          IRONKEEPER_TEST_BLOCK_NAME="${block_name}" \
             ./build/devicehandle_tests 2>&1 | tee devicehandle-witness.log
+          grep -q '^ok   storage-devicehandle' devicehandle-witness.log
+
+      # The negative control of the mandatory mode: without the fixture of
+      # the invocation the same binary must **fail**. A witness that silently
+      # reported success without a device would qualify nothing, and this
+      # step is what shows that it does not.
+      - name: Prove that the mandatory qualification refuses an absent fixture
+        run: |
+          set -euo pipefail
+          status=0
+          IRONKEEPER_KERNEL_QUALIFICATION=mandatory \
+            IRONKEEPER_TEST_BLOCK_DEVICE= \
+            IRONKEEPER_TEST_BLOCK_EXPECTATIONS= \
+            IRONKEEPER_TEST_BLOCK_NAME= \
+            ./build/devicehandle_tests > mandatory-absent-fixture.log 2>&1 || status=$?
+          test "${status}" -ne 0
+          grep -q 'mandatory qualification requires an invocation-owned fixture' \
+            mandatory-absent-fixture.log
+          cat mandatory-absent-fixture.log
 
       - name: Clean up the invocation-owned block device
         if: always()

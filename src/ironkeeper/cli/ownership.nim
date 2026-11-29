@@ -36,10 +36,12 @@ from ironkeeper/storage/ownership.providers import ProviderResult, pvResidualSig
   poComplete, poPartial, poUnavailable, poUnsupported
 from ironkeeper/storage/ownership/collect import OwnershipRoots, readSwaps,
   defaultOwnershipRoots
+from ironkeeper/storage/ownership/collection import issueCollection
 from ironkeeper/storage/ownership/signatures import SignatureProbe, SignatureKind,
   skPartitionTable, skLvmPhysicalVolume, skMdMember, skZfsMember, skSwap
 import ironkeeper/storage/ownership/signatures as signatures
-from ironkeeper/storage/safety.devicehandle import acquireReadOnly, close, verifyHandle
+from ironkeeper/storage/safety.devicehandle import acquireReadOnly, close,
+  verifyHandle, GeometryExpectation
 from ironkeeper/storage/safety/policy import OperationType, operationName,
   parseOperation
 from ironkeeper/storage/safety/preflight import newPreflightReport,
@@ -269,8 +271,20 @@ proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
   var handle = acquired.handle
   # The opened descriptor is verified against the **selected** device
   # before a single byte is read.
+  #
+  # The geometry of the selected record is **mandatory**: a probe that does
+  # not know the capacity and the sector sizes of the device it is about to
+  # read cannot establish where a signature offset lives, so an unobserved
+  # or contradictory geometry refuses the probe rather than letting it read
+  # an unknown object.
+  let expectedGeometry = GeometryExpectation(
+    capacityBytes: device.capacityBytes,
+    logicalSectorSizeBytes: (if device.logicalBlockSize > 0:
+                              $device.logicalBlockSize else: ""),
+    physicalSectorSizeBytes: (if device.physicalBlockSize > 0:
+                               $device.physicalBlockSize else: ""))
   let verified = verifyHandle(handle, device.major, device.minor,
-                              device.diskSequence)
+                              device.diskSequence, expectedGeometry)
   if not verified.ok:
     close(handle)
     ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
@@ -294,7 +308,9 @@ proc cmdDeviceOwnership*(options: OwnershipOptions): OwnershipResult =
   var inventory = discover(options.roots)
   reconcile(inventory)
   let paths = devicePathMap(inventory)
-  let graph = buildGraph(options.ownershipRoots.sysfsRoot, nowUtc(), nowUtc())
+  let collectionStartedAt = nowUtc()
+  let graph = buildGraph(options.ownershipRoots.sysfsRoot, collectionStartedAt,
+                          nowUtc())
   let namespaces = enumerateNamespaces(options.ownershipRoots.procRoot)
   let swaps = readSwaps(options.ownershipRoots, paths)
   let key = device.major & ":" & device.minor
@@ -302,7 +318,10 @@ proc cmdDeviceOwnership*(options: OwnershipOptions): OwnershipResult =
                                     confidenceName(device.identity.confidence),
                                     device.diskSequence, graph, namespaces.records,
                                     namespaces.coverage, swaps.entries,
-                                    swaps.provider, @[], nowUtc())
+                                    swaps.provider, @[], nowUtc(),
+                                    issueCollection(key, device.diskSequence,
+                                                    collectionStartedAt,
+                                                    nowUtc()))
   discard probeSelectedDevice(device, options, ownership)
   result.document = ownershipDocument(ownership, nowUtc())
   let issue = contractIssue("ownership", result.document)
@@ -330,7 +349,9 @@ proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
   var inventory = discover(options.roots)
   reconcile(inventory)
   let paths = devicePathMap(inventory)
-  let graph = buildGraph(options.ownershipRoots.sysfsRoot, nowUtc(), nowUtc())
+  let collectionStartedAt = nowUtc()
+  let graph = buildGraph(options.ownershipRoots.sysfsRoot, collectionStartedAt,
+                          nowUtc())
   let namespaces = enumerateNamespaces(options.ownershipRoots.procRoot)
   let swaps = readSwaps(options.ownershipRoots, paths)
   let key = device.major & ":" & device.minor
@@ -338,7 +359,10 @@ proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
                                     confidenceName(device.identity.confidence),
                                     device.diskSequence, graph, namespaces.records,
                                     namespaces.coverage, swaps.entries,
-                                    swaps.provider, @[], nowUtc())
+                                    swaps.provider, @[], nowUtc(),
+                                    issueCollection(key, device.diskSequence,
+                                                    collectionStartedAt,
+                                                    nowUtc()))
   let authoritative = device.identity.confidence == icAuthoritative
   let usable = device.identity.confidence != icAmbiguous and
                device.identity.confidence != icUnresolved

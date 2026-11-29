@@ -571,7 +571,7 @@ build_unit
 expect_unit_failure missing-protection "a missing protection field is never Type 0"
 restore
 
-echo "=== non-vacuity: the SMART exit bitmask is decoded ==="
+echo "=== non-vacuity: the SMART exit bitmask of a combination is decoded ==="
 cat > "$WORK/mutate_bitmask2.py" <<'PYBIT'
 import sys
 path = sys.argv[1]
@@ -583,7 +583,7 @@ open(path, "w").write(text.replace(old, new, 1))
 PYBIT
 mutate src/ironkeeper/storage/smartstatus.nim "$WORK/mutate_bitmask2.py"
 build_unit
-expect_unit_failure smart-bitmask-2 "the bit 8 is decoded independently"
+expect_unit_failure smart-bitmask-2 "the combination decodes the failing-status bit"
 restore
 
 echo "=== non-vacuity: the transitive ownership propagation ==="
@@ -632,10 +632,10 @@ cat > "$WORK/mutate_provider_manifest.py" <<'PYPROVIDER'
 import sys
 path = sys.argv[1]
 text = open(path).read()
-old = """    if r.outcome != poComplete:
-      result.complete = false"""
+old = """    if not results.reported(id):
+      result.missing.add id"""
 new = """    if false:
-      result.complete = false"""
+      result.missing.add id"""
 assert old in text, "the provider manifest mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYPROVIDER
@@ -656,7 +656,7 @@ open(path, "w").write(text.replace(old, new, 1))
 PYPOLICY
 mutate src/ironkeeper/storage/safety/guard.nim "$WORK/mutate_policy_version.py"
 build_unit
-expect_unit_failure exact-policy-version "the refusal names the enforced policy version"
+expect_unit_failure exact-policy-version "the refusal names the policy version the guard enforces"
 restore
 
 echo "=== non-vacuity: the disk sequence mismatch is refused ==="
@@ -692,6 +692,188 @@ PYDESCRIPTOR
 mutate src/ironkeeper/storage/fsauth.nim "$WORK/mutate_descriptor.py"
 build_unit
 expect_unit_failure descriptor-lifecycle "the component-wise resolution does not leak a descriptor"
+restore
+
+echo "=== non-vacuity: the width of a native answer is mandatory ==="
+cat > "$WORK/mutate_width.py" <<'PYWIDTH'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if writtenBytes != sizeof(uint64).int:
+    return unobserved("the kernel wrote " & $writtenBytes &
+                      " byte(s) for a 64-bit query of " & $sizeof(uint64) &
+                      " byte(s)", errorCode)"""
+new = """  if false:
+    return unobserved("the kernel wrote " & $writtenBytes &
+                      " byte(s) for a 64-bit query of " & $sizeof(uint64) &
+                      " byte(s)", errorCode)"""
+assert old in text, "the native width mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYWIDTH
+mutate src/ironkeeper/storage/safety/devapi.nim "$WORK/mutate_width.py"
+build_unit
+expect_unit_failure native-width "a 64-bit answer of 4-byte width is refused"
+restore
+
+echo "=== non-vacuity: the geometry the operation requires is mandatory ==="
+cat > "$WORK/mutate_geometry.py" <<'PYGEOMETRY'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if expected.len == 0 or not isCanonicalDecimal(expected):
+    return (ok: false, reason: "the operation states no canonical " & name &
+      ", so the subject of the operation cannot be verified")"""
+new = """  if not isCanonicalDecimal(expected) and expected.len > 0:
+    return (ok: false, reason: "the operation states no canonical " & name &
+      ", so the subject of the operation cannot be verified")"""
+assert old in text, "the mandatory geometry mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYGEOMETRY
+mutate src/ironkeeper/storage/safety/devicehandle.nim "$WORK/mutate_geometry.py"
+build_unit
+expect_unit_failure mandatory-geometry "an unstated capacity is refused"
+restore
+
+echo "=== non-vacuity: an absent maintenance declaration fails closed ==="
+cat > "$WORK/mutate_scope.py" <<'PYSCOPE'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if not fileExists(path):
+    result.failures.add "the maintenance authority was not observed: no " &
+      "maintenance scope document was found at " & path & ", so no declared " &
+      "maintenance intent covers any device"
+    return"""
+new = """  if not fileExists(path):
+    result.ok = true
+    return"""
+assert old in text, "the maintenance scope mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYSCOPE
+mutate src/ironkeeper/storage/safety/maintenance.nim "$WORK/mutate_scope.py"
+build_unit
+expect_unit_failure maintenance-scope-fail-closed "an absent declaration is not coordination"
+restore
+
+echo "=== non-vacuity: a replayed collection does not revalidate ==="
+cat > "$WORK/mutate_replay.py" <<'PYREPLAY'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if not isAfter(initial, refreshedIdentity):"""
+new = """  if false:"""
+assert old in text, "the replay refusal anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYREPLAY
+mutate src/ironkeeper/storage/safety/guard.nim "$WORK/mutate_replay.py"
+build_unit
+expect_unit_failure replay-refusal "a pass older than the pass the guard acted on revalidates nothing"
+restore
+
+echo "=== non-vacuity: an unissued collection identity is not evidence ==="
+cat > "$WORK/mutate_issued.py" <<'PYISSUED'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if identity.ordinal <= 0 or identity.marker.len == 0 or
+      identity.finishedAt.len == 0:
+    return false"""
+new = """  if identity.ordinal <= 0 or identity.marker.len == 0 or
+      identity.finishedAt.len == 0:
+    return true"""
+assert old in text, "the issued identity anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYISSUED
+mutate src/ironkeeper/storage/ownership/collection.nim "$WORK/mutate_issued.py"
+build_unit
+expect_unit_failure unissued-identity "a pass this process did not issue is not issued"
+restore
+
+echo "=== non-vacuity: the maintenance authority is matched to the subject ==="
+cat > "$WORK/mutate_maintenance_subject.py" <<'PYMAMSUBJECT'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if scope.subjectKey != subject:
+    return (false, "the maintenance authority covers the device " &"""
+new = """  if false:
+    return (false, "the maintenance authority covers the device " &"""
+assert old in text, "the maintenance subject mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYMAMSUBJECT
+mutate src/ironkeeper/storage/safety/maintenance.nim "$WORK/mutate_maintenance_subject.py"
+build_unit
+expect_unit_failure maintenance-subject-match "the refusal names the device the window does not cover"
+restore
+
+echo "=== non-vacuity: the guard refuses a subject its maintenance authority does not cover ==="
+cat > "$WORK/mutate_maintenance_gate.py" <<'PYMAMGATE'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if not coordinated.ok:
+    result.reasons.add "the maintenance authority does not authorise this " &"""
+new = """  if false:
+    result.reasons.add "the maintenance authority does not authorise this " &"""
+assert old in text, "the maintenance gate mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYMAMGATE
+mutate src/ironkeeper/storage/safety/guard.nim "$WORK/mutate_maintenance_gate.py"
+build_unit
+expect_unit_failure maintenance-before-acquisition "the guard refuses a subject the maintenance window does not name"
+restore
+
+echo "=== non-vacuity: sealed evidence is bound to its own content digest ==="
+cat > "$WORK/mutate_digest.py" <<'PYDIGEST'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if evidenceDigest(evidence.report) != identity.digest:"""
+new = """  if false:"""
+assert old in text, "the digest mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYDIGEST
+mutate src/ironkeeper/storage/ownership/collect.nim "$WORK/mutate_digest.py"
+build_unit
+expect_unit_failure evidence-digest "provider results replaced after the pass finished are refused"
+restore
+
+echo "=== non-vacuity: the identity is bound to the observation interval ==="
+cat > "$WORK/mutate_interval.py" <<'PYINTERVAL'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if report.collectedAt < identity.startedAt or
+      report.collectedAt > identity.finishedAt:"""
+new = """  if false:"""
+assert old in text, "the interval mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYINTERVAL
+mutate src/ironkeeper/storage/ownership/collect.nim "$WORK/mutate_interval.py"
+build_unit
+expect_unit_failure observation-interval "an observation outside the interval of the pass that claims"
+restore
+
+echo "=== non-vacuity: an additional provider never replaces an observation ==="
+cat > "$WORK/mutate_extra_merge.py" <<'PYEXTRA'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """    result.providers.add p
+    result.findings.add "the additional result of the provider " &"""
+new = """    var kept: seq[ProviderResult] = @[]
+    for existing in result.providers:
+      if existing.provider != p.provider:
+        kept.add existing
+    result.providers = kept
+    result.providers.add p
+    result.findings.add "the additional result of the provider " &"""
+assert old in text, "the additional-provider merge mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYEXTRA
+mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_extra_merge.py"
+build_unit
+expect_unit_failure extra-provider-merge "the additional result did not displace the established one"
 restore
 
 echo "=== the shipped binaries are the restored ones ==="

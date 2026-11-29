@@ -119,7 +119,7 @@
           "status": {
             "description": "How completely the provider covered its obligation.",
             "type": "string",
-            "enum": ["complete", "partial", "unavailable", "unsupported", "invalid"]
+            "enum": ["not_reported", "complete", "partial", "unavailable", "unsupported", "invalid"]
           },
           "source": {
             "description": "The backend that produced the result.",

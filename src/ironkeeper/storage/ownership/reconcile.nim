@@ -16,17 +16,19 @@
 ##     partition of the candidate blocks the candidate, and so does a
 ##     mounted filesystem on a logical volume that the candidate backs.
 
-import std/[strutils, sets, tables]
+import std/[strutils, sets, tables, sequtils]
 
 from ironkeeper/storage/ownership/types import OwnershipEvidence, EvidenceCategory,
   EvidenceStatus
 from ironkeeper/storage/ownership/providers import ProviderId, ProviderOutcome,
   ProviderResult, providerName, outcomeName, evaluateCompleteness,
-  requiredProviders, resultFor
+  requiredProviders, resultFor, reported, activeProviders,
+  prerequisiteProviders, passiveUndertaking
 from ironkeeper/storage/ownership.graph import BlockGraph, dependentsOf,
   descendantsOf, nodeOf, edgeKinds
 from ironkeeper/storage/ownership/mounts import MountRecord, NamespaceCoverage
 from ironkeeper/storage/ownership/swap import SwapEntry
+from ironkeeper/storage/ownership/collection import CollectionIdentity
 
 type
   CoverageStatus* = enum
@@ -73,9 +75,48 @@ type
     findings*: seq[string]
       ## The findings of the collection.
     complete*: bool
-      ## True when every **required** provider covered its obligation
-      ## completely. The value is derived from the provider results; it is
-      ## never written by a caller.
+      ## True when every provider this collection **undertook** covered its
+      ## obligation completely. This is the *requested observation*
+      ## completeness: it says the pass did what it said it would do, and it
+      ## says nothing about whether the ownership of the device is
+      ## established or whether an intrusive operation may run. The value is
+      ## derived from the provider results; it is never written by a caller.
+    assessmentComplete*: bool
+      ## True when the **ownership assessment** is complete: every active
+      ## ownership obligation, including the active membership of the
+      ## imported ZFS pools, was covered completely. A collection that did
+      ## not run the ZFS membership observation has no complete ownership
+      ## assessment at all, however completely it covered the rest.
+    prerequisitesComplete*: bool
+      ## True when every **intrusive operation prerequisite** is covered:
+      ## the residual ZFS, LVM and MD obligations, the raw consumers and the
+      ## residual metadata probe. An intrusive operation that may change the
+      ## device cannot run on an assessment alone.
+    collectionDigest*: string
+      ## The integrity digest of the authority-bearing content of this
+      ## report, as it was when the collection pass was finalised. It is
+      ## computed inside the collection boundary and re-checked by every
+      ## consumer of the evidence: content that was replaced after the pass
+      ## finished stops matching its own identity. `""` means that no pass
+      ## finalised this report.
+    collectionOrdinal*: int
+      ## The issue order of the collection pass that produced this report.
+      ## Zero means that no pass issued it, which means the report is not
+      ## evidence of a collection that happened.
+    collectionMarker*: string
+      ## The identity of the process that issued the collection pass.
+    collectionStartedAt*: string
+      ## The RFC 3339 UTC time at which the pass started.
+    collectionFinishedAt*: string
+      ## The RFC 3339 UTC time at which the pass finished.
+    collectionIdentity*: string
+      ## The published identity of the pass, as `marker:ordinal`. It is a
+      ## label for the evidence; the verification uses the fields above.
+    undertaken*: seq[ProviderId]
+      ## The obligations this pass **declared** itself to cover. It is set
+      ## inside the collection boundary from the closed vocabulary and it is
+      ## not published: it is the measure of the requested-observation
+      ## completeness only.
 
 proc applyProvider*(report: var OwnershipReport, p: ProviderResult,
                     intrusive: bool) =
@@ -138,13 +179,34 @@ proc relatedTo*(graph: BlockGraph, dependents: seq[string],
       return true
   false
 
+proc reportUndertaking*(requested: seq[ProviderId]): seq[ProviderId] =
+  ## The obligation set a collection declares as **undertaken**.
+  ##
+  ## A caller may only narrow the undertaking, and only to obligations of
+  ## the closed vocabulary. It can never widen an undertaking to an
+  ## obligation the vocabulary does not define, and narrowing it never
+  ## removes an obligation from the **assessment** or from the
+  ## **prerequisite** completeness that a consumer of the evidence computes
+  ## for itself: an obligation that was not looked at stays open somewhere.
+  if requested.len == 0:
+    return passiveUndertaking()
+  var declared = initHashSet[ProviderId]()
+  for id in requested:
+    declared.incl(id)
+  for id in requiredProviders(true):
+    if declared.contains(id):
+      result.add id
+
 proc collectOwnership*(deviceKey: string, kernelName: string,
                        identityConfidence: string, registration: string,
                        graph: BlockGraph, mounts: seq[MountRecord],
                        mountCoverage: NamespaceCoverage, swaps: seq[SwapEntry],
                        swapProvider: ProviderResult,
                        extraProviders: seq[ProviderResult] = @[],
-                       collectedAt: string): OwnershipReport =
+                       collectedAt: string,
+                       collection: CollectionIdentity = CollectionIdentity(),
+                       requested: seq[ProviderId] = @[]):
+                       OwnershipReport =
   ## Collect the ownership evidence of one device.
   ##
   ## The collection is passive: it reads the graph and the mount and swap
@@ -159,6 +221,15 @@ proc collectOwnership*(deviceKey: string, kernelName: string,
   result.identityConfidence = identityConfidence
   result.registration = registration
   result.collectedAt = collectedAt
+  ## The pass identity is stamped here and nowhere else. A caller cannot
+  ## write it into a structure of its own, and an unissued identity stays
+  ## visible as an unissued identity.
+  result.collectionOrdinal = collection.ordinal
+  result.collectionMarker = collection.marker
+  result.collectionStartedAt = collection.startedAt
+  result.collectionFinishedAt = collection.finishedAt
+  if collection.ordinal > 0 and collection.marker.len > 0:
+    result.collectionIdentity = collection.marker & ':' & $collection.ordinal
   result.evidence = @[]
   result.blockers = @[]
   result.coverage = @[]
@@ -349,23 +420,134 @@ proc collectOwnership*(deviceKey: string, kernelName: string,
 
   # ---- the additional providers --------------------------------------------
   #
-  # A provider that is not implemented in this build is **absent**. It is
-  # recorded as an unavailable obligation, never as an absence of
-  # ownership.
+  # Additional results are merged **by name** and only into an obligation
+  # this collection did not itself observe.
+  #
+  # A result for a provider the manifest does not require is refused: an
+  # obligation nobody asked for cannot contribute to completeness, and
+  # accepting it would let a caller inflate the manifest with unrelated
+  # claims.
+  #
+  # An additional result never **replaces** an outcome this collection
+  # established. A core-provider observation is the record of what this pass
+  # observed; letting a later result overwrite it would let a caller turn a
+  # `partial` observation into a `complete` one by supplying a second result,
+  # and the manifest would stop describing the pass that ran. This is the
+  # **no-replace condition**: an established observation is retained, and an
+  # additional result can only fill a gap or register a contradiction.
+  #
+  # What an additional result can therefore do is **contradict** the
+  # established one: a differing outcome is appended so that the manifest
+  # carries both, and the obligation stays unresolved. A contradiction is
+  # never resolved by preferring whichever entry arrived later.
+  let declared = requiredProviders(true)
   for p in extraProviders:
+    if not declared.anyIt(it == p.provider):
+      result.findings.add "the provider " & providerName(p.provider) &
+        " is not a required obligation of this collection, so its result was " &
+        "refused"
+      continue
+    var established: seq[ProviderResult] = @[]
+    for existing in result.providers:
+      if existing.provider == p.provider:
+        established.add existing
+    if established.len == 0:
+      result.providers.add p
+      continue
+    var agrees = true
+    for existing in established:
+      if existing.outcome != p.outcome or existing.source != p.source:
+        agrees = false
+    if agrees:
+      result.findings.add "the provider " & providerName(p.provider) &
+        " was already covered by this collection, so the additional result " &
+        "was refused rather than merged"
+      continue
     result.providers.add p
+    result.findings.add "the additional result of the provider " &
+      providerName(p.provider) & " reports " & outcomeName(p.outcome) &
+      " while this collection observed " &
+      outcomeName(established[0].outcome) & "; both are preserved and the " &
+      "obligation stays contradictory"
+  # A required provider that reported **twice** is left contradictory on
+  # purpose: `applyProvider` is the only path that replaces an outcome, and
+  # the reconciliation of two independent collections never silently picks
+  # one of them. Duplicate additional results therefore stay visible.
+  var additionalCounts: Table[ProviderId, int]
+  for p in extraProviders:
+    if declared.anyIt(it == p.provider):
+      additionalCounts[p.provider] = additionalCounts.getOrDefault(p.provider) + 1
+  for id, count in additionalCounts:
+    if count > 1:
+      result.providers.add ProviderResult(provider: id, outcome: poNotReported,
+        reason: "the provider " & providerName(id) & " reported " & $count &
+          " results, which contradict one another",
+        source: "collection")
+  # ---- the open obligations -------------------------------------------------
+  #
+  # A provider that is not implemented in this build, or that this pass did
+  # not run, is **not reported**. It is recorded as an open obligation, never
+  # as an absence of ownership.
+  #
+  # The placeholders are emitted **after** the additional results have been
+  # merged, so that a genuine additional result fills the obligation it covers
+  # instead of standing beside a placeholder of the collection's own making.
+  # A placeholder is not an established observation: it states that nobody
+  # looked, and it is exactly the gap an additional result is allowed to
+  # close.
+  #
+  # The manifest declares the **intrusive** required set as well, so an
+  # intrusive consumer that reads it sees every obligation it is about to
+  # rely on and sees that the intrusive-only ones were not covered by a
+  # passive collection. It never discovers them as absent.
+  for id in declared:
+    if not result.providers.reported(id):
+      result.providers.add ProviderResult(provider: id, outcome: poNotReported,
+        reason: "this collection did not cover the obligation of " &
+          providerName(id) & ", so it is not evidence that the obligation " &
+          "is covered",
+        source: "collection")
 
   # ---- the derived completeness ---------------------------------------------
   #
-  # The completeness of the report is derived from the **required**
-  # provider set of a passive collection. It is never written by a caller.
-  let completeness = evaluateCompleteness(result.providers,
-                                          requiredProviders(false))
+  # Three distinct completenesses are derived, and they answer three
+  # distinct questions:
+  #
+  #   * `complete` - did this pass cover what it **undertook**?
+  #   * `assessmentComplete` - is the **ownership assessment** of the
+  #     subject complete, i.e. is every active ownership obligation
+  #     (including the active ZFS membership) covered?
+  #   * `prerequisitesComplete` - is every **prerequisite of an intrusive
+  #     operation** covered?
+  #
+  # None of them is written by a caller, and none of them can be turned on
+  # by naming an obligation that nobody observed.
+  let undertaking = reportUndertaking(requested)
+  result.undertaken = undertaking
+  let completeness = evaluateCompleteness(result.providers, undertaking)
   result.complete = completeness.complete
+  let assessment = evaluateCompleteness(result.providers, activeProviders())
+  result.assessmentComplete = assessment.complete
+  let prerequisites = evaluateCompleteness(result.providers, prerequisiteProviders())
+  result.prerequisitesComplete = prerequisites.complete
   for id in completeness.missing:
     result.findings.add "the required provider " & providerName(id) &
-      " did not report a result"
+      " did not report a result, so its obligation is not covered"
+  for id in completeness.contradictions:
+    result.findings.add "the provider " & providerName(id) & " reported " &
+      "outcomes that contradict one another, so neither is preferred"
   for id in completeness.unresolved:
     let r = resultFor(result.providers, id)
     result.findings.add "the required provider " & providerName(id) &
       " did not cover its obligation completely: " & outcomeName(r.outcome)
+  if not assessment.complete:
+    for id in assessment.missing:
+      result.findings.add "the ownership assessment is missing the provider " &
+        providerName(id)
+    if assessment.missing.anyIt(it == pvZfsActiveMembership):
+      result.findings.add "the active membership of the imported ZFS pools was " &
+        "not observed, so no complete ownership assessment of the subject " &
+        "exists: an unobserved pool member is not an absent pool member"
+  if not prerequisites.complete:
+    result.findings.add "the prerequisites of an intrusive operation are not " &
+      "covered, so this evidence does not authorise an active operation"

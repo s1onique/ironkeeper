@@ -299,12 +299,27 @@ proc runSuite*(): int =
   preflight = parseDoc(r.stdoutText)
   t.check("the intrusive preflight is not eligible",
           preflight["decision"].getStr != "eligible")
-  var namedResidualProvider = false
+  # The obligation is **named** and its status is `not_reported`: the
+  # manifest is closed, so a consumer of the document sees the obligation
+  # that this build did not cover instead of discovering its absence. It is
+  # never reported as covered.
+  var residualStatus = ""
+  var residualMentions = 0
   for p in preflight["providers"]:
     if p["name"].getStr == "zfs_active_membership":
-      namedResidualProvider = true
+      residualStatus = p["status"].getStr
+      inc residualMentions
+  t.checkEq("the intrusive manifest names the residual-metadata obligation",
+            residualMentions, 1)
+  t.checkEq("the unimplemented residual-metadata obligation is not reported",
+            residualStatus, "not_reported")
+  var coveredResidual = false
+  for p in preflight["providers"]:
+    if p["name"].getStr == "zfs_active_membership" and
+        p["status"].getStr == "complete":
+      coveredResidual = true
   t.check("the absent residual-metadata provider is not claimed as covered",
-          not namedResidualProvider)
+          not coveredResidual)
 
   # ---- the transport filter ----------------------------------------------
   r = runBinary(@["inventory", "list", "--transport", "nvme", "--json"],

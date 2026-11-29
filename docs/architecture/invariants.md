@@ -132,6 +132,42 @@ an operation whose ownership coverage is incomplete. *Enforced by:*
 `src/ironkeeper/storage/safety/guard.nim`; witnessed by
 `tests/unit/storage_ownership_tests.nim`.
 
+**I-36. The authority of an intrusive operation is a property of the
+collection, never a flag beside it.**
+The identity confidence, the coverage of the mandatory obligations and the
+identity of the pass that produced the evidence are read out of the
+collection. An obligation nobody answered is `not_reported`, a contradictory
+double report resolves nothing, and evidence that no collection produced is
+refused. *Enforced by:* `src/ironkeeper/storage/ownership/providers.nim`,
+`src/ironkeeper/storage/ownership/collection.nim` and
+`src/ironkeeper/storage/safety/guard.nim`; witnessed by
+`tests/unit/storage_ownership_tests.nim` and reversed by
+`tools/gate_storage_non_vacuity.sh`.
+
+**I-37. A replayed collection never revalidates.**
+The post-acquisition revalidation requires a collection identity that this
+process issued, for the selected subject and registration, later in issue
+order and not starting before the earlier pass finished. *Enforced by:*
+`revalidationReason` in `src/ironkeeper/storage/safety/guard.nim`, which is
+the same procedure `acquireGuard` calls; witnessed by
+`tests/unit/storage_ownership_tests.nim` and reversed by
+`tools/gate_storage_non_vacuity.sh`.
+
+**I-38. Deployment scope, maintenance scope and the geometry of the subject
+are observed and mandatory, and they fail closed.**
+The deployment comes from the release markers of the host and the
+maintenance window from a strict-JSON scope document naming canonical device
+numbers; an absent, malformed, unsupported-version, unimplemented,
+uncovering or expired scope leaves the guard unavailable. An operation that
+cannot state the capacity or either sector size of its subject is refused
+before any descriptor is opened, and a native answer of the wrong width is
+not an observation. *Enforced by:* `src/ironkeeper/storage/safety/scope.nim`,
+`src/ironkeeper/storage/safety/devicehandle.nim` and
+`src/ironkeeper/storage/safety/devapi.nim`; witnessed by
+`tests/unit/storage_ownership_tests.nim`,
+`tests/unit/storage_devicehandle_tests.nim` and the native witnesses of
+`.github/workflows/kernel-qualification.yml`.
+
 ## Execution, assessment and lifecycle
 
 **I-17. An unsuccessful execution is not a confirmed unhealthy disk.**

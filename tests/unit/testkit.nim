@@ -15,7 +15,12 @@
 import std/[os, strutils, times]
 
 type
-  TestSuite = ref object
+  TestSuite* = ref object
+    ## A suite of checks.
+    ##
+    ## The type is exported so that a suite can split its witnesses into
+    ## helper procedures that take the suite as a parameter, instead of one
+    ## monolithic procedure per file.
     name: string
     total: int
     failures: seq[string]

@@ -321,6 +321,33 @@ storage device.
   malformed provider states. The residual-signature recogniser no longer
   carries the authority of an absence: a completed probe leaves the
   obligation **unsupported**.
+* **Delivered by ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-02:**
+  the guard no longer accepts authority that a caller asserts beside the
+  evidence. The identity confidence and the residual-metadata obligation are
+  read out of the collection; the closed provider manifest declares every
+  intrusive obligation and gives an obligation nobody answered its own
+  state (`not_reported`), so a contradictory double report resolves nothing;
+  every collection pass carries an **issued collection identity**, and the
+  post-acquisition revalidation refuses a pass that this process did not
+  issue, that names another subject or registration, or that is **not newer**
+  than the pass the guard started from — a replay of an earlier collection
+  cannot satisfy the revalidation requirement; the deployment of the host
+  and the maintenance window of the subject are **observed** (release
+  markers, and a strict-JSON scope document that names canonical device
+  numbers) and both fail closed; the capacity and both sector sizes of the
+  subject are **mandatory** and are verified against the descriptor with
+  the widths the kernel answered with; and the capability is bound to the
+  granted operation, subject, geometry and collection, is single use, and
+  is revoked deterministically when the invocation terminates. The native
+  device-handle witnesses are split into a platform-independent half that
+  pins the width contract and the mandatoriness of the geometry on every
+  platform, and a Linux half that compares the observations with the
+  kernel's own statements of them (the sysfs `dev` attribute, `uevent`
+  `DISKSEQ`, the queue block-size attributes) recorded by CI independently
+  of Ironkeeper; the mandatory mode of that witness fails when the fixture
+  of the invocation is absent, and CI proves that refusal. The decision is
+  recorded in
+  [ADR-0016](../docs/adr/0016-collection-identity-and-observed-scope-authority.md).
 * **Open:** the amendment's mandatory ownership providers (ZFS active
   membership and residual labels, residual LVM and MD metadata, the
   multipath and raw-consumer exclusion model) are **absent**, and an
@@ -328,12 +355,16 @@ storage device.
   eligibility is **indeterminate** and not available. The qualified
   residual-signature provider (a narrow libblkid low-level probe) is
   absent. The native kernel block-device qualification of the descriptor
-  path is prepared (`.github/workflows/kernel-qualification.yml` and the
-  `storage-devicehandle` witness) but **not executed**. The ownership and
-  preflight evidence bundles are absent. The operator live acceptance on
-  the storage host (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed.
+  path is prepared and now **mandatory with independent kernel
+  expectations** (`.github/workflows/kernel-qualification.yml` and the
+  `storage-devicehandle` witness) but **not executed**: no CI run exists
+  for this subject, because the workspace cannot push and no run was
+  submitted. The ownership and preflight evidence bundles are absent. The
+  operator live acceptance on the storage host
+  (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed.
 * **Evidence:**
   `.factory/evidence/ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-01/`
+  and `.factory/evidence/ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-02/`
 
 ### IRK-06 — Durable job engine and restart reconciliation
 

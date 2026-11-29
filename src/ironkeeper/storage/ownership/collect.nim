@@ -7,16 +7,26 @@
 ## The collection is passive: it reads sysfs and procfs and it runs no
 ## tool. It opens no block device and it never writes anything.
 
-import std/[os, strutils, tables]
+import std/[os, strutils, tables, sequtils, algorithm]
 
 from ironkeeper/storage/ownership.types import OwnershipEvidence
-from ironkeeper/storage/ownership.providers import ProviderResult, ProviderOutcome,
-  pvSwap, poComplete, poPartial, poUnavailable
+from ironkeeper/storage/ownership.providers import ProviderId, ProviderResult,
+  ProviderOutcome, pvSwap, poComplete, poPartial, poUnavailable, outcomeName,
+  providerName, requiredProviders
 from ironkeeper/storage/ownership/graph import BlockGraph, buildGraph, nodeOf
 from ironkeeper/storage/ownership/mounts import MountRecord, NamespaceCoverage,
   enumerateNamespaces
 from ironkeeper/storage/ownership/swap import SwapEntry, parseSwaps
 from ironkeeper/storage/ownership/reconcile import OwnershipReport, collectOwnership
+from ironkeeper/storage/ownership/collection import CollectionIdentity,
+  issueCollection
+from ironkeeper/storage/ownership.reconcile import SourceCoverage, CoverageStatus,
+  coverageName, reportUndertaking
+from ironkeeper/storage/ownership.collection import beginCollection,
+  finalizeCollection, isIssued, isPending, collectorIdentitySource
+from ironkeeper/util/sha256 import sha256
+
+
 from ironkeeper/storage/documents import nowUtc
 
 type
@@ -28,6 +38,58 @@ type
       ## The procfs root. Defaults to `/proc`.
     devRoot*: string
       ## The device root, used to resolve a swap source. Defaults to `/dev`.
+  CollectionRequest* = object
+    ## What a collection pass is **asked** to observe.
+    ##
+    ## A request is an input, never an authority: it names the subject, the
+    ## roots to read and the obligations the pass undertakes. It carries no
+    ## evidence record, no provider outcome that this pass did not observe
+    ## and no collection identity, so a caller cannot hand the collector a
+    ## conclusion and call it a collection.
+    subjectKey*: string
+      ## The device number to collect for.
+    kernelName*: string
+      ## The kernel name of the subject, as a label.
+    registration*: string
+      ## The registration identity the pass is run for.
+    identityConfidence*: string
+      ## The confidence of the identity of the subject as the identity stage
+      ## of the invocation established it. It is an input of the pass and it
+      ## is published **inside** the evidence, so that a consumer can refuse
+      ## an evidence set that does not itself claim an authoritative
+      ## identity rather than one a caller asserted beside it.
+    roots*: OwnershipRoots
+      ## The roots the pass reads.
+    pathToKey*: Table[string, string]
+      ## The mapping of a kernel path to a device key.
+    undertaken*: seq[ProviderId]
+      ## The obligations the pass declares it covers. Narrowing this never
+      ## removes an obligation from the assessment or from the prerequisite
+      ## completeness a consumer computes for itself.
+    extraProviders*: seq[ProviderResult]
+      ## The results of providers that ran **in the same pass** outside the
+      ## passive observation - a bounded metadata probe, for example. An
+      ## additional result never replaces what this pass observed; a
+      ## differing result stands as a contradiction.
+
+  CollectedOwnershipState = object
+    ## The sealed evidence of one collection pass.
+    ##
+    ## The fields are **not exported**. Nothing outside this module can
+    ## construct one, replace its content, or rewrite the identity of the
+    ## pass that produced it. A consumer receives a verifiable view of it,
+    ## never a mutable authority-bearing structure.
+    report: OwnershipReport
+    identity: CollectionIdentity
+    finalised: bool
+    failure: string
+
+  CollectedOwnership* = ref CollectedOwnershipState
+    ## Ownership evidence that a collection pass produced and finalised.
+    ##
+    ## This is the only form of ownership evidence the guard accepts. A
+    ## published `OwnershipReport` is a copy of it for the operator, and
+    ## mutating that copy changes nothing about what the pass observed.
 
 proc defaultOwnershipRoots*(): OwnershipRoots =
   ## The roots of a real Linux host.
@@ -100,16 +162,326 @@ proc readSwaps*(roots: OwnershipRoots,
         "not established"
     result.entries.add e
 
+func canonicalField(text: string): string =
+  ## One field of the canonical rendering, length-prefixed so that no
+  ## content can imitate the boundary of another field.
+  $text.len & '%' & text
+
+func canonicalRecord(fields: openArray[string]): string =
+  ## One record of the canonical rendering.
+  "$" & fields.join("") & ";"
+
+func canonicalReport*(report: OwnershipReport): string =
+  ## The canonical rendering of the authority-bearing content of a report.
+  ##
+  ## The rendering is **order independent** for the collections inside the
+  ## report: provider results, evidence records, coverage records, blockers
+  ## and findings are sorted before they are digested, so that the digest
+  ## says what the pass observed and not in which order the observation
+  ## happened to be assembled. The envelope of the pass - its ordinal, its
+  ## marker, its window and its digest - is deliberately excluded: a digest
+  ## cannot contain itself.
+  var lines: seq[string] = @[]
+  lines.add canonicalRecord([canonicalField("subject"),
+                             canonicalField(report.subjectKey)])
+  lines.add canonicalRecord([canonicalField("kernel_name"),
+                             canonicalField(report.kernelName)])
+  lines.add canonicalRecord([canonicalField("identity_confidence"),
+                             canonicalField(report.identityConfidence)])
+  lines.add canonicalRecord([canonicalField("registration"),
+                             canonicalField(report.registration)])
+  lines.add canonicalRecord([canonicalField("collected_at"),
+                             canonicalField(report.collectedAt)])
+  var providerLines: seq[string] = @[]
+  for p in report.providers:
+    providerLines.add canonicalRecord([canonicalField(providerName(p.provider)),
+      canonicalField(outcomeName(p.outcome)), canonicalField(p.reason),
+      canonicalField(p.source), canonicalField(p.sourceVersion)])
+  sort(providerLines)
+  lines.add canonicalRecord(providerLines)
+  var evidenceLines: seq[string] = @[]
+  for e in report.evidence:
+    evidenceLines.add canonicalRecord([canonicalField(e.evidenceId),
+      canonicalField($e.category), canonicalField($e.status),
+      canonicalField(e.claim), canonicalField(e.scope),
+      canonicalField(e.collectedAt), canonicalField(e.subject),
+      canonicalField(e.registration), canonicalField(e.source),
+      canonicalField(e.reason), canonicalField(e.relationships.join(">"))])
+  sort(evidenceLines)
+  lines.add canonicalRecord(evidenceLines)
+  var coverageLines: seq[string] = @[]
+  for c in report.coverage:
+    coverageLines.add canonicalRecord([canonicalField(c.name),
+      canonicalField(coverageName(c.status)), canonicalField(c.reason)])
+  sort(coverageLines)
+  lines.add canonicalRecord(coverageLines)
+  var blockerLines = report.blockers
+  sort(blockerLines)
+  lines.add canonicalRecord(blockerLines.mapIt(canonicalField(it)))
+  var findingLines = report.findings
+  sort(findingLines)
+  lines.add canonicalRecord(findingLines)
+  lines.join("")
+
+func evidenceDigest*(report: OwnershipReport): string =
+  ## The integrity digest of the content of a report.
+  let text = canonicalReport(report)
+  if text.len == 0:
+    return ""
+  sha256(text.toOpenArrayByte(0, text.high))
+
+func outsideInterval*(report: OwnershipReport, identity: CollectionIdentity): string =
+  ## The first observation of the report that lies **outside** the interval
+  ## of the pass that claims to have produced it, or the empty text.
+  ##
+  ## This is what binds an identity to the evidence and to the interval: an
+  ## old report stamped with a newly minted identity carries observations at
+  ## the instants the old pass made them, and those instants are not inside
+  ## the new window. Replaying old content therefore fails on the interval,
+  ## not on the goodwill of the reader.
+  if identity.startedAt.len == 0 or identity.finishedAt.len == 0:
+    return "the pass has no interval"
+  if report.collectedAt.len == 0:
+    return "the report states no collection instant"
+  if report.collectedAt < identity.startedAt or
+      report.collectedAt > identity.finishedAt:
+    return "the collection instant " & report.collectedAt & " of the report is " &
+      "outside the interval " & identity.startedAt & ".." &
+      identity.finishedAt & " of the pass that claims it"
+  for record in report.evidence:
+    if record.collectedAt.len == 0:
+      return "the evidence record " & record.evidenceId & " states no " &
+        "collection instant"
+    if record.collectedAt < identity.startedAt or
+        record.collectedAt > identity.finishedAt:
+      return "the evidence record " & record.evidenceId & " was observed at " &
+        record.collectedAt & ", which is outside the interval " &
+        identity.startedAt & ".." & identity.finishedAt & " of the pass that " &
+        "claims it"
+  ""
+proc sealOwnership(report: OwnershipReport, started: CollectionIdentity):
+                   CollectedOwnership =
+  ## The **private finalisation boundary** of a collection pass.
+  ##
+  ## Nothing outside this module seals evidence. The digest is computed here,
+  ## over the content the pass produced, and the identity of the pass is
+  ## closed here, from the clock of this process. A pass that cannot be
+  ## finalised yields an unsealed result carrying the reason, and every
+  ## consumer of an unsealed result is refused.
+  var sealed = report
+  sealed.collectionDigest = evidenceDigest(report)
+  let identity = finalizeCollection(started, sealed.collectionDigest)
+  if identity.ordinal <= 0:
+    return CollectedOwnership(report: sealed, identity: identity,
+                              finalised: false,
+                              failure: "the collection pass could not be " &
+                                "finalised: its content or its interval is not " &
+                                "verifiable")
+  let interval = outsideInterval(sealed, identity)
+  if interval.len > 0:
+    return CollectedOwnership(report: sealed, identity: identity,
+                              finalised: false,
+                              failure: "the observations of the collection are " &
+                                "not inside the interval of the pass: " & interval)
+  sealed.collectionOrdinal = identity.ordinal
+  sealed.collectionMarker = identity.marker
+  sealed.collectionStartedAt = identity.startedAt
+  sealed.collectionFinishedAt = identity.finishedAt
+  sealed.collectionIdentity = identity.marker & ':' & $identity.ordinal
+  CollectedOwnership(report: sealed, identity: identity, finalised: true,
+                     failure: "")
+
+proc verifyCollected*(evidence: CollectedOwnership, subject: string,
+                      registration: string): string =
+  ## Why this evidence is **not** the finalised evidence of a collection pass
+  ## about `subject` at `registration`, or the empty text when it is.
+  ##
+  ## The verification recomputes the digest of the content it is looking at
+  ## and compares it with the digest the pass stamped, and it re-checks the
+  ## identity against the registry of this process. Content that was
+  ## replaced after the pass finished therefore stops matching its own
+  ## identity, and an identity that this process never finalised is not
+  ## evidence that a pass happened.
+  if evidence == nil:
+    return "no ownership evidence was collected for the subject"
+  if not evidence.finalised:
+    return (if evidence.failure.len > 0: evidence.failure
+            else: "the ownership evidence was never finalised by a collection")
+  let identity = evidence.identity
+  if not isIssued(identity):
+    return "the collection identity of the ownership evidence was not issued " &
+      "and finalised by this process, so it is not the product of a collection " &
+      "this process ran"
+  if identity.source != collectorIdentitySource:
+    # An identifier is not proof that the evidence carrying it was collected.
+    # An identity minted with an explicit window - by a witness, or by any
+    # other code that never ran the observation - binds no content, and no
+    # amount of stamping turns it into the product of a collection pass.
+    return "the collection identity of the ownership evidence was minted " &
+      "outside the collection boundary of this process, so it seals no " &
+      "collected evidence"
+  if evidence.report.collectionDigest.len == 0 or
+      evidence.report.collectionDigest != identity.digest:
+    return "the content of the ownership evidence no longer matches the " &
+      "identity of the collection pass that produced it, so it was changed " &
+      "after the pass finished"
+  if evidenceDigest(evidence.report) != identity.digest:
+    return "the content of the ownership evidence was replaced after the " &
+      "collection pass finalised it"
+  let interval = outsideInterval(evidence.report, identity)
+  if interval.len > 0:
+    return "the observations of the ownership evidence are not inside the " &
+      "interval of the pass that claims them: " & interval
+  if evidence.report.subjectKey != subject:
+    return "the ownership evidence is about the device " &
+      evidence.report.subjectKey & " and not the selected device " & subject
+  if evidence.report.registration.len == 0:
+    return "the ownership evidence names no registration, so it cannot be " &
+      "bound to the selected registration"
+  if evidence.report.registration != registration:
+    return "the ownership evidence was collected for the registration " &
+      evidence.report.registration & " and not the selected registration " &
+      registration
+  ""
+
+proc reportOf*(evidence: CollectedOwnership): OwnershipReport =
+  ## The published view of sealed evidence.
+  ##
+  ## The value is a **copy**. Publishing it, printing it or editing the copy
+  ## changes nothing about what the pass observed, and it is not an authority
+  ## that can be handed back to a guard.
+  if evidence == nil:
+    return OwnershipReport()
+  evidence.report
+
+proc identityOf*(evidence: CollectedOwnership): CollectionIdentity =
+  ## The identity of the pass that produced the evidence.
+  if evidence == nil:
+    return CollectionIdentity()
+  evidence.identity
+
+
+
+when defined(ironkeeperTestSeams):
+  type
+    SeamObservations* = object
+      ## The **isolated test seam** of the ownership observations.
+      ##
+      ## The seam supplies *observations* - a synthetic sysfs graph, mount
+      ## records, namespace coverage and a swap inventory - and nothing
+      ## else. It never supplies a report, a collection identity or a
+      ## verdict: the pass is still begun, reconciled, digested, finalised
+      ## and verified by the production code, so a witness that changes an
+      ## observation exercises the real boundary instead of an
+      ## approximation of it.
+      graph*: BlockGraph
+      mounts*: seq[MountRecord]
+      coverage*: NamespaceCoverage
+      swaps*: seq[SwapEntry]
+      swapProvider*: ProviderResult
+
+  var seamObservations: tuple[installed: bool, observations: SeamObservations]
+
+  proc installSeamObservations*(observations: SeamObservations) =
+    ## Install the synthetic observations of the seam. The seam is **never**
+    ## installed by a production code path.
+    seamObservations = (true, observations)
+
+  proc clearSeamObservations*() =
+    ## Remove the synthetic observations and return to the real roots.
+    seamObservations = (false, SeamObservations())
+
+  proc seamObservationsInstalled*(): bool =
+    ## True while the synthetic observations are installed.
+    seamObservations.installed
+
+  proc tamperCollectedOwnership*(evidence: CollectedOwnership,
+                                 report: OwnershipReport) =
+    ## Replace the content behind a **sealed** evidence reference.
+    ##
+    ## This exists only to prove that the verification of the sealed
+    ## boundary is not vacuous: it reproduces the attack the boundary is
+    ## meant to refuse - a caller that reaches into a collected report and
+    ## swaps its provider results after the pass finished. The sealed
+    ## identity is deliberately left untouched, so the witness measures
+    ## whether the content still matches the identity of its own pass.
+    if evidence != nil:
+      evidence.report = report
+
+  proc rebindCollectedIdentity*(evidence: CollectedOwnership,
+                                identity: CollectionIdentity) =
+    ## Stamp sealed evidence with another collection identity.
+    ##
+    ## The witness of the replay counterexample: an **older** report that
+    ## carries a **newer** issued identity. The content keeps the instants
+    ## at which it was actually observed.
+    if evidence != nil:
+      evidence.identity = identity
+      evidence.report.collectionOrdinal = identity.ordinal
+      evidence.report.collectionMarker = identity.marker
+      evidence.report.collectionStartedAt = identity.startedAt
+      evidence.report.collectionFinishedAt = identity.finishedAt
+      evidence.report.collectionIdentity = identity.marker & ':' &
+        $identity.ordinal
+
+proc observePass(request: CollectionRequest, collectedAt: string):
+                 OwnershipReport =
+  ## Run the observation of one pass and reconcile it.
+  when defined(ironkeeperTestSeams):
+    if seamObservations.installed:
+      let o = seamObservations.observations
+      return collectOwnership(request.subjectKey, request.kernelName,
+        request.identityConfidence, request.registration, o.graph, o.mounts,
+        o.coverage, o.swaps, o.swapProvider, request.extraProviders,
+        collectedAt, requested = reportUndertaking(request.undertaken))
+  let graph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
+  let namespaces = enumerateNamespaces(request.roots.procRoot)
+  let swaps = readSwaps(request.roots, request.pathToKey)
+  collectOwnership(request.subjectKey, request.kernelName,
+    request.identityConfidence, request.registration, graph,
+    namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
+    request.extraProviders, collectedAt,
+    requested = reportUndertaking(request.undertaken))
+
+proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
+  ## Run one ownership collection pass and **finalise** its evidence.
+  ##
+  ## This is the production collector. It owns the interval of the pass, the
+  ## reconciliation of the observations, the digest of the content and the
+  ## sealing of the result. A caller chooses what to observe; it never hands
+  ## the collector a report to be trusted.
+  if request.subjectKey.len == 0:
+    return CollectedOwnership(finalised: false,
+                              failure: "the collection request names no " &
+                                "subject, so no pass can be run")
+  if request.registration.len == 0:
+    return CollectedOwnership(finalised: false,
+                              failure: "the collection request names no " &
+                                "registration, so its evidence could not be " &
+                                "bound to a device registration")
+  let started = beginCollection(request.subjectKey, request.registration)
+  if started.ordinal <= 0:
+    return CollectedOwnership(finalised: false,
+                              failure: "no collection pass could be started " &
+                                "for the requested subject")
+  let collectedAt = nowUtc()
+  let report = observePass(request, collectedAt)
+  sealOwnership(report, started)
+
+
+
 proc collectPassiveOwnership*(deviceKey: string, kernelName: string,
                               identityConfidence: string, registration: string,
                               roots: OwnershipRoots,
                               pathToKey: Table[string, string],
                               extraProviders: seq[ProviderResult] = @[]): OwnershipReport =
-  ## Collect the ownership evidence of one device, passively.
-  let startedAt = nowUtc()
-  let graph = buildGraph(roots.sysfsRoot, startedAt, nowUtc())
-  let namespaces = enumerateNamespaces(roots.procRoot)
-  let swaps = readSwaps(roots, pathToKey)
-  collectOwnership(deviceKey, kernelName, identityConfidence, registration,
-                   graph, namespaces.records, namespaces.coverage,
-                   swaps.entries, swaps.provider, extraProviders, nowUtc())
+  ## Collect the ownership evidence of one device, passively, and publish it.
+  ##
+  ## The pass is run and finalised inside the collection boundary; what is
+  ## returned is the **published copy** of that evidence. Mutating the copy
+  ## changes nothing about what the pass observed, and the copy is not an
+  ## authority a guard accepts.
+  collectSubjectOwnership(CollectionRequest(subjectKey: deviceKey,
+    kernelName: kernelName, registration: registration,
+    identityConfidence: identityConfidence, roots: roots,
+    pathToKey: pathToKey, extraProviders: extraProviders)).report

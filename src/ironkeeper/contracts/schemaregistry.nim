@@ -1163,6 +1163,39 @@ let
       "type": "string",
       "maxLength": 64
     },
+    "collection": {
+      "description": "The identity of the collection pass that produced this evidence. A pass this process did not issue is reported as not issued: evidence that no collection produced is published as such and is never presented as if a collection had produced it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issued", "ordinal", "marker", "started_at", "finished_at"],
+      "properties": {
+        "issued": {
+          "description": "True when the collection pass was issued by the process that produced this document.",
+          "type": "boolean"
+        },
+        "ordinal": {
+          "description": "The issue order of the pass in the issuing process. Zero means no pass was issued.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "marker": {
+          "description": "The identity of the issuing process. Empty when no pass was issued.",
+          "type": "string",
+          "maxLength": 128
+        },
+        "started_at": {
+          "description": "RFC 3339 timestamp at which the pass started.",
+          "type": "string",
+          "maxLength": 64
+        },
+        "finished_at": {
+          "description": "RFC 3339 timestamp at which the pass finished.",
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
     "complete": {
       "description": "True when every relevant ownership source was covered completely.",
       "type": "boolean"
@@ -1327,7 +1360,7 @@ let
           "status": {
             "description": "How completely the provider covered its obligation.",
             "type": "string",
-            "enum": ["complete", "partial", "unavailable", "unsupported", "invalid"]
+            "enum": ["not_reported", "complete", "partial", "unavailable", "unsupported", "invalid"]
           },
           "source": {
             "description": "The backend that produced the result.",
@@ -1477,7 +1510,7 @@ let
           "status": {
             "description": "How completely the provider covered its obligation.",
             "type": "string",
-            "enum": ["complete", "partial", "unavailable", "unsupported", "invalid"]
+            "enum": ["not_reported", "complete", "partial", "unavailable", "unsupported", "invalid"]
           },
           "source": {
             "description": "The backend that produced the result.",

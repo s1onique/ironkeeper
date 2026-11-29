@@ -7,7 +7,7 @@
 ## The fixtures are synthetic sysfs and procfs trees. No test touches a
 ## real storage device.
 
-import std/[os, strutils, json, tables, posix]
+import std/[os, strutils, json, tables, posix, times]
 
 import testkit
 
@@ -16,24 +16,47 @@ from ironkeeper/storage/ownership.types import OwnershipEvidence, EvidenceCatego
   ecMount, ecSwap, ecPartition, ecBlockDependency, ecLvmLv, ecMultipath,
   esPresent
 from ironkeeper/storage/ownership.graph import buildGraph, dependentsOf,
-  descendantsOf, nodeOf
+  descendantsOf, nodeOf, BlockGraph
 from ironkeeper/storage/ownership.mounts import parseMountInfo,
-  parseMountInfoLine, unescapeMountPath, enumerateNamespaces, MountRecord
+  parseMountInfoLine, unescapeMountPath, enumerateNamespaces, MountRecord,
+  NamespaceCoverage
 from ironkeeper/storage/ownership.swap import parseSwaps, SwapEntry
-from ironkeeper/storage/ownership.reconcile import collectOwnership, coverageName
+from ironkeeper/storage/ownership.reconcile import collectOwnership, coverageName,
+  applyProvider, OwnershipReport
 from ironkeeper/storage/ownership.collect import readSwaps, OwnershipRoots
 from ironkeeper/storage/ownership.providers import ProviderId, ProviderOutcome,
   ProviderResult, providerName, outcomeName, requiredProviders, evaluateCompleteness,
+  prerequisiteProviders, passiveUndertaking,
   pvBlockGraph, pvBlockDependencies, pvMountNamespaces, pvSwap, pvLvmActive,
   pvMdActive, pvMultipath, pvZfsActiveMembership, pvZfsResidualLabel, pvLvmResidual,
   pvMdResidual, pvRawConsumers, pvResidualSignature,
-  poComplete, poPartial, poUnavailable, poUnsupported
+  poComplete, poPartial, poUnavailable, poUnsupported, poNotReported
 from ironkeeper/storage/safety.policy import OperationType, OperationIntent,
   operationName, parseOperation, PolicyDecisionFor, PolicyVersion, isIntrusive
 from ironkeeper/storage/safety.preflight import newPreflightReport,
   ownershipDocument, preflightDocument
 from ironkeeper/storage/safety.guard import acquireGuard, GuardContext,
-  isAuthorized, runGuarded
+  isAuthorized, runGuarded, revalidationReason
+from ironkeeper/storage/safety.scope import observeDeployment, isSupported,
+  isCanonicalDeviceNumber, DeploymentSource, markerValue
+from ironkeeper/storage/safety.maintenance import observeMaintenance,
+  isCoordinated, parseInstant, parseScopeText, MaintenanceSource,
+  MaintenanceScope
+from ironkeeper/storage/ownership/collection import issueCollection,
+  isIssued, isAfter, issuedCount, CollectionIdentity
+from ironkeeper/storage/ownership/collect import CollectionRequest,
+  CollectedOwnership, collectSubjectOwnership, verifyCollected, reportOf,
+  identityOf, outsideInterval, evidenceDigest
+from ironkeeper/storage/documents import nowUtc
+when defined(ironkeeperTestSeams):
+  # The synthetic observations are installed only behind the isolated test
+  # seam. They supply what the pass reads - never a report, an identity or a
+  # verdict: reconciliation, digesting, sealing and verification stay on the
+  # production path.
+  from ironkeeper/storage/ownership/collect import SeamObservations,
+    installSeamObservations, clearSeamObservations, tamperCollectedOwnership,
+    rebindCollectedIdentity
+from ironkeeper/storage/safety.devicehandle import GeometryExpectation
 from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIdentity,
   isOpen, verifyHandle, verifyRegistration
 from ironkeeper/storage.ownership.signatures import MaxProbeBytes
@@ -107,6 +130,28 @@ proc buildProcfs(root: string) =
     "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n" &
     "/dev/sdb1                               partition\t\t4194300\t\t0\t\t-2\n")
 
+proc completeExtras(): seq[ProviderResult] =
+  ## The results of the obligations the passive sysfs/procfs observation
+  ## cannot cover: the residual ZFS, LVM and MD labels, the raw consumers,
+  ## the residual metadata probe and the active membership of the imported
+  ## pools. They enter through the additional-provider path of the same
+  ## pass, which is how a real bounded metadata probe contributes a result.
+  for id in prerequisiteProviders() & @[pvZfsActiveMembership]:
+    result.add ProviderResult(provider: id, outcome: poComplete,
+                              source: "fixture")
+
+proc probeExtras(outcome: ProviderOutcome, reason: string): seq[ProviderResult] =
+  ## The same obligations with one **distinct** outcome for the residual
+  ## metadata probe, so that an unprobed or unfinished probe is witnessed
+  ## through the production additional-provider path.
+  for id in prerequisiteProviders() & @[pvZfsActiveMembership]:
+    var record = ProviderResult(provider: id, source: "fixture")
+    if id == pvResidualSignature:
+      record.outcome = outcome
+      record.reason = reason
+    else:
+      record.outcome = poComplete
+    result.add record
 proc runSuite*(): int =
   var t = newTestSuite("storage-ownership")
 
@@ -207,10 +252,12 @@ proc runSuite*(): int =
     t.checkEq("the swap device is the partition", swapRead.entries[0].deviceKey,
               "8:17")
 
+  let initialPass = issueCollection("8:16", "42", "2026-01-01T00:00:00Z",
+                                    "2026-01-01T00:00:01Z")
   let ownership = collectOwnership("8:16", "sdb", "authoritative", "42",
                                    graph, mountRecords, namespaceCoverage,
                                    swapRead.entries, swapRead.provider, @[],
-                                   "2026-01-01T00:00:01Z")
+                                   "2026-01-01T00:00:01Z", initialPass)
   t.check("the ownership evidence has records", ownership.evidence.len > 0)
   t.check("the ownership evidence has blockers", ownership.blockers.len > 0)
   var sawVolume = false
@@ -303,10 +350,24 @@ proc runSuite*(): int =
                                     completePassive, false, false, true)
   t.checkEq("a registration mismatch is refused", mismatch.decision, dDenied)
 
+  # A passive inventory states who holds the device, so it needs the same
+  # active ownership answer as any other consumer: the active membership of
+  # the imported pools was never observed here, so no complete assessment
+  # exists and the decision cannot be eligibility.
   let passive = PolicyDecisionFor(opPassiveInventory, false, true, true, @[],
                                    completePassive, false, true, true)
-  t.checkEq("a passive inventory does not require an identity",
-            passive.decision, dEligible)
+  t.checkEq("a passive inventory whose active ZFS membership is unobserved is " &
+            "indeterminate", passive.decision, dIndeterminate)
+  var passiveNamesZfs = false
+  for r in passive.reasons:
+    if r.contains("zfs_active_membership"):
+      passiveNamesZfs = true
+  t.check("the passive refusal names the unobserved active ZFS provider",
+          passiveNamesZfs)
+  let passiveAssessed = PolicyDecisionFor(opPassiveInventory, false, true, true,
+    @[], intrusiveComplete, false, true, true)
+  t.checkEq("a passive inventory on a complete ownership assessment is eligible",
+            passiveAssessed.decision, dEligible)
 
   t.check("the surface read is intrusive", isIntrusive(opSurfaceRead))
   t.check("a passive inventory is not intrusive", not isIntrusive(opPassiveInventory))
@@ -342,19 +403,39 @@ proc runSuite*(): int =
   var wrongIdentity = DeviceHandleIdentity(isBlockDevice: true, major: "8",
                                            minor: "16", diskSequence: "99",
                                            sizeBytes: "1000",
-                                           diskSequenceSupported: true)
+                                           diskSequenceSupported: true,
+                                           diskSequenceWidthBytes: 8,
+                                           sizeSupported: true, sizeWidthBytes: 8,
+                                           logicalSectorSizeBytes: "512",
+                                           logicalSectorSizeSupported: true,
+                                           logicalSectorSizeWidthBytes: 4,
+                                           physicalSectorSizeBytes: "512",
+                                           physicalSectorSizeSupported: true,
+                                           physicalSectorSizeWidthBytes: 4)
   var wrongHandle = DeviceHandle(fd: -1, identity: wrongIdentity, path: "/dev/sdb")
-  let mismatchOutcome = verifyRegistration(wrongIdentity, "8", "16", "42")
+  let statedGeometry = GeometryExpectation(capacityBytes: "1000",
+                                           logicalSectorSizeBytes: "512",
+                                           physicalSectorSizeBytes: "512")
+  let mismatchOutcome = verifyRegistration(wrongIdentity, "8", "16", "42",
+                                           statedGeometry)
   t.check("the disk sequence mismatch is refused", not mismatchOutcome.ok)
   t.check("the refusal names the registration", mismatchOutcome.reason.contains("42"))
 
   var noSequence = DeviceHandleIdentity(isBlockDevice: true, major: "8",
                                         minor: "16", diskSequence: "",
                                         sizeBytes: "1000",
-                                        diskSequenceSupported: false)
+                                        diskSequenceSupported: false,
+                                        sizeSupported: true, sizeWidthBytes: 8,
+                                        logicalSectorSizeBytes: "512",
+                                        logicalSectorSizeSupported: true,
+                                        logicalSectorSizeWidthBytes: 4,
+                                        physicalSectorSizeBytes: "512",
+                                        physicalSectorSizeSupported: true,
+                                        physicalSectorSizeWidthBytes: 4)
   var noSequenceHandle = DeviceHandle(fd: -1, identity: noSequence,
                                        path: "/dev/sdb")
-  let noSequenceOutcome = verifyRegistration(noSequence, "8", "16", "42")
+  let noSequenceOutcome = verifyRegistration(noSequence, "8", "16", "42",
+                                             statedGeometry)
   t.check("a descriptor without a disk sequence is refused",
           not noSequenceOutcome.ok)
 
@@ -362,7 +443,8 @@ proc runSuite*(): int =
                                          minor: "", diskSequence: "",
                                          sizeBytes: "", diskSequenceSupported: false)
   var fileHandle = DeviceHandle(fd: -1, identity: regularFile, path: "/tmp/f")
-  let fileOutcome = verifyRegistration(regularFile, "8", "16", "42")
+  let fileOutcome = verifyRegistration(regularFile, "8", "16", "42",
+                                       statedGeometry)
   t.check("a descriptor that is not a block device is refused",
           not fileOutcome.ok)
 
@@ -390,87 +472,728 @@ proc runSuite*(): int =
       sawPartialSwap = true
   t.check("the swap coverage is partial", sawPartialSwap)
 
-  # The guard refuses an invocation whose intent, report subject,
-  # registration or policy version does not match the selected target.
-  proc guardContext(authorized: bool, target: string, subject: string,
-                     registration: string, policy: string,
-                     probed: bool): GuardContext =
-    GuardContext(
-      intent: OperationIntent(operation: opSurfaceRead, target: target,
-                              scope: "test", policyVersion: policy,
-                              authorized: authorized),
-      expectedMajor: "8", expectedMinor: "16",
-      expectedDiskSequence: registration, expectedPath: "/dev/sdb",
-      expectedSubject: subject, ownership: ownership,
-      identityAuthoritative: true, identityUsable: true,
-      metadataProbed: probed, previousProbeUnresolved: false,
-      deploymentSupported: true, maintenanceCoordinated: true,
-      revalidateOwnership: nil)
+  # ---- the identity of the collection pass ---------------------------------
+  #
+  # A report is evidence of a collection only when a collection issued it.
+  # The identity is minted by the collector, stamped onto the report by the
+  # reconciliation and compared by the guard, so that an old report cannot
+  # satisfy a revalidation requirement by accident.
+  t.check("the collection pass is issued by this process", isIssued(initialPass))
+  t.checkNe("the issued pass carries a process marker", initialPass.marker, "")
+  t.checkEq("the report carries the ordinal of the pass that produced it",
+            $ownership.collectionOrdinal, $initialPass.ordinal)
+  t.checkEq("the report carries the marker of the issuing process",
+            ownership.collectionMarker, initialPass.marker)
+  t.checkEq("the report carries the window of the pass",
+            ownership.collectionStartedAt, "2026-01-01T00:00:00Z")
+  let uncollectedOwnership = collectOwnership("8:16", "sdb", "authoritative",
+    "42", graph, mountRecords, namespaceCoverage, swapRead.entries,
+    swapRead.provider, @[], "2026-01-01T00:00:02Z")
+  t.checkEq("a report nobody collected carries no pass ordinal",
+            $uncollectedOwnership.collectionOrdinal, "0")
+  let uncollectedIdentity = CollectionIdentity(
+    ordinal: uncollectedOwnership.collectionOrdinal,
+    marker: uncollectedOwnership.collectionMarker,
+    startedAt: uncollectedOwnership.collectionStartedAt,
+    finishedAt: uncollectedOwnership.collectionFinishedAt,
+    subjectKey: uncollectedOwnership.subjectKey,
+    registration: uncollectedOwnership.registration)
+  t.check("a report nobody collected is not an issued pass",
+          not isIssued(uncollectedIdentity))
+  let youngerPass = issueCollection("8:16", "42", "2026-01-01T00:00:03Z",
+                                    "2026-01-01T00:00:04Z")
+  t.check("a later pass is after an earlier pass", isAfter(initialPass, youngerPass))
+  t.check("an earlier pass is not after a later pass",
+          not isAfter(youngerPass, initialPass))
+  t.check("a pass is not after itself", not isAfter(initialPass, initialPass))
+  let overlappingPass = issueCollection("8:16", "42", "2026-01-01T00:00:00Z",
+                                        "2026-01-01T00:00:04Z")
+  t.check("a pass whose window overlaps the earlier window is not after it",
+          not isAfter(initialPass, overlappingPass))
+  let forgedPass = CollectionIdentity(ordinal: youngerPass.ordinal,
+    marker: "col-0000000000000000", startedAt: "2026-01-01T00:00:05Z",
+    finishedAt: "2026-01-01T00:00:06Z", subjectKey: "8:16", registration: "42")
+  t.check("a pass this process did not issue is not issued", not isIssued(forgedPass))
+  let collidingPass = CollectionIdentity(ordinal: initialPass.ordinal,
+    marker: initialPass.marker, startedAt: "2026-01-01T00:00:05Z",
+    finishedAt: "2026-01-01T00:00:06Z", subjectKey: "8:16", registration: "42")
+  t.check("a structure carrying the ordinal of another pass is not that pass",
+          not isIssued(collidingPass))
+  t.check("a refused issue is never issued",
+          not isIssued(issueCollection("8:16", "42", "", "2026-01-01T00:00:04Z")))
 
-  # The guard requires the mandatory providers of an intrusive operation.
-  # The passive evidence of this build does not carry them, so the
-  # acquisition is refused before any descriptor is opened.
-  let guardWithIncompleteEvidence = acquireGuard(
-    guardContext(true, "8:16", "8:16", "42", PolicyVersion, true))
-  t.check("a guard without the mandatory providers is refused",
-          not guardWithIncompleteEvidence.granted)
+  # ---- the observed deployment authority ------------------------------------
+  #
+  # The deployment is an observation that fails closed. A caller cannot set a
+  # Boolean to "supported": the guard reads the **canonical identifiers** the
+  # release markers of the host declare. Presentation text is never read as
+  # an identifier, because the distribution is free to reword it.
+  let scopeRoot = temp / "scope"
+  createDir(scopeRoot / "etc")
+  writeFile(scopeRoot / "etc/os-release",
+            "ID=proxmox\nID_LIKE=\"debian\"\nVERSION_ID=\"8.2\"\n")
+  let observedDeployment = observeDeployment(DeploymentSource(root: scopeRoot))
+  t.check("the deployment is observed from the canonical identifier",
+          observedDeployment.id == "proxmox")
+  t.check("the Debian family is established by ID_LIKE and not by prose",
+          observedDeployment.likeDebian)
+  t.check("a qualified family is a supported deployment",
+          isSupported(observedDeployment).ok)
+  t.check("the marker the identifier came from is recorded",
+          observedDeployment.source == "etc/os-release")
+  createDir(temp / "prose-scope" / "etc")
+  writeFile(temp / "prose-scope/etc/os-release",
+            "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n")
+  let proseDeployment = observeDeployment(DeploymentSource(root: temp / "prose-scope"))
+  t.check("presentation text that states no canonical ID establishes no deployment",
+          not isSupported(proseDeployment).ok)
+  t.checkContains("the refusal says the marker states no canonical identifier",
+                  proseDeployment.failure, "states no canonical ID")
+  # `ID_LIKE` must not answer for `ID`: a substring search of the marker
+  # would read the family line as the identifier of the host.
+  t.checkEq("ID_LIKE is not read as ID", markerValue("ID_LIKE=debian\n", "ID"), "")
+  t.checkEq("ID is read from its own line", markerValue("ID_LIKE=x\nID=debian\n", "ID"),
+            "debian")
+  createDir(temp / "other-scope" / "etc")
+  writeFile(temp / "other-scope/etc/os-release", "ID=fedora\nVERSION_ID=\"40\"\n")
+  let unsupportedDeployment =
+    observeDeployment(DeploymentSource(root: temp / "other-scope"))
+  t.check("an unqualified family is not a supported deployment",
+          not isSupported(unsupportedDeployment).ok)
+  t.checkContains("the refusal names the unqualified family",
+                  isSupported(unsupportedDeployment).reason, "fedora")
+  let unobservedDeployment =
+    observeDeployment(DeploymentSource(root: temp / "no-scope"))
+  t.check("a host with no release marker has no established deployment",
+          not isSupported(unobservedDeployment).ok)
+  t.check("the refusal of an unobserved deployment carries a reason",
+          unobservedDeployment.failure.len > 0)
 
-  let guardWithoutIntent = acquireGuard(
-    guardContext(false, "8:16", "8:16", "42", PolicyVersion, true))
-  t.check("a guard without an intent is refused", not guardWithoutIntent.granted)
-  t.check("the refusal carries a reason", guardWithoutIntent.reasons.len > 0)
-  t.check("the refusal publishes no capability",
-          not isAuthorized(guardWithoutIntent.capability))
+  # ---- the declared maintenance intent --------------------------------------
+  #
+  # A maintenance document is an operator **declaration of intent**. It never
+  # establishes the exclusion of competing consumers: a file outside the
+  # device says nothing about a process that already holds it. The instant a
+  # window is evaluated against is read by the observation itself, at the
+  # authority boundary, so the fixtures below author their windows relative
+  # to the clock of this process - nothing hands the authority an instant it
+  # can be pleased with.
+  proc rfc(offset: int64): string =
+    fromUnix(getTime().toUnix + offset).utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")
+  proc document(subject, registration, operations, policy, issuedAt, startsAt,
+                expiresAt, mechanism: string): string =
+    "{\"schema_version\":\"2\",\"subject_key\":\"" & subject &
+    "\",\"registration\":\"" & registration & "\",\"operations\":[" & operations &
+    "],\"policy_version\":\"" & policy & "\",\"issued_at\":\"" & issuedAt &
+    "\",\"starts_at\":\"" & startsAt & "\",\"expires_at\":\"" & expiresAt &
+    "\",\"exclusion_mechanism\":\"" & mechanism &
+    "\",\"operator\":\"operator@lab\",\"reason\":\"qualification\"}"
+  proc writeScope(root: string, text: string) =
+    writeFixture(root / "etc/ironkeeper/maintenance-scope.json", text)
+  proc sourceOf(root: string): MaintenanceSource = MaintenanceSource(root: root)
+  proc intentOf(operation: OperationType, authorized: bool, target: string,
+                policy: string): OperationIntent =
+    OperationIntent(operation: operation, target: target, scope: "test",
+                    policyVersion: policy, authorized: authorized,
+                    allowedSideEffects: @[])
 
-  let guardWithBlocker = acquireGuard(
-    guardContext(true, "8:16", "8:16", "42", PolicyVersion, true))
-  t.check("a guard with an ownership blocker is refused",
-          not guardWithBlocker.granted)
-  t.check("the refused guard publishes no capability",
-          not isAuthorized(guardWithBlocker.capability))
+  writeScope(scopeRoot, document("8:16", "42", "\"surface_read\"", PolicyVersion,
+                                 rfc(-3600), rfc(-1800), rfc(1800),
+                                 "kernel-exclusive-claim"))
+  let coordinated = observeMaintenance(sourceOf(scopeRoot))
+  t.check("the maintenance declaration is read at the authority boundary",
+          coordinated.ok)
+  t.check("the authority boundary reads its own instant",
+          coordinated.observation.timestamp.len > 0)
+  t.check("the declaration covers the subject, registration, operation and " &
+          "policy it names",
+          isCoordinated(intentOf(opSurfaceRead, true, "8:16", PolicyVersion),
+                        coordinated.scope, coordinated.observation, "8:16", "42").ok)
+  # The counterexample this correction exists for: a window over the device
+  # 8:16 must not carry the guard to the acquisition of a **different**
+  # device. A window that authorises one subject is not authority over
+  # another, however fresh it is.
+  let wrongSubject = isCoordinated(intentOf(opSurfaceRead, true, "8:99",
+      PolicyVersion), coordinated.scope, coordinated.observation, "8:99", "42")
+  t.check("a window over another device does not authorise this device",
+          not wrongSubject.ok)
+  t.checkContains("the refusal names the device the window does not cover",
+                  wrongSubject.reason, "not the selected device 8:99")
+  let wrongRegistration = isCoordinated(intentOf(opSurfaceRead, true, "8:16",
+      PolicyVersion), coordinated.scope, coordinated.observation, "8:16", "99")
+  t.check("a window issued for another registration does not survive the " &
+          "device being replaced", not wrongRegistration.ok)
+  t.checkContains("the refusal names the registration identity",
+                  wrongRegistration.reason, "registration")
+  let wrongOperation = isCoordinated(intentOf(opSmartShortSelfTest, true, "8:16",
+      PolicyVersion), coordinated.scope, coordinated.observation, "8:16", "42")
+  t.check("a window that does not cover the operation does not authorise it",
+          not wrongOperation.ok)
+  t.checkContains("the refusal names the operation the window does not cover",
+                  wrongOperation.reason, "does not include")
+  let wrongPolicy = isCoordinated(intentOf(opSurfaceRead, true, "8:16",
+      "irk-ownership-policy-0"), coordinated.scope, coordinated.observation,
+      "8:16", "42")
+  t.check("a window issued under another policy version does not authorise",
+          not wrongPolicy.ok)
+  t.checkContains("the refusal names the policy version", wrongPolicy.reason, "policy")
+  # The window is evaluated against the instant of the boundary. Nobody is
+  # asked what time it is: a document whose window has closed is refused.
+  let expiredRoot = temp / "expired-scope"
+  writeScope(expiredRoot, document("8:16", "42", "\"surface_read\"", PolicyVersion,
+                                   rfc(-7200), rfc(-3600), rfc(-60),
+                                   "kernel-exclusive-claim"))
+  let expired = observeMaintenance(sourceOf(expiredRoot))
+  let expiredVerdict = isCoordinated(intentOf(opSurfaceRead, true, "8:16",
+      PolicyVersion), expired.scope, expired.observation, "8:16", "42")
+  t.check("an expired window does not authorise the subject", not expiredVerdict.ok)
+  t.checkContains("the refusal names the expiry", expiredVerdict.reason, "expired at")
+  let notStartedRoot = temp / "future-window"
+  writeScope(notStartedRoot, document("8:16", "42", "\"surface_read\"", PolicyVersion,
+                                      rfc(-60), rfc(1800), rfc(3600),
+                                      "kernel-exclusive-claim"))
+  let notStarted = observeMaintenance(sourceOf(notStartedRoot))
+  let notStartedVerdict = isCoordinated(intentOf(opSurfaceRead, true, "8:16",
+      PolicyVersion), notStarted.scope, notStarted.observation, "8:16", "42")
+  t.check("a window that has not started does not authorise the subject",
+          not notStartedVerdict.ok)
+  t.checkContains("the refusal names the start of the window",
+                  notStartedVerdict.reason, "starts at")
 
-  let guardWithUnprobed = acquireGuard(
-    guardContext(true, "8:16", "8:16", "42", PolicyVersion, false))
-  t.check("a guard without a metadata probe is refused",
-          not guardWithUnprobed.granted)
+  # Timestamps are validated as instants, never as text. `08:99` claims a
+  # minute that does not exist, and an offset form is not the closed UTC
+  # form the contract uses.
+  let invalidInstant = parseInstant("2026-01-01T08:99:00Z")
+  t.check("a minute of 99 is not an instant", not invalidInstant.ok)
+  t.check("the refusal of a non-instant carries a reason",
+          invalidInstant.failure.len > 0)
+  t.check("an offset timestamp is not the closed UTC form",
+          not parseInstant("2026-01-01T00:30:00+02:00").ok)
+  let badInstantRoot = temp / "bad-instant"
+  writeFixture(badInstantRoot / "etc/ironkeeper/maintenance-scope.json",
+    document("8:16", "42", "\"surface_read\"", PolicyVersion, rfc(-3600),
+             "2026-01-01T08:99:00Z", rfc(1800), "kernel-exclusive-claim"))
+  let badInstant = observeMaintenance(sourceOf(badInstantRoot))
+  t.check("a window stated as 08:99 yields no authority", not badInstant.ok)
+  t.checkContains("the refusal names the field that is not an instant",
+                  badInstant.failures.join(" "), "starts_at")
+  let reversedRoot = temp / "reversed-window"
+  writeScope(reversedRoot, document("8:16", "42", "\"surface_read\"", PolicyVersion,
+                                    rfc(-3600), rfc(1800), rfc(-1800),
+                                    "kernel-exclusive-claim"))
+  t.check("a window that ends before it starts yields no authority",
+          not observeMaintenance(sourceOf(reversedRoot)).ok)
+  # The instant of the boundary is not a quantity the harness can arrange:
+  # the observation of the very same document differs only in the window the
+  # document states, which is what an expired window witness above measures.
+  t.check("the boundary instant is read from the clock of this process",
+          observeMaintenance(sourceOf(scopeRoot)).observation.timestamp >= rfc(-1))
 
-  # The intent must name the selected device.
-  let wrongTarget = acquireGuard(
-    guardContext(true, "8:99", "8:16", "42", PolicyVersion, true))
-  t.check("a guard for another target is refused", not wrongTarget.granted)
 
-  # The ownership evidence must be about the selected device.
-  let wrongSubject = acquireGuard(
-    guardContext(true, "8:16", "8:99", "42", PolicyVersion, true))
-  t.check("a guard with a report about another device is refused",
-          not wrongSubject.granted)
+  # A scope document enters through the strict reader: a trailing comma is
+  # malformed, not close enough. A subject named by a kernel name is not a
+  # device, and a declaration that names no exclusion mechanism says nothing
+  # about the device it claims to cover.
+  let malformedRoot = temp / "malformed-scope"
+  writeFixture(malformedRoot / "etc/ironkeeper/maintenance-scope.json",
+    document("8:16", "42", "\"surface_read\"", PolicyVersion, rfc(-3600),
+             rfc(-1800), rfc(1800), "kernel-exclusive-claim")
+      .replace("\"operator\"", "\"operator\","))
+  let malformedScope = observeMaintenance(sourceOf(malformedRoot))
+  t.check("a scope document that is not strict JSON is malformed",
+          not malformedScope.ok)
+  t.checkContains("the refusal says the strict reader rejected the document",
+                  malformedScope.failures.join(" "), "strict reader")
+  let informalRoot = temp / "informal-scope"
+  writeScope(informalRoot, document("sdb", "42", "\"surface_read\"", PolicyVersion,
+                                    rfc(-3600), rfc(-1800), rfc(1800),
+                                    "kernel-exclusive-claim"))
+  let informalScope = observeMaintenance(sourceOf(informalRoot))
+  t.check("a declaration that names a subject by a kernel name yields nothing",
+          not informalScope.ok)
+  t.checkContains("the refusal says the subject is not a canonical device number",
+                  informalScope.failures.join(" "), "canonical device number")
+  let noMechanismRoot = temp / "no-mechanism-scope"
+  writeFixture(noMechanismRoot / "etc/ironkeeper/maintenance-scope.json",
+    document("8:16", "42", "\"surface_read\"", PolicyVersion, rfc(-3600),
+             rfc(-1800), rfc(1800), "kernel-exclusive-claim")
+      .replace("\"exclusion_mechanism\":\"kernel-exclusive-claim\"",
+               "\"exclusion_mechanism\":\"\""))
+  let noMechanism = observeMaintenance(sourceOf(noMechanismRoot))
+  t.check("a declaration that names no exclusion mechanism yields nothing",
+          not noMechanism.ok)
+  t.checkContains("the refusal names the missing exclusion mechanism",
+                  noMechanism.failures.join(" "), "exclusion mechanism")
+  # An intent to stop a service is an intent. This build establishes exactly
+  # one exclusion - the kernel's exclusive claim on the descriptor it opens -
+  # and a scope file on its own never becomes one.
+  let unimplementedRoot = temp / "unimplemented-scope"
+  writeScope(unimplementedRoot, document("8:16", "42", "\"surface_read\"",
+    PolicyVersion, rfc(-3600), rfc(-1800), rfc(1800), "systemd-stop-unit"))
+  let unimplementedScope = observeMaintenance(sourceOf(unimplementedRoot))
+  t.check("the declaration naming an unimplemented mechanism is itself readable",
+          unimplementedScope.ok)
+  let unimplementedVerdict = isCoordinated(intentOf(opSurfaceRead, true, "8:16",
+      PolicyVersion), unimplementedScope.scope, unimplementedScope.observation,
+      "8:16", "42")
+  t.check("a scope file alone does not establish exclusion",
+          not unimplementedVerdict.ok)
+  t.checkContains("the refusal says a scope file alone excludes nobody",
+                  unimplementedVerdict.reason, "scope file alone")
+  let futureVersionRoot = temp / "future-scope"
+  writeScope(futureVersionRoot, document("8:16", "42", "\"surface_read\"",
+    PolicyVersion, rfc(-3600), rfc(-1800), rfc(1800), "kernel-exclusive-claim")
+    .replace("\"schema_version\":\"2\"", "\"schema_version\":\"3\""))
+  let futureVersion = observeMaintenance(sourceOf(futureVersionRoot))
+  t.check("a scope document of another schema version is not read",
+          not futureVersion.ok)
+  t.checkContains("the refusal names the version this build reads",
+                  futureVersion.failures.join(" "), "this build reads")
+  let absentScope = observeMaintenance(sourceOf(temp / "no-scope"))
+  t.check("an absent declaration is not coordination", not absentScope.ok)
+  t.check("the refusal of an absent declaration carries a reason",
+          absentScope.failures.join(" ").len > 0)
+  t.check("a device number is canonical only in canonical form",
+          isCanonicalDeviceNumber("8:16") and not isCanonicalDeviceNumber("08:16") and
+          not isCanonicalDeviceNumber("sdb") and not isCanonicalDeviceNumber("8") and
+          not isCanonicalDeviceNumber("8:016") and not isCanonicalDeviceNumber(""))
 
-  # The policy version must be the exact one, not merely a nonempty one.
-  let wrongPolicy = acquireGuard(
-    guardContext(true, "8:16", "8:16", "42", "irk-ownership-policy-0", true))
-  t.check("a guard with the wrong policy version is refused",
-          not wrongPolicy.granted)
-  var policyReason = ""
-  for r in wrongPolicy.reasons:
-    policyReason.add r
-  t.check("the refusal names the enforced policy version",
-          policyReason.contains(PolicyVersion))
 
-  # The registration must be the selected one.
-  let wrongRegistration = acquireGuard(
-    guardContext(true, "8:16", "8:16", "99", PolicyVersion, true))
-  t.check("a guard with another registration is refused",
-          not wrongRegistration.granted)
+  # ---- the derived completeness of the provider manifest -------------------
+  #
+  # An obligation that nobody answered is not an obligation that was answered
+  # correctly, and an obligation that was answered twice with contradictory
+  # outcomes is not resolved by preferring one of them.
+  let declared = requiredProviders(true)
+  t.checkEq("the intrusive manifest declares every intrusive obligation",
+            declared.len, 13)
+  let manifestReport = collectOwnership("8:16", "sdb", "authoritative", "42",
+    graph, mountRecords, namespaceCoverage, swapRead.entries, swapRead.provider,
+    @[], "2026-01-01T00:00:01Z", initialPass)
+  var declaredNames = 0
+  for entry in manifestReport.providers:
+    if entry.provider in declared:
+      inc declaredNames
+  t.checkEq("the manifest declares every required provider of an intrusive " &
+            "operation", declaredNames, declared.len)
+  var sawNotReported = false
+  for entry in manifestReport.providers:
+    if entry.provider == pvMdResidual and entry.outcome == poNotReported:
+      sawNotReported = true
+  t.check("an obligation this collection did not undertake is not reported",
+          sawNotReported)
+  let contradicted = evaluateCompleteness(@[
+    ProviderResult(provider: pvSwap, outcome: poComplete, source: "procfs"),
+    ProviderResult(provider: pvSwap, outcome: poUnavailable, source: "procfs")],
+    @[pvSwap])
+  t.check("a provider that reported contradictory outcomes is a contradiction",
+          contradicted.contradictions.len == 1)
+  t.check("the contradiction leaves the collection incomplete",
+          not contradicted.complete)
+  let absent = evaluateCompleteness(@[
+    ProviderResult(provider: pvSwap, outcome: poUnavailable,
+                   reason: "the inventory could not be read", source: "procfs")],
+    @[pvSwap])
+  t.checkEq("an unavailable provider is unresolved and not missing",
+            absent.missing.len, 0)
+  t.checkEq("the unresolved obligation is named", absent.unresolved.len, 1)
+  let neverReported = evaluateCompleteness(@[], @[pvSwap])
+  t.checkEq("an obligation nobody reported is missing", neverReported.missing.len, 1)
+  t.checkEq("the wire name of an unreported obligation is stable",
+            outcomeName(poNotReported), "not_reported")
 
-  # A guard that was never granted cannot enter the consumer boundary.
-  var neverGranted = guardWithIncompleteEvidence
+  # ---- the authority of the guard ------------------------------------------
+  #
+  # The guard owns the collection: the caller states what has to be observed,
+  # and the guard runs the pass, digests it, seals it and verifies it. There
+  # is no Boolean, no collection callback and no authority-bearing report a
+  # caller may hand to the guard in place of an authority. Every witness below
+  # changes one input of the boundary - a declaration, a marker of the host,
+  # an obligation set or a geometry quantity - and shows that the guard
+  # refuses, and why.
+  let fixtureGeometry = GeometryExpectation(capacityBytes: "1073741824",
+    logicalSectorSizeBytes: "512", physicalSectorSizeBytes: "512")
+  let missingDevice = temp / "missing-block-device"
+  # The declaration the guard witnesses act on names the device the guard
+  # selects. The declaration at `scopeRoot` names 8:16, which is what refuses
+  # a guard that selected a different device.
+  let guardScopeRoot = temp / "guard-scope"
+  writeScope(guardScopeRoot, document("8:99", "42", "\"surface_read\"",
+    PolicyVersion, rfc(-3600), rfc(-1800), rfc(1800), "kernel-exclusive-claim"))
+  let guardExpiredRoot = temp / "guard-scope-expired"
+  writeScope(guardExpiredRoot, document("8:99", "42", "\"surface_read\"",
+    PolicyVersion, rfc(-7200), rfc(-3600), rfc(-60), "kernel-exclusive-claim"))
+  let supportedHost = DeploymentSource(root: scopeRoot)
+  let unsupportedHost = DeploymentSource(root: temp / "other-scope")
+  let unobservedHost = DeploymentSource(root: temp / "no-scope")
+  let coveredWindow = MaintenanceSource(root: guardScopeRoot)
+  let otherSubjectWindow = MaintenanceSource(root: scopeRoot)
+  let expiredWindow = MaintenanceSource(root: guardExpiredRoot)
+  let malformedWindow = MaintenanceSource(root: malformedRoot)
+  # The guard-level exclusion witness needs a declaration about the subject
+  # the guard selects; the one above names 8:16 and is refused earlier, for
+  # the subject reason, which is not the invariant this witness measures.
+  let guardUnimplementedRoot = temp / "guard-scope-unimplemented"
+  writeScope(guardUnimplementedRoot, document("8:99", "42", "\"surface_read\"",
+    PolicyVersion, rfc(-3600), rfc(-1800), rfc(1800), "systemd-stop-unit"))
+  let unimplementedWindow = MaintenanceSource(root: guardUnimplementedRoot)
+
+  # The synthetic observations sit behind the isolated test seam, and only
+  # the seam installs them. They supply what a pass reads: the reconciliation,
+  # the digest, the sealing and the verification stay production code.
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider))
+
+  proc requestFor(subject, registration: string,
+                  undertaken: seq[ProviderId] = requiredProviders(true),
+                  extra: seq[ProviderResult] = completeExtras(),
+                  confidence: string = "authoritative"): CollectionRequest =
+    CollectionRequest(subjectKey: subject, kernelName: "sd" & subject[2 .. ^1],
+      registration: registration, identityConfidence: confidence,
+      roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
+                            devRoot: temp / "dev"),
+      pathToKey: initTable[string, string](), undertaken: undertaken,
+      extraProviders: extra)
+
+  proc contextOf(request: CollectionRequest, subject: string, major: string,
+                 minor: string, registration: string,
+                 geometry: GeometryExpectation, intent: OperationIntent,
+                 deployment: DeploymentSource,
+                 maintenance: MaintenanceSource): GuardContext =
+    GuardContext(intent: intent, major: major, minor: minor,
+      registration: registration, path: missingDevice, subject: subject,
+      request: request, geometry: geometry, deploymentSource: deployment,
+      maintenanceSource: maintenance)
+
+  proc refused(what: string, context: GuardContext) =
+    let outcome = acquireGuard(context)
+    t.check("the guard refuses " & what, not outcome.granted)
+    t.check("the refusal of " & what & " carries a reason",
+            outcome.reasons.len > 0)
+    t.check("the refusal of " & what & " publishes no capability",
+            not isAuthorized(outcome.capability))
+
+  let cleanRequest = requestFor("8:99", "42")
+  let cleanEvidence = collectSubjectOwnership(cleanRequest)
+  t.checkEq("a finalised pass verifies against its own identity",
+            verifyCollected(cleanEvidence, "8:99", "42"), "")
+  let cleanReport = reportOf(cleanEvidence)
+  t.check("a pass that covered what it undertook is complete",
+          cleanReport.complete)
+  t.check("the ownership assessment of that pass is complete",
+          cleanReport.assessmentComplete)
+  t.check("the prerequisites of an intrusive operation are covered",
+          cleanReport.prerequisitesComplete)
+  t.checkEq("the clean subject carries no positive blocker",
+            cleanReport.blockers.len, 0)
+
+  # The baseline establishes every authority the guard can read without a
+  # device, and the refusal it produces is the refusal of the acquisition:
+  # the guard reached the descriptor stage instead of stopping at an
+  # authority. It ran the collection it owns on the way there.
+  let passesBefore = issuedCount()
+  let baseline = acquireGuard(contextOf(cleanRequest, "8:99", "8", "99", "42",
+    fixtureGeometry, intentOf(opSurfaceRead, true, "8:99", PolicyVersion),
+    supportedHost, coveredWindow))
+  t.check("the guard refuses when the subject cannot be acquired",
+          not baseline.granted)
+  t.checkContains("the refusal of the baseline is the acquisition of the subject",
+                  baseline.reasons.join(" "), missingDevice)
+  t.check("the guard ran the collection it owns",
+          issuedCount() > passesBefore)
+  t.checkEq("a missing subject is indeterminate and not a conflict",
+            baseline.decision, dIndeterminate)
+  t.check("the refused baseline publishes no capability",
+          not isAuthorized(baseline.capability))
+
+  refused("an operation that needs no execution guard",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", fixtureGeometry,
+      intentOf(opReadOnlyObservation, true, "8:99", PolicyVersion),
+      supportedHost, coveredWindow))
+  refused("an operation without an explicit intent",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, false, "8:99", PolicyVersion), supportedHost,
+      coveredWindow))
+  let foreignPolicyOutcome = acquireGuard(contextOf(cleanRequest, "8:99",
+    "8", "99", "42", fixtureGeometry,
+    intentOf(opSurfaceRead, true, "8:99", "irk-ownership-policy-0"),
+    supportedHost, coveredWindow))
+  t.check("the guard refuses a policy version it does not enforce",
+          not foreignPolicyOutcome.granted)
+  t.checkContains("the refusal names the policy version the guard enforces",
+                  foreignPolicyOutcome.reasons.join(" "), "the guard enforces")
+  refused("an intent that names no target",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "", PolicyVersion), supportedHost,
+      coveredWindow))
+  refused("an intent about another subject",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:16", PolicyVersion), supportedHost,
+      coveredWindow))
+  refused("a subject named by a path",
+    contextOf(cleanRequest, "sdb", "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "sdb", PolicyVersion), supportedHost,
+      coveredWindow))
+  refused("a subject whose device numbers are not canonical",
+    contextOf(cleanRequest, "08:99", "08", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "08:99", PolicyVersion), supportedHost,
+      coveredWindow))
+  refused("a subject that contradicts its own device numbers",
+    contextOf(cleanRequest, "8:99", "8", "16", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), supportedHost,
+      coveredWindow))
+  refused("a subject with no registration identity",
+    contextOf(cleanRequest, "8:99", "8", "99", "", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), supportedHost,
+      coveredWindow))
+  refused("a collection request that observes another device",
+    contextOf(requestFor("8:16", "42"), "8:99", "8", "99", "42",
+      fixtureGeometry, intentOf(opSurfaceRead, true, "8:99", PolicyVersion),
+      supportedHost, coveredWindow))
+  refused("a collection request issued for another registration",
+    contextOf(requestFor("8:99", "99"), "8:99", "8", "99", "42",
+      fixtureGeometry, intentOf(opSurfaceRead, true, "8:99", PolicyVersion),
+      supportedHost, coveredWindow))
+  let inferredOutcome = acquireGuard(contextOf(
+    requestFor("8:99", "42", confidence = "inferred"), "8:99", "8", "99", "42",
+    fixtureGeometry, intentOf(opSurfaceRead, true, "8:99", PolicyVersion),
+    supportedHost, coveredWindow))
+  t.check("the guard refuses a collection that lost its authoritative " &
+          "persistent identity", not inferredOutcome.granted)
+  t.checkContains("the refusal names the lost persistent identity",
+                  inferredOutcome.reasons.join(" "),
+                  "no authoritative persistent identity")
+  let unprobedOutcome = acquireGuard(contextOf(
+    requestFor("8:99", "42", extra = probeExtras(poUnavailable,
+      "the descriptor was never read")), "8:99", "8", "99", "42",
+    fixtureGeometry, intentOf(opSurfaceRead, true, "8:99", PolicyVersion),
+    supportedHost, coveredWindow))
+  t.check("the guard refuses when the residual metadata was never probed",
+          not unprobedOutcome.granted)
+  t.checkContains("the refusal names the residual metadata obligation",
+                  unprobedOutcome.reasons.join(" "), "residual metadata")
+  let partialProbeOutcome = acquireGuard(contextOf(
+    requestFor("8:99", "42", extra = probeExtras(poPartial,
+      "the probe read fewer bytes than it requested")), "8:99", "8", "99",
+    "42", fixtureGeometry, intentOf(opSurfaceRead, true, "8:99", PolicyVersion),
+    supportedHost, coveredWindow))
+  t.check("the guard refuses after a probe that did not finish",
+          not partialProbeOutcome.granted)
+  t.checkContains("the refusal of the unfinished probe forbids a further " &
+                  "active operation", partialProbeOutcome.reasons.join(" "),
+                  "no further active operation may follow it")
+  refused("an unobserved deployment",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), unobservedHost,
+      coveredWindow))
+  refused("an unsupported deployment",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), unsupportedHost,
+      coveredWindow))
+
+  # The counterexample the maintenance correction exists for, at the guard
+  # boundary: a window issued for the device 8:16 must not carry a guard that
+  # selected 8:99 as far as the acquisition of that device.
+  let maintenancePoint = issuedCount()
+  let uncoveredSubjectOutcome = acquireGuard(contextOf(cleanRequest, "8:99",
+    "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), supportedHost,
+      otherSubjectWindow))
+  t.check("the guard refuses a subject the maintenance window does not name",
+          not uncoveredSubjectOutcome.granted)
+  t.checkContains("the refusal names the device the window does not cover",
+                  uncoveredSubjectOutcome.reasons.join(" "),
+                  "not the selected device 8:99")
+  t.check("the guard never reached the descriptor for a subject the window " &
+          "does not cover",
+          not uncoveredSubjectOutcome.reasons.join(" ").contains(missingDevice))
+  t.checkEq("a refused maintenance authority caused no collection",
+            issuedCount(), maintenancePoint)
+  refused("an expired maintenance window",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), supportedHost,
+      expiredWindow))
+  refused("a malformed maintenance scope",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), supportedHost,
+      malformedWindow))
+  let unimplementedOutcome = acquireGuard(contextOf(cleanRequest, "8:99",
+    "8", "99", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), supportedHost,
+      unimplementedWindow))
+  t.check("a scope file that relies on an exclusion this build does not " &
+          "establish leaves intrusive execution unavailable",
+          not unimplementedOutcome.granted)
+  t.checkContains("the refusal says a scope file alone does not exclude " &
+                  "competing consumers", unimplementedOutcome.reasons.join(" "),
+                  "does not exclude competing consumers")
+  var unstatedCapacity = fixtureGeometry
+  unstatedCapacity.capacityBytes = ""
+  let unstatedCapacityOutcome = acquireGuard(contextOf(cleanRequest, "8:99",
+    "8", "99", "42", unstatedCapacity,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), supportedHost,
+      coveredWindow))
+  t.check("the guard refuses an operation that states no capacity",
+          not unstatedCapacityOutcome.granted)
+  t.checkContains("the refusal names the unstated quantity",
+                  unstatedCapacityOutcome.reasons.join(" "), "states no capacity")
+  var unstatedSectors = fixtureGeometry
+  unstatedSectors.physicalSectorSizeBytes = ""
+  refused("an operation that states no physical sector size",
+    contextOf(cleanRequest, "8:99", "8", "99", "42", unstatedSectors,
+      intentOf(opSurfaceRead, true, "8:99", PolicyVersion), supportedHost,
+      coveredWindow))
+  let incompleteOutcome = acquireGuard(contextOf(
+    requestFor("8:16", "42", undertaken = passiveUndertaking(), extra = @[]),
+    "8:16", "8", "16", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:16", PolicyVersion), supportedHost,
+      otherSubjectWindow))
+  t.check("the guard refuses a collection whose intrusive obligations are open",
+          not incompleteOutcome.granted)
+  t.checkContains("the refusal names the incomplete obligations",
+                  incompleteOutcome.reasons.join(" "), "incomplete")
+  t.checkEq("an incomplete collection is indeterminate",
+            incompleteOutcome.decision, dIndeterminate)
+
+  # A positive blocker survives a collection that covered every obligation:
+  # it **denies**, it does not merely abstain.
+  let blockedRequest = requestFor("8:16", "42")
+  let blockedEvidence = collectSubjectOwnership(blockedRequest)
+  t.check("the complete collection of the held device reports a blocker",
+          reportOf(blockedEvidence).blockers.len > 0)
+  let blockedOutcome = acquireGuard(contextOf(blockedRequest, "8:16", "8",
+    "16", "42", fixtureGeometry,
+      intentOf(opSurfaceRead, true, "8:16", PolicyVersion), supportedHost,
+      otherSubjectWindow))
+  t.check("the guard refuses a subject with a positive ownership blocker",
+          not blockedOutcome.granted)
+  t.checkEq("a positive blocker denies rather than abstains",
+            blockedOutcome.decision, dDenied)
+
+  # ---- the sealed collection boundary and the revalidation -------------------
+  #
+  # A collection identity is a label. What makes it evidence is that the
+  # identity binds the content the pass produced **and** the interval in which
+  # the device was observed. The four attacks the amendment names are reached
+  # through the isolated test seam, which reproduces what a caller holding a
+  # mutable report used to be able to do; the refusals themselves are produced
+  # by the production verification path.
+  let requiredIntrusive = requiredProviders(true)
+  let actedEvidence = collectSubjectOwnership(cleanRequest)
+  let acted = identityOf(actedEvidence)
+  let acquisitionPoint = acted.ordinal
+  let freshEvidence = collectSubjectOwnership(cleanRequest)
+  t.checkEq("a newer finalised collection revalidates the evidence",
+            revalidationReason(acted, acquisitionPoint, freshEvidence, "8:99",
+                               "42", requiredIntrusive), "")
+  t.checkContains("a pass that ran before the exclusive acquisition revalidates " &
+                  "nothing", revalidationReason(acted, identityOf(freshEvidence).ordinal,
+                  freshEvidence, "8:99", "42", requiredIntrusive),
+                  "before the exclusive acquisition")
+  # A refreshed pass that is newer than the acquisition but **older** than the
+  # pass the guard acted on is a replay of an earlier observation: the interval
+  # of the pass the guard acted on has to lie inside the interval of the pass
+  # that revalidates it.
+  let replayPoint = issuedCount()
+  let earlierPass = collectSubjectOwnership(cleanRequest)
+  let laterPass = collectSubjectOwnership(cleanRequest)
+  t.checkContains("a pass older than the pass the guard acted on revalidates " &
+                  "nothing", revalidationReason(identityOf(laterPass), replayPoint,
+                  earlierPass, "8:99", "42", requiredIntrusive),
+                  "replay of an earlier pass")
+  t.checkContains("a refresh about another subject is refused",
+                  revalidationReason(acted, acquisitionPoint, freshEvidence,
+                    "8:16", "42", requiredIntrusive), "not the selected device")
+  t.checkContains("a refresh for another registration is refused",
+                  revalidationReason(acted, acquisitionPoint, freshEvidence,
+                    "8:99", "99", requiredIntrusive), "registration")
+
+  # An older report carrying a newly issued collection identity: the content
+  # keeps the instant at which it was actually observed, so it lies outside
+  # the interval of the pass that now claims it.
+  var olderContent = reportOf(actedEvidence)
+  olderContent.collectedAt = "2026-01-01T00:00:01Z"
+  for index in 0 ..< olderContent.evidence.len:
+    olderContent.evidence[index].collectedAt = "2026-01-01T00:00:01Z"
+  t.checkContains("an observation outside the interval of the pass that claims " &
+                  "it is refused", outsideInterval(olderContent, acted),
+                  "outside the interval")
+  # The stamping attack: an identity that belongs to a **different** pass is
+  # written onto this evidence. The content of the evidence and the identity
+  # it now carries came from different observations, so they stop matching.
+  let reboundEvidence = collectSubjectOwnership(requestFor("8:99", "43"))
+  rebindCollectedIdentity(reboundEvidence, acted)
+  t.checkContains("an identity of another pass stamped onto this evidence is " &
+                  "refused", revalidationReason(acted, acquisitionPoint,
+                  reboundEvidence, "8:99", "42", requiredIntrusive),
+                  "no longer matches")
+  # An identifier that was never the product of a collection pass seals
+  # nothing, however carefully it is stamped onto a report.
+  let fixtureIdentity = issueCollection("8:99", "42", "2026-01-01T00:00:00Z",
+                                        "2026-01-01T00:00:01Z")
+  t.check("the fixture identity was issued", isIssued(fixtureIdentity))
+  let unstamped = collectSubjectOwnership(cleanRequest)
+  rebindCollectedIdentity(unstamped, fixtureIdentity)
+  t.checkContains("an identity minted outside the collection boundary seals " &
+                  "no evidence", verifyCollected(unstamped, "8:99", "42"),
+                  "outside the collection boundary")
+
+  # A previously collected report whose provider results are subsequently
+  # replaced: the content no longer matches the digest its own identity binds.
+  var replacedContent = reportOf(actedEvidence)
+  applyProvider(replacedContent, ProviderResult(provider: pvResidualSignature,
+    outcome: poComplete, reason: "the observation was replaced after the pass " &
+      "finished", source: "fixture"), true)
+  tamperCollectedOwnership(actedEvidence, replacedContent)
+  t.checkContains("provider results replaced after the pass finished are refused",
+                  revalidationReason(acted, acquisitionPoint, actedEvidence,
+                    "8:99", "42", requiredIntrusive), "replaced after")
+
+  # An ownership change that appeared while the claim was held denies.
+  let heldEvidence = collectSubjectOwnership(requestFor("8:16", "42"))
+  let heldIdentity = identityOf(heldEvidence)
+  # The acquisition point is the moment the claim on the device was made, not
+  # the ordinal of the pass that happens to be compared afterwards.
+  let heldPoint = issuedCount()
+  let blockingRefresh = collectSubjectOwnership(requestFor("8:16", "42"))
+  t.checkEq("the blocking pass is sealed", verifyCollected(blockingRefresh,
+            "8:16", "42"), "")
+  t.check("the blocking pass carries a positive blocker",
+          reportOf(blockingRefresh).blockers.len > 0)
+  t.checkContains("an ownership change after the acquisition is refused",
+                  revalidationReason(heldIdentity, heldPoint, blockingRefresh,
+                    "8:16", "42", requiredIntrusive), "ownership changed")
+
+  # A refresh that left the obligations open revalidates nothing, and a pass
+  # that was never finalised is not evidence at all.
+  let incompleteRefresh = collectSubjectOwnership(requestFor("8:99", "42",
+    undertaken = passiveUndertaking(), extra = @[]))
+  t.checkContains("an incomplete refresh revalidates nothing",
+                  revalidationReason(acted, acquisitionPoint, incompleteRefresh,
+                    "8:99", "42", requiredIntrusive), "incomplete")
+  let unsealed = collectSubjectOwnership(CollectionRequest(subjectKey: "8:99",
+    registration: ""))
+  t.checkContains("a pass that could not be finalised yields no evidence",
+                  verifyCollected(unsealed, "8:99", ""), "no registration")
+  t.check("the boundary ran its own collections",
+          issuedCount() - passesBefore >= 5)
+  clearSeamObservations()
+
+  # ---- the consumer boundary ------------------------------------------------
+  var ungranted = baseline
   var entered = false
-  proc noopConsumer(): bool =
+  proc noopConsumer(handle: DeviceHandle): bool =
     entered = true
     true
   t.check("the consumer boundary refuses an ungranted guard",
-          not runGuarded(neverGranted, noopConsumer))
-  t.check("the consumer did not run", not entered)
+          not runGuarded(ungranted, opSurfaceRead, "8:99", noopConsumer))
+  t.check("the consumer of an ungranted guard did not run", not entered)
+  t.check("the consumer boundary refuses a guard that was never granted for " &
+          "another operation",
+          not runGuarded(ungranted, opSmartShortSelfTest, "8:99", noopConsumer))
+  t.check("the consumer still did not run", not entered)
+  t.check("no capability was ever published", not isAuthorized(ungranted.capability))
 
   # The swap provider keeps its own failure classification: a missing
   # inventory is **unavailable**, a malformed inventory is **partial** and
@@ -588,3 +1311,4 @@ proc runSuite*(): int =
 
 when isMainModule:
   quit(runSuite())
+

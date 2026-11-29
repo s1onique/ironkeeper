@@ -16,12 +16,22 @@
 ##
 ## ## The verification
 ##
-## The opened descriptor is inspected with `fstat`, with the native
-## major/minor extraction, with `BLKGETDISKSEQ` and with `BLKGETSIZE64`.
-## The descriptor must refer to the **same registration** as the selected
-## inventory record: the same device number **and** the same disk sequence
-## number. Major/minor equality alone is never sufficient, because the
-## kernel reuses device numbers.
+## The opened descriptor is inspected through the native block-device ABI
+## of `ironkeeper/storage/safety/devapi.nim`: `fstat`, the native
+## major/minor extraction, `BLKGETSIZE64`, `BLKGETDISKSEQ`, `BLKSSZGET` and
+## `BLKPBSZGET`. The descriptor must refer to the **same registration** as
+## the selected inventory record: the same device number **and** the same
+## disk sequence number. Major/minor equality alone is never sufficient,
+## because the kernel reuses device numbers.
+##
+## ## The geometry is mandatory
+##
+## An operation that writes to or reshapes a device cannot be evaluated
+## without knowing what it would write to. The capacity and the logical and
+## physical sector sizes are therefore **mandatory** observations: an
+## unobserved, invalid, contradictory or mismatched value refuses the
+## operation. A mandatory quantity is never defaulted, narrowed or
+## substituted by a sibling quantity.
 ##
 ## A disk sequence number identifies a **registration generation**, not a
 ## physical drive. The registration identity is therefore associated with
@@ -32,75 +42,17 @@
 ##
 ## ## The platform
 ##
-## The ioctl numbers and the major/minor extraction are obtained from the
-## **target platform's own headers** through a minimal C shim, exactly as
-## `ironkeeper/storage/fsauth.nim` does for the open flags. A hardcoded
-## numeric ioctl constant would be wrong on at least one of the supported
-## architectures.
+## The ioctl numbers, the output widths and the major/minor extraction are
+## obtained from the **target platform's own headers** through the minimal
+## C shim in `devapi.nim`, exactly as `ironkeeper/storage/fsauth.nim` does
+## for the open flags. A hardcoded numeric ioctl constant would be wrong on
+## at least one of the supported architectures.
 
 import std/[posix, os]
 
 from ironkeeper/storage/fsauth import OCloseOnExec, ONoFollow, OExclusive
-
-when defined(linux):
-  {.emit: """
-  #include <sys/ioctl.h>
-  #include <sys/stat.h>
-  #include <linux/fs.h>
-  #include <sys/sysmacros.h>
-  #include <errno.h>
-
-  /* The ioctl numbers of the target platform, taken from its own headers.
-   *
-   * Every wrapper receives an **explicit output pointer** and returns the
-   * `errno` of the failure. The errno is captured **inside** the C call,
-   * at the boundary of the failure, so that no later library call can
-   * change it before it is observed.
-   *
-   * A wrapper never writes its output when it fails. An initialised zero
-   * is therefore never a kernel observation: it is the absence of one. */
-  static int irk_blkgetsize64(int fd, unsigned long long *out) {
-    unsigned long long value = 0;
-    if (ioctl(fd, BLKGETSIZE64, &value) != 0) { return errno; }
-    *out = value;
-    return 0;
-  }
-  static int irk_blkgetdiskseq(int fd, unsigned long long *out) {
-    unsigned long long value = 0;
-    if (ioctl(fd, BLKGETDISKSEQ, &value) != 0) { return errno; }
-    *out = value;
-    return 0;
-  }
-  static int irk_blksszget(int fd, unsigned short *out) {
-    unsigned short value = 0;
-    if (ioctl(fd, BLKSSZGET, &value) != 0) { return errno; }
-    *out = value;
-    return 0;
-  }
-  static int irk_blkbszget(int fd, unsigned short *out) {
-    unsigned short value = 0;
-    if (ioctl(fd, BLKBSZGET, &value) != 0) { return errno; }
-    *out = value;
-    return 0;
-  }
-  static unsigned int irk_dev_major(unsigned long rdev) {
-    return gnu_dev_major((dev_t)rdev);
-  }
-  static unsigned int irk_dev_minor(unsigned long rdev) {
-    return gnu_dev_minor((dev_t)rdev);
-  }
-  """.}
-
-  proc c_blkgetsize64(fd: cint, outPtr: ptr uint64): cint
-    {.importc: "irk_blkgetsize64", nodecl.}
-  proc c_blkgetdiskseq(fd: cint, outPtr: ptr uint64): cint
-    {.importc: "irk_blkgetdiskseq", nodecl.}
-  proc c_blksszget(fd: cint, outPtr: ptr uint16): cint
-    {.importc: "irk_blksszget", nodecl.}
-  proc c_blkbszget(fd: cint, outPtr: ptr uint16): cint
-    {.importc: "irk_blkbszget", nodecl.}
-  proc c_dev_major(rdev: culong): cuint {.importc: "irk_dev_major", nodecl.}
-  proc c_dev_minor(rdev: culong): cuint {.importc: "irk_dev_minor", nodecl.}
+from ironkeeper/storage/safety/devapi import NativeAbiObservation,
+  observeNativeAbi, isCanonicalDecimal, parseExactDecimal, isPowerOfTwoAtLeast
 
 type
   DeviceHandleIdentity* = object
@@ -125,20 +77,51 @@ type
       ## True when the kernel answered the disk sequence query.
     sizeSupported*: bool
       ## True when the kernel answered the capacity query.
-    sectorSizeBytes*: string
+    logicalSectorSizeBytes*: string
       ## The logical sector size in bytes, as an exact decimal string.
-    sectorSizeSupported*: bool
-      ## True when the kernel answered the logical sector size query.
-    blockSizeBytes*: string
-      ## The physical block size in bytes, as an exact decimal string.
-    blockSizeSupported*: bool
-      ## True when the kernel answered the physical block size query.
+      ## This is the value of `BLKSSZGET`.
+    logicalSectorSizeSupported*: bool
+      ## True when the kernel answered the logical sector size query with
+      ## the native width the ABI requires.
+    physicalSectorSizeBytes*: string
+      ## The physical sector size in bytes, as an exact decimal string.
+      ## This is the value of `BLKPBSZGET`. `BLKBSZGET` reports the optimal
+      ## I/O size of the block layer and is **not** a physical sector size;
+      ## no observation of this product is derived from it.
+    physicalSectorSizeSupported*: bool
+      ## True when the kernel answered the physical sector size query with
+      ## the native width the ABI requires.
+    sizeWidthBytes*: int
+      ## The width, in bytes, of the native type the kernel wrote for the
+      ## capacity. Zero when the query failed.
+    diskSequenceWidthBytes*: int
+      ## The width, in bytes, of the native type the kernel wrote for the
+      ## disk sequence number.
+    logicalSectorSizeWidthBytes*: int
+      ## The width, in bytes, of the native type the kernel wrote for the
+      ## logical sector size.
+    physicalSectorSizeWidthBytes*: int
+      ## The width, in bytes, of the native type the kernel wrote for the
+      ## physical sector size.
     errorCode*: cint
       ## The `errno` of the first failed observation, or zero when every
       ## observation succeeded.
     errorField*: string
       ## The name of the observation that failed: `fstat`, `size`,
-      ## `disk_sequence`, `sector_size` or `block_size`.
+      ## `disk_sequence`, `logical_sector_size` or `physical_sector_size`.
+
+  GeometryExpectation* = object
+    ## The geometry an operation requires the subject to have.
+    ##
+    ## Every field is **mandatory**: an empty expectation is a refusal, not
+    ## an absence of requirement. A caller that cannot state the geometry
+    ## it is operating against does not get to run the operation.
+    capacityBytes*: string
+      ## The exact capacity in bytes.
+    logicalSectorSizeBytes*: string
+      ## The exact logical sector size in bytes.
+    physicalSectorSizeBytes*: string
+      ## The exact physical sector size in bytes.
 
   DeviceHandleState = object
     ## The state of one owned descriptor.
@@ -156,6 +139,55 @@ type
     ## descriptor: the descriptor is closed exactly once, by exactly one
     ## owner. The destructor closes it when the last owner goes out of
     ## scope.
+
+proc unstatedGeometryField*(expectation: GeometryExpectation): string =
+  ## The name of the first geometry quantity the operation failed to state,
+  ## or the empty text when the operation stated all of them.
+  ##
+  ## Stating no quantity is not the same as stating a quantity that happens
+  ## to be empty: an empty expectation is refused, because the operation then
+  ## has no idea what it is about to write to.
+  if expectation.capacityBytes.len == 0:
+    return "capacity"
+  if expectation.logicalSectorSizeBytes.len == 0:
+    return "logical sector size"
+  if expectation.physicalSectorSizeBytes.len == 0:
+    return "physical sector size"
+  ""
+
+const
+  capacityWidth = sizeof(uint64).int
+    ## The width of the native output type of `BLKGETSIZE64`.
+  diskSequenceWidth = sizeof(uint64).int
+    ## The width of the native output type of `BLKGETDISKSEQ`.
+  logicalSectorWidth = sizeof(cint).int
+    ## The width of the native output type of `BLKSSZGET`.
+  physicalSectorWidth = sizeof(cuint).int
+    ## The width of the native output type of `BLKPBSZGET`.
+
+proc identityFromAbi*(observation: NativeAbiObservation): DeviceHandleIdentity =
+  ## Project an ABI observation onto the handle identity.
+  ##
+  ## The projection keeps the **observed widths** so that the evidence and
+  ## the qualification can distinguish "the kernel answered with the right
+  ## width" from "the buffer was too narrow to hold the answer".
+  result.isBlockDevice = observation.isBlockDevice
+  result.major = observation.major
+  result.minor = observation.minor
+  result.sizeBytes = observation.capacity.value
+  result.sizeSupported = observation.capacity.observed
+  result.sizeWidthBytes = observation.capacity.widthBytes
+  result.diskSequence = observation.diskSequence.value
+  result.diskSequenceSupported = observation.diskSequence.observed
+  result.diskSequenceWidthBytes = observation.diskSequence.widthBytes
+  result.logicalSectorSizeBytes = observation.logicalSectorSize.value
+  result.logicalSectorSizeSupported = observation.logicalSectorSize.observed
+  result.logicalSectorSizeWidthBytes = observation.logicalSectorSize.widthBytes
+  result.physicalSectorSizeBytes = observation.physicalSectorSize.value
+  result.physicalSectorSizeSupported = observation.physicalSectorSize.observed
+  result.physicalSectorSizeWidthBytes = observation.physicalSectorSize.widthBytes
+  result.errorCode = observation.firstErrorCode
+  result.errorField = observation.firstErrorField
 
 proc close*(handle: DeviceHandle) =
   ## Release the descriptor of a handle.
@@ -187,59 +219,24 @@ proc identityOfDescriptor*(fd: cint): DeviceHandleIdentity =
   ## suppresses another, and a failed observation never yields a value. The
   ## `errno` of the first failure is preserved together with the name of
   ## the field that failed.
-  result.isBlockDevice = false
-  result.diskSequenceSupported = false
-  result.sizeSupported = false
-  result.sectorSizeSupported = false
-  result.blockSizeSupported = false
-  result.errorCode = 0
-  result.errorField = ""
-  var st: Stat
-  if posix.fstat(fd, st) != 0:
-    result.errorCode = osLastError().cint
-    result.errorField = "fstat"
-    return
-  if not posix.S_ISBLK(st.st_mode):
-    return
-  result.isBlockDevice = true
-  when defined(linux):
-    let rdev = cast[culong](st.st_rdev)
-    result.major = $c_dev_major(rdev)
-    result.minor = $c_dev_minor(rdev)
-    var size: uint64 = 0
-    let sizeErr = c_blkgetsize64(fd, addr size)
-    if sizeErr == 0:
-      result.sizeSupported = true
-      result.sizeBytes = $size
-    elif result.errorCode == 0:
-      result.errorCode = sizeErr
-      result.errorField = "size"
-    var seq: uint64 = 0
-    let seqErr = c_blkgetdiskseq(fd, addr seq)
-    if seqErr == 0:
-      result.diskSequenceSupported = true
-      result.diskSequence = $seq
-    elif result.errorCode == 0:
-      result.errorCode = seqErr
-      result.errorField = "disk_sequence"
-    var sector: uint16 = 0
-    let sectorErr = c_blksszget(fd, addr sector)
-    if sectorErr == 0:
-      result.sectorSizeSupported = true
-      result.sectorSizeBytes = $sector
-    elif result.errorCode == 0:
-      result.errorCode = sectorErr
-      result.errorField = "sector_size"
-    var physBlock: uint16 = 0
-    let blockErr = c_blkbszget(fd, addr physBlock)
-    if blockErr == 0:
-      result.blockSizeSupported = true
-      result.blockSizeBytes = $physBlock
-    elif result.errorCode == 0:
-      result.errorCode = blockErr
-      result.errorField = "block_size"
-  else:
-    result.major = $st.st_rdev
+  identityFromAbi(observeNativeAbi(fd))
+
+proc observeHandle*(handle: DeviceHandle): tuple[ok: bool,
+                                                identity: DeviceHandleIdentity,
+                                                reason: string] =
+  ## Inspect the descriptor an open handle currently owns.
+  ##
+  ## The observation is of the **current** descriptor. A closed handle has
+  ## no subject to inspect and is refused rather than reported as an empty
+  ## identity.
+  if handle == nil or handle.fd < 0:
+    return (ok: false, identity: DeviceHandleIdentity(isBlockDevice: false),
+            reason: "the handle owns no descriptor")
+  let current = identityOfDescriptor(handle.fd)
+  if not current.isBlockDevice:
+    return (ok: false, identity: current,
+            reason: "the opened descriptor is not a block device")
+  (ok: true, identity: current, reason: "")
 
 proc acquireReadOnly*(path: string): tuple[ok: bool, handle: DeviceHandle,
                                            reason: string] =
@@ -300,22 +297,125 @@ proc acquireExclusive*(path: string): tuple[ok: bool, handle: DeviceHandle,
   result.handle = DeviceHandle(fd: fd, path: path)
   (ok: true, handle: result.handle, reason: "", conflicting: false)
 
+proc widthContractOk*(identity: DeviceHandleIdentity): tuple[ok: bool,
+                                                            reason: string] =
+  ## Check that every observed quantity arrived with the native width the
+  ## ABI of the target platform writes.
+  ##
+  ## A narrower buffer is not a cosmetic defect: the kernel writes past it,
+  ## and the high half of the value is lost. The width is therefore part of
+  ## the validity of the observation itself, and it is checked before any
+  ## comparison of values.
+  if identity.sizeSupported and identity.sizeWidthBytes != capacityWidth:
+    return (ok: false, reason: "the capacity observation is " &
+      $identity.sizeWidthBytes & " byte(s) wide, but the ABI writes " &
+      $capacityWidth & " byte(s)")
+  if identity.diskSequenceSupported and
+      identity.diskSequenceWidthBytes != diskSequenceWidth:
+    return (ok: false, reason: "the disk sequence observation is " &
+      $identity.diskSequenceWidthBytes & " byte(s) wide, but the ABI writes " &
+      $diskSequenceWidth & " byte(s)")
+  if identity.logicalSectorSizeSupported and
+      identity.logicalSectorSizeWidthBytes != logicalSectorWidth:
+    return (ok: false, reason: "the logical sector size observation is " &
+      $identity.logicalSectorSizeWidthBytes & " byte(s) wide, but the ABI " &
+      "writes " & $logicalSectorWidth & " byte(s)")
+  if identity.physicalSectorSizeSupported and
+      identity.physicalSectorSizeWidthBytes != physicalSectorWidth:
+    return (ok: false, reason: "the physical sector size observation is " &
+      $identity.physicalSectorSizeWidthBytes & " byte(s) wide, but the ABI " &
+      "writes " & $physicalSectorWidth & " byte(s)")
+  (ok: true, reason: "")
+
+proc mandatoryMatch(observed: bool, observedText: string, expected: string,
+                    name: string): tuple[ok: bool, reason: string] =
+  ## Compare one **mandatory** observation with what the operation requires.
+  ##
+  ## An expectation the caller cannot state is a refusal: the absence of a
+  ## requirement is never inferred from the absence of a value. A failed
+  ## acquisition is never compared, because the text it carries is the
+  ## absence of an observation and not a zero value.
+  if expected.len == 0 or not isCanonicalDecimal(expected):
+    return (ok: false, reason: "the operation states no canonical " & name &
+      ", so the subject of the operation cannot be verified")
+  if not observed:
+    return (ok: false, reason: "the kernel did not report the " & name &
+      " of the opened descriptor, so the operation is refused")
+  if observedText != expected:
+    return (ok: false, reason: "the opened descriptor reports the " & name &
+      " " & observedText & " and not the expected " & expected)
+  (ok: true, reason: "")
+
+proc sectorSizeValue*(identity: DeviceHandleIdentity, field: string): uint64 =
+  ## The numeric value of one observed sector size, or zero when the
+  ## observation is not a usable sector size.
+  let text = (if field == "logical": identity.logicalSectorSizeBytes
+              else: identity.physicalSectorSizeBytes)
+  let observed = (if field == "logical": identity.logicalSectorSizeSupported
+                  else: identity.physicalSectorSizeSupported)
+  if not observed:
+    return 0
+  let parsed = parseExactDecimal(text)
+  if not parsed.ok or not isPowerOfTwoAtLeast(parsed.value, 512'u64):
+    return 0
+  parsed.value
+
+proc geometryConsistent*(identity: DeviceHandleIdentity): tuple[ok: bool,
+                                                               reason: string] =
+  ## Check that the observed geometry is internally consistent.
+  ##
+  ## Two contradictory observations of one descriptor mean that the
+  ## registration changed underneath the acquisition or that a quantity was
+  ## acquired through the wrong ABI. Neither case may be resolved by
+  ## choosing one of the values.
+  let capacity = parseExactDecimal(identity.sizeBytes)
+  if not capacity.ok or capacity.value == 0:
+    return (ok: false, reason: "the observed capacity " & identity.sizeBytes &
+      " is not a positive byte count")
+  let logical = sectorSizeValue(identity, "logical")
+  let physical = sectorSizeValue(identity, "physical")
+  if logical == 0:
+    return (ok: false, reason: "the observed logical sector size " &
+      identity.logicalSectorSizeBytes & " is not a power of two of at least " &
+      "512 bytes")
+  if physical == 0:
+    return (ok: false, reason: "the observed physical sector size " &
+      identity.physicalSectorSizeBytes & " is not a power of two of at least " &
+      "512 bytes")
+  if physical < logical:
+    return (ok: false, reason: "the observed physical sector size " &
+      $physical & " is below the observed logical sector size " & $logical)
+  if capacity.value mod logical != 0:
+    return (ok: false, reason: "the observed capacity " & $capacity.value &
+      " is not a whole number of logical sectors of " & $logical & " byte(s)")
+  (ok: true, reason: "")
+
 proc verifyRegistration*(identity: DeviceHandleIdentity, expectedMajor: string,
-                        expectedMinor: string,
-                        expectedDiskSequence: string,
-                        expectedSizeBytes: string = ""): tuple[ok: bool,
-                                                              reason: string] =
-  ## Verify that an inspected descriptor names the expected registration.
+                        expectedMinor: string, expectedDiskSequence: string,
+                        expectedGeometry: GeometryExpectation): tuple[
+                        ok: bool, reason: string] =
+  ## Verify that an inspected descriptor names the expected registration and
+  ## carries the geometry the operation requires.
   ##
   ## The verification refuses an object that is not a block device, an
-  ## object whose device number differs, and an object whose disk sequence
-  ## number differs or is unavailable.
+  ## object whose device number differs, an object whose disk sequence
+  ## number differs or is unavailable, and an object whose capacity or
+  ## sector sizes differ from, or are not the canonical observations of,
+  ## what the operation requires.
   ##
-  ## A value whose acquisition **failed** is never compared: the
-  ## observation carries its own support flag, and an unsupported
-  ## observation is a refusal, not a match.
+  ## A value whose acquisition **failed** is never compared: the observation
+  ## carries its own support flag, and an unsupported observation is a
+  ## refusal, not a match.
   if not identity.isBlockDevice:
     return (ok: false, reason: "the opened descriptor is not a block device")
+  let widths = widthContractOk(identity)
+  if not widths.ok:
+    return (ok: false, reason: widths.reason)
+  if identity.major.len == 0 or identity.minor.len == 0 or
+      not isCanonicalDecimal(identity.major) or
+      not isCanonicalDecimal(identity.minor):
+    return (ok: false, reason: "the opened descriptor reports no canonical " &
+      "device number")
   if identity.major != expectedMajor or identity.minor != expectedMinor:
     return (ok: false, reason: "the opened descriptor names the device " &
       identity.major & ":" & identity.minor &
@@ -329,28 +429,42 @@ proc verifyRegistration*(identity: DeviceHandleIdentity, expectedMajor: string,
   if identity.diskSequence != expectedDiskSequence:
     return (ok: false, reason: "the opened descriptor names the registration " &
       identity.diskSequence & " and not the expected " & expectedDiskSequence)
-  if expectedSizeBytes.len > 0:
-    if not identity.sizeSupported:
-      return (ok: false, reason: "the kernel did not report the capacity of " &
-        "the opened descriptor, so its geometry cannot be verified")
-    if identity.sizeBytes != expectedSizeBytes:
-      return (ok: false, reason: "the opened descriptor reports the capacity " &
-        identity.sizeBytes & " and not the expected " & expectedSizeBytes)
+  let capacity = mandatoryMatch(identity.sizeSupported, identity.sizeBytes,
+                                expectedGeometry.capacityBytes, "capacity")
+  if not capacity.ok:
+    return (ok: false, reason: capacity.reason)
+  let logical = mandatoryMatch(identity.logicalSectorSizeSupported,
+                               identity.logicalSectorSizeBytes,
+                               expectedGeometry.logicalSectorSizeBytes,
+                               "logical sector size")
+  if not logical.ok:
+    return (ok: false, reason: logical.reason)
+  let physical = mandatoryMatch(identity.physicalSectorSizeSupported,
+                                identity.physicalSectorSizeBytes,
+                                expectedGeometry.physicalSectorSizeBytes,
+                                "physical sector size")
+  if not physical.ok:
+    return (ok: false, reason: physical.reason)
+  ## The observed quantities must also be consistent with each other: a
+  ## geometry that contradicts itself cannot belong to the registration
+  ## that the capacity suggests.
+  let geometry = geometryConsistent(identity)
+  if not geometry.ok:
+    return (ok: false, reason: geometry.reason)
   (ok: true, reason: "")
 
 proc verifyHandle*(handle: DeviceHandle, expectedMajor: string,
-                   expectedMinor: string,
-                   expectedDiskSequence: string,
-                   expectedSizeBytes: string = ""): tuple[ok: bool,
-                                                         reason: string] =
+                   expectedMinor: string, expectedDiskSequence: string,
+                   expectedGeometry: GeometryExpectation): tuple[ok: bool,
+                                                                reason: string] =
   ## Verify that an open descriptor names the expected registration.
   ##
   ## The verification inspects the **current descriptor**: it never trusts
   ## the identity that the handle cached when it was acquired. A
   ## descriptor that was closed, replaced or invalidated since the
   ## acquisition is therefore refused here.
-  if handle.fd < 0:
+  if handle == nil or handle.fd < 0:
     return (ok: false, reason: "the handle owns no descriptor")
   let current = identityOfDescriptor(handle.fd)
   verifyRegistration(current, expectedMajor, expectedMinor,
-                     expectedDiskSequence, expectedSizeBytes)
+                     expectedDiskSequence, expectedGeometry)

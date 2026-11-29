@@ -109,6 +109,20 @@ Absence of evidence of usage is not evidence that a device is unused.
 *Not present in M0. The M0 configuration contract already fixes the
 mandatory safety policy values that the subsystem will enforce.*
 
+*Present since IRK-05:* `src/ironkeeper/storage/ownership/` — the closed
+provider manifest, the block-device graph, the mount-namespace and swap
+providers and the identity of a collection pass
+(`collection.nim`) — and `src/ironkeeper/storage/safety/` — the operation
+policy, the advisory preflight, the native device-handle ABI
+(`devapi.nim`, `devicehandle.nim`), the observed deployment and
+maintenance scope (`scope.nim`) and the invocation-scoped guard
+(`guard.nim`). See [ADR-0015](adr/0015-ownership-evidence-and-operation-eligibility.md)
+for the separation of eligibility from execution authority and
+[ADR-0016](adr/0016-collection-identity-and-observed-scope-authority.md)
+for the issued identity of a collection, the refusal of a replay, the
+observed scope authority and the mandatoriness of the geometry of the
+subject.
+
 ### 6. Job execution and scheduling
 
 Owns the durable job lifecycle: queued, preflight, running, waiting,

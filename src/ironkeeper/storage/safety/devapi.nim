@@ -1,0 +1,328 @@
+## The native block-device ABI of the target platform.
+##
+## This module owns exactly one thing: the **acquisition** of the kernel
+## facts about an open descriptor. It observes; it never judges whether an
+## operation is permitted, and it never owns a descriptor.
+##
+## ## The width contract
+##
+## The kernel writes a fixed native type into the buffer of every one of
+## these queries:
+##
+##   * `BLKGETSIZE64`  writes a `__u64`;
+##   * `BLKGETDISKSEQ` writes a `__u64`;
+##   * `BLKSSZGET`     writes an `int`;
+##   * `BLKPBSZGET`    writes an `unsigned int`.
+##
+## A buffer of the wrong width is not a harmless detail: the kernel writes
+## past it, and a narrower Nim slot silently loses the high half of the
+## value. The shim therefore reports, for every successful query, the
+## width **in bytes of the native type it wrote** (`sizeof` at the C site),
+## and the caller refuses the observation unless that width equals the
+## width of the type the Nim binding actually provided. A disagreement
+## between the two sides of the boundary is therefore observable at
+## runtime and not only at compile time.
+##
+## `BLKBSZGET` is deliberately **not** queried: it reports the optimal I/O
+## size of the block layer, not the physical sector size, and no operation
+## of this product requires it. The physical sector size is queried with
+## `BLKPBSZGET`.
+##
+## ## The failure contract
+##
+## A failed query writes nothing: the width of the failed observation is
+## reported as zero and the value stays unobserved. An initialised zero is
+## therefore never a kernel observation. The `errno` of the **first**
+## failure is captured inside the C wrapper, before any later library call
+## can change it, and it is preserved together with the name of the query
+## that failed.
+##
+## No value is ever narrowed after it was acquired: it is recorded as the
+## exact decimal text of the native type that was read.
+
+import std/[posix, os]
+
+when defined(linux):
+  {.emit: """
+  #include <sys/ioctl.h>
+  #include <sys/stat.h>
+  #include <linux/fs.h>
+  #include <sys/sysmacros.h>
+  #include <errno.h>
+  #include <stdint.h>
+
+  /* Every wrapper writes its output through an explicit pointer and
+   * reports the width, in bytes, of the native output type it wrote.
+   * On failure nothing is written and the reported width is zero. */
+  static int irk_blkgetsize64(int fd, unsigned long long *out,
+                              unsigned int *written) {
+    unsigned long long value = 0;
+    if (ioctl(fd, BLKGETSIZE64, &value) != 0) { *written = 0u; return errno; }
+    *out = value;
+    *written = (unsigned int)sizeof(value);
+    return 0;
+  }
+  static int irk_blkgetdiskseq(int fd, unsigned long long *out,
+                               unsigned int *written) {
+    unsigned long long value = 0;
+    if (ioctl(fd, BLKGETDISKSEQ, &value) != 0) { *written = 0u; return errno; }
+    *out = value;
+    *written = (unsigned int)sizeof(value);
+    return 0;
+  }
+  static int irk_blksszget(int fd, int *out, unsigned int *written) {
+    int value = 0;
+    if (ioctl(fd, BLKSSZGET, &value) != 0) { *written = 0u; return errno; }
+    *out = value;
+    *written = (unsigned int)sizeof(value);
+    return 0;
+  }
+  static int irk_blkpbszget(int fd, unsigned int *out, unsigned int *written) {
+    unsigned int value = 0;
+    if (ioctl(fd, BLKPBSZGET, &value) != 0) { *written = 0u; return errno; }
+    *out = value;
+    *written = (unsigned int)sizeof(value);
+    return 0;
+  }
+  static unsigned int irk_dev_major(unsigned long rdev) {
+    return gnu_dev_major((dev_t)rdev);
+  }
+  static unsigned int irk_dev_minor(unsigned long rdev) {
+    return gnu_dev_minor((dev_t)rdev);
+  }
+  """.}
+
+  proc c_blkgetsize64(fd: cint, outPtr: ptr uint64, written: ptr cuint): cint
+    {.importc: "irk_blkgetsize64", nodecl.}
+  proc c_blkgetdiskseq(fd: cint, outPtr: ptr uint64, written: ptr cuint): cint
+    {.importc: "irk_blkgetdiskseq", nodecl.}
+  proc c_blksszget(fd: cint, outPtr: ptr cint, written: ptr cuint): cint
+    {.importc: "irk_blksszget", nodecl.}
+  proc c_blkpbszget(fd: cint, outPtr: ptr cuint, written: ptr cuint): cint
+    {.importc: "irk_blkpbszget", nodecl.}
+  proc c_dev_major(rdev: culong): cuint {.importc: "irk_dev_major", nodecl.}
+  proc c_dev_minor(rdev: culong): cuint {.importc: "irk_dev_minor", nodecl.}
+
+type
+  NativeValue* = object
+    ## One acquired native quantity.
+    observed*: bool
+      ## True when the kernel answered and the answer passed the width
+      ## contract. An unobserved value carries no text.
+    value*: string
+      ## The exact decimal text of the native value. Never a rounded,
+      ## narrowed or sentinel rendering.
+    widthBytes*: int
+      ## The width, in bytes, of the native type the kernel wrote. Zero
+      ## when the query failed.
+    errorCode*: cint
+      ## The `errno` of the failure, when the query failed.
+    reason*: string
+      ## Why the value is not observed.
+
+  NativeAbiObservation* = object
+    ## Everything the kernel said about one open descriptor.
+    isBlockDevice*: bool
+      ## True when the descriptor names a block device.
+    major*: string
+      ## The major device number, as an exact decimal string.
+    minor*: string
+      ## The minor device number, as an exact decimal string.
+    capacity*: NativeValue
+      ## The capacity in bytes (`BLKGETSIZE64`).
+    diskSequence*: NativeValue
+      ## The registration generation (`BLKGETDISKSEQ`).
+    logicalSectorSize*: NativeValue
+      ## The logical sector size in bytes (`BLKSSZGET`).
+    physicalSectorSize*: NativeValue
+      ## The physical sector size in bytes (`BLKPBSZGET`).
+    firstErrorCode*: cint
+      ## The `errno` of the first failed query, or zero.
+    firstErrorField*: string
+      ## The name of the query that failed first.
+
+proc unobserved(reason: string, code: cint = 0): NativeValue =
+  NativeValue(observed: false, value: "", widthBytes: 0, errorCode: code,
+              reason: reason)
+
+proc isCanonicalDecimal*(text: string): bool =
+  ## True when `text` is a canonical nonnegative decimal integer: digits
+  ## only, no sign, no leading zero unless the value itself is zero.
+  if text.len == 0:
+    return false
+  for c in text:
+    if c < '0' or c > '9':
+      return false
+  text.len == 1 or text[0] != '0'
+
+proc parseExactDecimal*(text: string): tuple[ok: bool, value: uint64] =
+  ## The exact unsigned value of a canonical decimal string, refusing an
+  ## overflow rather than wrapping.
+  result.ok = false
+  result.value = 0
+  if not isCanonicalDecimal(text):
+    return
+  var acc: uint64 = 0
+  for c in text:
+    let digit = uint64(ord(c) - ord('0'))
+    if acc > (high(uint64) - digit) div 10'u64:
+      return
+    acc = acc * 10'u64 + digit
+  result.ok = true
+  result.value = acc
+
+proc isPowerOfTwoAtLeast*(value: uint64, minimum: uint64): bool =
+  ## True when `value` is a power of two that is not below `minimum`.
+  value >= minimum and (value and (value - 1'u64)) == 0
+
+proc recordUnsigned64*(value: uint64, writtenBytes: int,
+                       observed: bool, errorCode: cint): NativeValue =
+  ## Record one native 64-bit unsigned quantity.
+  ##
+  ## The recording refuses an answer whose reported width is not the width
+  ## of the type that was read, and refuses a failed answer outright: the
+  ## zero that the buffer was initialised with is never an observation.
+  if not observed:
+    return unobserved("the kernel did not answer the query", errorCode)
+  if writtenBytes != sizeof(uint64).int:
+    return unobserved("the kernel wrote " & $writtenBytes &
+                      " byte(s) for a 64-bit query of " & $sizeof(uint64) &
+                      " byte(s)", errorCode)
+  NativeValue(observed: true, value: $value, widthBytes: writtenBytes,
+              errorCode: 0, reason: "")
+
+proc recordSigned32*(value: cint, writtenBytes: int, observed: bool,
+                     errorCode: cint): NativeValue =
+  ## Record one native 32-bit signed quantity.
+  if not observed:
+    return unobserved("the kernel did not answer the query", errorCode)
+  if writtenBytes != sizeof(cint).int:
+    return unobserved("the kernel wrote " & $writtenBytes &
+                      " byte(s) for a 32-bit query of " & $sizeof(cint).int &
+                      " byte(s)", errorCode)
+  if value < 0:
+    return unobserved("the kernel reported the negative value " & $value &
+                      " for a size query", errorCode)
+  NativeValue(observed: true, value: $value, widthBytes: writtenBytes,
+              errorCode: 0, reason: "")
+
+proc recordUnsigned32*(value: cuint, writtenBytes: int, observed: bool,
+                       errorCode: cint): NativeValue =
+  ## Record one native 32-bit unsigned quantity.
+  if not observed:
+    return unobserved("the kernel did not answer the query", errorCode)
+  if writtenBytes != sizeof(cuint).int:
+    return unobserved("the kernel wrote " & $writtenBytes &
+                      " byte(s) for a 32-bit query of " & $sizeof(cuint).int &
+                      " byte(s)", errorCode)
+  NativeValue(observed: true, value: $value, widthBytes: writtenBytes,
+              errorCode: 0, reason: "")
+
+proc isUsableSectorSize*(field: NativeValue): bool =
+  ## True when the observation is a usable sector size: observed, decimal,
+  ## a power of two, and at least 512 bytes.
+  if not field.observed or not isCanonicalDecimal(field.value):
+    return false
+  let parsed = parseExactDecimal(field.value)
+  parsed.ok and isPowerOfTwoAtLeast(parsed.value, 512'u64)
+
+proc validateGeometry*(observation: NativeAbiObservation): tuple[ok: bool,
+                                                                reason: string] =
+  ## Check that the observed geometry is internally consistent.
+  ##
+  ## A contradiction between the observed quantities is a refusal, never a
+  ## silent choice of one of them: the kernel reuses device numbers, and a
+  ## geometry that contradicts itself belongs to another registration.
+  result.ok = true
+  result.reason = ""
+  if not observation.capacity.observed:
+    return (ok: false, reason: "the capacity of the descriptor is not observed")
+  let capacity = parseExactDecimal(observation.capacity.value)
+  if not capacity.ok or capacity.value == 0:
+    return (ok: false, reason: "the observed capacity " &
+            observation.capacity.value & " is not a positive byte count")
+  if not isUsableSectorSize(observation.logicalSectorSize):
+    return (ok: false, reason: "the observed logical sector size " &
+            observation.logicalSectorSize.value &
+            " is not a power of two of at least 512 bytes")
+  if not isUsableSectorSize(observation.physicalSectorSize):
+    return (ok: false, reason: "the observed physical sector size " &
+            observation.physicalSectorSize.value &
+            " is not a power of two of at least 512 bytes")
+  let logical = parseExactDecimal(observation.logicalSectorSize.value).value
+  let physical = parseExactDecimal(observation.physicalSectorSize.value).value
+  if physical < logical:
+    return (ok: false, reason: "the observed physical sector size " & $physical &
+            " is below the observed logical sector size " & $logical)
+  if capacity.value mod logical != 0:
+    return (ok: false, reason: "the observed capacity " & $capacity.value &
+            " is not a whole number of logical sectors of " & $logical &
+            " byte(s)")
+
+proc observeNativeAbi*(fd: cint): NativeAbiObservation =
+  ## Inspect an open descriptor through the ABI of the target platform.
+  ##
+  ## The inspection is made on the descriptor, never on a pathname. Every
+  ## query is independent: one failure never suppresses another, and a
+  ## failure never yields a value.
+  result.isBlockDevice = false
+  result.firstErrorCode = 0
+  result.firstErrorField = ""
+  var st: Stat
+  if posix.fstat(fd, st) != 0:
+    result.capacity = unobserved("the descriptor could not be inspected",
+                                 osLastError().cint)
+    result.diskSequence = unobserved("the descriptor could not be inspected")
+    result.logicalSectorSize = unobserved("the descriptor could not be inspected")
+    result.physicalSectorSize = unobserved("the descriptor could not be inspected")
+    result.firstErrorCode = osLastError().cint
+    result.firstErrorField = "fstat"
+    return
+  if not posix.S_ISBLK(st.st_mode):
+    return
+  result.isBlockDevice = true
+  when defined(linux):
+    let rdev = cast[culong](st.st_rdev)
+    result.major = $c_dev_major(rdev)
+    result.minor = $c_dev_minor(rdev)
+
+    var capacity: uint64 = 0
+    var capacityWidth: cuint = 0
+    let capacityErr = c_blkgetsize64(fd, addr capacity, addr capacityWidth)
+    result.capacity = recordUnsigned64(capacity, capacityWidth.int,
+                                       capacityErr == 0, capacityErr)
+
+    var sequence: uint64 = 0
+    var sequenceWidth: cuint = 0
+    let sequenceErr = c_blkgetdiskseq(fd, addr sequence, addr sequenceWidth)
+    result.diskSequence = recordUnsigned64(sequence, sequenceWidth.int,
+                                           sequenceErr == 0, sequenceErr)
+
+    var logical: cint = 0
+    var logicalWidth: cuint = 0
+    let logicalErr = c_blksszget(fd, addr logical, addr logicalWidth)
+    result.logicalSectorSize = recordSigned32(logical, logicalWidth.int,
+                                              logicalErr == 0, logicalErr)
+
+    var physical: cuint = 0
+    var physicalWidth: cuint = 0
+    let physicalErr = c_blkpbszget(fd, addr physical, addr physicalWidth)
+    result.physicalSectorSize = recordUnsigned32(physical, physicalWidth.int,
+                                                 physicalErr == 0, physicalErr)
+
+    for name, field in [("capacity", result.capacity),
+                        ("disk_sequence", result.diskSequence),
+                        ("logical_sector_size", result.logicalSectorSize),
+                        ("physical_sector_size", result.physicalSectorSize)]:
+      if not field.observed and result.firstErrorCode == 0:
+        result.firstErrorCode = field.errorCode
+        result.firstErrorField = name
+  else:
+    result.major = $cast[culong](st.st_rdev)
+    result.minor = ""
+    result.capacity = unobserved("the target platform has no block-device ABI")
+    result.diskSequence = unobserved("the target platform has no block-device ABI")
+    result.logicalSectorSize = unobserved("the target platform has no " &
+                                          "block-device ABI")
+    result.physicalSectorSize = unobserved("the target platform has no " &
+                                           "block-device ABI")

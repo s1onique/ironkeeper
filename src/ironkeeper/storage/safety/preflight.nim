@@ -93,6 +93,17 @@ proc ownershipDocument*(ownership: OwnershipReport,
   result["collected_at"] = newJString(ownership.collectedAt)
   result["identity_confidence"] = newJString(ownership.identityConfidence)
   result["complete"] = newJBool(ownership.complete)
+  # The identity of the pass that produced the evidence is part of the
+  # document: a decision must be traceable to the collection it was made
+  # from, and a report that no collection produced says so.
+  var collection = newJObject()
+  collection["issued"] = newJBool(ownership.collectionOrdinal > 0 and
+                                  ownership.collectionMarker.len > 0)
+  collection["ordinal"] = newJInt(int64(ownership.collectionOrdinal))
+  collection["marker"] = newJString(ownership.collectionMarker)
+  collection["started_at"] = newJString(ownership.collectionStartedAt)
+  collection["finished_at"] = newJString(ownership.collectionFinishedAt)
+  result["collection"] = collection
   var evidenceArray = newJArray()
   for e in ownership.evidence:
     var entry = newJObject()

@@ -1,130 +1,434 @@
-## Native witnesses of the device-handle ABI.
+## The witnesses of the device-handle ABI and of the guard authority.
 ##
-## The witnesses exercise the **production** module
-## `ironkeeper/storage/safety/devicehandle.nim` against a **real** block
-## device of the host. They are the native qualification of the ABI that
-## the amendment demands:
+## The suite has two halves, and they are honest about which half ran.
 ##
-##   * a successful block-size query;
-##   * a successful disk-sequence query;
-##   * the correct geometry;
-##   * the full width of the disk sequence;
-##   * a failed ioctl that never becomes an observed zero;
-##   * the refusal of a regular file;
-##   * the refusal of a character device;
-##   * the refusal of a registration mismatch;
-##   * the actual close-on-exec behaviour;
-##   * the lifecycle of the descriptor.
+## ## The platform-independent half
 ##
-## The block device is **invocation owned**: the test never touches a
-## pre-existing runner disk and never cleans up a globally allocated loop
-## device. The device is named by the environment variable
-## `IRONKEEPER_TEST_BLOCK_DEVICE`, and the CI job allocates one for the
-## invocation and removes exactly that one afterwards.
+## The **width contract** of the native ABI and the **mandatoriness** of the
+## geometry are witnessed here, on every platform, against the production
+## recording path:
 ##
-## The suite is **Linux only**: it needs the Linux block-device ioctls
-## and a block device. On every other platform it reports itself as
-## not executed rather than as a pass.
+##   * a 64-bit answer of the wrong width is refused, and a full-width
+##     answer survives;
+##   * a 32-bit answer of the wrong width is refused;
+##   * a failed query never becomes an observed zero;
+##   * a mandatory quantity the operation cannot state is a refusal;
+##   * a mismatched, contradictory or unobserved geometry is a refusal.
+##
+## The synthetic values go through the **production** recording function, so
+## a test that reverses the width of the binding or of the C shim fails here
+## instead of quietly agreeing with itself.
+##
+## ## The native half
+##
+## The rest needs a real Linux block device and runs only there. The device
+## is **invocation owned**: the witness never touches a pre-existing runner
+## disk and never detaches an allocation it did not make. The fixture is
+## named by `IRONKEEPER_TEST_BLOCK_DEVICE`; its expected facts are named by
+## `IRONKEEPER_TEST_BLOCK_EXPECTATIONS`, a strict-JSON file that the CI job
+## writes from an **independent** observation of the fixture (the kernel's
+## own sysfs attributes and uevent), and it names the backing file, the
+## device number and the current registration of the fixture.
+##
+## When `IRONKEEPER_KERNEL_QUALIFICATION` is `mandatory`, a missing fixture
+## **fails** the suite: mandatory qualification never produces a success
+## receipt from an unrun witness. Otherwise the suite reports the native half
+## as not executed.
 
-import std/[os, strutils, posix]
+import std/[os, strutils, posix, json]
 
 import testkit
 
 from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIdentity,
   acquireReadOnly, acquireExclusive, close, isOpen, identityOfDescriptor,
-  verifyHandle, verifyRegistration
+  verifyHandle, verifyRegistration, GeometryExpectation, widthContractOk,
+  geometryConsistent, unstatedGeometryField
+from ironkeeper/storage/safety/devapi import observeNativeAbi, recordUnsigned64,
+  recordSigned32, recordUnsigned32, parseExactDecimal, validateGeometry
+from ironkeeper/json/strictjson import parseStrict
 from ironkeeper/storage.fsauth import isCloseOnExec
+
+const expectedCapacityBytes = 67108864'u64
+  ## The exact capacity of the 64 MiB fixture the qualification creates.
 
 proc blockDevicePath(): string =
   ## The invocation-owned block device of the witness.
   getEnv("IRONKEEPER_TEST_BLOCK_DEVICE")
 
-proc majorMinorOf(path: string): tuple[major: string, minor: string] =
-  ## The device number of a path, as the kernel reports it.
-  var st: Stat
-  if posix.stat(path.cstring, st) != 0:
+proc mandatoryQualification(): bool =
+  ## True when the caller demands that the native qualification actually ran.
+  getEnv("IRONKEEPER_KERNEL_QUALIFICATION").toLowerAscii() == "mandatory"
+
+proc syntheticWidthWitnesses(t: var TestSuite) =
+  ## The width contract of the native ABI, witnessed without a device.
+  t.checkEq("a full-width 64-bit value survives",
+            recordUnsigned64(18446744073709551615'u64, 8, true, 0).value,
+            "18446744073709551615")
+  t.check("a full-width 64-bit value is observed",
+          recordUnsigned64(18446744073709551615'u64, 8, true, 0).observed)
+  t.checkEq("a full-width 64-bit value parses back exactly",
+            $parseExactDecimal(recordUnsigned64(18446744073709551615'u64, 8,
+                                                true, 0).value).value,
+            "18446744073709551615")
+  # A 64-bit quantity that arrived in a 4-byte buffer is not a value: it is a
+  # truncated one, and the recording refuses it.
+  let truncated = recordUnsigned64(4294967296'u64, 4, true, 0)
+  t.check("a 64-bit answer of 4-byte width is refused", not truncated.observed)
+  t.check("the refusal explains the width", truncated.reason.contains("4 byte"))
+  let shortSector = recordSigned32(4096, 2, true, 0)
+  t.check("a sector answer of 2-byte width is refused", not shortSector.observed)
+  t.checkEq("a sector answer of native width survives",
+            recordSigned32(4096, 4, true, 0).value, "4096")
+  t.checkEq("an unsigned sector answer of native width survives",
+            recordUnsigned32(4096.cuint, 4, true, 0).value, "4096")
+  t.check("an unsigned sector answer of 1-byte width is refused",
+          not recordUnsigned32(4096.cuint, 1, true, 0).observed)
+  # A failed query writes nothing: the initialised zero of the buffer is not
+  # an observation, whatever the buffer held.
+  let failed = recordUnsigned64(0, 0, false, 25)
+  t.check("a failed query is not observed", not failed.observed)
+  t.checkEq("a failed query carries no value", failed.value, "")
+  t.checkEq("a failed query preserves its errno", int(failed.errorCode), 25)
+  t.check("a negative sector size is refused",
+          not recordSigned32(-1, 4, true, 0).observed)
+  let probe = observeNativeAbi(0)
+  t.check("standard input is not a block device", not probe.isBlockDevice)
+  t.check("no geometry is claimed for a non-block descriptor",
+          not probe.capacity.observed and not probe.diskSequence.observed and
+          not probe.logicalSectorSize.observed and
+          not probe.physicalSectorSize.observed)
+
+proc mandatoryGeometryWitnesses(t: var TestSuite) =
+  ## The geometry is mandatory: an operation that cannot state it, or whose
+  ## subject contradicts it, is refused.
+  let observed = DeviceHandleIdentity(isBlockDevice: true, major: "8", minor: "16",
+    diskSequence: "42", diskSequenceSupported: true,
+    diskSequenceWidthBytes: 8,
+    sizeBytes: "67108864", sizeSupported: true, sizeWidthBytes: 8,
+    logicalSectorSizeBytes: "512", logicalSectorSizeSupported: true,
+    logicalSectorSizeWidthBytes: 4,
+    physicalSectorSizeBytes: "512", physicalSectorSizeSupported: true,
+    physicalSectorSizeWidthBytes: 4)
+  let good = GeometryExpectation(capacityBytes: "67108864",
+                                 logicalSectorSizeBytes: "512",
+                                 physicalSectorSizeBytes: "512")
+  t.check("the matching geometry is accepted",
+          verifyRegistration(observed, "8", "16", "42", good).ok)
+  # An unstated mandatory quantity is a refusal, never an absence of a
+  # requirement.
+  let unstated = GeometryExpectation(capacityBytes: "",
+                                     logicalSectorSizeBytes: "512",
+                                     physicalSectorSizeBytes: "512")
+  let unstatedOutcome = verifyRegistration(observed, "8", "16", "42", unstated)
+  t.check("an unstated capacity is refused", not unstatedOutcome.ok)
+  t.check("the refusal says which quantity is missing",
+          unstatedOutcome.reason.contains("capacity"))
+  t.checkEq("the unstated quantity is reported",
+            unstatedGeometryField(unstated), "capacity")
+  # A mismatched quantity is refused, including one that is arithmetically
+  # the same value written differently.
+  let mismatched = GeometryExpectation(capacityBytes: "67108863",
+                                       logicalSectorSizeBytes: "512",
+                                       physicalSectorSizeBytes: "512")
+  let mismatchOutcome = verifyRegistration(observed, "8", "16", "42", mismatched)
+  t.check("a mismatched capacity is refused", not mismatchOutcome.ok)
+  let sectorMismatch = GeometryExpectation(capacityBytes: "67108864",
+                                           logicalSectorSizeBytes: "4096",
+                                           physicalSectorSizeBytes: "512")
+  t.check("a mismatched logical sector size is refused",
+          not verifyRegistration(observed, "8", "16", "42", sectorMismatch).ok)
+  # An unobserved mandatory quantity is refused even when the expectation is
+  # stated: the absence of evidence is not evidence of the expected value.
+  var unobserved = observed
+  unobserved.physicalSectorSizeSupported = false
+  unobserved.physicalSectorSizeBytes = ""
+  unobserved.physicalSectorSizeWidthBytes = 0
+  let unobservedOutcome = verifyRegistration(unobserved, "8", "16", "42", good)
+  t.check("an unobserved physical sector size is refused",
+          not unobservedOutcome.ok)
+  # A contradictory geometry is refused even when every quantity is observed.
+  var contradictory = observed
+  contradictory.logicalSectorSizeBytes = "4096"
+  contradictory.physicalSectorSizeBytes = "512"
+  let contradictoryGeometry = GeometryExpectation(capacityBytes: "67108864",
+                                                  logicalSectorSizeBytes: "4096",
+                                                  physicalSectorSizeBytes: "512")
+  let contradictoryOutcome = verifyRegistration(contradictory, "8", "16", "42",
+                                                contradictoryGeometry)
+  t.check("a physical sector size below the logical one is refused",
+          not contradictoryOutcome.ok)
+  t.check("the consistency check is what refuses it",
+          not geometryConsistent(contradictory).ok)
+  var misaligned = observed
+  misaligned.sizeBytes = "67108863"
+  t.check("a capacity that is not a whole number of sectors is refused",
+          not geometryConsistent(misaligned).ok)
+  # A narrow observation of the ABI is refused before any value is compared.
+  var narrow = observed
+  narrow.logicalSectorSizeWidthBytes = 2
+  let narrowOutcome = verifyRegistration(narrow, "8", "16", "42", good)
+  t.check("a 2-byte observation of an int query is refused", not narrowOutcome.ok)
+  t.check("the refusal names the width", narrowOutcome.reason.contains("byte"))
+  t.check("the width contract refuses it", not widthContractOk(narrow).ok)
+  var narrowSequence = observed
+  narrowSequence.diskSequenceWidthBytes = 4
+  t.check("a 4-byte observation of a 64-bit query is refused",
+          not verifyRegistration(narrowSequence, "8", "16", "42", good).ok)
+
+type
+  Fixture = object
+    ## The independent statement of what the invocation-owned fixture is.
+    path*: string
+    backingFile*: string
+    backingInode*: string
+    major*: string
+    minor*: string
+    diskSequence*: string
+    capacityBytes*: string
+    logicalSectorSize*: string
+    physicalSectorSize*: string
+
+proc loadFixture(): tuple[ok: bool, fixture: Fixture, reason: string] =
+  ## Load the expectations of the fixture from an **independent** source.
+  ##
+  ## The CI job writes this file from the kernel's own sysfs attributes and
+  ## uevent, not from what Ironkeeper observed. Comparing Ironkeeper's
+  ## observations against it is therefore a comparison against the kernel
+  ## and not against a copy of Ironkeeper's own answer.
+  let path = blockDevicePath()
+  if path.len == 0:
+    return (ok: false, fixture: Fixture(), reason: "no invocation-owned block device was named")
+  let declarations = getEnv("IRONKEEPER_TEST_BLOCK_EXPECTATIONS")
+  if declarations.len == 0:
+    return (ok: false, fixture: Fixture(), reason: "the fixture declares no expectations")
+  var text = ""
+  try:
+    text = readFile(declarations)
+  except IOError, OSError:
+    return (ok: false, fixture: Fixture(), reason: "the fixture expectations could not be read")
+  let parsed = parseStrict(text)
+  if not parsed.ok or parsed.node.kind != JObject:
+    return (ok: false, fixture: Fixture(), reason: "the fixture expectations are not strict JSON")
+  var fixture = Fixture(path: path)
+  template required(name: string, field: untyped): untyped =
+    let declared = parsed.node.getOrDefault(name)
+    if declared.isNil or declared.kind != JString or declared.str.len == 0:
+      return (ok: false, fixture: Fixture(),
+              reason: "the fixture expectations omit " & name)
+    field = declared.str
+  required("backing_file", fixture.backingFile)
+  required("backing_inode", fixture.backingInode)
+  required("disk_sequence", fixture.diskSequence)
+  required("capacity_bytes", fixture.capacityBytes)
+  required("logical_sector_size", fixture.logicalSectorSize)
+  required("physical_sector_size", fixture.physicalSectorSize)
+  let number = parsed.node.getOrDefault("device_number")
+  if number.isNil or number.kind != JString:
+    return (ok: false, fixture: Fixture(), reason: "the fixture expectations omit device_number")
+  let parts = number.str.split(':')
+  if parts.len != 2:
+    return (ok: false, fixture: Fixture(), reason: "the fixture names a non-canonical device number")
+  fixture.major = parts[0]
+  fixture.minor = parts[1]
+  (ok: true, fixture: fixture, reason: "")
+
+proc sysfsOracle(t: var TestSuite, fixture: Fixture,
+                 identity: DeviceHandleIdentity) =
+  ## Compare the observations with the kernel's own statements.
+  let name = getEnv("IRONKEEPER_TEST_BLOCK_NAME")
+  if name.len == 0:
+    t.check("the native witness names the fixture block device", false)
     return
-  let rdev = cast[culong](st.st_rdev)
-  when defined(linux):
-    result.major = $st.st_rdev
+  let sysRoot = getEnv("IRONKEEPER_TEST_SYSFS_ROOT")
+  let blockDir = (if sysRoot.len > 0: sysRoot else: "/sys/class/block") / name
+  let devAttr = blockDir / "dev"
+  let uevent = blockDir / "uevent"
+  var devText = ""
+  var ueventText = ""
+  try:
+    devText = readFile(devAttr).strip()
+    ueventText = readFile(uevent)
+  except IOError, OSError:
+    t.check("the kernel statements of the fixture are readable", false)
+    return
+  t.checkEq("the device number equals the sysfs device number",
+            identity.major & ":" & identity.minor, devText)
+  var diskSeqFromKernel = ""
+  for line in ueventText.splitLines:
+    if line.startsWith("DISKSEQ="):
+      diskSeqFromKernel = line[8 .. ^1]
+  t.checkEq("the disk sequence equals the kernel DISKSEQ",
+            identity.diskSequence, diskSeqFromKernel)
+  let logicalPath = blockDir / "queue/logical_block_size"
+  let physicalPath = blockDir / "queue/physical_block_size"
+  var logicalText = ""
+  var physicalText = ""
+  try:
+    logicalText = readFile(logicalPath).strip()
+    physicalText = readFile(physicalPath).strip()
+  except IOError, OSError:
+    t.check("the queue attributes of the fixture are readable", false)
+    return
+  t.checkEq("the logical sector size equals the sysfs attribute",
+            identity.logicalSectorSizeBytes, logicalText)
+  t.checkEq("the physical sector size equals the sysfs attribute",
+            identity.physicalSectorSizeBytes, physicalText)
+
+proc nativeWitnesses(t: var TestSuite) =
+  ## The witnesses that need a real block device of the running kernel.
+  let loaded = loadFixture()
+  if not loaded.ok:
+    if mandatoryQualification():
+      t.check("mandatory qualification requires an invocation-owned fixture: " &
+              loaded.reason, false)
+    else:
+      t.check("the native device-handle witnesses were not executed", true)
+    return
+  let fixture = loaded.fixture
+
+  # ---- the identity of the fixture itself ----------------------------------
+  var statResult: Stat
+  let backedOk = posix.stat(fixture.backingFile.cstring, statResult) == 0
+  t.check("the backing file of the fixture exists", backedOk)
+  if backedOk:
+    t.checkEq("the backing file of the fixture is the declared one",
+              $statResult.st_ino, fixture.backingInode)
+  var nodeStat: Stat
+  t.check("the fixture node exists",
+          posix.stat(fixture.path.cstring, nodeStat) == 0 and
+          posix.S_ISBLK(nodeStat.st_mode))
+  # The device number of the node is compared with the kernel's own
+  # statement of it below; extracting it here with arithmetic would be a
+  # reimplementation of the ABI the witness is meant to qualify.
+  t.check("the fixture node names an allocated device",
+          nodeStat.st_rdev != 0)
+
+  # ---- the observations of the descriptor ----------------------------------
+  let acquired = acquireReadOnly(fixture.path)
+  t.check("the fixture is acquired read-only", acquired.ok)
+  if not acquired.ok:
+    if mandatoryQualification():
+      t.check("mandatory qualification could not acquire the fixture: " &
+              acquired.reason, false)
+    return
+  var handle = acquired.handle
+  let identity = identityOfDescriptor(handle.fd)
+  t.check("the descriptor names a block device", identity.isBlockDevice)
+  t.checkEq("the capacity equals the declared capacity exactly",
+            identity.sizeBytes, fixture.capacityBytes)
+  t.checkEq("the capacity of the 64 MiB fixture is exact",
+            identity.sizeBytes, $expectedCapacityBytes)
+  t.checkEq("the disk sequence equals the declared registration",
+            identity.diskSequence, fixture.diskSequence)
+  t.checkEq("the logical sector size equals the declared one",
+            identity.logicalSectorSizeBytes, fixture.logicalSectorSize)
+  t.checkEq("the physical sector size equals the declared one",
+            identity.physicalSectorSizeBytes, fixture.physicalSectorSize)
+  # The widths are part of the observation: a value that arrived in a
+  # narrower buffer than the ABI writes is refused by the recording itself.
+  t.checkEq("the capacity arrived in an 8-byte slot", identity.sizeWidthBytes, 8)
+  t.checkEq("the disk sequence arrived in an 8-byte slot",
+            identity.diskSequenceWidthBytes, 8)
+  t.checkEq("the logical sector size arrived in a 4-byte slot",
+            identity.logicalSectorSizeWidthBytes, 4)
+  t.checkEq("the physical sector size arrived in a 4-byte slot",
+            identity.physicalSectorSizeWidthBytes, 4)
+  t.check("the width contract of the native ABI holds", widthContractOk(identity).ok)
+  t.check("the observed geometry is consistent", geometryConsistent(identity).ok)
+  sysfsOracle(t, fixture, identity)
+
+  # ---- the verification against the declared subject ------------------------
+  let expectation = GeometryExpectation(capacityBytes: fixture.capacityBytes,
+                                        logicalSectorSizeBytes: fixture.logicalSectorSize,
+                                        physicalSectorSizeBytes: fixture.physicalSectorSize)
+  t.check("the fixture verifies against its own declaration",
+          verifyHandle(handle, fixture.major, fixture.minor,
+                       fixture.diskSequence, expectation).ok)
+  let offByOne = GeometryExpectation(capacityBytes: $((parseExactDecimal(
+    fixture.capacityBytes).value) - 1'u64),
+    logicalSectorSizeBytes: fixture.logicalSectorSize,
+    physicalSectorSizeBytes: fixture.physicalSectorSize)
+  let offByOneOutcome = verifyHandle(handle, fixture.major, fixture.minor,
+                                     fixture.diskSequence, offByOne)
+  t.check("a capacity off by one byte is refused", not offByOneOutcome.ok)
+  t.check("the refusal states both capacities",
+          offByOneOutcome.reason.contains(fixture.capacityBytes))
+  let otherRegistration = verifyHandle(handle, fixture.major, fixture.minor,
+    fixture.diskSequence & "7", expectation)
+  t.check("another registration is refused", not otherRegistration.ok)
+  let otherNumber = verifyHandle(handle, fixture.major,
+    $(parseInt(fixture.minor) + 1), fixture.diskSequence, expectation)
+  t.check("another device number is refused", not otherNumber.ok)
+
+  # ---- the exclusive acquisition and the conflict ---------------------------
+  let exclusive = acquireExclusive(fixture.path)
+  t.check("the exclusive acquisition of the fixture succeeds", exclusive.ok)
+  if exclusive.ok:
+    t.check("the exclusively acquired descriptor is close-on-exec",
+            isCloseOnExec(exclusive.handle.fd))
+    let conflicting = acquireExclusive(fixture.path)
+    t.check("a second exclusive acquisition is refused", not conflicting.ok)
+    t.check("the kernel conflict is positive conflicting-claim evidence",
+            conflicting.conflicting)
+    close(conflicting.handle)
+    close(exclusive.handle)
+    t.check("the exclusive descriptor is released", not isOpen(exclusive.handle))
+  let afterClose = verifyHandle(handle, fixture.major, fixture.minor,
+                                fixture.diskSequence, expectation)
+  t.check("the read-only descriptor still verifies before it is closed",
+          afterClose.ok)
+  close(handle)
+  t.check("the read-only descriptor is released", not isOpen(handle))
+  let closedOutcome = verifyHandle(handle, fixture.major, fixture.minor,
+                                   fixture.diskSequence, expectation)
+  t.check("a closed descriptor is refused", not closedOutcome.ok)
+
+  # ---- the refusal of non-block objects ------------------------------------
+  let regular = getCurrentDir() / "ironkeeper-devicehandle-regular"
+  writeFile(regular, "not a block device\n")
+  let fileAcquired = acquireReadOnly(regular)
+  t.check("a regular file is acquired as a descriptor", fileAcquired.ok)
+  if fileAcquired.ok:
+    let fileIdentity = identityOfDescriptor(fileAcquired.handle.fd)
+    t.check("a regular file is not a block device", not fileIdentity.isBlockDevice)
+    t.check("a regular file is refused",
+            not verifyRegistration(fileIdentity, fixture.major, fixture.minor,
+                                   fixture.diskSequence, expectation).ok)
+    close(fileAcquired.handle)
+  let charAcquired = acquireReadOnly("/dev/null")
+  if charAcquired.ok:
+    let charIdentity = identityOfDescriptor(charAcquired.handle.fd)
+    t.check("a character device is not a block device",
+            not charIdentity.isBlockDevice)
+    t.check("a character device is refused",
+            not verifyRegistration(charIdentity, "1", "3", "42", expectation).ok)
+    close(charAcquired.handle)
+  removeFile(regular)
+
+  # ---- the permission classification ---------------------------------------
+  #
+  # A permission failure is **not** a conflicting claim. Under a privileged
+  # runner there is no object this process cannot open, so the witness says
+  # so instead of pretending it ran.
+  if posix.geteuid() != 0:
+    let denied = acquireExclusive(fixture.path)
+    t.check("a permission refusal is not reported as a conflict",
+            denied.ok or not denied.conflicting)
   else:
-    result.major = $rdev
+    t.check("the permission refusal witness needs an unprivileged runner", true)
 
 proc runSuite*(): int =
   var t = newTestSuite("storage-devicehandle")
+  syntheticWidthWitnesses(t)
+  mandatoryGeometryWitnesses(t)
   when not defined(linux):
-    t.check("the native device-handle witnesses need Linux", true)
-    return t.finish()
+    if mandatoryQualification():
+      t.check("mandatory kernel qualification needs a Linux runner", false)
+    else:
+      t.check("the native device-handle witnesses need Linux", true)
   else:
-    let path = blockDevicePath()
-    if path.len == 0:
-      # The native qualification is not available without an
-      # invocation-owned block device. The suite reports that honestly;
-      # it never claims a pass it did not earn.
-      t.check("the native device-handle witnesses need an invocation-owned " &
-              "block device", true)
-      return t.finish()
-
-    # ---- the descriptor of a real block device -----------------------------
-    let acquired = acquireReadOnly(path)
-    t.check("the block device is acquired read-only", acquired.ok)
-    if acquired.ok:
-      var handle = acquired.handle
-      let identity = identityOfDescriptor(handle.fd)
-      t.check("the descriptor names a block device", identity.isBlockDevice)
-      t.check("the capacity query is supported", identity.sizeSupported)
-      t.check("the capacity is not empty", identity.sizeBytes.len > 0)
-      t.check("the disk sequence query is supported",
-              identity.diskSequenceSupported)
-      t.check("the disk sequence is not empty", identity.diskSequence.len > 0)
-      t.check("the logical sector size is supported",
-              identity.sectorSizeSupported)
-      t.check("the physical block size is supported",
-              identity.blockSizeSupported)
-      t.check("the geometry is consistent",
-              identity.sizeBytes == "0" or identity.sizeBytes.len > 0)
-      t.check("the descriptor is close-on-exec", isCloseOnExec(handle.fd))
-
-      # The verification inspects the **current** descriptor: a handle
-      # whose descriptor was closed is refused.
-      let expected = identity
-      close(handle)
-      t.check("the closed descriptor is no longer open", not isOpen(handle))
-      let closedOutcome = verifyHandle(handle, expected.major, expected.minor,
-                                       expected.diskSequence)
-      t.check("a closed descriptor is refused", not closedOutcome.ok)
-
-      # A registration mismatch is refused.
-      let mismatch = verifyRegistration(identity, expected.major,
-                                         expected.minor, "1")
-      t.check("a registration mismatch is refused", not mismatch.ok)
-
-    # ---- the refusal of a regular file ------------------------------------
-    let regular = getCurrentDir() / "ironkeeper-devicehandle-regular"
-    writeFile(regular, "not a block device\n")
-    let fileAcquired = acquireReadOnly(regular)
-    t.check("a regular file is acquired as a descriptor", fileAcquired.ok)
-    if fileAcquired.ok:
-      let fileIdentity = identityOfDescriptor(fileAcquired.handle.fd)
-      t.check("a regular file is not a block device",
-              not fileIdentity.isBlockDevice)
-      let fileOutcome = verifyRegistration(fileIdentity, "8", "16", "42")
-      t.check("a regular file is refused", not fileOutcome.ok)
-      close(fileAcquired.handle)
-
-    # ---- the refusal of a character device --------------------------------
-    let charAcquired = acquireReadOnly("/dev/null")
-    t.check("a character device is acquired as a descriptor", charAcquired.ok)
-    if charAcquired.ok:
-      let charIdentity = identityOfDescriptor(charAcquired.handle.fd)
-      t.check("a character device is not a block device",
-              not charIdentity.isBlockDevice)
-      let charOutcome = verifyRegistration(charIdentity, "1", "3", "42")
-      t.check("a character device is refused", not charOutcome.ok)
-      close(charAcquired.handle)
-
-    removeFile(regular)
-    return t.finish()
+    nativeWitnesses(t)
+  return t.finish()
 
 when isMainModule:
   quit(runSuite())
