@@ -7,13 +7,13 @@
 ## The fixtures are synthetic sysfs and procfs trees. No test touches a
 ## real storage device.
 
-import std/[os, strutils, json, tables, posix, times]
+import std/[os, strutils, json, tables, posix, times, sequtils]
 
 import testkit
 
 from ironkeeper/storage/ownership.types import OwnershipEvidence, EvidenceCategory,
   EvidenceStatus, Decision, decisionName, statusName, categoryName,
-  ecMount, ecSwap, ecPartition, ecBlockDependency, ecLvmLv, ecMultipath,
+  ecMount, ecSwap, ecPartition, ecBlockDependency, ecLvmLv, ecMultipath, ecZfsLabel,
   esPresent
 from ironkeeper/storage/ownership.graph import buildGraph, dependentsOf,
   descendantsOf, nodeOf, BlockGraph
@@ -24,6 +24,7 @@ from ironkeeper/storage/ownership.swap import parseSwaps, SwapEntry
 from ironkeeper/storage/ownership.reconcile import collectOwnership, coverageName,
   applyProvider, OwnershipReport
 from ironkeeper/storage/ownership.collect import readSwaps, OwnershipRoots
+from ironkeeper/storage/ownership.zfs import ZfsKstatSource
 from ironkeeper/storage/ownership.providers import ProviderId, ProviderOutcome,
   ProviderResult, providerName, outcomeName, requiredProviders, evaluateCompleteness,
   prerequisiteProviders, passiveUndertaking,
@@ -136,7 +137,10 @@ proc completeExtras(): seq[ProviderResult] =
   ## the residual metadata probe and the active membership of the imported
   ## pools. They enter through the additional-provider path of the same
   ## pass, which is how a real bounded metadata probe contributes a result.
-  for id in prerequisiteProviders() & @[pvZfsActiveMembership]:
+  # The active ZFS membership is **not** among these: the pass observes it
+  # itself through the kstat provider, and a caller that supplied a membership
+  # result for a pool it never looked at would be contradicted by the pass.
+  for id in prerequisiteProviders():
     result.add ProviderResult(provider: id, outcome: poComplete,
                               source: "fixture")
 
@@ -144,7 +148,7 @@ proc probeExtras(outcome: ProviderOutcome, reason: string): seq[ProviderResult] 
   ## The same obligations with one **distinct** outcome for the residual
   ## metadata probe, so that an unprobed or unfinished probe is witnessed
   ## through the production additional-provider path.
-  for id in prerequisiteProviders() & @[pvZfsActiveMembership]:
+  for id in prerequisiteProviders():
     var record = ProviderResult(provider: id, source: "fixture")
     if id == pvResidualSignature:
       record.outcome = outcome
@@ -843,9 +847,15 @@ proc runSuite*(): int =
   # The synthetic observations sit behind the isolated test seam, and only
   # the seam installs them. They supply what a pass reads: the reconciliation,
   # the digest, the sealing and the verification stay production code.
+  # The ZFS membership observation reads a synthetic procfs tree through the
+  # seam: the tree states that the ZFS module is loaded and that no pool is
+  # imported, which is an **observed** absence. A tree whose kstat directory
+  # holds a pool is exercised separately, through the provider witnesses.
+  let zfsProcRoot = temp / "zfs-proc"
+  createDir(zfsProcRoot / "spl" / "kstat" / "zfs")
   installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
     coverage: namespaceCoverage, swaps: swapRead.entries,
-    swapProvider: swapRead.provider))
+    swapProvider: swapRead.provider, zfsProcRoot: zfsProcRoot))
 
   proc requestFor(subject, registration: string,
                   undertaken: seq[ProviderId] = requiredProviders(true),
@@ -889,6 +899,66 @@ proc runSuite*(): int =
           cleanReport.prerequisitesComplete)
   t.checkEq("the clean subject carries no positive blocker",
             cleanReport.blockers.len, 0)
+
+  # ---- the pass performs the ZFS membership observation itself -------------
+  #
+  # The seam supplies only the procfs tree the membership observation reads.
+  # The provider, the reconciliation, the digest and the sealing are
+  # production code, so what a witness changes here is **what the host
+  # states**, never what the pass concludes.
+  let holdingProcRoot = temp / "zfs-proc-holding"
+  createDir(holdingProcRoot / "spl" / "kstat" / "zfs" / "tank")
+  writeFile(holdingProcRoot / "spl/kstat/zfs/tank/vdev-0",
+    "name          type    data                                     crtime  mtime\n" &
+    "state         enum    ONLINE                                   0       0\n" &
+    "devid         uint64  14953472681121734567                     0       0\n" &
+    "path          string  \"/dev/disk/by-id/wwn-0x5000c50000d0a2b1\" 0       0\n")
+  let holdingRequest = CollectionRequest(subjectKey: "8:99", kernelName: "sdbz",
+    registration: "42", identityConfidence: "authoritative",
+    roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
+                          devRoot: temp / "dev"),
+    pathToKey: {"path": "8:99",
+                "/dev/disk/by-id/wwn-0x5000c50000d0a2b1": "8:99"}.toTable,
+    undertaken: requiredProviders(true), extraProviders: completeExtras())
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider, zfsProcRoot: holdingProcRoot))
+  let holdingEvidence = collectSubjectOwnership(holdingRequest)
+  let holdingReport = reportOf(holdingEvidence)
+  t.checkEq("the pass verifies against its own identity",
+            verifyCollected(holdingEvidence, "8:99", "42"), "")
+  t.check("a pool the kernel published becomes evidence in the pass",
+          holdingReport.evidence.anyIt(it.category == ecZfsLabel and
+            it.subject == "8:99"))
+  t.check("the membership of the published pool is observed by the pass",
+          holdingReport.providers.anyIt(it.provider == pvZfsActiveMembership and
+            it.outcome == poComplete and it.source == ZfsKstatSource))
+  t.check("the finding says the imported pool holds the subject",
+          holdingReport.evidence.anyIt(it.claim.contains("imported ZFS pool tank")))
+  # A kstat tree that cannot be read leaves the membership unobserved, and an
+  # unobserved pool member is not an absent pool member: the assessment is
+  # then incomplete, and the reason names the obligation that stays open.
+  let unreadableProcRoot = temp / "zfs-proc-unreadable"
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider, zfsProcRoot: unreadableProcRoot))
+  let unobservedEvidence = collectSubjectOwnership(cleanRequest)
+  let unobservedReport = reportOf(unobservedEvidence)
+  t.check("an unreadable kstat tree leaves the assessment incomplete",
+          not unobservedReport.assessmentComplete)
+  t.check("the refusal names the ZFS membership obligation it could not cover",
+          unobservedReport.findings.anyIt(it.contains(providerName(pvZfsActiveMembership)) and
+            it.contains("did not cover its obligation completely")))
+  t.check("the refusal states the membership is unavailable, not absent",
+          unobservedReport.providers.anyIt(it.provider == pvZfsActiveMembership and
+            it.outcome == poUnavailable))
+  t.check("an unobserved membership is not reported as covered",
+          not unobservedReport.providers.anyIt(it.provider == pvZfsActiveMembership and
+            it.outcome == poComplete))
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider, zfsProcRoot: zfsProcRoot))
+
 
   # The baseline establishes every authority the guard can read without a
   # device, and the refusal it produces is the refusal of the acquisition:

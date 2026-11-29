@@ -380,11 +380,15 @@ storage device.
   the digest of the content it binds. Publishing that identity is not
   authority - the preserved preflight still reads `denied` with
   `execution_authority: not_granted`.
-* **Open:** the amendment's mandatory ownership providers (ZFS active
-  membership and residual labels, residual LVM and MD metadata, the
-  multipath and raw-consumer exclusion model) are **absent**, and an
+* **Open:** the amendment's mandatory ownership providers (ZFS residual
+  labels, residual LVM and MD metadata, the multipath and raw-consumer
+  exclusion model) are **absent**, and an
   absent required provider is an incomplete obligation, so the intrusive
-  eligibility is **indeterminate** and not available. The qualified
+  eligibility is **indeterminate** and not available. The **active** ZFS
+  membership is no longer absent: `storage/ownership/zfs.nim` observes it from
+  the kstat tree the ZFS module publishes, and it is part of the passive
+  undertaking, so a collection that did not observe it has no complete
+  ownership assessment. The qualified
   residual-signature provider (a narrow libblkid low-level probe) is
   absent. The only exclusion this build establishes is the kernel's exclusive
   claim (`kernel-exclusive-claim`) on a descriptor it holds; a scope file alone

@@ -218,13 +218,16 @@ proc prerequisiteProviders*(): seq[ProviderId] =
 proc passiveUndertaking*(): seq[ProviderId] =
   ## The obligations a **passive** sysfs/procfs collection undertakes.
   ##
-  ## ZFS active membership is deliberately **not** part of it: establishing
-  ## the membership of the imported pools needs the ZFS stack, and an
-  ## obligation whose observation this build cannot perform must not be
-  ## declared as undertaken. Declaring it would let a passive collection
-  ## report that it covered something it never looked at.
+  ## The active membership of the imported ZFS pools **is** part of it: the
+  ## membership is published by the ZFS module through procfs, so reading it
+  ## needs no device access and no write of any kind. The obligation was
+  ## previously declared un-undertaken only because this build had no way of
+  ## reading it; the kstat observation in
+  ## `ironkeeper/storage/ownership/zfs.nim` supplies that way, and an
+  ## obligation the build can observe must not be hidden from the assessment
+  ## that depends on it.
   @[pvBlockGraph, pvBlockDependencies, pvMountNamespaces, pvSwap,
-    pvLvmActive, pvMdActive, pvMultipath]
+    pvLvmActive, pvMdActive, pvMultipath, pvZfsActiveMembership]
 
 proc requestedProviders*(intrusive: bool): seq[ProviderId] =
   ## The provider set a collection **undertakes** to cover.

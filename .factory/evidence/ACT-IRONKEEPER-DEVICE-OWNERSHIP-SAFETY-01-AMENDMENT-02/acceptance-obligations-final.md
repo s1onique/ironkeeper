@@ -101,7 +101,8 @@ invocation-owned loop device, and its log must be kept.
 | residual graph, mount and swap corrections | MET |
 | ownership and preflight evidence bundles | MET at this subject - 24 new integration checks; witness non-vacuity demonstrated in an isolated tree |
 | qualified descriptor-bound libblkid provider | **NOT MET** - no libblkid provider exists, so residual metadata stays `not_observed` and the intrusive prerequisites can never close |
-| active and residual ZFS ownership | **NOT MET** as an observation - the vocabulary and the refusal logic exist and are witnessed, but no ZFS provider runs, so `assessmentComplete` cannot become true on a real host |
+| active ZFS membership | **MET** as an observation at this subject - `storage/ownership/zfs.nim` reads the kstat tree the ZFS module publishes and binds each published vdev through the sysfs inventory mapping; 28 witnessed checks in `storage-zfs-membership`, registered in `all_unit_tests` (`zfs-membership.md`) |
+| residual ZFS label ownership | **NOT MET** - the obligation is in the closed vocabulary, named as `not_reported` in the intrusive manifest and witnessed as never claimed as covered, but no qualified metadata provider reads a residual label |
 | LVM and MD ownership | PARTIAL - the passive sysfs graph sees dm/md relationships; the active LVM/MD and residual obligations have no qualified provider |
 | multipath and raw-consumer coverage | PARTIAL - vocabulary, blocker logic and the sysfs multipath view exist; the raw-consumer obligation has no qualified provider |
 | native amd64 qualification | NOT EXECUTED here - the workflow exists; no CI run was observed in this session |

@@ -16,6 +16,7 @@ import storage_invariant_tests
 import storage_native_tests
 import storage_ownership_tests
 import storage_provider_merge_tests
+import storage_zfs_tests
 import storage_profiles_tests
 import storage_scsi_serial_tests
 import storage_tests
@@ -37,6 +38,7 @@ proc main(): int =
   failures += storage_native_tests.runSuite()
   failures += storage_ownership_tests.runSuite()
   failures += storage_provider_merge_tests.runSuite()
+  failures += storage_zfs_tests.runSuite()
   failures += storage_profiles_tests.runSuite()
   failures += storage_scsi_serial_tests.runSuite()
   failures += storage_tests.runSuite()

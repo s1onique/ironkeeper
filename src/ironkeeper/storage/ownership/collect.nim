@@ -25,6 +25,7 @@ from ironkeeper/storage/ownership.reconcile import SourceCoverage, CoverageStatu
 from ironkeeper/storage/ownership.collection import beginCollection,
   finalizeCollection, isIssued, isPending, collectorIdentitySource
 from ironkeeper/util/sha256 import sha256
+import ironkeeper/storage/ownership/zfs as zfs
 
 
 from ironkeeper/storage/documents import nowUtc
@@ -392,6 +393,9 @@ when defined(ironkeeperTestSeams):
       coverage*: NamespaceCoverage
       swaps*: seq[SwapEntry]
       swapProvider*: ProviderResult
+      zfsProcRoot*: string
+        ## The procfs root whose kstat tree the ZFS membership observation
+        ## reads. It is a synthetic tree, never the host procfs.
 
   var seamObservations: tuple[installed: bool, observations: SeamObservations]
 
@@ -440,13 +444,44 @@ when defined(ironkeeperTestSeams):
 proc observePass(request: CollectionRequest, collectedAt: string):
                  OwnershipReport =
   ## Run the observation of one pass and reconcile it.
+  ##
+  ## Every observation - the sysfs graph, the mount namespaces, the swap
+  ## inventory and the active ZFS membership - is performed **here**, inside
+  ## the interval of the pass, and every provider result is derived from what
+  ## was observed. A caller contributes nothing to this list: the pass that
+  ## claims an observation is the pass that makes it.
+  var providers = request.extraProviders
+  # The root whose kstat tree the membership observation reads. The seam may
+  # point this at a synthetic tree; it never changes the root the mount
+  # namespaces are enumerated from, and it never supplies a result.
+  var membershipRoot = request.roots.procRoot
+  when defined(ironkeeperTestSeams):
+    if seamObservations.installed and seamObservations.observations.zfsProcRoot.len > 0:
+      membershipRoot = seamObservations.observations.zfsProcRoot
+  # The active ZFS membership is observed by the pass itself, at the instant
+  # of the pass. A pool member is an owner, so the observation belongs to the
+  # assessment; and an observation that could not be made leaves the provider
+  # unavailable rather than silent, because an unobserved pool member is not
+  # an absent pool member.
+  let membership = zfs.observeZfsMembership(membershipRoot, request.pathToKey,
+                                            collectedAt)
+  providers.add zfs.providerResult(membership)
   when defined(ironkeeperTestSeams):
     if seamObservations.installed:
       let o = seamObservations.observations
       result = collectOwnership(request.subjectKey, request.kernelName,
         request.identityConfidence, request.registration, o.graph, o.mounts,
-        o.coverage, o.swaps, o.swapProvider, request.extraProviders,
+        o.coverage, o.swaps, o.swapProvider, providers,
         collectedAt, requested = reportUndertaking(request.undertaken))
+    else:
+      let graph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
+      let namespaces = enumerateNamespaces(request.roots.procRoot)
+      let swaps = readSwaps(request.roots, request.pathToKey)
+      result = collectOwnership(request.subjectKey, request.kernelName,
+        request.identityConfidence, request.registration, graph,
+        namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
+        providers, collectedAt,
+        requested = reportUndertaking(request.undertaken))
   else:
     let graph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
     let namespaces = enumerateNamespaces(request.roots.procRoot)
@@ -454,8 +489,9 @@ proc observePass(request: CollectionRequest, collectedAt: string):
     result = collectOwnership(request.subjectKey, request.kernelName,
       request.identityConfidence, request.registration, graph,
       namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
-      request.extraProviders, collectedAt,
-      requested = reportUndertaking(request.undertaken))
+      providers, collectedAt, requested = reportUndertaking(request.undertaken))
+  for record in zfs.evidenceOf(membership, request.registration, collectedAt):
+    result.evidence.add record
   # The observations a pass produced outside the passive reading are merged
   # here, **before** the pass is finalised, so that the identity of the pass
   # binds them like everything else it observed.

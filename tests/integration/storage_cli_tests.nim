@@ -306,7 +306,7 @@ proc runSuite*(): int =
   var residualStatus = ""
   var residualMentions = 0
   for p in preflight["providers"]:
-    if p["name"].getStr == "zfs_active_membership":
+    if p["name"].getStr == "residual_signature":
       residualStatus = p["status"].getStr
       inc residualMentions
   t.checkEq("the intrusive manifest names the residual-metadata obligation",
@@ -315,11 +315,24 @@ proc runSuite*(): int =
             residualStatus, "not_reported")
   var coveredResidual = false
   for p in preflight["providers"]:
-    if p["name"].getStr == "zfs_active_membership" and
+    if p["name"].getStr == "residual_signature" and
         p["status"].getStr == "complete":
       coveredResidual = true
   t.check("the absent residual-metadata provider is not claimed as covered",
           not coveredResidual)
+  # The **active** ZFS membership is a different obligation and this build
+  # does observe it, so it is reported rather than left not reported. The two
+  # are never conflated: an observed ZFS state says nothing about a residual
+  # label, and an unobserved residual label stays open however completely the
+  # active membership was observed.
+  var zfsStatus = ""
+  for p in preflight["providers"]:
+    if p["name"].getStr == "zfs_active_membership":
+      zfsStatus = p["status"].getStr
+  t.check("the active ZFS membership is reported, not left unreported",
+          zfsStatus != "" and zfsStatus != "not_reported")
+  t.check("the intrusive preflight is still refused with an open residual " &
+          "obligation", preflight["decision"].getStr != "eligible")
 
   # ---- the transport filter ----------------------------------------------
   r = runBinary(@["inventory", "list", "--transport", "nvme", "--json"],
@@ -964,3 +977,6 @@ proc runSuite*(): int =
                     testVersion.stdoutText, "\"build_variant\": \"testing\"")
 
   t.finish()
+
+when isMainModule:
+  quit(runSuite())
