@@ -93,3 +93,29 @@ membership is reported. Before the ZFS provider ran, that witness had been
 written against the ZFS entry as a stand-in for an unimplemented obligation;
 it was stale, and it is corrected rather than relaxed - the intrusive
 preflight is still refused while a residual obligation is open.
+
+## Witness non-vacuity of the pass-level ZFS wiring
+
+`storage-ownership` gained ten pass-level checks: a collection pass whose
+seam procfs publishes an imported pool produces `ecZfsLabel` evidence bound to
+the selected subject, reports the membership provider as `complete` with the
+kstat source, and keeps the assessment complete; a collection pass whose seam
+procfs cannot be read has `assessmentComplete == false`, reports the provider
+as `unavailable` rather than `complete`, and its findings name the obligation
+it could not cover.
+
+Observed in an isolated tree (`/tmp/irk-six`, a copy of the subject) with one
+mutation - the seam membership root ignored in `observePass`:
+
+```
+mutated
+FAIL storage-ownership (6 of 269 checks failed)
+  - T: expected a pool the kernel published becomes evidence in the pass
+  - T: expected the finding says the imported pool holds the subject
+  - T: expected an unreadable kstat tree leaves the assessment incomplete
+  - T: expected the refusal names the ZFS membership obligation it could not cover
+  - T: expected the refusal states the membership is unavailable, not absent
+```
+
+The mutation was applied only in the isolated copy; the working tree was never
+broken, and the suite is green at the subject itself.

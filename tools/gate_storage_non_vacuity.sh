@@ -880,6 +880,41 @@ build_unit
 expect_unit_failure extra-provider-merge "the additional result did not displace the established one"
 restore
 
+echo "=== non-vacuity: the pass performs the ZFS membership observation ==="
+cat > "$WORK/mutate_zfs_membership.py" <<'PYZFSMEMBER'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  providers.add zfs.providerResult(membership)"""
+new = """  discard membership"""
+assert old in text, "the ZFS membership mutation anchor was not found"
+assert text.count(old) == 1, "the ZFS membership mutation anchor is not unique"
+open(path, "w").write(text.replace(old, new, 1))
+PYZFSMEMBER
+mutate src/ironkeeper/storage/ownership/collect.nim "$WORK/mutate_zfs_membership.py"
+build_unit
+expect_unit_failure zfs-membership-observation "the membership of the published pool is observed by the pass"
+restore
+
+echo "=== non-vacuity: an unbound ZFS member is never bound by guessing ==="
+cat > "$WORK/mutate_zfs_binding.py" <<'PYZFSBIND'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """        if not resolved.ok:
+          member.unresolved = true
+          member.failure = resolved.failure"""
+new = """        if not resolved.ok:
+          member.subjectKey = member.path"""
+assert old in text, "the ZFS binding mutation anchor was not found"
+assert text.count(old) == 1, "the ZFS binding mutation anchor is not unique"
+open(path, "w").write(text.replace(old, new, 1))
+PYZFSBIND
+mutate src/ironkeeper/storage/ownership/zfs.nim "$WORK/mutate_zfs_binding.py"
+build_unit
+expect_unit_failure zfs-unbound-member "a member whose path was never identified leaves the observation "
+restore
+
 echo "=== the shipped binaries are the restored ones ==="
 # The mutations above rebuilt the shipped binaries from a mutated source.
 # The restored implementation must be the one that the later gates of the
