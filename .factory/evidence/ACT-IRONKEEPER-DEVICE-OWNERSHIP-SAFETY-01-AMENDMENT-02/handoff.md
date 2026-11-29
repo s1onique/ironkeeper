@@ -195,38 +195,62 @@ a gate result.
 
 Authenticated pushing from this workspace is unavailable: `git push origin
 HEAD` fails with `Load key "...id_ed25519": Operation not permitted` and
-then `git@github.com: Permission denied (publickey)`. This was re-observed
-at this subject and no credential reconnaissance was repeated. The previously
-authorised operator push handoff therefore applies: the commits
-`05ca4f3`, `05eb136`, `90a0cbf` and the evidence commit are local and await
-operator push. No CI run exists for them, and none is claimed.
+then `git@github.com: Permission denied (publickey)`. This was observed once
+for this ACT and is not re-probed. The previously authorised operator push
+handoff therefore applies: the commits from `05ca4f3` through `389b5f7` are
+local and await operator push - implementation subject
+`46483b8b19d1b0431df890299c4dc49576a74d72`, with the evidence of this
+continuation carried by `d9fcfa3` and `389b5f7` (no `src/`, `tests/`,
+`schemas/` or `tools/` change). No CI run exists for them, and none is claimed.
 
 ## Native kernel and CI qualification (separate from source status)
 
 Recorded in `kernel-qualification.md`. The workflow
 `.github/workflows/kernel-qualification.yml` is prepared for amd64 and arm64
-with independent kernel expectations and a cleanup step that fails on
-unresolved loop ownership, but it has **never been executed**: no push, so
-no run. The native discriminators that need a Linux runner remain open:
-actual permission refusal, descriptor inheritance across `exec`, the actual
-C memory boundary, a successful guarded no-op consumer, revocation of an
-acquired capability, and refusal when ownership or maintenance authority
-changes before consumer entry. Missing-device refusal is **not** treated as
-a substitute for capability-lifecycle qualification.
+with independent kernel expectations, allocation-identity verification before
+use and before detach, and a cleanup step that **fails** when the loop
+ownership is unresolved - but it has **never been executed**: no push, so no
+run.
 
-## Open mandatory workstreams (unchanged, still open)
+State of the section 4 native discriminators, stated exactly:
 
-* Qualified descriptor-bound `libblkid` provider - absent.
-* Active and residual ZFS ownership, LVM ownership, MD ownership - absent;
-  an absent required provider keeps intrusive eligibility **indeterminate**.
-* Multipath and raw-consumer exclusion model - absent.
+* actual permissions of the native witness, actual permission refusal,
+  descriptor inheritance across `exec`, and the actual C memory boundary -
+  **witnessed in source** (`storage-devicehandle`, Linux-gated, and the
+  `devapi` slot guards), **executed only on a Linux runner**, which has not
+  happened for this subject;
+* loop allocation identity before use and before cleanup, and cleanup failing
+  on unresolved ownership - **implemented in the workflow**, not executed;
+* an actual successful guarded no-op consumer, revocation of an acquired
+  capability, and refusal when ownership or maintenance authority changes
+  before consumer entry - **NOT MET as witnesses**: no witness anywhere
+  establishes a *granted* capability, because a grant requires an
+  authoritative persistent identity **and** an established exclusion, and no
+  authorised invocation-owned synthetic device can supply either today. The
+  sequence that would close them is recorded in
+  `acceptance-obligations-final.md`.
+
+Missing-device refusal is **not** treated as a substitute for
+capability-lifecycle qualification.
+
+## Open mandatory workstreams (current)
+
+* Qualified descriptor-bound `libblkid` provider - absent; without it the
+  residual-signature obligation can never close.
+* Residual ZFS label, residual LVM and MD metadata, the raw-consumer
+  obligation - no qualified provider; an absent required provider keeps
+  intrusive eligibility **indeterminate** (fail-closed).
+* **Active** ZFS membership - implemented since `c72e155` from the kstat tree
+  the ZFS module publishes, part of the passive undertaking and of the
+  mandatory mutation inventory.
+* LVM, MD and multipath - the passive sysfs graph view exists; the active and
+  residual obligations have no qualified provider.
 * The exclusion mechanism named by a maintenance declaration
   (`ironkeeper-admission-lock` plus the kernel exclusive claim) - declared,
   **not implemented**; intrusive execution therefore remains unavailable.
-* Ownership and preflight evidence bundles - absent: only the `storage`
-  command publishes a bundle through `writeBundle`; the `ownership` and
-  `preflight` paths publish none (`evidenceDir` exists only in
-  `StorageOptions`).
+* Ownership and preflight evidence bundles - published since `f20e79f`
+  (`--evidence-dir` through the production bundle boundary) and witnessed;
+  publishing that identity is not authority.
 * Native amd64 and arm64 qualification - prepared, not executed.
 * Operator live acceptance `LAB-IRK-OWNERSHIP-SAFETY-01` - not executed; no
   intrusive, physical or operator-host operation was authorised or
