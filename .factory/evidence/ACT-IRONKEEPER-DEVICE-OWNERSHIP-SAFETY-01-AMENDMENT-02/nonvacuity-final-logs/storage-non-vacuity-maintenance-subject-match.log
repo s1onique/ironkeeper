@@ -1,0 +1,39 @@
+ok   boundedread (23 checks, 1 ms)
+ok   cli-args (15 checks, 0 ms)
+ok   config-semantics (16 checks, 0 ms)
+ok   outputbounds (35 checks, 16 ms)
+ok   qualification (27 checks, 0 ms)
+ok   schemapolicy (24 checks, 0 ms)
+ok   storage-coverage (39 checks, 906 ms)
+ok   storage-devicehandle (30 checks, 0 ms)
+ok   storage-invariant (53 checks, 892 ms)
+ok   storage-native (80 checks, 6542 ms)
+FAIL storage-ownership (5 of 269 checks failed)
+  - T: expected a window over another device does not authorise this device
+  - T: the refusal names the device the window does not cover: expected to find not the selected device 8:99 in 
+  - T: the refusal names the device the window does not cover: expected to find not the selected device 8:99 in the exclusive acquisition of /tmp/irk-final-tmp/ironkeeper-ownership-21200-21/missing-block-device failed: No such file or directory
+  - T: expected the guard never reached the descriptor for a subject the window does not cover
+  - T: a refused maintenance authority caused no collection: expected 7 but got 8
+provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
+provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
+provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
+provider-merge witness: an additional partial result against the established complete one | observed: complete@sysfs,partial@synthetic-probe
+provider-merge witness: three claims about block_dependencies are all preserved | observed: complete@sysfs,complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
+provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
+ok   storage-provider-merge (17 checks, 2 ms)
+zfs-membership witness: an unreadable procfs is not an absence of pools | observed: unavailable pools=0 members=0
+zfs-membership witness: a module that is not loaded is an observed absence | observed: complete pools=0 members=0
+zfs-membership witness: a loaded module with no imported pool | observed: complete pools=0 members=0
+zfs-membership witness: an imported pool holds the subject | observed: complete pools=1 members=1 | claim: the imported ZFS pool tank holds /dev/disk/by-id/wwn-0x5000c50000d0a2b1 as vdev-0 in state ONLINE
+zfs-membership witness: a member whose path was never identified stays unresolved | observed: partial pools=1 members=1
+zfs-membership witness: a vdev that cannot be read is not an absent vdev | observed: partial pools=1 members=1
+ok   storage-zfs-membership (28 checks, 3 ms)
+ok   storage-profiles (43 checks, 0 ms)
+ok   storage-scsi-serial (39 checks, 17 ms)
+ok   storage (74 checks, 846 ms)
+ok   storage-witness (82 checks, 3396 ms)
+ok   strictjson (82 checks, 68 ms)
+ok   validator-adapter (51 checks, 28 ms)
+FAIL unit-suites (1 suite(s) failed)

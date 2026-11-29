@@ -4,11 +4,22 @@ Disposition: **PARTIAL_OWNERSHIP_SAFETY**.
 
 ## Final implementation subject of this continuation
 
-`f20e79f7302e65778776dfeafd165f193fe403de`
-(`feat(ownership): publish invocation-scoped ownership and preflight evidence
-bundles`). Ancestry back to the parent ACT HEAD
-`20191c9a82e7467c9481f894b92c89d55eb51ac7`:
+`46483b8b19d1b0431df890299c4dc49576a74d72`
+(`test(ownership): give the swap-absence mutation a witness it cannot dodge`).
+The mandatory mutation gate was re-run once against exactly this subject in an
+isolated tree (`/tmp/irk-final2`, cloned from the repository and checked out at
+this commit, working tree clean); its per-case logs are under
+`nonvacuity-final2-logs/` and its conclusion transcript is
+`nonvacuity-final2-gate.log`. Before that run, the mandatory cases and their
+exact source anchors were inventoried in `recovery/mutation-inventory.md`
+(38 cases); every mutation script asserts its own anchor, so the run itself is
+the anchor verification. Predecessors:
 
+    46483b8 test(ownership): give the swap-absence mutation a witness it cannot dodge
+    8127014 test(gate): name the witness the unresolved-swap mutation actually kills
+    ac781d9 test(safety): make the ZFS membership observation part of the mandatory mutation inventory
+    c72e155 feat(ownership): observe active ZFS membership through the kernel kstat tree
+    5a22796 evidence: record the final mandatory non-vacuity PASS
     f20e79f feat(ownership): publish invocation-scoped ownership and preflight evidence bundles
     dd1540f evidence: record the final non-vacuity PASS and reconcile the board
     90a0cbf test(safety): make the mandatory mutation witnesses bite their boundaries
@@ -19,7 +30,7 @@ The dirty-tree digest supplied with the amendment stayed what the amendment
 called it: intermediate review evidence, not a qualified subject. The bounded
 EOF correction stayed closed and `guard.nim` was not modified for whitespace.
 
-## Authoritative build, type-check and test gate at `f20e79f`
+## Authoritative build, type-check and test gate at `c72e155` (the ZFS subject)
 
 Observed in this session, `tools/gate_build_test.sh` with the CI-pinned
 `jschema` (tree digest verified against the CI-pinned digest), macOS host,
@@ -29,6 +40,17 @@ nim 2.2.4:
                typecheck-integration, build, test-unit, test-contract,
                test-integration, test-isolation
     gate: PASS build-test
+
+Unit suites in that run include `storage-ownership` **269** checks (up from
+261: the ten pass-level ZFS membership witnesses) and the new
+`storage-zfs-membership` **28** checks. Integration suites: `integration` 102,
+`storage-integration` **179** (up from 177: the corrected residual-obligation
+witness and the new positive ZFS-membership witness), `storage-profiles` 101.
+Contract suites: 8 + 90 + 6.
+
+An earlier run of the same gate at `f20e79f` also ended `gate: PASS
+build-test`; it is superseded by the run above because the ZFS provider
+changed production sources.
 
 Integration suites in that run: `integration` 102 checks, `storage-integration`
 **177** checks (up from 153 at `90a0cbf`: the ownership and preflight evidence

@@ -1,0 +1,66 @@
+ok   integration (102 checks, 954 ms)
+ok   storage-integration (179 checks, 6015 ms)
+FAIL storage-profiles (28 of 101 checks failed)
+  - T: the failing extended scope reports the exit status of the tool: expected 4 but got 0
+  - T: the background scope is complete: expected complete but got partial
+  - T: the SAS PHY scope is complete: expected complete but got partial
+  - T: the defect scope is complete: expected complete but got partial
+  - T: the collection of a complete acquisition is complete: expected complete but got partial
+  - T: the process reports the complete collection: expected 0 but got 3
+  - T: expected the background scan result is observed
+  - T: expected the SAS PHY counter is observed
+  - T: the unsupported scope is unsupported: expected unsupported but got partial
+  - T: the unsupported scope is not a failure: expected complete but got partial
+  - T: the unsupported scope is never a fabricated success: expected unsupported but got 
+  - T: the attribution of a contradicted extended scope is refused: expected refused but got bound
+  - T: expected the contradiction is reported
+  - T: expected the extended scope that was not run is not invoked
+  - T: the background scope reports the exit status of the tool: expected 0 but got 8
+  - T: the defect scope of the device is complete: expected complete but got partial
+  - T: the pending defect count is observed: expected observed but got unavailable
+  - T: the pending defect count is the exact value: expected 1 but got 
+  - T: the grown defect count of the defect scope is the exact value: expected 3 but got 0
+  - T: the unsupported scope is unsupported: expected unsupported but got partial
+  - T: the unsupported scope reports the unsupported classification: expected unsupported but got 
+  - T: expected the unsupported scope never reports an unsupported classification in another scope
+  - T: the observations of the background scope carry that scope: expected observed but got unavailable
+  - T: the failing process of the sequence reports its exit status: expected 4 but got 0
+  - T: the subsequent extended scope of the sequence succeeds: expected complete but got partial
+  - T: the PHY counter of the subsequent scope carries that scope: expected observed but got 
+  - T: the artefact of the failing scope carries its response: expected to find "exit_status": 4 in {"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH-SDT-00000006",
+ "logical_unit_id": "0x5000c50000000006",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_error_counter_log": {"read_errors_corrected": 0, "read_errors_total": 0,
+  "write_errors_corrected": 0, "write_errors_total": 0,
+  "verify_errors_corrected": 0, "verify_errors_total": 0,
+  "non_medium_error_count": 0, "correction_algorithm_invocations": 0},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000},
+ "rotation_rate": 10000,
+ "start_stop_cycle_counter": {"cycle_count": 700},
+ "load_unload_cycle_counter": {"cycle_count": 120000}}
+
+  - T: the artefact of the subsequent scope carries its counters: expected to find invalid_dword_count in {"json_format_version": [1, 0],
+ "smartctl": {"version": [7, 5], "exit_status": 0},
+ "model_name": "ST900MM0006",
+ "serial_number": "SYNTH-SDT-00000006",
+ "logical_unit_id": "0x5000c50000000006",
+ "firmware_version": "0004",
+ "smart_status": {"passed": true},
+ "scsi_error_counter_log": {"read_errors_corrected": 0, "read_errors_total": 0,
+  "write_errors_corrected": 0, "write_errors_total": 0,
+  "verify_errors_corrected": 0, "verify_errors_total": 0,
+  "non_medium_error_count": 0, "correction_algorithm_invocations": 0},
+ "scsi_grown_defect_list": {"count": 0},
+ "temperature": {"current": 33, "drive_trip": {"min": 68}},
+ "power_on_time": {"hours": 39000},
+ "rotation_rate": 10000,
+ "start_stop_cycle_counter": {"cycle_count": 700},
+ "load_unload_cycle_counter": {"cycle_count": 120000}}
+
+FAIL integration-suites (1 suite(s) failed)

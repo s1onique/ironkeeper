@@ -1,0 +1,44 @@
+ok   boundedread (23 checks, 1 ms)
+ok   cli-args (15 checks, 0 ms)
+ok   config-semantics (16 checks, 0 ms)
+ok   outputbounds (35 checks, 20 ms)
+ok   qualification (27 checks, 0 ms)
+ok   schemapolicy (24 checks, 0 ms)
+FAIL storage-coverage (8 of 39 checks failed)
+  - T: a pending defect list without a count is unavailable: expected osUnavailable but got osObserved
+  - T: a pending defect list without a count is not a zero: expected  but got 0
+  - T: a grown defect count alone leaves the pending count unavailable: expected osUnavailable but got osObserved
+  - T: expected a grown defect count alone does not satisfy the pending coverage
+  - T: expected a background scope without a background scan result is not covered
+  - T: the background scan result is unavailable, not a zero: expected osUnavailable but got osObserved
+  - T: text that is similar but not the recognized line is not an unsupported capability: expected partial but got complete
+  - T: a substring of the serialised document is not an unsupported capability: expected partial but got complete
+ok   storage-devicehandle (30 checks, 0 ms)
+ok   storage-invariant (53 checks, 910 ms)
+ok   storage-native (80 checks, 6572 ms)
+ok   storage-ownership (269 checks, 41 ms)
+provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
+provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
+provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
+provider-merge witness: an additional partial result against the established complete one | observed: complete@sysfs,partial@synthetic-probe
+provider-merge witness: three claims about block_dependencies are all preserved | observed: complete@sysfs,complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
+provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
+ok   storage-provider-merge (17 checks, 3 ms)
+zfs-membership witness: an unreadable procfs is not an absence of pools | observed: unavailable pools=0 members=0
+zfs-membership witness: a module that is not loaded is an observed absence | observed: complete pools=0 members=0
+zfs-membership witness: a loaded module with no imported pool | observed: complete pools=0 members=0
+zfs-membership witness: an imported pool holds the subject | observed: complete pools=1 members=1 | claim: the imported ZFS pool tank holds /dev/disk/by-id/wwn-0x5000c50000d0a2b1 as vdev-0 in state ONLINE
+zfs-membership witness: a member whose path was never identified stays unresolved | observed: partial pools=1 members=1
+zfs-membership witness: a vdev that cannot be read is not an absent vdev | observed: partial pools=1 members=1
+ok   storage-zfs-membership (28 checks, 3 ms)
+ok   storage-profiles (43 checks, 0 ms)
+ok   storage-scsi-serial (39 checks, 19 ms)
+FAIL storage (2 of 74 checks failed)
+  - T: expected a missing field is unavailable
+  - T: expected a missing field is not fabricated as zero
+ok   storage-witness (82 checks, 3367 ms)
+ok   strictjson (82 checks, 67 ms)
+ok   validator-adapter (51 checks, 27 ms)
+FAIL unit-suites (2 suite(s) failed)

@@ -1,0 +1,5 @@
+ok   integration (102 checks, 793 ms)
+ok   storage-integration (179 checks, 5553 ms)
+FAIL storage-profiles (1 of 101 checks failed)
+  - T: a background scope without a background scan result is partial: expected partial but got complete
+FAIL integration-suites (1 suite(s) failed)

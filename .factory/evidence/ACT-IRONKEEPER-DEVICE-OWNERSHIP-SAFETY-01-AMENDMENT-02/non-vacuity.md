@@ -221,3 +221,132 @@ and passed in the final run.
 After the final run the isolated tree was compared with the working tree and
 found identical in `src/`, `tests/` and the gate script, confirming that the
 qualified source and the committed source are the same source.
+
+## The superseding full qualification run (subject `8127014`)
+
+The run above qualified the subject at which the ZFS workstream had not yet
+landed. Two mandatory changes followed: the active-membership observation
+became a required obligation with its own witnesses, and one mandatory case
+named a witness that its mutation did not kill. The full mandatory gate was
+therefore run **once more**, once the source was final, in a fresh clone
+rather than a copy:
+
+    git clone --no-hardlinks <repo> /tmp/irk-final
+    git checkout 81270148812be13e7380f9f943ef51f9bb9b5d7e
+    env TMPDIR=/tmp/irk-final-tmp XDG_CACHE_HOME=/tmp/irk-cache NIM=nim \
+        IRK_DEPS_PATH=/tmp/jschema-clone/src \
+        GATE_LOG_DIR=/tmp/irk-final-logs \
+        bash tools/gate_storage_non_vacuity.sh > /tmp/irk-final-gate.log
+
+Result, nim 2.2.4 (`MacOSX: arm64`), `jschema` at
+`a936862556f24fde475059c560c1a13f00291457`:
+
+    gate: PASS storage-non-vacuity
+    38 mutation cases ok, 0 gate: FAIL, 2 restoration checks ok
+
+The 38 cases are the 36 listed above plus
+`zfs-membership-observation` (removing the pass's own membership observation
+makes the witness that the pass performs it fail) and `zfs-unbound-member`
+(binding a member whose path was never identified by guessing makes its
+witness fail).
+
+One stale anchor was corrected before this run, and the correction is recorded
+rather than hidden: `missing-provider` named the witness
+`"an unresolved swap source makes the coverage incomplete"`, but the mutation
+of the unresolved-swap branch left that check green and killed
+`"the swap coverage is partial"` instead. The case now names the witness the
+mutation actually kills. That was verified on its own, in an isolated tree,
+before the full run: the mutated suite failed with exactly
+
+    FAIL storage-ownership (1 of 269 checks failed)
+      - T: expected the swap coverage is partial
+
+so the mutation changes one named witness and nothing else.
+
+All 38 per-case logs of this run are preserved under
+`nonvacuity-final-logs/` beside this document, with the console transcript
+`nonvacuity-final-gate.log`. After the run the clone reported no modified
+source:
+
+    $ git status --porcelain | wc -l
+    0
+
+This section supersedes the 36-case run above as the qualification of the
+final subject; the earlier record is kept because it is the history of the
+corrections, not a duplicate of the invariant.
+
+## The run at `46483b8b19d1b0431df890299c4dc49576a74d72` - the qualification of the final subject
+
+Inventory first, then one run. The mandatory cases and their exact anchors were
+inventoried **before** any further edit, in `recovery/mutation-inventory.md`
+(38 `CASE:` entries, each naming the target file, the anchor line the mutation
+rewrites, the witness it must flip, the build step and the verification
+command). Each anchor was then counted in the committed file it targets, read
+from git at this subject:
+
+    anchor checks: 38 not-exactly-once: 0
+
+so every mutation rewrites precisely one intended boundary; no anchor is stale.
+The two cases the amendment singled out are in that inventory and were checked
+as part of it - `unissued-identity`
+(`ownership/collection.nim`, `if identity.ordinal <= 0 or identity.marker.len == 0 or`,
+witness `a refused issue is never issued`) and `mandatory-geometry`
+(`safety/devicehandle.nim`, `if expected.len == 0 or not isCanonicalDecimal(expected):`,
+witness `an unstated capacity is refused`).
+
+The gate was then executed **once** against exactly this subject, in an
+isolated clone (`git clone` of the repository, `git checkout 46483b8`, working
+tree clean), never concurrently with another mutation gate, with its working
+directory pinned outside the sandbox temp:
+
+    subject:  46483b8b19d1b0431df890299c4dc49576a74d72 (clean clone at that commit)
+    toolchain: Nim Compiler Version 2.2.4 [MacOSX: arm64]
+    validator: jschema a936862556f24fde475059c560c1a13f00291457
+               (the same commit `JSCHEMA_COMMIT` pins in `.github/workflows/ci.yml`)
+    command:  TMPDIR=/tmp/irk-final2-tmp XDG_CACHE_HOME=/tmp/irk-cache NIM=nim \
+              IRK_DEPS_PATH=<jschema>/src GATE_LOG_DIR=/tmp/irk-final2-logs \
+              bash tools/gate_storage_non_vacuity.sh
+
+Conclusion, from the printed `gate:` lines and not from any wrapper status:
+
+    $ grep -cE '^gate: ok ' /tmp/irk-final2-gate.log
+    40
+    $ grep -E '^gate: (FAIL|PASS)' /tmp/irk-final2-gate.log
+    gate: PASS storage-non-vacuity
+
+40 = 38 mandatory mutation cases + `restored-binaries` + `restored-implementation`;
+**zero** `gate: FAIL` lines.
+
+Each mutation was checked to flip **its own named witness**, not merely to make
+some suite red: every per-case log was read back and the failure lines were
+compared with the witness the case declares.
+
+    checked: 38 mismatch: 0
+
+Restoration is verified, not assumed: after the run the clone reported no
+modified source, and the two restoration checks ran against those restored
+sources (`restored-binaries`: the shipped binaries are the restored ones;
+`restored-implementation`: the suite is green).
+
+    $ git status --porcelain | wc -l
+    0
+
+The `missing-provider` case at this subject is the corrected one: the
+unresolved-swap mutation previously left its named witness passing (that report
+is incomplete for other reasons too), so the reconciliation's own finding is now
+witnessed (`the unresolved swap source is reported as a finding`) and the case
+names it. Verified in both directions in an isolated tree before the run: with
+the mutation the suite fails `2 of 270 checks` including that witness; the
+restored subject is green at 270 checks.
+
+The authoritative build/test gate was run at the same subject, separately, in
+its own clone (`build-test-final2.log`):
+
+    gate: ok typecheck-main / typecheck-unit / typecheck-contract / typecheck-integration
+    gate: ok build / test-unit / test-contract / test-integration
+    gate: PASS test-isolation
+    gate: PASS build-test          (28 suite results `ok`, 0 `FAIL`)
+
+All 38 per-case logs of the run are preserved under `nonvacuity-final2-logs/`,
+with the console transcript `nonvacuity-final2-gate.log`. This section is the
+non-vacuity qualification of the final implementation subject.

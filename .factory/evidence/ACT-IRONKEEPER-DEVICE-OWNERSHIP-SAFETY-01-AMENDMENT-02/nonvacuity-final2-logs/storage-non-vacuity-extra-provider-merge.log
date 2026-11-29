@@ -1,0 +1,39 @@
+ok   boundedread (23 checks, 1 ms)
+ok   cli-args (15 checks, 0 ms)
+ok   config-semantics (16 checks, 0 ms)
+ok   outputbounds (35 checks, 16 ms)
+ok   qualification (27 checks, 1 ms)
+ok   schemapolicy (24 checks, 0 ms)
+ok   storage-coverage (39 checks, 945 ms)
+ok   storage-devicehandle (30 checks, 0 ms)
+ok   storage-invariant (53 checks, 899 ms)
+ok   storage-native (80 checks, 6557 ms)
+ok   storage-ownership (270 checks, 39 ms)
+provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
+provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
+provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
+provider-merge witness: an additional partial result against the established complete one | observed: partial@synthetic-probe
+provider-merge witness: three claims about block_dependencies are all preserved | observed: unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: two contradictory results of raw_consumers | observed: unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
+provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
+FAIL storage-provider-merge (5 of 17 checks failed)
+  - T: the established observation of the block graph is still carried: expected complete@sysfs,partial@synthetic-probe but got partial@synthetic-probe
+  - T: the additional result did not displace the established one: expected poComplete but got poPartial
+  - T: expected the challenged obligation is contradictory, not complete
+  - T: every claim about the transitive consumers is preserved: expected complete@sysfs,complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection but got unavailable@synthetic-probe,not_reported@collection
+  - T: expected the earlier complete result is not dropped by the later failure
+zfs-membership witness: an unreadable procfs is not an absence of pools | observed: unavailable pools=0 members=0
+zfs-membership witness: a module that is not loaded is an observed absence | observed: complete pools=0 members=0
+zfs-membership witness: a loaded module with no imported pool | observed: complete pools=0 members=0
+zfs-membership witness: an imported pool holds the subject | observed: complete pools=1 members=1 | claim: the imported ZFS pool tank holds /dev/disk/by-id/wwn-0x5000c50000d0a2b1 as vdev-0 in state ONLINE
+zfs-membership witness: a member whose path was never identified stays unresolved | observed: partial pools=1 members=1
+zfs-membership witness: a vdev that cannot be read is not an absent vdev | observed: partial pools=1 members=1
+ok   storage-zfs-membership (28 checks, 3 ms)
+ok   storage-profiles (43 checks, 0 ms)
+ok   storage-scsi-serial (39 checks, 19 ms)
+ok   storage (74 checks, 858 ms)
+ok   storage-witness (82 checks, 3345 ms)
+ok   strictjson (82 checks, 63 ms)
+ok   validator-adapter (51 checks, 27 ms)
+FAIL unit-suites (1 suite(s) failed)

@@ -1,0 +1,695 @@
+=== type-check ===
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/nim.cfg' [Conf]
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/config.nims' [Conf]
+..............................................................................................................................
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/app.nim(18, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/app.nim(18, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+................................
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/procexec.nim(36, 52) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(41, 25) Hint: duplicate import of 'procexec'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(40, 39) [DuplicateModuleImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/toolpaths.nim(43, 6) Hint: 'posixAccessExecutable' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/toolpaths.nim(19, 17) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/externaljson.nim(336, 7) Warning: Special variable 'result' is shadowed. [ResultShadowed]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/json/exactdecimal.nim(20, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scsicap.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/smartnorm.nim(28, 25) Hint: duplicate import of 'externaljson'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/storage/smartnorm.nim(25, 25) [DuplicateModuleImport]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/smartstatus.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/collect.nim(22, 13) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(40, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+...
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/evidence.nim(149, 6) Hint: 'parentIdentity' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(40, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(24, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(45, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(45, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(25, 29) Warning: imported and not used: 'os' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/graph.nim(136, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(192, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(40, 35) Warning: imported and not used: 'sets' [UnusedImport]
+...
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collection.nim(27, 13) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Hint: duplicate import of 'reconcile'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(20, 35) [DuplicateModuleImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Hint: duplicate import of 'collection'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(21, 35) [DuplicateModuleImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(40, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(40, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(40, 34) Hint: duplicate import of 'providers'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(35, 34) [DuplicateModuleImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 24) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 20) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(44, 51) Hint: duplicate import of 'signatures'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(42, 35) [DuplicateModuleImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(45, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(45, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(35, 13) Warning: imported and not used: 'strutils' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(19, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(52, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(52, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: imported and not used: 'graph' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(22, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(32, 35) Warning: imported and not used: 'mounts' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(22, 37) Warning: imported and not used: 'os' [UnusedImport]
+Hint: 
+86134 lines; 0.690s; 143.727MiB peakmem; proj: /private/tmp/irk-final2-bt/src/ironkeeper.nim; out: unknownOutput [SuccessX]
+gate: ok   typecheck-main
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/nim.cfg' [Conf]
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/config.nims' [Conf]
+..........................................................................................................................................
+/private/tmp/irk-final2-bt/tests/unit/outputbounds_tests.nim(16, 26) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.......
+/private/tmp/irk-final2-bt/tests/unit/outputbounds_tests.nim(16, 26) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+..........
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(16, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/procexec.nim(36, 52) Warning: imported and not used: 'sets' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/toolpaths.nim(43, 6) Hint: 'posixAccessExecutable' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/toolpaths.nim(19, 17) Warning: imported and not used: 'strutils' [UnusedImport]
+...
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/externaljson.nim(336, 7) Warning: Special variable 'result' is shadowed. [ResultShadowed]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/json/exactdecimal.nim(20, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/smartnorm.nim(28, 25) Hint: duplicate import of 'externaljson'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/storage/smartnorm.nim(25, 25) [DuplicateModuleImport]
+...
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/smartstatus.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+.....
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(16, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(9, 13) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(9, 23) Warning: imported and not used: 'strutils' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(42, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+...
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(42, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(51, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(51, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(447, 35) Warning: implicit conversion to 'cstring' from a non-const location: fixture.path; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(279, 6) Hint: 'nativeWitnesses' is declared but not used [XDeclaredButNotUsed]
+..........
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/evidence.nim(149, 6) Hint: 'parentIdentity' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(23, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(23, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(27, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(27, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(28, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scsicap.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/collect.nim(22, 13) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(28, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(8, 33) Warning: imported and not used: 'times' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(34, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(34, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(35, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(35, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(38, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(38, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(39, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(39, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(366, 21) Warning: implicit conversion to 'cstring' from a non-const location: linkTarget; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(366, 49) Warning: implicit conversion to 'cstring' from a non-const location: linkedDirectory / "smartctl.stdout"; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(273, 7) Hint: 'replaced' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(105, 19) Warning: implicit conversion to 'cstring' from a non-const location: regular; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(105, 28) Warning: implicit conversion to 'cstring' from a non-const location: link; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(146, 19) Warning: implicit conversion to 'cstring' from a non-const location: ordinary; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(146, 29) Warning: implicit conversion to 'cstring' from a non-const location: linkParent; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(156, 19) Warning: implicit conversion to 'cstring' from a non-const location: regular; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(156, 28) Warning: implicit conversion to 'cstring' from a non-const location: linkToFile; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(39, 21) Warning: imported and not used: 'exactdecimal' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(33, 24) Warning: imported and not used: 'smartnorm' [UnusedImport]
+..
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(14, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(14, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(18, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/graph.nim(136, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(18, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(192, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(40, 35) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(24, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collection.nim(27, 13) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(24, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(26, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Hint: duplicate import of 'reconcile'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(20, 35) [DuplicateModuleImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Hint: duplicate import of 'collection'; previous import here: /private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(21, 35) [DuplicateModuleImport]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(26, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(35, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(35, 13) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(35, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(37, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(19, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(37, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(39, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+...
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/maintenance.nim(34, 27) Warning: imported and not used: 'sequtils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/guard.nim(58, 32) Warning: imported and not used: 'preflight' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(39, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(41, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(41, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(43, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(43, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(48, 35) Hint: duplicate import of 'collect'; previous import here: /private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(26, 34) [DuplicateModuleImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(57, 37) Hint: duplicate import of 'collect'; previous import here: /private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(48, 35) [DuplicateModuleImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(60, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(60, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(61, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(61, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(61, 31) Hint: duplicate import of 'devicehandle'; previous import here: /private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(60, 31) [DuplicateModuleImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(63, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 24) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 20) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(63, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(64, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(64, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(64, 51) Hint: duplicate import of 'signatures'; previous import here: /private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(63, 34) [DuplicateModuleImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(419, 7) Hint: 'wrongHandle' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(439, 7) Hint: 'noSequenceHandle' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(449, 7) Hint: 'fileHandle' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(51, 25) Warning: imported and not used: 'documents' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(19, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(19, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(21, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(21, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_zfs_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_zfs_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_zfs_tests.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_zfs_tests.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(19, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(19, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(20, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(20, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(10, 13) Warning: imported and not used: 'json' [UnusedImport]
+....
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_scsi_serial_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_scsi_serial_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_scsi_serial_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_scsi_serial_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_tests.nim(33, 22) Warning: imported and not used: 'sha256' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_tests.nim(31, 25) Warning: imported and not used: 'documents' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_tests.nim(8, 27) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_tests.nim(30, 25) Warning: imported and not used: 'smartfields' [UnusedImport]
+.
+/private/tmp/irk-final2-bt/tests/unit/storage_witness_tests.nim(39, 6) Hint: 'observationValue' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/tests/unit/storage_witness_tests.nim(46, 6) Hint: 'observationStatus' is declared but not used [XDeclaredButNotUsed]
+/private/tmp/irk-final2-bt/tests/unit/storage_witness_tests.nim(8, 27) Warning: imported and not used: 'json' [UnusedImport]
+..
+Hint: 
+92407 lines; 0.712s; 178.5MiB peakmem; proj: /private/tmp/irk-final2-bt/tests/unit/all_unit_tests.nim; out: unknownOutput [SuccessX]
+gate: ok   typecheck-unit
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/nim.cfg' [Conf]
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/config.nims' [Conf]
+..................................................................................................................................................
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+..
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+....
+Hint: 
+71400 lines; 0.511s; 115.164MiB peakmem; proj: /private/tmp/irk-final2-bt/tests/contract/all_contract_tests.nim; out: unknownOutput [SuccessX]
+gate: ok   typecheck-contract
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/nim.cfg' [Conf]
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/config.nims' [Conf]
+...........................................................................................................................................................
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/evidence.nim(149, 6) Hint: 'parentIdentity' is declared but not used [XDeclaredButNotUsed]
+.
+Hint: 
+74525 lines; 0.509s; 115.25MiB peakmem; proj: /private/tmp/irk-final2-bt/tests/integration/all_integration_tests.nim; out: unknownOutput [SuccessX]
+gate: ok   typecheck-integration
+=== build ===
+==> building src/ironkeeper.nim -> build/ironkeeper
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/app.nim(18, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/app.nim(18, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/procexec.nim(36, 52) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/toolpaths.nim(19, 17) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/externaljson.nim(336, 7) Warning: Special variable 'result' is shadowed. [ResultShadowed]
+/private/tmp/irk-final2-bt/src/ironkeeper/json/exactdecimal.nim(20, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scsicap.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/smartstatus.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/collect.nim(22, 13) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(40, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(40, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(24, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(45, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(45, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(25, 29) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/graph.nim(136, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(192, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(40, 35) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collection.nim(27, 13) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(40, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(40, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 24) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 20) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(45, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(45, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(35, 13) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(19, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(52, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(52, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: imported and not used: 'graph' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(22, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(32, 35) Warning: imported and not used: 'mounts' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(22, 37) Warning: imported and not used: 'os' [UnusedImport]
+==> building src/ironkeeper.nim -> build/ironkeeper-testing
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/app.nim(18, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/app.nim(18, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/procexec.nim(36, 52) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/toolpaths.nim(19, 17) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/externaljson.nim(336, 7) Warning: Special variable 'result' is shadowed. [ResultShadowed]
+/private/tmp/irk-final2-bt/src/ironkeeper/json/exactdecimal.nim(20, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scsicap.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/smartstatus.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/collect.nim(22, 13) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(37, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(40, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(40, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scopeexecution.nim(24, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(45, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/storage.nim(45, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/graph.nim(136, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(192, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(40, 35) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collection.nim(27, 13) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(40, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(40, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 24) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 20) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(45, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(45, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(35, 13) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(19, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(52, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(52, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(32, 35) Warning: imported and not used: 'mounts' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(22, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/cli/ownership.nim(31, 34) Warning: imported and not used: 'graph' [UnusedImport]
+==> building tests/unit/all_unit_tests.nim -> build/unit_tests
+/private/tmp/irk-final2-bt/tests/unit/outputbounds_tests.nim(16, 26) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/outputbounds_tests.nim(16, 26) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(16, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/procexec.nim(36, 52) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/toolpaths.nim(19, 17) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/externaljson.nim(336, 7) Warning: Special variable 'result' is shadowed. [ResultShadowed]
+/private/tmp/irk-final2-bt/src/ironkeeper/json/exactdecimal.nim(20, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/smartstatus.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(16, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(9, 13) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_coverage_tests.nim(9, 23) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(42, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(42, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(51, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(51, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_devicehandle_tests.nim(447, 35) Warning: implicit conversion to 'cstring' from a non-const location: fixture.path; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(23, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(23, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(27, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(27, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(28, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/scsicap.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/collect.nim(22, 13) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(28, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_invariant_tests.nim(8, 33) Warning: imported and not used: 'times' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(34, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(34, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(35, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(35, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(38, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(38, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(39, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(39, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(366, 21) Warning: implicit conversion to 'cstring' from a non-const location: linkTarget; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(366, 49) Warning: implicit conversion to 'cstring' from a non-const location: linkedDirectory / "smartctl.stdout"; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(105, 19) Warning: implicit conversion to 'cstring' from a non-const location: regular; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(105, 28) Warning: implicit conversion to 'cstring' from a non-const location: link; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(146, 19) Warning: implicit conversion to 'cstring' from a non-const location: ordinary; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(146, 29) Warning: implicit conversion to 'cstring' from a non-const location: linkParent; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(156, 19) Warning: implicit conversion to 'cstring' from a non-const location: regular; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(156, 28) Warning: implicit conversion to 'cstring' from a non-const location: linkToFile; this will become a compile time error in the future [CStringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(39, 21) Warning: imported and not used: 'exactdecimal' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_native_tests.nim(33, 24) Warning: imported and not used: 'smartnorm' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(14, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(14, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(18, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/graph.nim(136, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(18, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(192, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/mounts.nim(40, 35) Warning: imported and not used: 'sets' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(24, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/reconcile.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collection.nim(27, 13) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(24, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(26, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(35, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/zfs.nim(37, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(26, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(35, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/policy.nim(35, 13) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(35, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(37, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/preflight.nim(19, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(37, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(39, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/maintenance.nim(34, 27) Warning: imported and not used: 'sequtils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/safety/guard.nim(58, 32) Warning: imported and not used: 'preflight' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(39, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(41, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(41, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(43, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(43, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(60, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(60, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(61, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(61, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(63, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 24) Warning: imported and not used: 'strutils' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/ownership/signatures.nim(32, 20) Warning: imported and not used: 'os' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(63, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(64, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(64, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_ownership_tests.nim(51, 25) Warning: imported and not used: 'documents' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(19, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(19, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(21, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(21, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_provider_merge_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_zfs_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_zfs_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_zfs_tests.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_zfs_tests.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(19, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(19, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(20, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(20, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_profiles_tests.nim(10, 13) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/tests/unit/storage_scsi_serial_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_scsi_serial_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_scsi_serial_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_scsi_serial_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/private/tmp/irk-final2-bt/tests/unit/storage_tests.nim(33, 22) Warning: imported and not used: 'sha256' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_tests.nim(31, 25) Warning: imported and not used: 'documents' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_tests.nim(8, 27) Warning: imported and not used: 'json' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_tests.nim(30, 25) Warning: imported and not used: 'smartfields' [UnusedImport]
+/private/tmp/irk-final2-bt/tests/unit/storage_witness_tests.nim(8, 27) Warning: imported and not used: 'json' [UnusedImport]
+==> building tests/contract/all_contract_tests.nim -> build/contract_tests
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/private/tmp/irk-final2-bt/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+==> building tests/integration/all_integration_tests.nim -> build/integration_tests
+==> build complete
+gate: ok   build
+=== test suites ===
+ok   boundedread (23 checks, 2 ms)
+ok   cli-args (15 checks, 0 ms)
+ok   config-semantics (16 checks, 0 ms)
+ok   outputbounds (35 checks, 17 ms)
+ok   qualification (27 checks, 0 ms)
+ok   schemapolicy (24 checks, 0 ms)
+ok   storage-coverage (39 checks, 988 ms)
+ok   storage-devicehandle (30 checks, 0 ms)
+ok   storage-invariant (53 checks, 899 ms)
+ok   storage-native (80 checks, 6741 ms)
+ok   storage-ownership (270 checks, 39 ms)
+provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
+provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
+provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
+provider-merge witness: an additional partial result against the established complete one | observed: complete@sysfs,partial@synthetic-probe
+provider-merge witness: three claims about block_dependencies are all preserved | observed: complete@sysfs,complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
+provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
+ok   storage-provider-merge (17 checks, 2 ms)
+zfs-membership witness: an unreadable procfs is not an absence of pools | observed: unavailable pools=0 members=0
+zfs-membership witness: a module that is not loaded is an observed absence | observed: complete pools=0 members=0
+zfs-membership witness: a loaded module with no imported pool | observed: complete pools=0 members=0
+zfs-membership witness: an imported pool holds the subject | observed: complete pools=1 members=1 | claim: the imported ZFS pool tank holds /dev/disk/by-id/wwn-0x5000c50000d0a2b1 as vdev-0 in state ONLINE
+zfs-membership witness: a member whose path was never identified stays unresolved | observed: partial pools=1 members=1
+zfs-membership witness: a vdev that cannot be read is not an absent vdev | observed: partial pools=1 members=1
+ok   storage-zfs-membership (28 checks, 3 ms)
+ok   storage-profiles (43 checks, 0 ms)
+ok   storage-scsi-serial (39 checks, 16 ms)
+ok   storage (74 checks, 867 ms)
+ok   storage-witness (82 checks, 3357 ms)
+ok   strictjson (82 checks, 71 ms)
+ok   validator-adapter (51 checks, 27 ms)
+ok   unit-suites
+gate: ok   test-unit
+ok   ownership-contract (8 checks, 130 ms)
+ok   contracts (90 checks, 527 ms)
+ok   version-contract (6 checks, 1 ms)
+ok   contract-suites
+gate: ok   test-contract
+ok   integration (102 checks, 491 ms)
+ok   storage-integration (179 checks, 4156 ms)
+ok   storage-profiles (101 checks, 1838 ms)
+ok   integration-suites
+gate: ok   test-integration
+=== test isolation ===
+=== concurrent unit runs ===
+gate: ok   test-isolation: 4 concurrent runs of unit succeeded
+=== concurrent integration runs ===
+gate: ok   test-isolation: 2 concurrent runs of integration succeeded
+gate: info test-isolation: the unit runs left 4 discovery trees
+gate: PASS test-isolation
+gate: ok   test-isolation
+gate: PASS build-test

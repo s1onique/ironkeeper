@@ -407,6 +407,16 @@ storage device.
   evidence. The
   operator live acceptance on the storage host
   (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed.
+* **Qualified:** the mandatory mutation inventory is 38 cases, each with its
+  exact source anchor and named witness, written down before any further edit
+  (`recovery/mutation-inventory.md`); every anchor was counted in the committed
+  file it targets (`38` checks, none matching other than exactly once). The gate
+  was then run **once** against `46483b8b19d1b0431df890299c4dc49576a74d72` in a
+  clean clone: 40 `gate: ok` lines (38 cases plus `restored-binaries` and
+  `restored-implementation`), zero `gate: FAIL`, `gate: PASS
+  storage-non-vacuity`, every case failing on the witness it names, and the clone
+  reporting no modified source afterwards. The authoritative build, type-check
+  and test gate passes at the same subject.
 * **Evidence:**
   `.factory/evidence/ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-01/`
   and `.factory/evidence/ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-02/`

@@ -1,6 +1,6 @@
-# One explicit status for every mandatory acceptance obligation, at `f20e79f`
+# One explicit status for every mandatory acceptance obligation, at `46483b8`
 
-Subject: `f20e79f7302e65778776dfeafd165f193fe403de`. Qualified at this subject
+Subject: `46483b8b19d1b0431df890299c4dc49576a74d72`. Qualified at this subject
 by `tools/gate_build_test.sh` (`gate: PASS build-test`, every step individually
 `ok`) and by `tools/gate_storage_non_vacuity.sh` run once in an isolated tree
 (see `non-vacuity.md`). "MET as source, execution outstanding" means the
@@ -84,14 +84,14 @@ invocation-owned loop device, and its log must be kept.
 | obligation | status |
 | --- | --- |
 | the previous non-vacuity run is not treated as PASS | MET - superseded by the run at this subject |
-| per-case logs preserved | MET - the case logs of the run at this subject are under `nonvacuity-logs/` |
-| inventory of mandatory cases with exact anchors, checked before the run | MET - `mutation-anchor-inventory.md`; every mutation script asserts its own anchor (`assert old in text, "<name> anchor was not found"`) |
-| each mutation actually changes its named witness | MET for the run at this subject - every case failed on its **named** witness, including the two the amendment singled out (`issued-identity`, `mandatory-geometry`) |
-| stale anchors and ineffective mutations corrected | MET - commits `05eb136` and `90a0cbf`. The first attempt at this subject stopped on `exact-precision` with **no case log at all**; that was an environment failure (the sandbox removed the gate's `mktemp` working directory), reproduced green in a clean isolated tree, and the gate was re-run with its working directory pinned outside the sandbox temp |
-| every mutation restored and restoration verified | MET - per-case `restore`, the `restored-binaries` and `restored-implementation` cases, and `diff -rq` of the mutated tree against the subject |
+| per-case logs preserved | MET - the 38 case logs of the run at this subject are under `nonvacuity-final2-logs/`, with the transcript `nonvacuity-final2-gate.log` |
+| inventory of mandatory cases with exact anchors, checked before the run | MET - `recovery/mutation-inventory.md`: 38 `CASE:` entries, each naming the target file, the anchor line the mutation rewrites, the witness it must flip, the build step and the verification command. Every anchor was then counted in the committed file it targets, read from git at this subject: `anchor checks: 38 not-exactly-once: 0` |
+| each mutation actually changes its named witness | MET for the run at this subject - every per-case log was read back and its failure lines compared with the witness that case declares: `checked: 38 mismatch: 0`, including the two the amendment singled out (`unissued-identity`, `mandatory-geometry`) and the corrected `missing-provider` |
+| stale anchors and ineffective mutations corrected | MET - `05eb136`, `90a0cbf`, `8127014`, `46483b8`. The last is the swap-absence case: its named witness passed under the mutation because that report is incomplete for other reasons too, so the finding the reconciliation itself records is now witnessed (`the unresolved swap source is reported as a finding`) and the case names it. Verified in both directions in an isolated tree: mutated suite fails 2 of 270 checks including that witness; the restored subject is green at 270 checks |
+| every mutation restored and restoration verified | MET - per-case `restore`, the `restored-binaries` and `restored-implementation` cases, and the run clone reporting no modified source after the run (`git status --porcelain` printed nothing; `git diff --stat` empty) |
 | no repeated full-application rebuilds for a single discriminator | MET - a single-case harness built only the affected suite in an isolated tree |
-| no concurrent mutation gates against one working tree | MET - one gate at a time, each in its own `git archive` tree |
-| the full mandatory qualification run once against the final subject | MET - see `non-vacuity.md` |
+| no concurrent mutation gates against one working tree | MET - one mutation gate at a time, each in its own `git clone` tree; the build/test gate ran in a separate clone of the same subject |
+| the full mandatory qualification run once against the final subject | MET at `46483b8b19d1b0431df890299c4dc49576a74d72` - 40 `gate: ok` lines (38 mandatory cases + `restored-binaries` + `restored-implementation`), zero `gate: FAIL`, `gate: PASS storage-non-vacuity`; see `non-vacuity.md` |
 | no wrapper exit status, partial count, empty log or authored workflow accepted as a gate | MET - the gate prints one `gate:` line per case; the conclusion is the conjunction of those lines |
 
 ## Section 6 - outstanding parent workstreams
@@ -112,7 +112,7 @@ invocation-owned loop device, and its log must be kept.
 
 | obligation | status |
 | --- | --- |
-| corrected source committed with exact implementation identity | MET - `f20e79f7302e65778776dfeafd165f193fe403de` |
+| corrected source committed with exact implementation identity | MET - `46483b8b19d1b0431df890299c4dc49576a74d72` |
 | evidence reconciled to that identity | MET - this file, `status.md`, `non-vacuity.md`, `authority-corrections.md`, `counterexamples.md` |
 | one explicit status per mandatory acceptance obligation | MET - this file |
 | native CI and kernel qualification recorded separately | MET - `kernel-qualification.md` keeps them apart from the workstation gates |
