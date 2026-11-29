@@ -83,3 +83,16 @@ The earlier run that reported `FAIL missing-provider` is **superseded**: it
 executed the gate with the broken heredoc and with the wrong expected
 witness phrase. It is recorded here rather than hidden, because an
 observed failure that was corrected must stay visible.
+
+The terminal observations of the gate runs were consumed individually.
+They were:
+
+| Observation | Result |
+|---|---|
+| the polling helper of the first extended run | exited 0; the four new mutation logs were not yet written |
+| the polling helper of the second extended run | exited 0; the pre-existing mutations were running |
+| the pre-correction extended run | exited 0; `FAIL missing-provider` with the wrong expected witness phrase |
+| the post-correction extended run | exited 0; `gate: PASS storage-non-vacuity` with all four new mutations failing their witnesses |
+
+Only the last of them is the authoritative result, and it is the one that
+the receipt records.
