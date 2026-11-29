@@ -6,8 +6,8 @@ Disposition: **PARTIAL_OWNERSHIP_SAFETY**.
 
 `46483b8b19d1b0431df890299c4dc49576a74d72`
 (`test(ownership): give the swap-absence mutation a witness it cannot dodge`).
-The evidence for this continuation is carried by the following commit,
-`d9fcfa30d019bea068a4ec8832d541cd97474943`, which changes no `src/`, `tests/`,
+The evidence for this continuation is carried by the commits on top of that
+subject (the branch tip at the time of writing), which change no `src/`, `tests/`,
 `schemas/` or `tools/` file: `git diff --name-only 46483b8..HEAD` lists only
 `EPICS.md`, `recovery/mutation-inventory.md` and this evidence directory, so
 the qualified sources of `46483b8` are the sources of `HEAD`.

@@ -197,11 +197,12 @@ Authenticated pushing from this workspace is unavailable: `git push origin
 HEAD` fails with `Load key "...id_ed25519": Operation not permitted` and
 then `git@github.com: Permission denied (publickey)`. This was observed once
 for this ACT and is not re-probed. The previously authorised operator push
-handoff therefore applies: the commits from `05ca4f3` through `389b5f7` are
-local and await operator push - implementation subject
-`46483b8b19d1b0431df890299c4dc49576a74d72`, with the evidence of this
-continuation carried by `d9fcfa3` and `389b5f7` (no `src/`, `tests/`,
-`schemas/` or `tools/` change). No CI run exists for them, and none is claimed.
+handoff therefore applies: every commit from `05ca4f3` up to the tip of this
+branch is local and awaits operator push. The implementation subject is
+`46483b8b19d1b0431df890299c4dc49576a74d72`; the evidence of this continuation
+sits on top of it and changes no `src/`, `tests/`, `schemas/` or `tools/` file,
+so the tip carries exactly the qualified sources. No CI run exists for them,
+and none is claimed.
 
 ## Native kernel and CI qualification (separate from source status)
 
