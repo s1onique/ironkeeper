@@ -98,7 +98,32 @@ IRONKEEPER_KERNEL_QUALIFICATION=mandatory IRONKEEPER_TEST_BLOCK_DEVICE=$device \
 sudo losetup -d "$device"
 ```
 
+## The outstanding native discriminators, one by one
+
+Section 4 of the amendment lists the native discriminators that must be
+settled. Each is recorded here with the state that the **current tree**
+actually supports; nothing below is claimed on the strength of a workflow
+that has not run.
+
+| Discriminator | State in this subject | Where it would be established |
+|---|---|---|
+| Native `devapi.nim` and the corrected ioctl types | **Present.** The declarations are the platform ones, the answer widths are pinned, and the width witnesses fail when the declaration is widened. | `tests/unit/storage_native_tests.nim`, mutation cases `native-flags` and `native-answer-width` |
+| Actual permissions for the native witness | **Open.** The job allocates the fixture as root and runs the witness as the runner user; what is not present is a witness that demands an actual `EACCES` from the kernel. | `tests/unit/storage_devicehandle_tests.nim` under the mandatory fixture, plus a root-owned unreadable node created by the job |
+| Required permission refusal in the permission witness | **Open.** The present permission witnesses assert the platform flag values, which is a compile-time/ABI statement and not an observed refusal. | as above |
+| Descriptor inheritance across exec | **Partly established.** `O_CLOEXEC` is asserted in the flags of the acquisition and the close-on-exec flag is pinned to the target-platform value; no witness execs a child and shows that the handle descriptor is absent from it. | a fork/exec witness in the mandatory fixture run |
+| Actual C memory boundary | **Open.** The buffer length, the answer width and the trailing-content refusal are witnessed at the Nim level; the bound that the native layer imposes on the C buffer has not been exercised against a real kernel. | the mandatory fixture run on a Linux runner |
+| Loop allocation identity verified before use | **Established in the job.** The allocation step records the backing file, its inode, the device number, the disk sequence and the sector geometry, and the following step re-verifies that identity before any witness runs. | `.github/workflows/kernel-qualification.yml`, steps *Allocate the invocation-owned block device* and *Verify the allocation identity* |
+| Loop allocation identity verified during cleanup, and cleanup failing on unresolved ownership | **Established in this subject** (commit `90a0cbf`). The cleanup step now **fails the job** when the invocation allocated no device, when the device disappeared before cleanup, when its backing file is not the allocation of this invocation, or when the node is still present after the detach. | `.github/workflows/kernel-qualification.yml`, step *Clean up the invocation-owned block device* |
+| An actual successful guarded no-op consumer | **Open.** The suite proves the refusals; it does not yet prove one successful guarded consumer against a real node. Only invocation-owned synthetic block devices are authorised, so this belongs to the fixture run. | the mandatory fixture run |
+| Revocation of an acquired capability | **Open** at the kernel level. Revocation is witnessed at the type boundary (a revoked capability is no longer accepted by the consumer entry point), but not against an acquired descriptor. | the mandatory fixture run |
+| Refusal when ownership or maintenance authority changes before consumer entry | **Established at the authority boundary** (the revalidation witnesses); **open** against a real descriptor. | the mandatory fixture run |
+
+A missing-device refusal is **not** treated as evidence for any row above:
+the negative control exists only to show that the mandatory mode fails
+closed, never to qualify the capability lifecycle.
+
 ## The status of this subject
+
 
 The workflow is **prepared and strengthened**, and no run of it exists for
 this subject: the workspace cannot push (the remote refuses the public key,

@@ -81,6 +81,91 @@ and run unmutated:
     ok   storage-ownership (261 checks, 43 ms)
     ok   storage-devicehandle (30 checks, 0 ms)
 
-Per-case logs of the final full gate run are kept under
-`/tmp/irk-final-gate-logs/` and copied into this evidence directory as
-`nonvacuity-logs/`.
+## The full mandatory qualification run against `90a0cbf`
+
+The whole non-vacuity gate was then executed **once**, serially, in an
+isolated copy of the tree (`/tmp/irk-two`) so that no mutation gate ever ran
+concurrently against the working tree. The copy was compared with the
+committed subject before the run and again after it:
+
+    TREE-RESTORED            (src and tests byte-identical to `90a0cbf`)
+    GATE-IN-SYNC             (the gate script of the copy equals the committed one)
+
+Terminal conclusion of that run:
+
+    gate: ok   restored-binaries (the shipped binaries are the restored ones)
+    === the restored implementation is green ===
+    gate: ok   restored-implementation (the suite is green)
+    gate: PASS storage-non-vacuity
+    GATE_EXIT=0
+
+Thirty-eight steps passed and none failed. Every mandatory mutation made its
+named witness fail, including the two that were corrected in this round
+(`missing-required-provider`, `disk-sequence`) and the three whose expected
+witness phrases were stale (`mandatory-geometry`, `unissued-identity`,
+`maintenance-before-acquisition`). The implementation was restored from the
+saved copies, the restored binaries were compared with the shipped ones, and
+the suite was run unmutated as the last step.
+
+Per-case logs of that run are kept beside this document in
+`nonvacuity-logs/` (`storage-non-vacuity-<case>.log` for each case, and
+`irk-gate2.log` for the run itself). No wrapper status, partial case count or
+empty log is treated as a passing gate: the conclusion above is the gate's own
+terminal line together with its exit status.
+
+
+## The correction round that preceded that run
+
+The inventory of the mandatory mutation cases and their exact source anchors
+is kept in `mutation-anchor-inventory.md`. Every anchor was re-checked against
+the subject tree before any mutation was executed, and each anchor was
+confirmed to name the boundary its witness is meant to move.
+
+Two anchors were found to be ineffective, and both were corrected rather than
+their witnesses being relaxed:
+
+* `missing-required-provider` deleted the whole missing branch of
+  `evaluateCompleteness`, so the suite aborted inside the provider layer with
+  an index defect instead of failing the witness it names. The mutation now
+  keeps the branch and removes only the completeness verdict the branch
+  produces:
+
+      if not results.reported(id):
+        result.missing.add id
+        result.complete = false      # <- this line is what the mutation removes
+
+* `disk-sequence` replaced the disk-sequence mismatch guard with an unrelated
+  empty-value guard that other layers already enforced, so the named witness
+  stayed green. The mutation now removes the mismatch guard itself:
+
+      if identity.diskSequence != expectedDiskSequence:
+        return (ok: false, reason: "the opened descriptor names the registration " & ...)
+
+Two expected-witness phrases were stale after the maintenance and collection
+witnesses were rewritten, and were corrected to witnesses that exist in the
+suite: `maintenance-before-acquisition` now names
+`a refused maintenance authority caused no collection`, and
+`unissued-identity` now names `a refused issue is never issued`.
+
+The targeted witnesses were then executed in an isolated copy of the tree
+(`/tmp/irk-two`), each against the single suite that owns its witness, so the
+whole application was not rebuilt for a discriminator that needs one suite:
+
+    case mandatory-geometry: ok (witness failed as expected)
+    case disk-sequence:      ok (witness failed as expected)
+    case mrp:                ok (witness failed as expected)
+    case unissued:           ok (witness failed as expected)
+    case mamgate:            ok (witness failed as expected)
+
+No two mutations were run concurrently against one tree; each case restored
+its source from the copy taken before the mutation, and after the five cases
+the isolated tree was compared with the working tree:
+
+    TREE-RESTORED
+    GATE-IN-SYNC
+
+The production change in this round is the ordering fix in
+`evaluateCompleteness`: an empty outcome list is detected **before** the list
+is indexed, so an inconsistent evidence set is recorded as a missing
+obligation instead of raising.
+

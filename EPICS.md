@@ -348,18 +348,51 @@ storage device.
   of the invocation is absent, and CI proves that refusal. The decision is
   recorded in
   [ADR-0016](../docs/adr/0016-collection-identity-and-observed-scope-authority.md).
+* **Delivered by the AMENDMENT-02 continuation:** the collection authority
+  is now owned by the production guard rather than asserted beside it. A
+  collection pass is **begun and finalised inside a private boundary**: the
+  pass mints its identity from the clock of the collecting process, digests
+  the content it produced, and refuses any report whose content no longer
+  matches the digest its own identity binds or whose observations fall
+  outside the interval of the pass that claims them. Finalised evidence is
+  handed to consumers only as a **sealed** reference: the public execution
+  interface cannot mutate it, and the four counterexamples the amendment
+  names — an older report carrying a newly issued identity, a collected
+  report whose provider results are replaced afterwards, a refreshed report
+  that has lost authoritative persistent identity, and a report collected
+  before the exclusive acquisition that nevertheless carries a newer identity
+  — are each reproduced and refused. Maintenance authority is now matched to
+  the **actual** selected subject, registration, operation and policy
+  version, its timestamps are parsed as instants and range-checked rather
+  than compared as text, and its current time is read at the authority
+  boundary instead of supplied by a caller; an operator-declared window is
+  recorded as an **intent**, and a scope file alone never establishes the
+  exclusion of competing consumers. The additional-provider merge path can
+  no longer overwrite an established core-provider observation, and
+  requested-observation, ownership-assessment and operation-prerequisite
+  completeness are three distinct derived values, so an unobserved ZFS
+  membership never yields a globally complete assessment. The cleanup step of
+  the kernel qualification **fails** on unresolved loop ownership.
 * **Open:** the amendment's mandatory ownership providers (ZFS active
   membership and residual labels, residual LVM and MD metadata, the
   multipath and raw-consumer exclusion model) are **absent**, and an
   absent required provider is an incomplete obligation, so the intrusive
   eligibility is **indeterminate** and not available. The qualified
   residual-signature provider (a narrow libblkid low-level probe) is
-  absent. The native kernel block-device qualification of the descriptor
-  path is prepared and now **mandatory with independent kernel
-  expectations** (`.github/workflows/kernel-qualification.yml` and the
+  absent. The exclusion mechanism that a maintenance declaration relies on
+  (`ironkeeper-admission-lock` plus the kernel's exclusive claim) is
+  declared but **not implemented**, so intrusive execution remains
+  unavailable. The native kernel block-device qualification of the
+  descriptor path is prepared, **mandatory** with independent kernel
+  expectations and a qualifying cleanup
+  (`.github/workflows/kernel-qualification.yml` and the
   `storage-devicehandle` witness) but **not executed**: no CI run exists
   for this subject, because the workspace cannot push and no run was
-  submitted. The ownership and preflight evidence bundles are absent. The
+  submitted. The native discriminators that need a Linux runner — actual
+  permission refusal, descriptor inheritance across exec, the C memory
+  boundary, a successful guarded no-op consumer and revocation of an
+  acquired descriptor — remain open and are listed one by one in the
+  evidence. The ownership and preflight evidence bundles are absent. The
   operator live acceptance on the storage host
   (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed.
 * **Evidence:**

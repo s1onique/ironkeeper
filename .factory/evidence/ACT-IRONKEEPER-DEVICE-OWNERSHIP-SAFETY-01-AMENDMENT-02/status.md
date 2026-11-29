@@ -2,7 +2,11 @@
 
 Disposition: **PARTIAL_OWNERSHIP_SAFETY**.
 
-Implementation subject: `05ca4f32d9ae09871f19765f0b71fb4ed0b470e7`
+Final implementation subject:
+`90a0cbf22f648433b0ea6404396db9bcd1277999`
+(`test(safety): make the mandatory mutation witnesses bite their
+boundaries`), after `05eb13665a49d08b70aa71cae584e345aa973aac` and
+`05ca4f32d9ae09871f19765f0b71fb4ed0b470e7`
 (`fix(safety): bind collection and maintenance authority to actual
 observation`), on top of the parent HEAD
 `20191c9a82e7467c9481f894b92c89d55eb51ac7`. The dirty-tree digest supplied
