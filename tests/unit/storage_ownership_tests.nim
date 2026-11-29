@@ -450,6 +450,11 @@ proc runSuite*(): int =
     guardContext(true, "8:16", "8:16", "42", "irk-ownership-policy-0", true))
   t.check("a guard with the wrong policy version is refused",
           not wrongPolicy.granted)
+  var policyReason = ""
+  for r in wrongPolicy.reasons:
+    policyReason.add r
+  t.check("the refusal names the enforced policy version",
+          policyReason.contains(PolicyVersion))
 
   # The registration must be the selected one.
   let wrongRegistration = acquireGuard(

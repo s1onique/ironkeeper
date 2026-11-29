@@ -615,9 +615,7 @@ text = open(path).read()
 old = """    if not entry.resolved:
       result.findings.add "the swap source " & entry.source &
         " could not be resolved: " & entry.reason
-      result.coverage.add SourceCoverage(name: "swap", status: covPartial,
-        reason: "a swap source could not be resolved")
-      result.complete = false
+      inc unresolvedSwaps
       continue"""
 new = """    if not entry.resolved:
       continue"""
@@ -627,6 +625,38 @@ PYABSENCE
 mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_absence.py"
 build_unit
 expect_unit_failure missing-provider "an unresolved swap source makes the coverage incomplete"
+restore
+
+echo "=== non-vacuity: a missing required provider is never complete ==="
+cat > "$WORK/mutate_provider_manifest.py" <<'PYPROVIDER'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """    if r.outcome != poComplete:
+      result.complete = false"""
+new = """    if false:
+      result.complete = false"""
+assert old in text, "the provider manifest mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYPROVIDER
+mutate src/ironkeeper/storage/ownership/providers.nim "$WORK/mutate_provider_manifest.py"
+build_unit
+expect_unit_failure missing-required-provider "a missing required provider is indeterminate"
+restore
+
+echo "=== non-vacuity: the policy version is the exact one ==="
+cat > "$WORK/mutate_policy_version.py" <<'PYPOLICY'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if context.intent.policyVersion != PolicyVersion:"""
+new = """  if false:"""
+assert old in text, "the policy version mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYPOLICY
+mutate src/ironkeeper/storage/safety/guard.nim "$WORK/mutate_policy_version.py"
+build_unit
+expect_unit_failure exact-policy-version "the refusal names the enforced policy version"
 restore
 
 echo "=== non-vacuity: the disk sequence mismatch is refused ==="
