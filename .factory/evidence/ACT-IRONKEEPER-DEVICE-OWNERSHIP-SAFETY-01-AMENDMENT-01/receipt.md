@@ -6,10 +6,13 @@
 |---|---|
 | Entry HEAD | `69031ac2939f06ec5718a005cfff1f3ba1d81073` |
 | Branch | `act/ironkeeper-device-ownership-safety-01` |
-| Implementation subject | `4267704e40c62649897a18abc2284e2ad640f288` |
+| Implementation subject | `4267704e40c62649897a18abc2284e2ad640f288` (the source correction) |
+| Final branch HEAD | `523a8908432777613ec8400d575f15c16c750cb0` (the source correction plus the evidence) |
+| Tested tree identity | the tree of `523a8908432777613ec8400d575f15c16c750cb0`, clean |
 | Native CI subject and run ID | **none** — the workflow exists, but no run was executed from this workspace |
 | Kernel qualification status | **not qualified** — the native witnesses are prepared and were not executed (macOS workspace) |
 | Operator acceptance status | **not executed** — operator-owned |
+| Push status | **not pushed** — `git push -u origin act/ironkeeper-device-ownership-safety-01` was attempted and the remote refused the public key (`git@github.com: Permission denied (publickey)`). No credential investigation was performed, as the amendment requires. The branch is local and the operator can push it with the exact command. |
 
 The entry HEAD was resolved before any change: `git rev-parse HEAD` returned
 `69031ac2939f06ec5718a005cfff1f3ba1d81073` on the branch
