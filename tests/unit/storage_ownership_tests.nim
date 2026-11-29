@@ -475,6 +475,13 @@ proc runSuite*(): int =
     if c.name == "swap" and coverageName(c.status) == "partial":
       sawPartialSwap = true
   t.check("the swap coverage is partial", sawPartialSwap)
+  #  The reconciliation is what carries the unresolved source into the report,
+  #  so the finding it records is the witness that the drop of that record is
+  #  not silently accepted.
+  t.check("the unresolved swap source is reported as a finding",
+          unresolvedOwnership.findings.anyIt(
+            it.contains("the swap source ") and
+            it.contains("could not be resolved")))
 
   # ---- the identity of the collection pass ---------------------------------
   #
