@@ -1,17 +1,17 @@
-ok   boundedread (23 checks, 2 ms)
+ok   boundedread (23 checks, 6 ms)
 ok   cli-args (15 checks, 0 ms)
-ok   config-semantics (16 checks, 0 ms)
+ok   config-semantics (16 checks, 3 ms)
 ok   outputbounds (35 checks, 24 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 955 ms)
+ok   storage-coverage (39 checks, 989 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 936 ms)
-ok   storage-native (80 checks, 6575 ms)
+ok   storage-invariant (53 checks, 915 ms)
+ok   storage-native (80 checks, 6583 ms)
 FAIL storage-ownership (5 of 261 checks failed)
   - T: expected a window over another device does not authorise this device
   - T: the refusal names the device the window does not cover: expected to find not the selected device 8:99 in 
-  - T: the refusal names the device the window does not cover: expected to find not the selected device 8:99 in the exclusive acquisition of /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-cEEkqP/ironkeeper-ownership-73076-21/missing-block-device failed: No such file or directory
+  - T: the refusal names the device the window does not cover: expected to find not the selected device 8:99 in the exclusive acquisition of /tmp/irk-tmp/ironkeeper-ownership-30529-21/missing-block-device failed: No such file or directory
   - T: expected the guard never reached the descriptor for a subject the window does not cover
   - T: a refused maintenance authority caused no collection: expected 5 but got 6
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
@@ -22,11 +22,11 @@ provider-merge witness: three claims about block_dependencies are all preserved 
 provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
 provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
-ok   storage-provider-merge (17 checks, 3 ms)
+ok   storage-provider-merge (17 checks, 2 ms)
 ok   storage-profiles (43 checks, 0 ms)
-ok   storage-scsi-serial (39 checks, 21 ms)
-ok   storage (74 checks, 858 ms)
-ok   storage-witness (82 checks, 3389 ms)
-ok   strictjson (82 checks, 69 ms)
-ok   validator-adapter (51 checks, 28 ms)
+ok   storage-scsi-serial (39 checks, 17 ms)
+ok   storage (74 checks, 851 ms)
+ok   storage-witness (82 checks, 3368 ms)
+ok   strictjson (82 checks, 76 ms)
+ok   validator-adapter (51 checks, 27 ms)
 FAIL unit-suites (1 suite(s) failed)

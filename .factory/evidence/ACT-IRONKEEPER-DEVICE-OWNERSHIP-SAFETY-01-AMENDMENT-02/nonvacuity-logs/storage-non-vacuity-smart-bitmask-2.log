@@ -1,14 +1,14 @@
 ok   boundedread (23 checks, 1 ms)
 ok   cli-args (15 checks, 0 ms)
 ok   config-semantics (16 checks, 0 ms)
-ok   outputbounds (35 checks, 17 ms)
+ok   outputbounds (35 checks, 21 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 912 ms)
+ok   storage-coverage (39 checks, 1026 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 902 ms)
-ok   storage-native (80 checks, 6592 ms)
-ok   storage-ownership (261 checks, 40 ms)
+ok   storage-invariant (53 checks, 905 ms)
+ok   storage-native (80 checks, 6584 ms)
+ok   storage-ownership (261 checks, 37 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -17,7 +17,7 @@ provider-merge witness: three claims about block_dependencies are all preserved 
 provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
 provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
-ok   storage-provider-merge (17 checks, 3 ms)
+ok   storage-provider-merge (17 checks, 2 ms)
 FAIL storage-profiles (1 of 43 checks failed)
   - T: expected the exit status eight reports a failing device
 ok   storage-scsi-serial (39 checks, 19 ms)
@@ -26,6 +26,6 @@ FAIL storage (1 of 74 checks failed)
 FAIL storage-witness (2 of 82 checks failed)
   - T: the bit 8 is decoded independently: expected 8 but got 0
   - T: expected the combination decodes the failing-status bit
-ok   strictjson (82 checks, 67 ms)
-ok   validator-adapter (51 checks, 31 ms)
+ok   strictjson (82 checks, 69 ms)
+ok   validator-adapter (51 checks, 30 ms)
 FAIL unit-suites (3 suite(s) failed)

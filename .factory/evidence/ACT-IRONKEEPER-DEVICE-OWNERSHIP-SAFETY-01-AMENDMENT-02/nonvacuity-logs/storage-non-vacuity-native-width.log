@@ -1,16 +1,16 @@
 ok   boundedread (23 checks, 1 ms)
 ok   cli-args (15 checks, 0 ms)
 ok   config-semantics (16 checks, 0 ms)
-ok   outputbounds (35 checks, 16 ms)
+ok   outputbounds (35 checks, 17 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 944 ms)
+ok   storage-coverage (39 checks, 993 ms)
 FAIL storage-devicehandle (2 of 30 checks failed)
   - T: expected a 64-bit answer of 4-byte width is refused
   - T: expected the refusal explains the width
-ok   storage-invariant (53 checks, 897 ms)
-ok   storage-native (80 checks, 6575 ms)
-ok   storage-ownership (261 checks, 40 ms)
+ok   storage-invariant (53 checks, 916 ms)
+ok   storage-native (80 checks, 6566 ms)
+ok   storage-ownership (261 checks, 35 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -21,9 +21,9 @@ provider-merge witness: the duplicated lvm_residual obligation is left open | ob
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
 ok   storage-provider-merge (17 checks, 2 ms)
 ok   storage-profiles (43 checks, 0 ms)
-ok   storage-scsi-serial (39 checks, 21 ms)
-ok   storage (74 checks, 845 ms)
-ok   storage-witness (82 checks, 3373 ms)
-ok   strictjson (82 checks, 79 ms)
+ok   storage-scsi-serial (39 checks, 19 ms)
+ok   storage (74 checks, 852 ms)
+ok   storage-witness (82 checks, 3390 ms)
+ok   strictjson (82 checks, 72 ms)
 ok   validator-adapter (51 checks, 27 ms)
 FAIL unit-suites (1 suite(s) failed)

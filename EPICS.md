@@ -372,16 +372,24 @@ storage device.
   requested-observation, ownership-assessment and operation-prerequisite
   completeness are three distinct derived values, so an unobserved ZFS
   membership never yields a globally complete assessment. The cleanup step of
-  the kernel qualification **fails** on unresolved loop ownership.
+  the kernel qualification **fails** on unresolved loop ownership. Ownership
+  and preflight invocations now publish an **evidence bundle**
+  (`--evidence-dir`) through the same production bundle boundary the
+  acquisition command uses: the published document, the evidence records as
+  the collection pass finalised them, and the identity of that pass including
+  the digest of the content it binds. Publishing that identity is not
+  authority - the preserved preflight still reads `denied` with
+  `execution_authority: not_granted`.
 * **Open:** the amendment's mandatory ownership providers (ZFS active
   membership and residual labels, residual LVM and MD metadata, the
   multipath and raw-consumer exclusion model) are **absent**, and an
   absent required provider is an incomplete obligation, so the intrusive
   eligibility is **indeterminate** and not available. The qualified
   residual-signature provider (a narrow libblkid low-level probe) is
-  absent. The exclusion mechanism that a maintenance declaration relies on
-  (`ironkeeper-admission-lock` plus the kernel's exclusive claim) is
-  declared but **not implemented**, so intrusive execution remains
+  absent. The only exclusion this build establishes is the kernel's exclusive
+  claim (`kernel-exclusive-claim`) on a descriptor it holds; a scope file alone
+  never excludes competing consumers and no broader admission mechanism
+  exists, so intrusive execution remains
   unavailable. The native kernel block-device qualification of the
   descriptor path is prepared, **mandatory** with independent kernel
   expectations and a qualifying cleanup
@@ -392,7 +400,7 @@ storage device.
   permission refusal, descriptor inheritance across exec, the C memory
   boundary, a successful guarded no-op consumer and revocation of an
   acquired descriptor — remain open and are listed one by one in the
-  evidence. The ownership and preflight evidence bundles are absent. The
+  evidence. The
   operator live acceptance on the storage host
   (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed.
 * **Evidence:**

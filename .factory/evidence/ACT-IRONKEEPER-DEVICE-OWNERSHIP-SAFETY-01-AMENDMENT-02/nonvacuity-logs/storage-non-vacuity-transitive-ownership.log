@@ -4,10 +4,10 @@ ok   config-semantics (16 checks, 0 ms)
 ok   outputbounds (35 checks, 16 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 958 ms)
+ok   storage-coverage (39 checks, 948 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 934 ms)
-ok   storage-native (80 checks, 6642 ms)
+ok   storage-invariant (53 checks, 900 ms)
+ok   storage-native (80 checks, 6537 ms)
 FAIL storage-ownership (4 of 261 checks failed)
   - T: expected the disk has a transitive consumer
   - T: expected the transitive consumer of the disk is found
@@ -21,11 +21,11 @@ provider-merge witness: three claims about block_dependencies are all preserved 
 provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
 provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
-ok   storage-provider-merge (17 checks, 3 ms)
+ok   storage-provider-merge (17 checks, 2 ms)
 ok   storage-profiles (43 checks, 0 ms)
-ok   storage-scsi-serial (39 checks, 19 ms)
-ok   storage (74 checks, 854 ms)
-ok   storage-witness (82 checks, 3384 ms)
-ok   strictjson (82 checks, 76 ms)
-ok   validator-adapter (51 checks, 27 ms)
+ok   storage-scsi-serial (39 checks, 17 ms)
+ok   storage (74 checks, 855 ms)
+ok   storage-witness (82 checks, 3350 ms)
+ok   strictjson (82 checks, 65 ms)
+ok   validator-adapter (51 checks, 35 ms)
 FAIL unit-suites (1 suite(s) failed)

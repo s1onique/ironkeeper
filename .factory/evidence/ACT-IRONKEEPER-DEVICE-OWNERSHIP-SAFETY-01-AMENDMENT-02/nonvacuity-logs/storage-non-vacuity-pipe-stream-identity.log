@@ -1,14 +1,14 @@
 ok   boundedread (23 checks, 1 ms)
 ok   cli-args (15 checks, 0 ms)
 ok   config-semantics (16 checks, 0 ms)
-ok   outputbounds (35 checks, 23 ms)
+ok   outputbounds (35 checks, 16 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 901 ms)
+ok   storage-coverage (39 checks, 1221 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 913 ms)
-ok   storage-native (80 checks, 6555 ms)
-ok   storage-ownership (261 checks, 45 ms)
+ok   storage-invariant (53 checks, 942 ms)
+ok   storage-native (80 checks, 6604 ms)
+ok   storage-ownership (261 checks, 39 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -19,11 +19,11 @@ provider-merge witness: the duplicated lvm_residual obligation is left open | ob
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
 ok   storage-provider-merge (17 checks, 2 ms)
 ok   storage-profiles (43 checks, 0 ms)
-ok   storage-scsi-serial (39 checks, 20 ms)
-ok   storage (74 checks, 850 ms)
+ok   storage-scsi-serial (39 checks, 18 ms)
+ok   storage (74 checks, 842 ms)
 FAIL storage-witness (2 of 82 checks failed)
   - T: the closed standard output is captured as empty: expected  but got late-stderr-data
   - T: the standard error keeps its own data: expected to find late-stderr-data in 
-ok   strictjson (82 checks, 76 ms)
+ok   strictjson (82 checks, 68 ms)
 ok   validator-adapter (51 checks, 27 ms)
 FAIL unit-suites (1 suite(s) failed)

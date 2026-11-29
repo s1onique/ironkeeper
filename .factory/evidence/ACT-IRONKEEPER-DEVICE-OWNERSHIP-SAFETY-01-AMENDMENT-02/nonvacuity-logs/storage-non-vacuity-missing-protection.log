@@ -1,14 +1,14 @@
 ok   boundedread (23 checks, 1 ms)
 ok   cli-args (15 checks, 0 ms)
 ok   config-semantics (16 checks, 0 ms)
-ok   outputbounds (35 checks, 19 ms)
+ok   outputbounds (35 checks, 17 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 952 ms)
+ok   storage-coverage (39 checks, 1005 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 912 ms)
-ok   storage-native (80 checks, 6575 ms)
-ok   storage-ownership (261 checks, 45 ms)
+ok   storage-invariant (53 checks, 913 ms)
+ok   storage-native (80 checks, 6558 ms)
+ok   storage-ownership (261 checks, 31 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -19,11 +19,11 @@ provider-merge witness: the duplicated lvm_residual obligation is left open | ob
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
 ok   storage-provider-merge (17 checks, 2 ms)
 ok   storage-profiles (43 checks, 0 ms)
-ok   storage-scsi-serial (39 checks, 18 ms)
-ok   storage (74 checks, 856 ms)
+ok   storage-scsi-serial (39 checks, 17 ms)
+ok   storage (74 checks, 862 ms)
 FAIL storage-witness (2 of 82 checks failed)
   - T: a missing protection field is missing: expected ptMissing but got ptType0
   - T: a missing protection field is never Type 0: expected missing but got type_0
-ok   strictjson (82 checks, 74 ms)
-ok   validator-adapter (51 checks, 27 ms)
+ok   strictjson (82 checks, 67 ms)
+ok   validator-adapter (51 checks, 28 ms)
 FAIL unit-suites (1 suite(s) failed)

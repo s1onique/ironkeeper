@@ -1,14 +1,14 @@
 ok   boundedread (23 checks, 1 ms)
 ok   cli-args (15 checks, 0 ms)
 ok   config-semantics (16 checks, 0 ms)
-ok   outputbounds (35 checks, 24 ms)
+ok   outputbounds (35 checks, 23 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 952 ms)
+ok   storage-coverage (39 checks, 1043 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 919 ms)
-ok   storage-native (80 checks, 6577 ms)
-ok   storage-ownership (261 checks, 46 ms)
+ok   storage-invariant (53 checks, 927 ms)
+ok   storage-native (80 checks, 6601 ms)
+ok   storage-ownership (261 checks, 30 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -17,7 +17,7 @@ provider-merge witness: three claims about block_dependencies are all preserved 
 provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
 provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
-ok   storage-provider-merge (17 checks, 3 ms)
+ok   storage-provider-merge (17 checks, 2 ms)
 ok   storage-profiles (43 checks, 0 ms)
 FAIL storage-scsi-serial (9 of 39 checks failed)
   - T: the unit serial of a SCSI device is the udev-recorded unit serial: expected SYNTH001 but got 5000c50000000001
@@ -29,8 +29,8 @@ FAIL storage-scsi-serial (9 of 39 checks failed)
   - T: a valid cached page without a udev record yields the unit serial: expected SYNTH001 but got 
   - T: the provenance of the cached page is preserved: expected vpd:page_0x80 but got 
   - T: expected a matching SMART serial and world-wide name keep the attribution bound
-ok   storage (74 checks, 862 ms)
-ok   storage-witness (82 checks, 3413 ms)
-ok   strictjson (82 checks, 80 ms)
+ok   storage (74 checks, 870 ms)
+ok   storage-witness (82 checks, 3371 ms)
+ok   strictjson (82 checks, 64 ms)
 ok   validator-adapter (51 checks, 27 ms)
 FAIL unit-suites (1 suite(s) failed)

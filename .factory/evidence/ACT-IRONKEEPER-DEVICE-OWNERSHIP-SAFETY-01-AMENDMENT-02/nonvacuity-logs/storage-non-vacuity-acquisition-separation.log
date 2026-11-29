@@ -1,5 +1,5 @@
-ok   integration (102 checks, 930 ms)
-ok   storage-integration (153 checks, 6610 ms)
+ok   integration (102 checks, 978 ms)
+ok   storage-integration (177 checks, 6324 ms)
 FAIL storage-profiles (28 of 101 checks failed)
   - T: the failing extended scope reports the exit status of the tool: expected 4 but got 0
   - T: the background scope is complete: expected complete but got partial

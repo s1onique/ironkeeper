@@ -169,3 +169,55 @@ The production change in this round is the ordering fix in
 is indexed, so an inconsistent evidence set is recorded as a missing
 obligation instead of raising.
 
+
+## The final mandatory qualification run
+
+The complete mandatory non-vacuity gate was then run **once** against the
+final implementation subject, in an isolated copy of the tree
+(`/tmp/irk-four`) so that no mutation gate ever ran concurrently against the
+working tree:
+
+    env TMPDIR=/tmp/irk-tmp XDG_CACHE_HOME=/tmp/irk-cache NIM=nim \
+        IRK_DEPS_PATH=/tmp/jschema-clone/src \
+        GATE_LOG_DIR=/tmp/irk-gate4-logs \
+        tools/gate_storage_non_vacuity.sh > /tmp/irk-gate4.log
+
+Result: `gate: PASS storage-non-vacuity`, with 36 mutation cases each making
+its named witness fail and two restoration checks confirming that the
+restored binaries and the restored implementation are the ones under
+qualification:
+
+    identity-conflict, exact-precision, missing-counter, backend-timeout,
+    smart-bitmask, scsi-protection, health-acquisition, ata-reconstruction,
+    unit-serial, parent-trust, manifest-no-overwrite, native-flags,
+    acquisition-separation, scope-coverage, pending-defect-count,
+    production-seam, pipe-stream-identity, capacity-trailing-zero,
+    missing-protection, smart-bitmask-2, transitive-ownership,
+    missing-provider, missing-required-provider, exact-policy-version,
+    disk-sequence, descriptor-lifecycle, native-width, mandatory-geometry,
+    maintenance-scope-fail-closed, replay-refusal, unissued-identity,
+    maintenance-subject-match, maintenance-before-acquisition,
+    evidence-digest, observation-interval, extra-provider-merge,
+    restored-binaries, restored-implementation
+
+The two families the amendment singled out - the issued-identity cases
+(`unissued-identity`, `replay-refusal`, `evidence-digest`,
+`observation-interval`) and `mandatory-geometry` - each failed their witness
+as required.
+
+Every per-case log of that run is preserved under `nonvacuity-logs/` beside
+this document, together with the console transcript `../non-vacuity-run.log`.
+
+### Environment failure recorded separately
+
+An earlier attempt at this same gate aborted on `exact-precision` because the
+default temporary directory of the workstation was not writable (`TMPDIR`
+under a sandbox that denies writes). That is an environment failure, not a
+product failure: the case was not weakened, `TMPDIR` was pointed at a
+writable directory, and the gate was re-run from the start. The requirement
+the case enforces - that an exact capacity keeps every digit - is unchanged
+and passed in the final run.
+
+After the final run the isolated tree was compared with the working tree and
+found identical in `src/`, `tests/` and the gate script, confirming that the
+qualified source and the committed source are the same source.

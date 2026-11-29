@@ -2,6 +2,70 @@
 
 Disposition: **PARTIAL_OWNERSHIP_SAFETY**.
 
+## Final implementation subject of this continuation
+
+`f20e79f7302e65778776dfeafd165f193fe403de`
+(`feat(ownership): publish invocation-scoped ownership and preflight evidence
+bundles`). Ancestry back to the parent ACT HEAD
+`20191c9a82e7467c9481f894b92c89d55eb51ac7`:
+
+    f20e79f feat(ownership): publish invocation-scoped ownership and preflight evidence bundles
+    dd1540f evidence: record the final non-vacuity PASS and reconcile the board
+    90a0cbf test(safety): make the mandatory mutation witnesses bite their boundaries
+    05eb136 test(safety): make the mandatory mutation witnesses bite their own boundaries
+    05ca4f3 fix(safety): bind collection and maintenance authority to actual observation
+
+The dirty-tree digest supplied with the amendment stayed what the amendment
+called it: intermediate review evidence, not a qualified subject. The bounded
+EOF correction stayed closed and `guard.nim` was not modified for whitespace.
+
+## Authoritative build, type-check and test gate at `f20e79f`
+
+Observed in this session, `tools/gate_build_test.sh` with the CI-pinned
+`jschema` (tree digest verified against the CI-pinned digest), macOS host,
+nim 2.2.4:
+
+    gate: ok   typecheck-main, typecheck-unit, typecheck-contract,
+               typecheck-integration, build, test-unit, test-contract,
+               test-integration, test-isolation
+    gate: PASS build-test
+
+Integration suites in that run: `integration` 102 checks, `storage-integration`
+**177** checks (up from 153 at `90a0cbf`: the ownership and preflight evidence
+bundle witnesses), `storage-profiles` 101 checks. Contract suites: 8 + 90 + 6.
+
+## Ownership and preflight evidence bundles (section 6 workstream)
+
+`ironkeeper device ownership` and `ironkeeper device preflight` accept
+`--evidence-dir`. The bundle is written by the existing production bundle
+boundary, so its manifest is schema-validated by the same code path the
+acquisition command uses, and each manifest digest is an integrity check over
+the preserved bytes - never a claim about provenance. The bundle preserves the
+published document, the evidence records as the collection pass finalised them
+(each bound to the subject and registration it observed) and the identity of
+the pass (ordinal, process marker, interval, subject, registration and the
+digest of the content that identity binds). Publishing the identity of a pass
+is not authority: the preflight witness re-reads the preserved document and
+still finds `decision: denied`, `execution_authority: not_granted`.
+
+Non-vacuity of the new witnesses was demonstrated in an isolated tree
+(`/tmp/irk-three`, a copy of the subject): emitting an empty identity digest
+into `collection-identity.json` made exactly one named check fail -
+
+    FAIL storage-integration (1 of 177 checks failed)
+      - T: expected the identity binds the digest of the content it produced
+
+- and the working tree of the subject was never touched by that mutation.
+
+## Full mandatory mutation gate at `f20e79f`
+
+Running in an isolated tree (`/tmp/irk-four`, `git archive` of exactly
+`f20e79f`); its result is recorded in `non-vacuity.md` once it reaches a
+terminal state. Until then no mutation verdict is claimed for `f20e79f`.
+
+---
+
+
 Final implementation subject:
 `90a0cbf22f648433b0ea6404396db9bcd1277999`
 (`test(safety): make the mandatory mutation witnesses bite their

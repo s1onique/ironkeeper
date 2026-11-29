@@ -1,14 +1,14 @@
 ok   boundedread (23 checks, 1 ms)
 ok   cli-args (15 checks, 0 ms)
 ok   config-semantics (16 checks, 0 ms)
-ok   outputbounds (35 checks, 19 ms)
+ok   outputbounds (35 checks, 24 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 1274 ms)
+ok   storage-coverage (39 checks, 961 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 915 ms)
-ok   storage-native (80 checks, 6727 ms)
-ok   storage-ownership (261 checks, 34 ms)
+ok   storage-invariant (53 checks, 912 ms)
+ok   storage-native (80 checks, 6748 ms)
+ok   storage-ownership (261 checks, 38 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -26,6 +26,6 @@ FAIL storage (1 of 74 checks failed)
   - T: a duplicated world-wide name is ambiguous: expected icAmbiguous but got icProbable
 FAIL storage-witness (1 of 82 checks failed)
   - T: expected a conflicting world-wide name is ambiguous
-ok   strictjson (82 checks, 66 ms)
+ok   strictjson (82 checks, 64 ms)
 ok   validator-adapter (51 checks, 27 ms)
 FAIL unit-suites (3 suite(s) failed)

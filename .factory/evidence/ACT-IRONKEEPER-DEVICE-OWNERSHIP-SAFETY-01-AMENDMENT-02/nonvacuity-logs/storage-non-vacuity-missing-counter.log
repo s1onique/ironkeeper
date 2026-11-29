@@ -14,9 +14,9 @@ FAIL storage-coverage (8 of 39 checks failed)
   - T: text that is similar but not the recognized line is not an unsupported capability: expected partial but got complete
   - T: a substring of the serialised document is not an unsupported capability: expected partial but got complete
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 908 ms)
-ok   storage-native (80 checks, 6573 ms)
-ok   storage-ownership (261 checks, 32 ms)
+ok   storage-invariant (53 checks, 1011 ms)
+ok   storage-native (80 checks, 6889 ms)
+ok   storage-ownership (261 checks, 39 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -27,11 +27,11 @@ provider-merge witness: the duplicated lvm_residual obligation is left open | ob
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
 ok   storage-provider-merge (17 checks, 2 ms)
 ok   storage-profiles (43 checks, 0 ms)
-ok   storage-scsi-serial (39 checks, 20 ms)
+ok   storage-scsi-serial (39 checks, 15 ms)
 FAIL storage (2 of 74 checks failed)
   - T: expected a missing field is unavailable
   - T: expected a missing field is not fabricated as zero
-ok   storage-witness (82 checks, 3396 ms)
-ok   strictjson (82 checks, 80 ms)
-ok   validator-adapter (51 checks, 28 ms)
+ok   storage-witness (82 checks, 3374 ms)
+ok   strictjson (82 checks, 68 ms)
+ok   validator-adapter (51 checks, 27 ms)
 FAIL unit-suites (2 suite(s) failed)

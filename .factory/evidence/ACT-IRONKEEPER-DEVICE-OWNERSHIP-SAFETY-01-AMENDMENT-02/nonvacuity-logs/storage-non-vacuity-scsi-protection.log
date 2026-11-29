@@ -1,14 +1,14 @@
-ok   boundedread (23 checks, 12 ms)
+ok   boundedread (23 checks, 1 ms)
 ok   cli-args (15 checks, 0 ms)
 ok   config-semantics (16 checks, 0 ms)
-ok   outputbounds (35 checks, 16 ms)
+ok   outputbounds (35 checks, 24 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 917 ms)
+ok   storage-coverage (39 checks, 911 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 893 ms)
-ok   storage-native (80 checks, 6560 ms)
-ok   storage-ownership (261 checks, 32 ms)
+ok   storage-invariant (53 checks, 923 ms)
+ok   storage-native (80 checks, 6613 ms)
+ok   storage-ownership (261 checks, 45 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -25,6 +25,6 @@ FAIL storage (2 of 74 checks failed)
   - T: PROT_EN 1 and P_TYPE 7 is reserved: expected ptReserved but got ptType0
 FAIL storage-witness (1 of 82 checks failed)
   - T: a reserved combination is reserved: expected ptReserved but got ptType0
-ok   strictjson (82 checks, 65 ms)
+ok   strictjson (82 checks, 72 ms)
 ok   validator-adapter (51 checks, 28 ms)
 FAIL unit-suites (2 suite(s) failed)

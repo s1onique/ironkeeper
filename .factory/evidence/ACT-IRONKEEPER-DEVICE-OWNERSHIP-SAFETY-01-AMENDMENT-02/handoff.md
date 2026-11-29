@@ -1,4 +1,56 @@
-# Handoff at the final subject
+# Handoff
+
+## Continuation at `f20e79f7302e65778776dfeafd165f193fe403de`
+
+Disposition: **PARTIAL_OWNERSHIP_SAFETY**. No GO, no IRK-06.
+
+Completed in this continuation, each qualified against
+`f20e79f7302e65778776dfeafd165f193fe403de`:
+
+* collection, maintenance and provider authority corrections - see
+  `authority-corrections.md`, `counterexamples.md`, and Section 1 to 3 of
+  `acceptance-obligations-final.md`;
+* ownership and preflight evidence bundles (`--evidence-dir`) on the real
+  binary, with witness non-vacuity demonstrated in an isolated tree;
+* the authoritative build/test/type-check gate: `gate: PASS build-test`,
+  every step individually `ok`, `storage-integration` at 177 checks;
+* the full mandatory mutation (non-vacuity) gate, run once against exactly
+  this subject in an isolated `git archive` tree - result and per-case logs
+  in `non-vacuity.md` and `nonvacuity-logs/`.
+
+Open source obligations, in the order that unblocks the rest:
+
+1. **Qualified descriptor-bound libblkid provider.** Without it the residual
+   metadata obligation can never close, so `prerequisitesComplete` can never
+   become true, so no intrusive operation can ever be authorised on a real
+   host. Use the established library, bind it to an open descriptor, and
+   report `not_observed` when the probe cannot run.
+2. **Active and residual ZFS ownership provider.** Until it runs,
+   `assessmentComplete` is false on every real host, which is the correct
+   fail-closed behaviour but leaves the guard permanently unavailable.
+3. **LVM/MD active and residual, and raw-consumer providers.** The passive
+   sysfs view already sees the relationships; the residual obligations need
+   qualified providers.
+4. **The capability lifecycle witnesses** (Section 4 of the amendment): a
+   second Linux witness binary in `kernel-qualification.yml` that installs
+   the observation seam, presents a maintenance document naming
+   `kernel-exclusive-claim`, and then shows grant, single consumer entry,
+   revocation, and refusal when ownership or maintenance authority changes
+   before entry. Run it on the runner against the invocation-owned loop
+   device and keep its log.
+5. **Native amd64 and arm64 execution** of `kernel-qualification.yml`, and
+   the unit/contract/integration gates on Linux runners, recorded separately
+   from anything executed on a workstation.
+
+Push handoff: authenticated pushing from this workstation is unavailable -
+`git push` fails with `Load key
+"/Volumes/UserData/Users/chistyakov/.ssh/id_ed25519": Operation not permitted`
+and `git@github.com: Permission denied (publickey)`. The commits are local and
+complete; the previously authorised operator push handoff is requested. No
+further credential reconnaissance was performed.
+
+---
+
 
 Source subject of the corrections:
 `90a0cbf22f648433b0ea6404396db9bcd1277999`

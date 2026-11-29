@@ -75,4 +75,3 @@ gate: ok   restored-binaries (the shipped binaries are the restored ones)
 === the restored implementation is green ===
 gate: ok   restored-implementation (the suite is green)
 gate: PASS storage-non-vacuity
-GATE_EXIT=0

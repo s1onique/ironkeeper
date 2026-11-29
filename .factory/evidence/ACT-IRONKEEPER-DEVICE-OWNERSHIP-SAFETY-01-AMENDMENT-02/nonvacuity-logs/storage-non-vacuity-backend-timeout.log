@@ -4,11 +4,11 @@ ok   config-semantics (16 checks, 0 ms)
 ok   outputbounds (35 checks, 16 ms)
 ok   qualification (27 checks, 0 ms)
 ok   schemapolicy (24 checks, 0 ms)
-ok   storage-coverage (39 checks, 895 ms)
+ok   storage-coverage (39 checks, 933 ms)
 ok   storage-devicehandle (30 checks, 0 ms)
-ok   storage-invariant (53 checks, 895 ms)
-ok   storage-native (80 checks, 6528 ms)
-ok   storage-ownership (261 checks, 44 ms)
+ok   storage-invariant (53 checks, 891 ms)
+ok   storage-native (80 checks, 6521 ms)
+ok   storage-ownership (261 checks, 31 ms)
 provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
 provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
 provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
@@ -17,13 +17,13 @@ provider-merge witness: three claims about block_dependencies are all preserved 
 provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
 provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
 provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
-ok   storage-provider-merge (17 checks, 3 ms)
+ok   storage-provider-merge (17 checks, 2 ms)
 ok   storage-profiles (43 checks, 0 ms)
-ok   storage-scsi-serial (39 checks, 21 ms)
+ok   storage-scsi-serial (39 checks, 17 ms)
 FAIL storage (1 of 74 checks failed)
   - T: a timeout is classified as a timeout: expected eoTimedOut but got eoSucceeded
 FAIL storage-witness (1 of 82 checks failed)
   - T: a child that closes both streams is still bound by the deadline: expected eoTimedOut but got eoSignalled
-ok   strictjson (82 checks, 71 ms)
-ok   validator-adapter (51 checks, 26 ms)
+ok   strictjson (82 checks, 65 ms)
+ok   validator-adapter (51 checks, 27 ms)
 FAIL unit-suites (2 suite(s) failed)
