@@ -587,7 +587,7 @@ expect_unit_failure smart-bitmask-2 "the bit 8 is decoded independently"
 restore
 
 echo "=== non-vacuity: the transitive ownership propagation ==="
-cat > "$WORK/mutate_transitive.py" <<'PYTRANS"
+cat > "$WORK/mutate_transitive.py" <<'PYTRANS'
 import sys
 path = sys.argv[1]
 text = open(path).read()
@@ -608,7 +608,7 @@ expect_unit_failure transitive-ownership "the transitive consumer of the disk is
 restore
 
 echo "=== non-vacuity: a missing provider is never an absence ==="
-cat > "$WORK/mutate_absence.py" <<'PYABSENCE"
+cat > "$WORK/mutate_absence.py" <<'PYABSENCE'
 import sys
 path = sys.argv[1]
 text = open(path).read()
@@ -626,11 +626,11 @@ open(path, "w").write(text.replace(old, new, 1))
 PYABSENCE
 mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_absence.py"
 build_unit
-expect_unit_failure missing-provider "the active swap area is an evidence record"
+expect_unit_failure missing-provider "an unresolved swap source makes the coverage incomplete"
 restore
 
 echo "=== non-vacuity: the disk sequence mismatch is refused ==="
-cat > "$WORK/mutate_diskseq.py" <<'PYDISKSEQ"
+cat > "$WORK/mutate_diskseq.py" <<'PYDISKSEQ'
 import sys
 path = sys.argv[1]
 text = open(path).read()
@@ -648,7 +648,7 @@ expect_unit_failure disk-sequence "the disk sequence mismatch is refused"
 restore
 
 echo "=== non-vacuity: the descriptor lifecycle of the traversal ==="
-cat > "$WORK/mutate_descriptor.py" <<'PYDESCRIPTOR"
+cat > "$WORK/mutate_descriptor.py" <<'PYDESCRIPTOR'
 import sys
 path = sys.argv[1]
 text = open(path).read()

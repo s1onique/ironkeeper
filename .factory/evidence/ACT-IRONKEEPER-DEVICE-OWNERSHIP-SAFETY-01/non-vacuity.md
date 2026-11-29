@@ -9,10 +9,11 @@ leaves a broken implementation behind.
 | Mutation | The reversed behaviour | The witness that caught it | Result |
 |---|---|---|---|
 | `src/ironkeeper/storage/ownership/graph.nim` | the transitive propagation is removed: only the direct holders of a device are followed | "the transitive consumer of the disk is found" | the witness failed as expected |
-| `src/ironkeeper/storage/ownership/reconcile.nim` | an unresolved provider is dropped instead of making the coverage partial | "the active swap area is an evidence record" | the witness failed as expected |
+| `src/ironkeeper/storage/ownership/reconcile.nim` | an unresolved provider is dropped instead of making the coverage partial | "an unresolved swap source makes the coverage incomplete" | the witness failed as expected |
 | `src/ironkeeper/storage/safety/devicehandle.nim` | the disk-sequence mismatch is accepted | "the disk sequence mismatch is refused" | the witness failed as expected |
+| `src/ironkeeper/storage/fsauth.nim` | the root descriptor is leaked again during the component-wise traversal | "the component-wise resolution does not leak a descriptor" | the witness failed as expected |
 
-The three mutations were run inside the repository-owned gate
+The four mutations were run inside the repository-owned gate
 `tools/gate_storage_non_vacuity.sh`, which rebuilds the unit suite for
 every mutation and restores the sources afterwards.
 
@@ -41,5 +42,24 @@ The restoration was verified by the green suite that followed.
 gate: ok   transitive-ownership (the witness failed as expected)
 gate: ok   missing-provider (the witness failed as expected)
 gate: ok   disk-sequence (the witness failed as expected)
+gate: ok   descriptor-lifecycle (the witness failed as expected)
+gate: ok   restored-binaries (the shipped binaries are the restored ones)
 gate: ok   restored-implementation (the suite is green)
 ```
+
+## A defect that the gate itself found
+
+The first execution of the extended gate **failed** on the
+`missing-provider` phase, and the failure was a defect of the *gate*, not
+of the implementation: the expected witness phrase named a check that the
+mutation does not break, because the mutation drops the **unresolved**
+provider handling and not the resolved one. The gate reported the mismatch
+instead of accepting it, the expected phrase was corrected to the check
+that actually discriminates ("an unresolved swap source makes the coverage
+incomplete"), and the gate was run again from the restored sources.
+
+The same run also exposed a shell defect of the gate: the heredoc
+delimiters of the new mutation scripts were terminated with a double quote
+instead of a single quote, so the scripts were written incorrectly. The
+delimiters were corrected and `bash -n` was used to verify the syntax of
+the gate before it was run again.
