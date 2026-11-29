@@ -63,3 +63,23 @@ delimiters of the new mutation scripts were terminated with a double quote
 instead of a single quote, so the scripts were written incorrectly. The
 delimiters were corrected and `bash -n` was used to verify the syntax of
 the gate before it was run again.
+
+## The authoritative run
+
+The authoritative result of the gate is the run that followed the two
+corrections (the heredoc delimiters and the expected witness phrase):
+
+```
+gate: ok   transitive-ownership (the witness failed as expected)
+gate: ok   missing-provider (the witness failed as expected)
+gate: ok   disk-sequence (the witness failed as expected)
+gate: ok   descriptor-lifecycle (the witness failed as expected)
+gate: ok   restored-binaries (the shipped binaries are the restored ones)
+gate: ok   restored-implementation (the suite is green)
+gate: PASS storage-non-vacuity
+```
+
+The earlier run that reported `FAIL missing-provider` is **superseded**: it
+executed the gate with the broken heredoc and with the wrong expected
+witness phrase. It is recorded here rather than hidden, because an
+observed failure that was corrected must stay visible.
