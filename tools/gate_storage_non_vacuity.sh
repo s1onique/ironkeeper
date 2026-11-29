@@ -624,7 +624,7 @@ open(path, "w").write(text.replace(old, new, 1))
 PYABSENCE
 mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_absence.py"
 build_unit
-expect_unit_failure missing-provider "an unresolved swap source makes the coverage incomplete"
+expect_unit_failure missing-provider "the swap coverage is partial"
 restore
 
 echo "=== non-vacuity: a missing required provider is never complete ==="
