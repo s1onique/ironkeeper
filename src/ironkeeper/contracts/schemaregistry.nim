@@ -1153,6 +1153,16 @@ let
       "type": "string",
       "enum": ["authoritative", "probable", "ambiguous", "unresolved"]
     },
+    "registration": {
+      "description": "The registration identity the evidence was collected for.",
+      "type": "string",
+      "maxLength": 128
+    },
+    "collected_at": {
+      "description": "RFC 3339 timestamp of the collection.",
+      "type": "string",
+      "maxLength": 64
+    },
     "complete": {
       "description": "True when every relevant ownership source was covered completely.",
       "type": "boolean"
@@ -1299,6 +1309,44 @@ let
       "maxItems": 1024,
       "items": { "type": "string", "maxLength": 2048 }
     },
+    "providers": {
+      "description": "The outcome of every ownership provider. A provider that did not report, or that reported an outcome other than `complete`, leaves its obligation incomplete.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "source"],
+        "properties": {
+          "name": {
+            "description": "The stable name of the provider.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "description": "How completely the provider covered its obligation.",
+            "type": "string",
+            "enum": ["complete", "partial", "unavailable", "unsupported", "invalid"]
+          },
+          "source": {
+            "description": "The backend that produced the result.",
+            "type": "string",
+            "maxLength": 256
+          },
+          "source_version": {
+            "description": "The version of the backend, where the backend has one.",
+            "type": "string",
+            "maxLength": 128
+          },
+          "reason": {
+            "description": "Why the provider did not cover its obligation completely.",
+            "type": "string",
+            "maxLength": 2048
+          }
+        }
+      }
+    },
     "findings": {
       "description": "The findings of the collection.",
       "type": "array",
@@ -1405,6 +1453,44 @@ let
           },
           "reason": {
             "description": "Why the coverage is not complete.",
+            "type": "string",
+            "maxLength": 2048
+          }
+        }
+      }
+    },
+    "providers": {
+      "description": "The outcome of every ownership provider. A required provider that is absent or unresolved keeps the obligation incomplete and the decision indeterminate.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "source"],
+        "properties": {
+          "name": {
+            "description": "The stable name of the provider.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "description": "How completely the provider covered its obligation.",
+            "type": "string",
+            "enum": ["complete", "partial", "unavailable", "unsupported", "invalid"]
+          },
+          "source": {
+            "description": "The backend that produced the result.",
+            "type": "string",
+            "maxLength": 256
+          },
+          "source_version": {
+            "description": "The version of the backend, where the backend has one.",
+            "type": "string",
+            "maxLength": 128
+          },
+          "reason": {
+            "description": "Why the provider did not cover its obligation completely.",
             "type": "string",
             "maxLength": 2048
           }

@@ -22,11 +22,18 @@ from ironkeeper/storage/ownership.mounts import parseMountInfo,
 from ironkeeper/storage/ownership.swap import parseSwaps, SwapEntry
 from ironkeeper/storage/ownership.reconcile import collectOwnership, coverageName
 from ironkeeper/storage/ownership.collect import readSwaps, OwnershipRoots
+from ironkeeper/storage/ownership.providers import ProviderId, ProviderOutcome,
+  ProviderResult, providerName, outcomeName, requiredProviders, evaluateCompleteness,
+  pvBlockGraph, pvBlockDependencies, pvMountNamespaces, pvSwap, pvLvmActive,
+  pvMdActive, pvMultipath, pvZfsActiveMembership, pvZfsResidualLabel, pvLvmResidual,
+  pvMdResidual, pvRawConsumers, pvResidualSignature,
+  poComplete, poPartial, poUnavailable, poUnsupported
 from ironkeeper/storage/safety.policy import OperationType, OperationIntent,
   operationName, parseOperation, PolicyDecisionFor, PolicyVersion, isIntrusive
 from ironkeeper/storage/safety.preflight import newPreflightReport,
   ownershipDocument, preflightDocument
-from ironkeeper/storage/safety.guard import acquireGuard, revalidate
+from ironkeeper/storage/safety.guard import acquireGuard, GuardContext,
+  isAuthorized, runGuarded
 from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIdentity,
   isOpen, verifyHandle, verifyRegistration
 from ironkeeper/storage.ownership.signatures import MaxProbeBytes
@@ -202,7 +209,8 @@ proc runSuite*(): int =
 
   let ownership = collectOwnership("8:16", "sdb", "authoritative", "42",
                                    graph, mountRecords, namespaceCoverage,
-                                   swapRead.entries, "2026-01-01T00:00:01Z")
+                                   swapRead.entries, swapRead.provider, @[],
+                                   "2026-01-01T00:00:01Z")
   t.check("the ownership evidence has records", ownership.evidence.len > 0)
   t.check("the ownership evidence has blockers", ownership.blockers.len > 0)
   var sawVolume = false
@@ -220,32 +228,83 @@ proc runSuite*(): int =
   t.check("the active swap area is an evidence record", sawSwap)
 
   # ---- the policy -----------------------------------------------------------
+  #
+  # The intrusive required set is not complete in this build: the residual
+  # metadata providers and the raw-consumer provider are absent, so an
+  # intrusive operation is **indeterminate** even when the passive
+  # evidence is complete.
+  let completePassive: seq[ProviderResult] = @[
+    ProviderResult(provider: pvBlockGraph, outcome: poComplete, source: "sysfs"),
+    ProviderResult(provider: pvBlockDependencies, outcome: poComplete,
+                   source: "sysfs"),
+    ProviderResult(provider: pvMountNamespaces, outcome: poComplete,
+                   source: "procfs"),
+    ProviderResult(provider: pvSwap, outcome: poComplete, source: "procfs"),
+    ProviderResult(provider: pvLvmActive, outcome: poComplete, source: "sysfs"),
+    ProviderResult(provider: pvMdActive, outcome: poComplete, source: "sysfs"),
+    ProviderResult(provider: pvMultipath, outcome: poComplete, source: "sysfs")]
+
   let denied = PolicyDecisionFor(opSurfaceRead, true, true, true,
                                   @["the device sdb backs an active consumer"],
-                                  true, 0, false, true)
+                                  completePassive, false, true, true)
   t.checkEq("a positive blocker denies the operation", denied.decision, dDenied)
   t.check("the denial carries a reason", denied.reasons.len > 0)
 
-  let noIntent = PolicyDecisionFor(opSurfaceRead, true, true, false, @[], true,
-                                    0, false, true)
+  let noIntent = PolicyDecisionFor(opSurfaceRead, true, true, false, @[],
+                                    completePassive, false, true, true)
   t.checkEq("a missing intent denies the operation", noIntent.decision, dDenied)
 
-  let unresolved = PolicyDecisionFor(opSurfaceRead, true, true, true, @[],
-                                      false, 2, false, true)
-  t.checkEq("unresolved ownership is indeterminate", unresolved.decision,
+  # A missing required provider keeps the obligation incomplete: the
+  # intrusive set needs the residual providers, which did not report.
+  let missing = PolicyDecisionFor(opSurfaceRead, true, true, true, @[],
+                                   completePassive, false, true, true)
+  t.checkEq("a missing required provider is indeterminate", missing.decision,
             dIndeterminate)
+  var sawMissingProvider = false
+  for r in missing.reasons:
+    if r.contains("zfs_active_membership"):
+      sawMissingProvider = true
+  t.check("the missing provider is named", sawMissingProvider)
 
-  let multipath = PolicyDecisionFor(opSurfaceRead, true, true, true, @[], true,
-                                     0, true, true)
+  # An unsupported required provider is equally incomplete.
+  var withUnsupported = completePassive
+  withUnsupported.add ProviderResult(provider: pvZfsActiveMembership,
+                                      outcome: poUnsupported,
+                                      reason: "not supported by this deployment",
+                                      source: "zpool")
+  let unsupported = PolicyDecisionFor(opSurfaceRead, true, true, true, @[],
+                                       withUnsupported, false, true, true)
+  t.checkEq("an unsupported required provider is indeterminate",
+            unsupported.decision, dIndeterminate)
+
+  # The complete intrusive set makes the decision depend on the probe.
+  var intrusiveComplete: seq[ProviderResult] = @[]
+  for p in completePassive:
+    intrusiveComplete.add p
+  for id in [pvZfsActiveMembership, pvZfsResidualLabel, pvLvmResidual, pvMdResidual,
+             pvRawConsumers, pvResidualSignature]:
+    intrusiveComplete.add ProviderResult(provider: id, outcome: poComplete,
+                                         source: "qualified")
+  let unprobed = PolicyDecisionFor(opSurfaceRead, true, true, true, @[],
+                                   intrusiveComplete, false, true, false)
+  t.checkEq("an unprobed intrusive operation is indeterminate",
+            unprobed.decision, dIndeterminate)
+  let probed = PolicyDecisionFor(opSurfaceRead, true, true, true, @[],
+                                  intrusiveComplete, false, true, true)
+  t.checkEq("a probed intrusive operation with complete evidence is eligible",
+            probed.decision, dEligible)
+
+  let multipath = PolicyDecisionFor(opSurfaceRead, true, true, true, @[],
+                                     completePassive, true, true, true)
   t.checkEq("an ambiguous multipath target is refused", multipath.decision,
             dDenied)
 
-  let mismatch = PolicyDecisionFor(opSurfaceRead, true, true, true, @[], true,
-                                    0, false, false)
+  let mismatch = PolicyDecisionFor(opSurfaceRead, true, true, true, @[],
+                                    completePassive, false, false, true)
   t.checkEq("a registration mismatch is refused", mismatch.decision, dDenied)
 
   let passive = PolicyDecisionFor(opPassiveInventory, false, true, true, @[],
-                                   true, 0, false, true)
+                                   completePassive, false, true, true)
   t.checkEq("a passive inventory does not require an identity",
             passive.decision, dEligible)
 
@@ -321,6 +380,7 @@ proc runSuite*(): int =
   let unresolvedOwnership = collectOwnership("8:16", "sdb", "authoritative", "42",
                                               graph, mountRecords, namespaceCoverage,
                                               unresolvedSwaps.entries,
+                                              unresolvedSwaps.provider, @[],
                                               "2026-01-01T00:00:01Z")
   t.check("an unresolved swap source makes the coverage incomplete",
           not unresolvedOwnership.complete)
@@ -330,49 +390,160 @@ proc runSuite*(): int =
       sawPartialSwap = true
   t.check("the swap coverage is partial", sawPartialSwap)
 
+  # The guard refuses an invocation whose intent, report subject,
+  # registration or policy version does not match the selected target.
+  proc guardContext(authorized: bool, target: string, subject: string,
+                     registration: string, policy: string,
+                     probed: bool): GuardContext =
+    GuardContext(
+      intent: OperationIntent(operation: opSurfaceRead, target: target,
+                              scope: "test", policyVersion: policy,
+                              authorized: authorized),
+      expectedMajor: "8", expectedMinor: "16",
+      expectedDiskSequence: registration, expectedPath: "/dev/sdb",
+      expectedSubject: subject, ownership: ownership,
+      identityAuthoritative: true, identityUsable: true,
+      metadataProbed: probed, previousProbeUnresolved: false,
+      deploymentSupported: true, maintenanceCoordinated: true,
+      revalidateOwnership: nil)
+
+  # The guard requires the mandatory providers of an intrusive operation.
+  # The passive evidence of this build does not carry them, so the
+  # acquisition is refused before any descriptor is opened.
+  let guardWithIncompleteEvidence = acquireGuard(
+    guardContext(true, "8:16", "8:16", "42", PolicyVersion, true))
+  t.check("a guard without the mandatory providers is refused",
+          not guardWithIncompleteEvidence.granted)
+
   let guardWithoutIntent = acquireGuard(
-    OperationIntent(operation: opSurfaceRead, target: "8:16", scope: "test",
-                    policyVersion: PolicyVersion, authorized: false),
-    "8:16", "16", "42", "/dev/sdb", ownership, true, true, true, false)
+    guardContext(false, "8:16", "8:16", "42", PolicyVersion, true))
   t.check("a guard without an intent is refused", not guardWithoutIntent.granted)
   t.check("the refusal carries a reason", guardWithoutIntent.reasons.len > 0)
-  t.check("the refusal owns no descriptor", not isOpen(guardWithoutIntent.handle))
+  t.check("the refusal publishes no capability",
+          not isAuthorized(guardWithoutIntent.capability))
 
   let guardWithBlocker = acquireGuard(
-    OperationIntent(operation: opSurfaceRead, target: "8:16", scope: "test",
-                    policyVersion: PolicyVersion, authorized: true),
-    "8:16", "16", "42", "/dev/sdb", ownership, true, true, true, false)
+    guardContext(true, "8:16", "8:16", "42", PolicyVersion, true))
   t.check("a guard with an ownership blocker is refused",
           not guardWithBlocker.granted)
-  t.check("the refused guard owns no descriptor", not isOpen(guardWithBlocker.handle))
+  t.check("the refused guard publishes no capability",
+          not isAuthorized(guardWithBlocker.capability))
 
   let guardWithUnprobed = acquireGuard(
-    OperationIntent(operation: opSurfaceRead, target: "8:16", scope: "test",
-                    policyVersion: PolicyVersion, authorized: true),
-    "8:16", "16", "42", "/dev/sdb", ownership, true, true, false, false)
+    guardContext(true, "8:16", "8:16", "42", PolicyVersion, false))
   t.check("a guard without a metadata probe is refused",
           not guardWithUnprobed.granted)
 
-  # The revalidation revokes a granted guard when the ownership changes.
-  var revoked = acquireGuard(
-    OperationIntent(operation: opSurfaceRead, target: "8:16", scope: "test",
-                    policyVersion: PolicyVersion, authorized: true),
-    "8:16", "16", "42", "/dev/sdb", ownership, true, true, true, false)
-  # The acquisition fails on this host because the fixture path is not a
-  # block device, so the guard was never granted. The revalidation of an
-  # ungranted guard is a refusal, not a silent success.
-  t.check("the guard was not granted on a non-block-device path",
-          not revoked.granted)
-  t.check("the revalidation of an ungranted guard refuses",
-          not revalidate(revoked, ownership, true))
+  # The intent must name the selected device.
+  let wrongTarget = acquireGuard(
+    guardContext(true, "8:99", "8:16", "42", PolicyVersion, true))
+  t.check("a guard for another target is refused", not wrongTarget.granted)
+
+  # The ownership evidence must be about the selected device.
+  let wrongSubject = acquireGuard(
+    guardContext(true, "8:16", "8:99", "42", PolicyVersion, true))
+  t.check("a guard with a report about another device is refused",
+          not wrongSubject.granted)
+
+  # The policy version must be the exact one, not merely a nonempty one.
+  let wrongPolicy = acquireGuard(
+    guardContext(true, "8:16", "8:16", "42", "irk-ownership-policy-0", true))
+  t.check("a guard with the wrong policy version is refused",
+          not wrongPolicy.granted)
+
+  # The registration must be the selected one.
+  let wrongRegistration = acquireGuard(
+    guardContext(true, "8:16", "8:16", "99", PolicyVersion, true))
+  t.check("a guard with another registration is refused",
+          not wrongRegistration.granted)
+
+  # A guard that was never granted cannot enter the consumer boundary.
+  var neverGranted = guardWithIncompleteEvidence
+  var entered = false
+  proc noopConsumer(): bool =
+    entered = true
+    true
+  t.check("the consumer boundary refuses an ungranted guard",
+          not runGuarded(neverGranted, noopConsumer))
+  t.check("the consumer did not run", not entered)
+
+  # The swap provider keeps its own failure classification: a missing
+  # inventory is **unavailable**, a malformed inventory is **partial** and
+  # an empty successful inventory is **complete**. The three are distinct.
+  let missingSwapRoot = temp / "no-swaps"
+  createDir(missingSwapRoot / "proc")
+  let missingSwap = readSwaps(
+    OwnershipRoots(sysfsRoot: sysRoot, procRoot: missingSwapRoot / "proc",
+                   devRoot: temp / "dev"), initTable[string, string]())
+  t.check("the missing swap inventory is not read", not missingSwap.ok)
+  t.checkEq("the missing swap inventory is an unavailable provider",
+            missingSwap.provider.outcome, poUnavailable)
+  t.check("the missing swap inventory carries a reason",
+          missingSwap.provider.reason.len > 0)
+
+  let malformedSwapRoot = temp / "malformed-swaps"
+  createDir(malformedSwapRoot / "proc")
+  writeFixture(malformedSwapRoot / "proc/swaps",
+               "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n" &
+               "not a swap record\n")
+  let malformedSwap = readSwaps(
+    OwnershipRoots(sysfsRoot: sysRoot, procRoot: malformedSwapRoot / "proc",
+                   devRoot: temp / "dev"), initTable[string, string]())
+  t.check("the malformed swap inventory is read", malformedSwap.ok)
+  t.checkEq("the malformed swap inventory is a partial provider",
+            malformedSwap.provider.outcome, poPartial)
+  t.check("the malformed swap inventory carries a reason",
+          malformedSwap.provider.reason.len > 0)
+
+  let emptySwapRoot = temp / "empty-swaps"
+  createDir(emptySwapRoot / "proc")
+  writeFixture(emptySwapRoot / "proc/swaps",
+               "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n")
+  let emptySwap = readSwaps(
+    OwnershipRoots(sysfsRoot: sysRoot, procRoot: emptySwapRoot / "proc",
+                   devRoot: temp / "dev"), initTable[string, string]())
+  t.check("the empty swap inventory is read", emptySwap.ok)
+  t.checkEq("the empty swap inventory is a complete provider",
+            emptySwap.provider.outcome, poComplete)
+  t.checkEq("the empty swap inventory has no entries", emptySwap.entries.len, 0)
+
+  # An **unreadable** inventory is distinct from a missing one: the file
+  # exists, but it cannot be read. It is an unavailable provider too, and
+  # it is never a complete empty coverage.
+  #
+  # The permission bits do not restrain a privileged user, so the witness
+  # is only meaningful for an unprivileged process.
+  if posix.getuid() != 0:
+    let unreadableSwapRoot = temp / "unreadable-swaps"
+    createDir(unreadableSwapRoot / "proc")
+    writeFixture(unreadableSwapRoot / "proc/swaps", "Filename\n")
+    exclFilePermissions(unreadableSwapRoot / "proc/swaps",
+                        {fpUserRead, fpUserWrite})
+    let unreadableSwap = readSwaps(
+      OwnershipRoots(sysfsRoot: sysRoot, procRoot: unreadableSwapRoot / "proc",
+                     devRoot: temp / "dev"), initTable[string, string]())
+    inclFilePermissions(unreadableSwapRoot / "proc/swaps",
+                        {fpUserRead, fpUserWrite})
+    t.check("the unreadable swap inventory is not read", not unreadableSwap.ok)
+    t.checkEq("the unreadable swap inventory is an unavailable provider",
+              unreadableSwap.provider.outcome, poUnavailable)
+    t.check("the unreadable swap inventory carries a reason",
+            unreadableSwap.provider.reason.len > 0)
+  else:
+    t.check("the unreadable swap inventory witness needs an unprivileged process",
+            true)
 
   # ---- the bounded metadata probe ------------------------------------------
   #
   # The probe is exercised on a temporary regular file: the production
   # path reads the regions of an opened descriptor with `pread`, and a
   # regular file exercises exactly that path.
+  #
+  # The image is large enough to hold **both** probed regions: the first
+  # region at offset 0 and the backup partition-table header at 1 MiB. A
+  # short image is a short read, and a short read is a failed probe.
   let probeFixture = temp / "probe.img"
-  var image = newString(4096)
+  var image = newString(1048576 + 512)
   image[0] = 'L'
   image[1] = 'U'
   image[2] = 'K'
@@ -394,6 +565,18 @@ proc runSuite*(): int =
     t.check("the probe recognises the LUKS header", sawLuks)
     t.check("the probe read a bounded number of bytes",
             parseBiggestInt(probeResult.bytesRead) <= MaxProbeBytes)
+
+  # A **short** read is a failed probe: the backup region could not be
+  # read completely, so the probe never reports a successful completion.
+  let shortFixture = temp / "short.img"
+  writeFixture(shortFixture, newString(4096))
+  let shortFd = posix.open(shortFixture.cstring, O_RDONLY)
+  t.check("the short fixture is open", shortFd >= 0)
+  if shortFd >= 0:
+    let shortResult = signatures.probe(shortFd)
+    discard posix.close(shortFd)
+    t.check("a short read is not a successful probe", not shortResult.ok)
+    t.check("the short read carries a reason", shortResult.reason.len > 0)
 
   removeDir(temp)
   t.finish()

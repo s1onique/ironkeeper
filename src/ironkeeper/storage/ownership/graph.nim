@@ -54,6 +54,11 @@ type
       ## The device-mapper name, for a device-mapper device.
     mdLevel*: string
       ## The MD RAID level, for an MD array.
+    registration*: string
+      ## The registration identity of the device, as the kernel reports it
+      ## in its `diskseq` attribute. Empty when the kernel does not report
+      ## one. The registration identity distinguishes two generations of
+      ## the same device number.
 
   GraphEdge* = object
     ## One relationship between two devices.
@@ -99,18 +104,26 @@ proc readAttr(path: string): string =
   except IOError, OSError:
     ""
 
-proc readDirNames(path: string): seq[string] =
+proc readDirNames(path: string): tuple[ok: bool, names: seq[string]] =
   ## The entry names of one sysfs directory.
-  result = @[]
+  ##
+  ## The outcome of the read is **preserved**: a directory that could not
+  ## be read is not an empty directory. The distinction matters: an
+  ## unreadable relationship directory would otherwise become an empty
+  ## relationship set, and an empty relationship set reads as "no
+  ## relationship".
+  result.ok = true
+  result.names = @[]
   if not dirExists(path):
     return
   try:
     for kind, entry in walkDir(path):
       if kind == pcDir or kind == pcFile or kind == pcLinkToDir:
-        result.add entry.extractFilename()
+        result.names.add entry.extractFilename()
   except IOError, OSError:
-    discard
-  result.sort()
+    result.ok = false
+    return
+  result.names.sort()
 
 proc resolveLink(base: string, path: string): string =
   ## Resolve a sysfs symbolic link into an absolute path.
@@ -167,7 +180,12 @@ proc buildGraph*(root: string, startedAt: string, finishedAt: string): BlockGrap
     return
 
   # ---- the nodes ----------------------------------------------------------
-  for kernelName in readDirNames(classDir):
+  let classEntries = readDirNames(classDir)
+  if not classEntries.ok:
+    result.complete = false
+    result.findings.add "the block-device discovery root could not be read: " & classDir
+    return
+  for kernelName in classEntries.names:
     let dir = classDir / kernelName
     let devAttr = readAttr(dir / "dev")
     if devAttr.len == 0:
@@ -185,6 +203,11 @@ proc buildGraph*(root: string, startedAt: string, finishedAt: string): BlockGrap
     node.mdLevel = readAttr(node.devPath / "md/level")
     if node.mdLevel.len == 0:
       node.mdLevel = readAttr(dir / "md/level")
+    # The registration identity of the device is stored with the node: a
+    # device number alone does not identify a registration generation.
+    node.registration = readAttr(node.devPath / "diskseq")
+    if node.registration.len == 0:
+      node.registration = readAttr(dir / "diskseq")
     # A partition names its parent through the sysfs path: the device
     # directory of a partition is a child of the device directory of the
     # whole disk.
@@ -204,9 +227,18 @@ proc buildGraph*(root: string, startedAt: string, finishedAt: string): BlockGrap
     result.nodes[devAttr] = node
 
   # ---- the relationships --------------------------------------------------
+  #
+  # An unreadable relationship directory is **preserved**: it is not an
+  # empty relationship set. The graph is then incomplete, and an
+  # incomplete graph never authorises an operation.
   for key, node in result.nodes:
     let devBlock = root / "dev/block" / key
-    for holder in readDirNames(devBlock / "holders"):
+    let holders = readDirNames(devBlock / "holders")
+    if not holders.ok:
+      result.complete = false
+      result.findings.add "the holders directory of " & node.kernelName &
+        " could not be read"
+    for holder in holders.names:
       let holderKey = readAttr(devBlock / "holders" / holder / "dev")
       if holderKey.len == 0:
         result.complete = false
@@ -216,7 +248,12 @@ proc buildGraph*(root: string, startedAt: string, finishedAt: string): BlockGrap
       result.edges.add GraphEdge(consumer: holderKey, backing: key,
                                  kind: "block_holder",
                                  provenance: "sysfs:dev/block/holders")
-    for slave in readDirNames(devBlock / "slaves"):
+    let slaves = readDirNames(devBlock / "slaves")
+    if not slaves.ok:
+      result.complete = false
+      result.findings.add "the slaves directory of " & node.kernelName &
+        " could not be read"
+    for slave in slaves.names:
       let slaveKey = readAttr(devBlock / "slaves" / slave / "dev")
       if slaveKey.len == 0:
         result.complete = false
@@ -226,6 +263,23 @@ proc buildGraph*(root: string, startedAt: string, finishedAt: string): BlockGrap
       result.edges.add GraphEdge(consumer: key, backing: slaveKey,
                                  kind: "block_dependency",
                                  provenance: "sysfs:dev/block/slaves")
+
+  # The equivalent relationships are **deduplicated** without losing their
+  # provenance: the same relationship observed through two interfaces keeps
+  # both observations.
+  var unique: seq[GraphEdge] = @[]
+  var provenanceOf = initTable[string, seq[string]]()
+  var indexOf = initTable[string, int]()
+  for edge in result.edges:
+    let identity = edge.consumer & "|" & edge.backing & "|" & edge.kind
+    if provenanceOf.hasKey(identity):
+      provenanceOf[identity].add edge.provenance
+      unique[indexOf[identity]].provenance = provenanceOf[identity].join(",")
+    else:
+      provenanceOf[identity] = @[edge.provenance]
+      indexOf[identity] = unique.len
+      unique.add edge
+  result.edges = unique
 
 proc dependentsOf*(graph: BlockGraph, target: string): tuple[keys: seq[string],
                                                               complete: bool,

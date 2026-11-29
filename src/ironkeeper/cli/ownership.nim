@@ -31,13 +31,15 @@ from ironkeeper/storage/ownership.types import Decision, decisionName,
 from ironkeeper/storage/ownership.graph import buildGraph
 from ironkeeper/storage/ownership/mounts import enumerateNamespaces
 from ironkeeper/storage/ownership/reconcile import collectOwnership, coverageName,
-  SourceCoverage, covPartial, covComplete, OwnershipReport
+  SourceCoverage, covPartial, covComplete, OwnershipReport, applyProvider
+from ironkeeper/storage/ownership.providers import ProviderResult, pvResidualSignature,
+  poComplete, poPartial, poUnavailable, poUnsupported
 from ironkeeper/storage/ownership/collect import OwnershipRoots, readSwaps,
   defaultOwnershipRoots
 from ironkeeper/storage/ownership/signatures import SignatureProbe, SignatureKind,
   skPartitionTable, skLvmPhysicalVolume, skMdMember, skZfsMember, skSwap
 import ironkeeper/storage/ownership/signatures as signatures
-from ironkeeper/storage/safety.devicehandle import acquireReadOnly, close
+from ironkeeper/storage/safety.devicehandle import acquireReadOnly, close, verifyHandle
 from ironkeeper/storage/safety/policy import OperationType, operationName,
   parseOperation
 from ironkeeper/storage/safety/preflight import newPreflightReport,
@@ -63,6 +65,11 @@ type
     probeMetadata*: bool
       ## True when the operator explicitly authorised a bounded read-only
       ## metadata probe of the selected device.
+    allowWake*: bool
+      ## True when the operator explicitly authorised the device to be
+      ## woken for the metadata probe. The metadata probe is an **active**
+      ## operation: it needs both the probe request and this
+      ## authorisation.
     roots*: DiscoveryRoots
       ## The discovery roots of this invocation.
     ownershipRoots*: OwnershipRoots
@@ -154,10 +161,15 @@ proc addSignatureEvidence*(ownership: var OwnershipReport,
   if not probe.ok:
     ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: probe.reason)
-    ownership.complete = false
+    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+      outcome: poPartial, reason: probe.reason, source: "metadata_probe"),
+      false)
     ownership.findings.add "the metadata probe did not complete: " & probe.reason
     return
-  ownership.coverage.add SourceCoverage(name: "signatures", status: covComplete)
+  ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+    reason: "the residual signature provider of this build is not qualified")
+  # The **positive** findings are evidence: a recognised signature is a
+  # blocker, and a blocker survives every other failure.
   for f in probe.findings:
     var category = ecFilesystemSignature
     if f.kind == skPartitionTable:
@@ -184,16 +196,47 @@ proc addSignatureEvidence*(ownership: var OwnershipReport,
       collectedAt: collectedAt, category: category, status: status,
       claim: claim, relationships: @[], reason: reason)
     ownership.blockers.add claim
+  # The **negative** observation is not an absence of residual ownership
+  # metadata: the recogniser of this build is not a qualified residual
+  # signature provider, so a completed probe leaves the obligation
+  # **unsupported** rather than complete. An intrusive operation therefore
+  # stays unavailable until a qualified provider (a narrow libblkid
+  # low-level probe) replaces it.
+  applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+    outcome: poUnsupported,
+    reason: "the residual signature provider of this build is not qualified; " &
+            "a completed probe establishes no absence of residual ownership " &
+            "metadata",
+    source: "metadata_probe"), false)
 
 proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
                           ownership: var OwnershipReport): bool =
   ## Probe the selected device, when the operator authorised the probe.
   ##
+  ## The probe is an **explicitly authorised active operation**: it needs
+  ## both the metadata-probe request and the explicit wake authorisation.
+  ##
   ## The probe opens the device **read-only** and reads a bounded set of
   ## regions. It never writes anything and it never reads the whole
   ## device.
+  ##
+  ## The **authority** of the probe is the opened descriptor, not the
+  ## pathname: after the descriptor is opened, the actual object, its
+  ## device number, its registration and its geometry are verified
+  ## against the selected device. A substituted regular file, a character
+  ## device or another block device is refused **before** any read.
   result = false
   if not options.probeMetadata:
+    return
+  if not options.allowWake:
+    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+      reason: "the metadata probe was requested without the explicit wake " &
+              "authorisation")
+    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+      outcome: poUnavailable,
+      reason: "the metadata probe was not authorised by the operator",
+      source: "metadata_probe"), false)
+    ownership.findings.add "the metadata probe was not authorised"
     return
   var path = ""
   for p in device.paths:
@@ -202,7 +245,9 @@ proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
   if path.len == 0:
     ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: "the selected device has no access path")
-    ownership.complete = false
+    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+      outcome: poUnavailable, reason: "the selected device has no access path",
+      source: "metadata_probe"), false)
     return
   # The path is **canonicalised** before it is opened, so that the
   # descriptor names a stable object rather than a link that could be
@@ -216,10 +261,28 @@ proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
   if not acquired.ok:
     ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: acquired.reason)
-    ownership.complete = false
+    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+      outcome: poUnavailable, reason: acquired.reason,
+      source: "metadata_probe"), false)
     ownership.findings.add acquired.reason
     return
   var handle = acquired.handle
+  # The opened descriptor is verified against the **selected** device
+  # before a single byte is read.
+  let verified = verifyHandle(handle, device.major, device.minor,
+                              device.diskSequence)
+  if not verified.ok:
+    close(handle)
+    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+      reason: "the opened descriptor does not name the selected device: " &
+              verified.reason)
+    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+      outcome: poUnavailable,
+      reason: "the opened descriptor does not name the selected device: " &
+              verified.reason, source: "metadata_probe"), false)
+    ownership.findings.add "the metadata probe refused the opened descriptor: " &
+      verified.reason
+    return
   let probe = signatures.probe(handle.fd)
   close(handle)
   addSignatureEvidence(ownership, probe, nowUtc(), device.diskSequence)
@@ -238,7 +301,8 @@ proc cmdDeviceOwnership*(options: OwnershipOptions): OwnershipResult =
   var ownership = collectOwnership(key, device.kernelName,
                                     confidenceName(device.identity.confidence),
                                     device.diskSequence, graph, namespaces.records,
-                                    namespaces.coverage, swaps.entries, nowUtc())
+                                    namespaces.coverage, swaps.entries,
+                                    swaps.provider, @[], nowUtc())
   discard probeSelectedDevice(device, options, ownership)
   result.document = ownershipDocument(ownership, nowUtc())
   let issue = contractIssue("ownership", result.document)
@@ -273,7 +337,8 @@ proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
   var ownership = collectOwnership(key, device.kernelName,
                                     confidenceName(device.identity.confidence),
                                     device.diskSequence, graph, namespaces.records,
-                                    namespaces.coverage, swaps.entries, nowUtc())
+                                    namespaces.coverage, swaps.entries,
+                                    swaps.provider, @[], nowUtc())
   let authoritative = device.identity.confidence == icAuthoritative
   let usable = device.identity.confidence != icAmbiguous and
                device.identity.confidence != icUnresolved

@@ -48,10 +48,41 @@ when defined(linux):
   #include <sys/stat.h>
   #include <linux/fs.h>
   #include <sys/sysmacros.h>
+  #include <errno.h>
 
-  /* The ioctl numbers of the target platform, taken from its own headers. */
-  static unsigned long irk_blkgetsize64(void) { return BLKGETSIZE64; }
-  static unsigned long irk_blkgetdiskseq(void) { return BLKGETDISKSEQ; }
+  /* The ioctl numbers of the target platform, taken from its own headers.
+   *
+   * Every wrapper receives an **explicit output pointer** and returns the
+   * `errno` of the failure. The errno is captured **inside** the C call,
+   * at the boundary of the failure, so that no later library call can
+   * change it before it is observed.
+   *
+   * A wrapper never writes its output when it fails. An initialised zero
+   * is therefore never a kernel observation: it is the absence of one. */
+  static int irk_blkgetsize64(int fd, unsigned long long *out) {
+    unsigned long long value = 0;
+    if (ioctl(fd, BLKGETSIZE64, &value) != 0) { return errno; }
+    *out = value;
+    return 0;
+  }
+  static int irk_blkgetdiskseq(int fd, unsigned long long *out) {
+    unsigned long long value = 0;
+    if (ioctl(fd, BLKGETDISKSEQ, &value) != 0) { return errno; }
+    *out = value;
+    return 0;
+  }
+  static int irk_blksszget(int fd, unsigned short *out) {
+    unsigned short value = 0;
+    if (ioctl(fd, BLKSSZGET, &value) != 0) { return errno; }
+    *out = value;
+    return 0;
+  }
+  static int irk_blkbszget(int fd, unsigned short *out) {
+    unsigned short value = 0;
+    if (ioctl(fd, BLKBSZGET, &value) != 0) { return errno; }
+    *out = value;
+    return 0;
+  }
   static unsigned int irk_dev_major(unsigned long rdev) {
     return gnu_dev_major((dev_t)rdev);
   }
@@ -60,17 +91,25 @@ when defined(linux):
   }
   """.}
 
-  proc c_blkgetsize64(): culong {.importc: "irk_blkgetsize64", nodecl.}
-  proc c_blkgetdiskseq(): culong {.importc: "irk_blkgetdiskseq", nodecl.}
+  proc c_blkgetsize64(fd: cint, outPtr: ptr uint64): cint
+    {.importc: "irk_blkgetsize64", nodecl.}
+  proc c_blkgetdiskseq(fd: cint, outPtr: ptr uint64): cint
+    {.importc: "irk_blkgetdiskseq", nodecl.}
+  proc c_blksszget(fd: cint, outPtr: ptr uint16): cint
+    {.importc: "irk_blksszget", nodecl.}
+  proc c_blkbszget(fd: cint, outPtr: ptr uint16): cint
+    {.importc: "irk_blkbszget", nodecl.}
   proc c_dev_major(rdev: culong): cuint {.importc: "irk_dev_major", nodecl.}
   proc c_dev_minor(rdev: culong): cuint {.importc: "irk_dev_minor", nodecl.}
-
-  proc c_ioctl(fd: cint, request: culong): cint
-    {.importc: "ioctl", header: "<sys/ioctl.h>".}
 
 type
   DeviceHandleIdentity* = object
     ## What the kernel says about the object a descriptor names.
+    ##
+    ## Every observation carries its own **support flag** and its own
+    ## **failure classification**. An observation that failed is never
+    ## presented as a value: the value stays empty, and the failure keeps
+    ## its own `errno` and its own field name.
     isBlockDevice*: bool
       ## True when the descriptor names a block device.
     major*: string
@@ -84,6 +123,22 @@ type
       ## The capacity in bytes, as an exact decimal string.
     diskSequenceSupported*: bool
       ## True when the kernel answered the disk sequence query.
+    sizeSupported*: bool
+      ## True when the kernel answered the capacity query.
+    sectorSizeBytes*: string
+      ## The logical sector size in bytes, as an exact decimal string.
+    sectorSizeSupported*: bool
+      ## True when the kernel answered the logical sector size query.
+    blockSizeBytes*: string
+      ## The physical block size in bytes, as an exact decimal string.
+    blockSizeSupported*: bool
+      ## True when the kernel answered the physical block size query.
+    errorCode*: cint
+      ## The `errno` of the first failed observation, or zero when every
+      ## observation succeeded.
+    errorField*: string
+      ## The name of the observation that failed: `fstat`, `size`,
+      ## `disk_sequence`, `sector_size` or `block_size`.
 
   DeviceHandleState = object
     ## The state of one owned descriptor.
@@ -127,10 +182,22 @@ proc identityOfDescriptor*(fd: cint): DeviceHandleIdentity =
   ##
   ## The inspection is made on the **descriptor**, never on a pathname: the
   ## pathname could name another object by the time it is examined.
+  ##
+  ## Every observation is **independent**: one failed observation never
+  ## suppresses another, and a failed observation never yields a value. The
+  ## `errno` of the first failure is preserved together with the name of
+  ## the field that failed.
   result.isBlockDevice = false
   result.diskSequenceSupported = false
+  result.sizeSupported = false
+  result.sectorSizeSupported = false
+  result.blockSizeSupported = false
+  result.errorCode = 0
+  result.errorField = ""
   var st: Stat
   if posix.fstat(fd, st) != 0:
+    result.errorCode = osLastError().cint
+    result.errorField = "fstat"
     return
   if not posix.S_ISBLK(st.st_mode):
     return
@@ -140,14 +207,37 @@ proc identityOfDescriptor*(fd: cint): DeviceHandleIdentity =
     result.major = $c_dev_major(rdev)
     result.minor = $c_dev_minor(rdev)
     var size: uint64 = 0
-    if c_ioctl(fd, c_blkgetsize64()) == 0:
-      var raw: uint64 = 0
-      copyMem(addr raw, addr size, sizeof(raw))
-      result.sizeBytes = $raw
-    var seq: uint32 = 0
-    if c_ioctl(fd, c_blkgetdiskseq()) == 0:
+    let sizeErr = c_blkgetsize64(fd, addr size)
+    if sizeErr == 0:
+      result.sizeSupported = true
+      result.sizeBytes = $size
+    elif result.errorCode == 0:
+      result.errorCode = sizeErr
+      result.errorField = "size"
+    var seq: uint64 = 0
+    let seqErr = c_blkgetdiskseq(fd, addr seq)
+    if seqErr == 0:
       result.diskSequenceSupported = true
       result.diskSequence = $seq
+    elif result.errorCode == 0:
+      result.errorCode = seqErr
+      result.errorField = "disk_sequence"
+    var sector: uint16 = 0
+    let sectorErr = c_blksszget(fd, addr sector)
+    if sectorErr == 0:
+      result.sectorSizeSupported = true
+      result.sectorSizeBytes = $sector
+    elif result.errorCode == 0:
+      result.errorCode = sectorErr
+      result.errorField = "sector_size"
+    var physBlock: uint16 = 0
+    let blockErr = c_blkbszget(fd, addr physBlock)
+    if blockErr == 0:
+      result.blockSizeSupported = true
+      result.blockSizeBytes = $physBlock
+    elif result.errorCode == 0:
+      result.errorCode = blockErr
+      result.errorField = "block_size"
   else:
     result.major = $st.st_rdev
 
@@ -212,13 +302,18 @@ proc acquireExclusive*(path: string): tuple[ok: bool, handle: DeviceHandle,
 
 proc verifyRegistration*(identity: DeviceHandleIdentity, expectedMajor: string,
                         expectedMinor: string,
-                        expectedDiskSequence: string): tuple[ok: bool,
-                                                          reason: string] =
+                        expectedDiskSequence: string,
+                        expectedSizeBytes: string = ""): tuple[ok: bool,
+                                                              reason: string] =
   ## Verify that an inspected descriptor names the expected registration.
   ##
   ## The verification refuses an object that is not a block device, an
   ## object whose device number differs, and an object whose disk sequence
   ## number differs or is unavailable.
+  ##
+  ## A value whose acquisition **failed** is never compared: the
+  ## observation carries its own support flag, and an unsupported
+  ## observation is a refusal, not a match.
   if not identity.isBlockDevice:
     return (ok: false, reason: "the opened descriptor is not a block device")
   if identity.major != expectedMajor or identity.minor != expectedMinor:
@@ -234,18 +329,28 @@ proc verifyRegistration*(identity: DeviceHandleIdentity, expectedMajor: string,
   if identity.diskSequence != expectedDiskSequence:
     return (ok: false, reason: "the opened descriptor names the registration " &
       identity.diskSequence & " and not the expected " & expectedDiskSequence)
+  if expectedSizeBytes.len > 0:
+    if not identity.sizeSupported:
+      return (ok: false, reason: "the kernel did not report the capacity of " &
+        "the opened descriptor, so its geometry cannot be verified")
+    if identity.sizeBytes != expectedSizeBytes:
+      return (ok: false, reason: "the opened descriptor reports the capacity " &
+        identity.sizeBytes & " and not the expected " & expectedSizeBytes)
   (ok: true, reason: "")
 
 proc verifyHandle*(handle: DeviceHandle, expectedMajor: string,
                    expectedMinor: string,
-                   expectedDiskSequence: string): tuple[ok: bool,
+                   expectedDiskSequence: string,
+                   expectedSizeBytes: string = ""): tuple[ok: bool,
                                                          reason: string] =
-  ## Verify that an opened descriptor names the expected registration.
+  ## Verify that an open descriptor names the expected registration.
   ##
-  ## The verification refuses a descriptor that is not a block device, a
-  ## descriptor whose device number differs, and a descriptor whose disk
-  ## sequence number differs or is unavailable.
+  ## The verification inspects the **current descriptor**: it never trusts
+  ## the identity that the handle cached when it was acquired. A
+  ## descriptor that was closed, replaced or invalidated since the
+  ## acquisition is therefore refused here.
   if handle.fd < 0:
     return (ok: false, reason: "the handle owns no descriptor")
-  verifyRegistration(handle.identity, expectedMajor, expectedMinor,
-                     expectedDiskSequence)
+  let current = identityOfDescriptor(handle.fd)
+  verifyRegistration(current, expectedMajor, expectedMinor,
+                     expectedDiskSequence, expectedSizeBytes)

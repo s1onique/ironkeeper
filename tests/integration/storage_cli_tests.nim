@@ -239,6 +239,73 @@ proc runSuite*(): int =
                   "--operation", "erase", "--json"], ownershipEnv)
   t.check("an unknown operation is refused", r.exitCode != 0)
 
+  # ---- the required provider coverage --------------------------------------
+  #
+  # The completeness of the ownership evidence is derived from the
+  # required provider set. A missing swap inventory is an **unavailable**
+  # provider, and it never becomes complete coverage.
+  let swapVariantRoot = uniqueTempDir("ironkeeper-swap-variant")
+  copyTree(fixtureRoot() / "ownership", swapVariantRoot / "noswaps")
+  removeFile(swapVariantRoot / "noswaps/proc/swaps")
+  var noSwapEnv = initTable[string, string]()
+  noSwapEnv["IRONKEEPER_SYSFS_ROOT"] = swapVariantRoot / "noswaps/sys"
+  noSwapEnv["IRONKEEPER_DEV_ROOT"] = swapVariantRoot / "noswaps/dev"
+  noSwapEnv["IRONKEEPER_UDEV_ROOT"] = swapVariantRoot / "noswaps/run/udev/data"
+  noSwapEnv["IRONKEEPER_PROC_ROOT"] = swapVariantRoot / "noswaps/proc"
+  r = runBinary(@["device", "ownership", "--wwn", "5000c500a1b2c3d4", "--json"],
+                noSwapEnv)
+  t.checkEq("the ownership command succeeds without a swap inventory",
+            r.exitCode, 0)
+  ownership = parseDoc(r.stdoutText)
+  t.check("a missing swap inventory is not complete coverage",
+          not ownership["complete"].getBool)
+  var swapProviderStatus = ""
+  for p in ownership["providers"]:
+    if p["name"].getStr == "swap":
+      swapProviderStatus = p["status"].getStr
+  t.checkEq("the missing swap inventory is an unavailable provider",
+            swapProviderStatus, "unavailable")
+
+  # A malformed swap inventory stays incomplete.
+  copyTree(fixtureRoot() / "ownership", swapVariantRoot / "malformed")
+  writeFile(swapVariantRoot / "malformed/proc/swaps",
+            "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n" &
+            "not a swap record\n")
+  var malformedSwapEnv = initTable[string, string]()
+  malformedSwapEnv["IRONKEEPER_SYSFS_ROOT"] = swapVariantRoot / "malformed/sys"
+  malformedSwapEnv["IRONKEEPER_DEV_ROOT"] = swapVariantRoot / "malformed/dev"
+  malformedSwapEnv["IRONKEEPER_UDEV_ROOT"] =
+    swapVariantRoot / "malformed/run/udev/data"
+  malformedSwapEnv["IRONKEEPER_PROC_ROOT"] = swapVariantRoot / "malformed/proc"
+  r = runBinary(@["device", "ownership", "--wwn", "5000c500a1b2c3d4", "--json"],
+                malformedSwapEnv)
+  ownership = parseDoc(r.stdoutText)
+  t.check("a malformed swap inventory is not complete coverage",
+          not ownership["complete"].getBool)
+  swapProviderStatus = ""
+  for p in ownership["providers"]:
+    if p["name"].getStr == "swap":
+      swapProviderStatus = p["status"].getStr
+  t.checkEq("the malformed swap inventory is a partial provider",
+            swapProviderStatus, "partial")
+
+  # A missing required provider prevents the intrusive eligibility: the
+  # residual-metadata providers and the raw-consumer provider are not
+  # implemented in this build, so the intrusive preflight is
+  # indeterminate and names the missing provider.
+  r = runBinary(@["device", "preflight", "--wwn", "5000c500a1b2c3d4",
+                  "--operation", "smart_short_self_test", "--json"], ownershipEnv)
+  t.checkEq("the intrusive preflight succeeds", r.exitCode, 0)
+  preflight = parseDoc(r.stdoutText)
+  t.check("the intrusive preflight is not eligible",
+          preflight["decision"].getStr != "eligible")
+  var namedResidualProvider = false
+  for p in preflight["providers"]:
+    if p["name"].getStr == "zfs_active_membership":
+      namedResidualProvider = true
+  t.check("the absent residual-metadata provider is not claimed as covered",
+          not namedResidualProvider)
+
   # ---- the transport filter ----------------------------------------------
   r = runBinary(@["inventory", "list", "--transport", "nvme", "--json"],
                 storageEnv())

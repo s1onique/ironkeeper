@@ -35,8 +35,8 @@
 import std/[strutils]
 
 from ironkeeper/storage/ownership/types import Decision, decisionName
-from ironkeeper/storage/ownership/reconcile import OwnershipReport, CoverageStatus,
-  coverageName
+from ironkeeper/storage/ownership.providers import ProviderResult, providerName,
+  outcomeName, evaluateCompleteness, requiredProviders, resultFor
 
 type
   OperationType* = enum
@@ -119,14 +119,20 @@ proc requiresMetadataProbe*(op: OperationType): bool =
 
 proc PolicyDecisionFor*(op: OperationType, identityAuthoritative: bool,
                         identityUsable: bool, intentPresent: bool,
-                        blockers: seq[string], coverageComplete: bool,
-                        unresolvedCount: int, multipathAmbiguous: bool,
-                        registrationMatched: bool): tuple[decision: Decision,
-                                                            reasons: seq[string]] =
+                        blockers: seq[string],
+                        providers: seq[ProviderResult],
+                        multipathAmbiguous: bool,
+                        registrationMatched: bool,
+                        metadataProbed: bool): tuple[decision: Decision,
+                                                    reasons: seq[string]] =
   ## Judge one proposed operation against the policy.
   ##
   ## The judgement is a pure function of its arguments. It never observes
   ## anything and it never decides the health of a device.
+  ##
+  ## The **completeness** of the ownership evidence is derived from the
+  ## required provider set of the operation: the caller cannot pass a
+  ## `complete` Boolean that establishes the authority.
   result.decision = dEligible
   result.reasons = @[]
 
@@ -172,22 +178,37 @@ proc PolicyDecisionFor*(op: OperationType, identityAuthoritative: bool,
       result.decision = dIndeterminate
     return
 
-  if unresolvedCount > 0:
+  # ---- the required provider coverage ---------------------------------------
+  #
+  # The required set depends on the operation: an intrusive operation needs
+  # the residual metadata providers and the raw-consumer provider as well.
+  # A required provider that is absent, unavailable, unsupported, truncated
+  # or invalid keeps the obligation **incomplete**.
+  let required = requiredProviders(isIntrusive(op))
+  let completeness = evaluateCompleteness(providers, required)
+  if completeness.missing.len > 0:
+    for id in completeness.missing:
+      result.reasons.add "the required provider " & providerName(id) &
+        " did not report a result"
+  if completeness.unresolved.len > 0:
+    for id in completeness.unresolved:
+      let r = resultFor(providers, id)
+      result.reasons.add "the required provider " & providerName(id) &
+        " did not cover its obligation: " & outcomeName(r.outcome) &
+        (if r.reason.len > 0: ": " & r.reason else: "")
+  if not completeness.complete:
     result.reasons.add "the ownership evidence is incomplete: " &
-      $unresolvedCount & " relevant relationship(s) could not be resolved"
-    result.decision = dIndeterminate
-    return
-
-  if not coverageComplete:
-    result.reasons.add "the ownership coverage is not complete"
+      $completeness.missing.len & " missing provider(s) and " &
+      $completeness.unresolved.len & " unresolved provider(s)"
     result.decision = dIndeterminate
     return
 
   if requiresMetadataProbe(op):
     # The residual metadata of the device has not been probed. The
     # decision is therefore **indeterminate**, never `eligible`.
-    result.reasons.add "the residual metadata of the device has not been probed"
-    result.decision = dIndeterminate
-    return
+    if not metadataProbed:
+      result.reasons.add "the residual metadata of the device has not been probed"
+      result.decision = dIndeterminate
+      return
 
   result.decision = dEligible

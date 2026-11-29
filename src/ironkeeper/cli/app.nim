@@ -133,25 +133,36 @@ observations. `--smart-extended` requires `--smart`.
 
   OwnershipUsage = """
 Usage: ironkeeper device ownership (--wwn <wwn> | --serial <serial> | --path <path>)
-                         [--json]
+                         [--probe-metadata --allow-wake] [--json]
 
 Reports the ownership evidence of one explicitly selected device: the
 mounted filesystems, the active swap areas, the partition ancestry and
 the transitive consumers of the device.
 
-The command is passive. It reads sysfs and procfs and it never probes
-the sectors of the device.
+The command is passive by default: it reads sysfs and procfs and it
+never probes the sectors of the device.
+
+The metadata probe is an active, read-only operation. It requires both
+--probe-metadata and --allow-wake: without the explicit wake
+authorisation the probe is refused and the residual-metadata coverage
+stays incomplete. The probe verifies the opened descriptor against the
+selected device before it reads anything.
 """
 
   PreflightUsage = """
 Usage: ironkeeper device preflight (--wwn <wwn> | --serial <serial> | --path <path>)
-                         --operation <name> [--json]
+                         --operation <name> [--probe-metadata --allow-wake] [--json]
 
 Evaluates one proposed operation against one explicitly selected device
 and reports `eligible`, `denied` or `indeterminate`.
 
 The report is advisory. It does not reserve the device, it does not
 acquire a device handle and it cannot authorise a later operation.
+
+The metadata probe is an active, read-only operation. It requires both
+--probe-metadata and --allow-wake: without the explicit wake
+authorisation the probe is refused and the residual-metadata coverage
+stays incomplete.
 """
 
 type
@@ -569,6 +580,7 @@ proc cmdDeviceOwnership(ctx: var CliContext, args: argmod.ParsedArgs) =
     selector: selectorFromArgs(args),
     operation: "",
     probeMetadata: args.hasFlag("probe-metadata"),
+    allowWake: args.hasFlag("allow-wake"),
     roots: roots,
     ownershipRoots: ownershipmod.requireOwnershipRoots(roots))
   let result = ownershipmod.cmdDeviceOwnership(options)
@@ -586,6 +598,7 @@ proc cmdDevicePreflight(ctx: var CliContext, args: argmod.ParsedArgs) =
     selector: selectorFromArgs(args),
     operation: args.requireOption("operation"),
     probeMetadata: args.hasFlag("probe-metadata"),
+    allowWake: args.hasFlag("allow-wake"),
     roots: roots,
     ownershipRoots: ownershipmod.requireOwnershipRoots(roots))
   let result = ownershipmod.cmdDevicePreflight(options)
@@ -676,7 +689,7 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
       failInvocation("unknown device subcommand: " & command[1])
     if command[1] == "ownership":
       let sub = argmod.parseArgs(argv[2 .. ^1], @["wwn", "serial", "path"],
-                                 @["probe-metadata"])
+                                 @["probe-metadata", "allow-wake"])
       if sub.help:
         ctx.writeOut(OwnershipUsage.strip())
         return
@@ -684,7 +697,7 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
       return
     if command[1] == "preflight":
       let sub = argmod.parseArgs(argv[2 .. ^1],
-        @["wwn", "serial", "path", "operation"], @["probe-metadata"])
+        @["wwn", "serial", "path", "operation"], @["probe-metadata", "allow-wake"])
       if sub.help:
         ctx.writeOut(PreflightUsage.strip())
         return

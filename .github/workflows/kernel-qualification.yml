@@ -1,0 +1,162 @@
+# Ironkeeper native kernel qualification.
+#
+# The workflow qualifies the **Linux device-handle implementation** against
+# a real kernel, on native Linux runners. It is a separate workflow
+# because it needs privileged, isolated block-device fixtures, and it must
+# never run as a part of the ordinary build gate.
+#
+# The rules of this workflow:
+#
+#   * it never operates on an existing runner disk;
+#   * it never reuses a previously allocated loop device;
+#   * it verifies the allocation identity before the cleanup;
+#   * it cleans up **only** the device it allocated;
+#   * it performs no global loop cleanup.
+#
+# The job is privileged on purpose: the ioctls of the Linux block-device
+# interface need `CAP_SYS_ADMIN` for the allocation and the raw access.
+# The job runs in an isolated GitHub-hosted runner, whose disks are
+# throwaway by construction.
+
+name: kernel-qualification
+
+on:
+  push:
+    branches:
+      - main
+      - "act/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernel-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  NIM_VERSION: "2.4.2"
+  NIM_SHA256_AMD64: "0ee5b16e81852a956d4fddb4aa44b5958c645c992132fa43be45f489573ee325"
+  NIM_SHA256_ARM64: "58e86d84e679d003ec04320b2411cd10aefd942132f9eaf6c583012b22be3595"
+  JSCHEMA_COMMIT: "a936862556f24fde475059c560c1a13f00291457"
+  JSCHEMA_TREE_SHA256: "323f47f85dba93a0f96bd3ffd6ec964abe2663e260c988596d7a49a0d68573a8"
+
+jobs:
+  kernel-abi:
+    name: kernel device-handle ABI (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            architecture: amd64
+          - runner: ubuntu-24.04-arm
+            architecture: arm64
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Nim toolchain
+        run: tools/install_nim_toolchain.sh
+
+      - name: Verify the pinned toolchain
+        run: tools/verify_nim_toolchain.sh
+
+      - name: Resolve pinned dependencies
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/jschema"
+          git clone --quiet https://github.com/Niminem/jschema.git \
+            "$RUNNER_TEMP/jschema"
+          git -C "$RUNNER_TEMP/jschema" checkout --quiet "${JSCHEMA_COMMIT}"
+          actual=$(git -C "$RUNNER_TEMP/jschema" archive HEAD | sha256sum | cut -d" " -f1)
+          echo "jschema tree digest: ${actual}"
+          test "${actual}" = "${JSCHEMA_TREE_SHA256}"
+          mkdir -p "$HOME/.nimble/pkgs2/jschema-0.1.0"
+          cp -R "$RUNNER_TEMP/jschema/src" "$HOME/.nimble/pkgs2/jschema-0.1.0/src"
+          echo "IRK_DEPS_PATH=$HOME/.nimble/pkgs2/jschema-0.1.0/src" \
+            >> "$GITHUB_ENV"
+
+      # The fixture is **invocation owned**: a sparse file is allocated in
+      # the runner's scratch space, and a loop device is bound to exactly
+      # that file. The loop device is chosen by the kernel, and its
+      # identity is recorded before it is used.
+      - name: Allocate the invocation-owned block device
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends util-linux
+          image="$RUNNER_TEMP/ironkeeper-kernel-fixture.img"
+          truncate -s 64M "$image"
+          # `--find` allocates a **free** loop device; it never reuses an
+          # existing one.
+          device=$(sudo losetup --find --show "$image")
+          echo "device=${device}" >> "$GITHUB_ENV"
+          echo "image=${image}" >> "$GITHUB_ENV"
+          {
+            echo "loop_device: ${device}"
+            echo "backing_file: ${image}"
+            echo "backing_size: $(stat -c %s "$image")"
+            echo "kernel: $(uname -srm)"
+          } | tee loop-allocation.txt
+          test -b "$device"
+
+      - name: Verify the allocation identity
+        run: |
+          set -euo pipefail
+          device="${device}"
+          # The identity of the allocation is verified before it is used:
+          # the loop device must report the backing file of this
+          # invocation.
+          backing=$(sudo losetup "$device" --noheadings --output BACK-FILE)
+          echo "backing file: ${backing}"
+          test "${backing}" = "${image}"
+          losetup -l | tee loop-state-before.txt
+
+      - name: Run the native device-handle witnesses
+        run: |
+          set -euo pipefail
+          # The witness binary is the **production** module under test:
+          # it imports `ironkeeper/storage/safety/devicehandle.nim` and
+          # calls its production entry points.
+          nim c --hints:off --mm:orc -d:ironkeeperTestSeams \
+            --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
+            -o:build/devicehandle_tests tests/unit/storage_devicehandle_tests.nim
+          IRONKEEPER_TEST_BLOCK_DEVICE="${device}" \
+            ./build/devicehandle_tests 2>&1 | tee devicehandle-witness.log
+
+      - name: Clean up the invocation-owned block device
+        if: always()
+        run: |
+          set -euo pipefail
+          # The cleanup removes **only** the device of this invocation,
+          # and only after its identity was verified again. There is no
+          # global loop cleanup.
+          if [ -n "${device:-}" ] && [ -b "${device}" ]; then
+            backing=$(sudo losetup "$device" --noheadings --output BACK-FILE || true)
+            if [ "${backing}" = "${image:-}" ]; then
+              sudo losetup -d "$device"
+              echo "detached ${device}"
+            else
+              echo "refusing to detach ${device}: it is not the device of this invocation" >&2
+            fi
+          fi
+          losetup -l | tee loop-state-after.txt || true
+
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "loop_state_before:"
+            cat loop-state-before.txt 2>/dev/null || true
+            echo "loop_state_after:"
+            cat loop-state-after.txt 2>/dev/null || true
+            echo "witness_log:"
+            cat devicehandle-witness.log 2>/dev/null || true
+          } | tee kernel-diagnostics.txt || true

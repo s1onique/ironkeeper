@@ -295,7 +295,7 @@ storage device.
 
 ### IRK-05 — Safety and device ownership detection
 
-* **Status:** implementation qualified; operator acceptance pending
+* **Status:** implementation partial; operator acceptance pending
 * **Priority:** P0
 * **Dependencies:** IRK-03
 * **Acceptance criteria:** Mounted filesystems, partitions, swap, device
@@ -310,11 +310,30 @@ storage device.
   are public. The decision and the separation of ownership, eligibility
   and execution authority are recorded in
   [ADR-0015](../docs/adr/0015-ownership-evidence-and-operation-eligibility.md).
-* **Open:** the operator live acceptance on the storage host
-  (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed; the native
-  kernel block-device qualification of the descriptor path is pending; and
-  the ZFS, LVM, MD and residual-signature providers report their residual
-  coverage as incomplete rather than as absence.
+* **Delivered by ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-01:**
+  the explicit closed provider manifest with the **derived** completeness
+  of a collection, the native device-handle ABI (typed output pointers,
+  full-width disk sequence, the errno of the failure boundary and the
+  geometry), the guard that binds the intent to the selected subject,
+  registration and policy version and publishes an opaque capability only
+  after its own post-acquisition revalidation, the descriptor-verified
+  metadata probe, and the preservation of the unreadable, missing and
+  malformed provider states. The residual-signature recogniser no longer
+  carries the authority of an absence: a completed probe leaves the
+  obligation **unsupported**.
+* **Open:** the amendment's mandatory ownership providers (ZFS active
+  membership and residual labels, residual LVM and MD metadata, the
+  multipath and raw-consumer exclusion model) are **absent**, and an
+  absent required provider is an incomplete obligation, so the intrusive
+  eligibility is **indeterminate** and not available. The qualified
+  residual-signature provider (a narrow libblkid low-level probe) is
+  absent. The native kernel block-device qualification of the descriptor
+  path is prepared (`.github/workflows/kernel-qualification.yml` and the
+  `storage-devicehandle` witness) but **not executed**. The ownership and
+  preflight evidence bundles are absent. The operator live acceptance on
+  the storage host (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-01/`
 
 ### IRK-06 — Durable job engine and restart reconciliation
 

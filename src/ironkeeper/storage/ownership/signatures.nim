@@ -159,6 +159,10 @@ proc probe*(fd: cint): SignatureProbe =
   ##
   ## The probe is bounded and read-only. A read failure is an incomplete
   ## coverage, never an absence.
+  ##
+  ## A **short** read is a failure too: a region that was not read
+  ## completely was not classified, and a probe that did not read what it
+  ## promised never reports a successful completion.
   result.performed = true
   result.ok = false
   result.findings = @[]
@@ -170,15 +174,29 @@ proc probe*(fd: cint): SignatureProbe =
   if readFirst < 0:
     result.reason = "the probe could not read the first region of the device"
     return
+  if readFirst != ProbeFirstRegion:
+    result.reason = "the probe read only " & $readFirst & " of " &
+      $ProbeFirstRegion & " bytes of the first region of the device"
+    result.bytesRead = $readFirst
+    return
   total += readFirst
-  result.findings.add classify(first[0 ..< readFirst], 0)
+  result.findings.add classify(first, 0)
   var backup = newString(512)
   let readBackup = posix.pread(fd, addr backup[0], 512, ProbeBackupHeaderOffset)
   if readBackup < 0:
     result.reason = "the probe could not read the backup partition-table header"
     result.bytesRead = $total
     return
+  if readBackup != 512:
+    result.reason = "the probe read only " & $readBackup & " of 512 bytes of " &
+      "the backup partition-table header"
+    result.bytesRead = $(total + readBackup)
+    return
   total += readBackup
+  # The second region is **classified** as well: a backup partition-table
+  # header that carries a signature is a signature of the device, and a
+  # region that is not classified is a region that was not observed.
+  result.findings.add classify(backup, ProbeBackupHeaderOffset)
   result.bytesRead = $total
   if total > MaxProbeBytes:
     result.reason = "the probe exceeded its byte bound"

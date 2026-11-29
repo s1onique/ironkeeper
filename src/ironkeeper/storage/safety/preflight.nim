@@ -20,6 +20,8 @@ import std/[json, strutils]
 
 from ironkeeper/storage/ownership/types import Decision, decisionName,
   OwnershipEvidence, categoryName, statusName
+from ironkeeper/storage/ownership.providers import ProviderResult, providerName,
+  outcomeName
 from ironkeeper/storage/ownership/reconcile import OwnershipReport, coverageName,
   SourceCoverage, covPartial, covUnavailable
 from ironkeeper/storage/safety/policy import OperationType, OperationIntent,
@@ -36,6 +38,8 @@ type
       ## The positive blockers that were established.
     coverage*: seq[SourceCoverage]
       ## The coverage of every ownership source.
+    providers*: seq[ProviderResult]
+      ## The outcome of every ownership provider.
     policyVersion*: string
       ## The policy the decision was judged against.
     operation*: OperationType
@@ -56,6 +60,10 @@ proc newPreflightReport*(operation: OperationType, intentPresent: bool,
   ##
   ## The decision is derived from the ownership evidence and the policy.
   ## It is never derived from the health of the device.
+  ##
+  ## The **completeness** of the evidence is derived by the policy from the
+  ## required provider set of the operation. The report never promotes a
+  ## decision by filtering human-readable reason strings.
   result.operation = operation
   result.intentPresent = intentPresent
   result.policyVersion = PolicyVersion
@@ -63,29 +71,15 @@ proc newPreflightReport*(operation: OperationType, intentPresent: bool,
   result.blockers = ownership.blockers
   result.coverage = ownership.coverage
   result.evidence = ownership.evidence
-
-  var unresolved = 0
-  for c in ownership.coverage:
-    if c.status == covPartial or c.status == covUnavailable:
-      inc unresolved
+  result.providers = ownership.providers
 
   let judged = PolicyDecisionFor(operation, identityAuthoritative,
                                   identityUsable, intentPresent,
-                                  ownership.blockers, ownership.complete,
-                                  unresolved, multipathAmbiguous,
-                                  registrationMatched)
+                                  ownership.blockers, ownership.providers,
+                                  multipathAmbiguous, registrationMatched,
+                                  metadataProbed)
   result.decision = judged.decision
   result.reasons = judged.reasons
-  if metadataProbed and result.decision == dIndeterminate:
-    # A probe that was actually performed removes the "not probed"
-    # reason, but it never turns a denial into an eligibility.
-    var kept: seq[string] = @[]
-    for r in result.reasons:
-      if not r.contains("has not been probed"):
-        kept.add r
-    result.reasons = kept
-    if kept.len == 0 and ownership.blockers.len == 0 and ownership.complete:
-      result.decision = dEligible
 
 proc ownershipDocument*(ownership: OwnershipReport,
                         collectedAt: string): JsonNode =
@@ -95,6 +89,8 @@ proc ownershipDocument*(ownership: OwnershipReport,
   result["generated_at"] = newJString(collectedAt)
   result["subject"] = newJString(ownership.subjectKey)
   result["kernel_name"] = newJString(ownership.kernelName)
+  result["registration"] = newJString(ownership.registration)
+  result["collected_at"] = newJString(ownership.collectedAt)
   result["identity_confidence"] = newJString(ownership.identityConfidence)
   result["complete"] = newJBool(ownership.complete)
   var evidenceArray = newJArray()
@@ -127,6 +123,18 @@ proc ownershipDocument*(ownership: OwnershipReport,
       entry["reason"] = newJString(c.reason)
     coverageArray.add entry
   result["coverage"] = coverageArray
+  var providerArray = newJArray()
+  for p in ownership.providers:
+    var entry = newJObject()
+    entry["name"] = newJString(providerName(p.provider))
+    entry["status"] = newJString(outcomeName(p.outcome))
+    entry["source"] = newJString(p.source)
+    if p.sourceVersion.len > 0:
+      entry["source_version"] = newJString(p.sourceVersion)
+    if p.reason.len > 0:
+      entry["reason"] = newJString(p.reason)
+    providerArray.add entry
+  result["providers"] = providerArray
   var blockerArray = newJArray()
   for b in ownership.blockers:
     blockerArray.add newJString(b)
@@ -164,6 +172,18 @@ proc preflightDocument*(report: PreflightReport, target: string,
       entry["reason"] = newJString(c.reason)
     coverageArray.add entry
   result["coverage"] = coverageArray
+  var providerArray = newJArray()
+  for p in report.providers:
+    var entry = newJObject()
+    entry["name"] = newJString(providerName(p.provider))
+    entry["status"] = newJString(outcomeName(p.outcome))
+    entry["source"] = newJString(p.source)
+    if p.sourceVersion.len > 0:
+      entry["source_version"] = newJString(p.sourceVersion)
+    if p.reason.len > 0:
+      entry["reason"] = newJString(p.reason)
+    providerArray.add entry
+  result["providers"] = providerArray
   # The explicit statement that no execution authority was granted.
   result["execution_authority"] = newJString("not_granted")
   result["authority_note"] = newJString(

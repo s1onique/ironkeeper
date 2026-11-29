@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-29T09:14:37Z",
+  "subject": "8:16",
+  "kernel_name": "sdb",
+  "identity_confidence": "authoritative",
+  "complete": false,
+  "evidence": [
+    {
+      "evidence_id": "partition-ancestry:8:16",
+      "subject": "8:16",
+      "registration": "42",
+      "source": "sysfs",
+      "scope": "block_graph",
+      "collected_at": "2026-11-29T09:14:37Z",
+      "category": "partition",
+      "status": "present",
+      "claim": "the device sdb carries 1 partition descendant(s)"
+    },
+    {
+      "evidence_id": "partition:8:17",
+      "subject": "8:16",
+      "registration": "42",
+      "source": "sysfs",
+      "scope": "block_graph",
+      "collected_at": "2026-11-29T09:14:37Z",
+      "category": "partition",
+      "status": "present",
+      "claim": "the partition sdb1 belongs to sdb",
+      "relationships": [
+        "8:17"
+      ]
+    },
+    {
+      "evidence_id": "consumer:8:17",
+      "subject": "8:16",
+      "registration": "42",
+      "source": "sysfs",
+      "scope": "block_graph",
+      "collected_at": "2026-11-29T09:14:37Z",
+      "category": "block_dependency",
+      "status": "present",
+      "claim": "the device sdb1 is transitively backed by sdb",
+      "relationships": [
+        "8:17"
+      ]
+    },
+    {
+      "evidence_id": "consumer:253:0",
+      "subject": "8:16",
+      "registration": "42",
+      "source": "sysfs",
+      "scope": "block_graph",
+      "collected_at": "2026-11-29T09:14:37Z",
+      "category": "lvm_lv",
+      "status": "present",
+      "claim": "the logical volume dm-0 is backed by sdb",
+      "relationships": [
+        "253:0"
+      ]
+    },
+    {
+      "evidence_id": "mount:253:0:/srv:xfs",
+      "subject": "8:16",
+      "registration": "42",
+      "source": "procfs",
+      "scope": "mount_namespaces",
+      "collected_at": "2026-11-29T09:14:37Z",
+      "category": "mount",
+      "status": "present",
+      "claim": "the filesystem xfs is mounted from 253:0 at /srv",
+      "relationships": [
+        "253:0"
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "name": "block_graph",
+      "status": "complete"
+    },
+    {
+      "name": "block_dependencies",
+      "status": "complete"
+    },
+    {
+      "name": "mount_namespaces",
+      "status": "complete"
+    },
+    {
+      "name": "swap",
+      "status": "unavailable",
+      "reason": "the swap inventory could not be read: /tmp/swapfix/unreadable/proc/swaps"
+    }
+  ],
+  "providers": [
+    {
+      "name": "block_graph",
+      "status": "complete",
+      "source": "sysfs"
+    },
+    {
+      "name": "block_dependencies",
+      "status": "complete",
+      "source": "sysfs"
+    },
+    {
+      "name": "mount_namespaces",
+      "status": "complete",
+      "source": "procfs"
+    },
+    {
+      "name": "swap",
+      "status": "unavailable",
+      "source": "procfs",
+      "reason": "the swap inventory could not be read: /tmp/swapfix/unreadable/proc/swaps"
+    },
+    {
+      "name": "lvm_active",
+      "status": "complete",
+      "source": "sysfs"
+    },
+    {
+      "name": "md_active",
+      "status": "complete",
+      "source": "sysfs"
+    },
+    {
+      "name": "multipath",
+      "status": "complete",
+      "source": "sysfs"
+    }
+  ],
+  "blockers": [
+    "the device sdb1 is transitively backed by sdb",
+    "the logical volume dm-0 is backed by sdb",
+    "the filesystem xfs is mounted from 253:0 at /srv"
+  ],
+  "findings": [
+    "the relationship between sdb1 and sdb is reported as partition_of",
+    "the required provider swap did not cover its obligation completely: unavailable"
+  ]
+}

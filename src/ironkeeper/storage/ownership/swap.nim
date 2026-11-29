@@ -43,9 +43,15 @@ proc parseSwapLine*(line: string): tuple[ok: bool, entry: SwapEntry] =
   ## Parse one line of `/proc/swaps`.
   result.ok = false
   let fields = line.splitWhitespace()
-  if fields.len < 5:
+  if fields.len == 0:
+    # An empty line carries no record and is not a malformed one.
     return
   if fields[0] == "Filename":
+    # The header line is a valid part of the document. It carries no
+    # swap area, and it is **not** a malformed record.
+    result.ok = true
+    return
+  if fields.len < 5:
     return
   var entry = SwapEntry(source: fields[0], kind: fields[1], size: fields[2],
                         used: fields[3], priority: fields[4])
@@ -63,6 +69,7 @@ proc parseSwaps*(text: string): tuple[ok: bool, entries: seq[SwapEntry],
       continue
     let parsed = parseSwapLine(line)
     if parsed.ok:
-      result.entries.add parsed.entry
+      if parsed.entry.source.len > 0:
+        result.entries.add parsed.entry
     else:
       inc result.malformed

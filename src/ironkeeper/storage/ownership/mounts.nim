@@ -156,10 +156,16 @@ proc parseMountInfoLine*(line: string, namespaceId: string): tuple[ok: bool,
 
 proc parseMountInfo*(text: string, namespaceId: string): tuple[ok: bool,
                                                               records: seq[MountRecord],
-                                                              malformed: int] =
+                                                              malformed: int,
+                                                              truncated: bool] =
   ## Parse a whole `mountinfo` document.
+  ##
+  ## The **truncation** is explicit: a document that carries more records
+  ## than the bound allows is reported as truncated, so that the caller
+  ## never mistakes a bounded record set for the whole namespace.
   result.records = @[]
   result.malformed = 0
+  result.truncated = false
   result.ok = true
   for line in text.splitLines():
     if line.strip().len == 0:
@@ -168,6 +174,8 @@ proc parseMountInfo*(text: string, namespaceId: string): tuple[ok: bool,
     if parsed.ok:
       if result.records.len < MaxMountRecords:
         result.records.add parsed.record
+      else:
+        result.truncated = true
     else:
       inc result.malformed
 
@@ -210,6 +218,7 @@ proc enumerateNamespaces*(procRoot: string = "/proc"): tuple[records: seq[MountR
     result.coverage.namespacesInaccessible = 1
     return
   var representatives = initTable[string, string]()
+  var inaccessibleLinks = initTable[string, string]()
   var pids: seq[string] = @[]
   try:
     for kind, entry in walkDir(procRoot):
@@ -225,6 +234,12 @@ proc enumerateNamespaces*(procRoot: string = "/proc"): tuple[records: seq[MountR
     inc result.coverage.processesScanned
     let identity = namespaceIdentityOf(procRoot / pid / "ns/mnt")
     if identity.len == 0:
+      # An **unreadable** namespace link is **preserved**, not skipped:
+      # the process exists, and the namespace it belongs to could not be
+      # established. The coverage therefore stays incomplete.
+      if not inaccessibleLinks.hasKey(pid):
+        inaccessibleLinks[pid] = ""
+        inc result.coverage.namespacesInaccessible
       continue
     if not representatives.hasKey(identity):
       representatives[identity] = pid
@@ -245,6 +260,10 @@ proc enumerateNamespaces*(procRoot: string = "/proc"): tuple[records: seq[MountR
       # A malformed record means that the namespace was not read
       # completely: the coverage stays partial.
       inc result.coverage.namespacesInaccessible
+    if parsed.truncated:
+      # A truncated record set is not the whole namespace: the coverage
+      # stays partial and the truncation is explicit.
+      result.coverage.truncated = true
     result.coverage.namespacesRead += 1
     for rec in parsed.records:
       result.records.add rec

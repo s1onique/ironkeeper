@@ -9,7 +9,9 @@
 
 import std/[os, strutils, tables]
 
-from ironkeeper/storage/ownership/types import OwnershipEvidence
+from ironkeeper/storage/ownership.types import OwnershipEvidence
+from ironkeeper/storage/ownership.providers import ProviderResult, ProviderOutcome,
+  pvSwap, poComplete, poPartial, poUnavailable
 from ironkeeper/storage/ownership/graph import BlockGraph, buildGraph, nodeOf
 from ironkeeper/storage/ownership/mounts import MountRecord, NamespaceCoverage,
   enumerateNamespaces
@@ -34,7 +36,8 @@ proc defaultOwnershipRoots*(): OwnershipRoots =
 proc readSwaps*(roots: OwnershipRoots,
                 pathToKey: Table[string, string]): tuple[ok: bool,
                                                           entries: seq[SwapEntry],
-                                                          reason: string] =
+                                                          reason: string,
+                                                          provider: ProviderResult] =
   ## Read the swap inventory and resolve its sources.
   ##
   ## A source that names a block device is resolved through the device
@@ -42,22 +45,38 @@ proc readSwaps*(roots: OwnershipRoots,
   ## **unresolved**: the backing filesystem of a swap file is not established
   ## by the swap inventory alone, and an unresolved mapping is preserved as
   ## incomplete coverage rather than dropped.
+  ##
+  ## The outcome of the provider is **preserved**: `ok` and `reason` say
+  ## what happened, and the `provider` result carries the classification.
+  ## An unreadable inventory is **unavailable**, an empty successful
+  ## inventory is **complete**, and a malformed inventory is **partial**.
+  ## The three are distinct.
   result.entries = @[]
+  result.provider = ProviderResult(provider: pvSwap, outcome: poUnavailable,
+                                   reason: "the swap inventory was not read",
+                                   source: "procfs")
   let path = roots.procRoot / "swaps"
   if not fileExists(path):
     result.reason = "the swap inventory is unavailable: " & path
+    result.provider.reason = result.reason
     return
   var text = ""
   try:
     text = readFile(path)
   except IOError, OSError:
     result.reason = "the swap inventory could not be read: " & path
+    result.provider.reason = result.reason
     return
   let parsed = parseSwaps(text)
+  result.ok = true
   if parsed.malformed > 0:
     result.reason = "the swap inventory contains " & $parsed.malformed &
       " malformed record(s)"
-  result.ok = true
+    result.provider.outcome = poPartial
+    result.provider.reason = result.reason
+  else:
+    result.provider.outcome = poComplete
+    result.provider.reason = ""
   for entry in parsed.entries:
     var e = entry
     if e.source.startsWith("/dev/"):
@@ -84,7 +103,8 @@ proc readSwaps*(roots: OwnershipRoots,
 proc collectPassiveOwnership*(deviceKey: string, kernelName: string,
                               identityConfidence: string, registration: string,
                               roots: OwnershipRoots,
-                              pathToKey: Table[string, string]): OwnershipReport =
+                              pathToKey: Table[string, string],
+                              extraProviders: seq[ProviderResult] = @[]): OwnershipReport =
   ## Collect the ownership evidence of one device, passively.
   let startedAt = nowUtc()
   let graph = buildGraph(roots.sysfsRoot, startedAt, nowUtc())
@@ -92,4 +112,4 @@ proc collectPassiveOwnership*(deviceKey: string, kernelName: string,
   let swaps = readSwaps(roots, pathToKey)
   collectOwnership(deviceKey, kernelName, identityConfidence, registration,
                    graph, namespaces.records, namespaces.coverage,
-                   swaps.entries, nowUtc())
+                   swaps.entries, swaps.provider, extraProviders, nowUtc())
