@@ -637,6 +637,7 @@ old = """    if not results.reported(id):
       result.complete = false
       continue"""
 new = """    if not results.reported(id):
+      result.missing.add id
       continue"""
 assert old in text, "the provider manifest mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
@@ -669,8 +670,7 @@ text = open(path).read()
 old = """  if identity.diskSequence != expectedDiskSequence:
     return (ok: false, reason: "the opened descriptor names the registration " &
       identity.diskSequence & " and not the expected " & expectedDiskSequence)"""
-new = """  if identity.diskSequence.len == 0:
-    return (ok: false, reason: "the opened descriptor has no disk sequence")"""
+new = ""
 assert old in text, "the disk sequence mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYDISKSEQ

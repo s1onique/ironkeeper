@@ -190,21 +190,35 @@ jobs:
             mandatory-absent-fixture.log
           cat mandatory-absent-fixture.log
 
+      # The cleanup is a **qualified** step, not a best-effort one. If the
+      # backing file of the device cannot be resolved to the allocation of
+      # this invocation, the cleanup **fails the job**: an unresolved
+      # ownership of a loop device is exactly the condition in which an
+      # automated teardown would detach somebody else's device.
       - name: Clean up the invocation-owned block device
         if: always()
         run: |
           set -euo pipefail
-          # The cleanup removes **only** the device of this invocation,
-          # and only after its identity was verified again. There is no
-          # global loop cleanup.
-          if [ -n "${device:-}" ] && [ -b "${device}" ]; then
-            backing=$(sudo losetup "$device" --noheadings --output BACK-FILE || true)
-            if [ "${backing}" = "${image:-}" ]; then
-              sudo losetup -d "$device"
-              echo "detached ${device}"
-            else
-              echo "refusing to detach ${device}: it is not the device of this invocation" >&2
-            fi
+          if [ -z "${device:-}" ]; then
+            echo "cleanup qualification failed: this invocation allocated no loop device, so there is nothing of ours to detach" >&2
+            losetup -l | tee loop-state-after.txt || true
+            exit 1
+          fi
+          if [ ! -b "${device}" ]; then
+            echo "cleanup qualification failed: the allocated device ${device} is absent before cleanup" >&2
+            exit 1
+          fi
+          backing=$(sudo losetup "${device}" --noheadings --output BACK-FILE)
+          echo "cleanup backing file: ${backing}"
+          if [ "${backing}" != "${image:-}" ]; then
+            echo "cleanup qualification failed: the backing file of ${device} is not the allocation of this invocation, so its ownership is unresolved and detaching it is refused" >&2
+            exit 1
+          fi
+          sudo losetup -d "${device}"
+          echo "detached ${device}"
+          if [ -b "${device}" ]; then
+            echo "cleanup qualification failed: ${device} is still present after the detach" >&2
+            exit 1
           fi
           losetup -l | tee loop-state-after.txt || true
 
