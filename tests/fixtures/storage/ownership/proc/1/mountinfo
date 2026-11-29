@@ -1,0 +1,1 @@
+36 35 253:0 / /srv rw,relatime shared:1 - xfs /dev/mapper/vg0-lv0 rw,attr2

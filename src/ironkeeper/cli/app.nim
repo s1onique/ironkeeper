@@ -31,6 +31,7 @@ from ironkeeper/json/boundedread import openDocument, closeDocument, readDocumen
 from ironkeeper/config/semantics import validateConfigSemantics
 import ironkeeper/cli/args as argmod
 import ironkeeper/cli/storage as storagemod
+import ironkeeper/cli/ownership as ownershipmod
 import ironkeeper/storage/identity as identitymod
 
 const
@@ -61,6 +62,10 @@ Usage:
   ironkeeper device inspect (--wwn <wwn> | --serial <serial> | --path <path>)
                      [--smart] [--smart-extended] [--capacity] [--allow-wake]
                      [--evidence-dir <parent>] [--json]
+  ironkeeper device ownership (--wwn <wwn> | --serial <serial> | --path <path>)
+                     [--json]
+  ironkeeper device preflight (--wwn <wwn> | --serial <serial> | --path <path>)
+                     --operation <name> [--json]
 
 Exit codes:
   0   success
@@ -124,6 +129,29 @@ SAS or SCSI device: the background scan results, the SAS PHY counters
 and the defect lists. Each extended observation is a separate, bounded
 command, so that a failing extended observation never removes the core
 observations. `--smart-extended` requires `--smart`.
+"""
+
+  OwnershipUsage = """
+Usage: ironkeeper device ownership (--wwn <wwn> | --serial <serial> | --path <path>)
+                         [--json]
+
+Reports the ownership evidence of one explicitly selected device: the
+mounted filesystems, the active swap areas, the partition ancestry and
+the transitive consumers of the device.
+
+The command is passive. It reads sysfs and procfs and it never probes
+the sectors of the device.
+"""
+
+  PreflightUsage = """
+Usage: ironkeeper device preflight (--wwn <wwn> | --serial <serial> | --path <path>)
+                         --operation <name> [--json]
+
+Evaluates one proposed operation against one explicitly selected device
+and reports `eligible`, `denied` or `indeterminate`.
+
+The report is advisory. It does not reserve the device, it does not
+acquire a device handle and it cannot authorise a later operation.
 """
 
 type
@@ -514,6 +542,65 @@ proc cmdDeviceInspect(ctx: var CliContext, args: argmod.ParsedArgs) =
     raise newIrkError(EInputUnavailable,
       "the requested observations could not be obtained completely")
 
+proc selectorFromArgs(args: argmod.ParsedArgs): identitymod.Selector =
+  ## The explicitly selected target of the ownership and preflight commands.
+  let hasWwn = args.options.hasKey("wwn")
+  let hasSerial = args.options.hasKey("serial")
+  let hasPath = args.options.hasKey("path")
+  let selected = (if hasWwn: 1 else: 0) + (if hasSerial: 1 else: 0) +
+                 (if hasPath: 1 else: 0)
+  if selected == 0:
+    failInvocation("the command requires exactly one of --wwn, --serial or --path")
+  if selected > 1:
+    failInvocation("the command accepts exactly one of --wwn, --serial or --path")
+  if hasWwn:
+    return identitymod.Selector(kind: identitymod.skWwn,
+                                value: args.requireOption("wwn"))
+  if hasSerial:
+    return identitymod.Selector(kind: identitymod.skSerial,
+                                value: args.requireOption("serial"))
+  identitymod.Selector(kind: identitymod.skPath, value: args.requireOption("path"))
+
+proc cmdDeviceOwnership(ctx: var CliContext, args: argmod.ParsedArgs) =
+  ## `ironkeeper device ownership`
+  ctx.json = args.json
+  let roots = storagemod.requireRoots()
+  let options = ownershipmod.OwnershipOptions(
+    selector: selectorFromArgs(args),
+    operation: "",
+    probeMetadata: args.hasFlag("probe-metadata"),
+    roots: roots,
+    ownershipRoots: ownershipmod.requireOwnershipRoots(roots))
+  let result = ownershipmod.cmdDeviceOwnership(options)
+  if ctx.json:
+    ctx.emitJson(result.document)
+  else:
+    for line in result.humanLines:
+      ctx.writeOut(line)
+
+proc cmdDevicePreflight(ctx: var CliContext, args: argmod.ParsedArgs) =
+  ## `ironkeeper device preflight`
+  ctx.json = args.json
+  let roots = storagemod.requireRoots()
+  let options = ownershipmod.OwnershipOptions(
+    selector: selectorFromArgs(args),
+    operation: args.requireOption("operation"),
+    probeMetadata: args.hasFlag("probe-metadata"),
+    roots: roots,
+    ownershipRoots: ownershipmod.requireOwnershipRoots(roots))
+  let result = ownershipmod.cmdDevicePreflight(options)
+  if ctx.json:
+    ctx.emitJson(result.document)
+  else:
+    for line in result.humanLines:
+      ctx.writeOut(line)
+  # A denied or indeterminate preflight is a legitimate policy result. The
+  # report was produced, so the command itself succeeded; the decision is
+  # carried by the document and never by the exit status of the parser.
+  if result.exitCode != ExitOk:
+    raise newIrkError(EInputUnavailable,
+      "the preflight did not produce a decision")
+
 proc dispatch(ctx: var CliContext, argv: seq[string]) =
   ## Route a command line to its implementation.
   ##
@@ -584,9 +671,25 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
     cmdInventoryList(ctx, sub)
   of "device":
     if command.len < 2:
-      failInvocation("device requires a subcommand: inspect")
-    if command[1] != "inspect":
+      failInvocation("device requires a subcommand: inspect, ownership or preflight")
+    if command[1] notin ["inspect", "ownership", "preflight"]:
       failInvocation("unknown device subcommand: " & command[1])
+    if command[1] == "ownership":
+      let sub = argmod.parseArgs(argv[2 .. ^1], @["wwn", "serial", "path"],
+                                 @["probe-metadata"])
+      if sub.help:
+        ctx.writeOut(OwnershipUsage.strip())
+        return
+      cmdDeviceOwnership(ctx, sub)
+      return
+    if command[1] == "preflight":
+      let sub = argmod.parseArgs(argv[2 .. ^1],
+        @["wwn", "serial", "path", "operation"], @["probe-metadata"])
+      if sub.help:
+        ctx.writeOut(PreflightUsage.strip())
+        return
+      cmdDevicePreflight(ctx, sub)
+      return
     let sub = argmod.parseArgs(argv[2 .. ^1],
       @["wwn", "serial", "path", "evidence-dir"],
       @["smart", "smart-extended", "capacity", "allow-wake"])

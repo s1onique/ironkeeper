@@ -176,6 +176,19 @@ proc isUsableWwnFor*(raw: string, transport: Transport): bool =
       break
   not allZero
 
+proc isAllZeroHex*(value: string): bool =
+  ## True when the value consists only of zeros.
+  ##
+  ## An identifier that is only zeros names nothing. The observation is
+  ## preserved by the caller, but the sentinel never becomes an
+  ## authoritative identity.
+  if value.len == 0:
+    return true
+  for ch in value:
+    if ch != '0':
+      return false
+  true
+
 proc namespaceIdentifierOf*(raw: string): tuple[ok: bool,
                                                kind: IdentifierKind,
                                                value: string,
@@ -201,18 +214,30 @@ proc namespaceIdentifierOf*(raw: string): tuple[ok: bool,
   of "eui":
     if not isEui64Form(value):
       return
+    let canonical = canonicalHex(value)
+    # An all-zero EUI-64 is a sentinel, not an identifier.
+    if isAllZeroHex(canonical):
+      return
     result.kind = ikEui64
-    result.value = canonicalHex(value)
+    result.value = canonical
   of "nguid":
     if not isNguidForm(value):
       return
+    let canonical = canonicalHex(value)
+    # An all-zero NGUID is a sentinel, not an identifier.
+    if isAllZeroHex(canonical):
+      return
     result.kind = ikNguid
-    result.value = canonicalHex(value)
+    result.value = canonical
   of "uuid":
     if not isNvmeUuidForm(value):
       return
+    let canonical = canonicalUuid(value)
+    # The nil UUID names nothing.
+    if isAllZeroHex(canonical.replace("-", "")):
+      return
     result.kind = ikNvmeUuid
-    result.value = canonicalUuid(value)
+    result.value = canonical
   of "wwid":
     # The kernel's `wwid` of an NVMe namespace names the **namespace**,
     # and it carries the representation in its prefix: `eui.` for the
@@ -228,18 +253,27 @@ proc namespaceIdentifierOf*(raw: string): tuple[ok: bool,
       # The EUI-64 and the NGUID share the prefix and are distinguished
       # by their length.
       if isEui64Form(rest):
+        let canonical = canonicalHex(rest)
+        if isAllZeroHex(canonical):
+          return
         result.kind = ikEui64
-        result.value = canonicalHex(rest)
+        result.value = canonical
       elif isNguidForm(rest):
+        let canonical = canonicalHex(rest)
+        if isAllZeroHex(canonical):
+          return
         result.kind = ikNguid
-        result.value = canonicalHex(rest)
+        result.value = canonical
       else:
         return
     elif prefix == "uuid":
       if not isNvmeUuidForm(rest):
         return
+      let canonical = canonicalUuid(rest)
+      if isAllZeroHex(canonical.replace("-", "")):
+        return
       result.kind = ikNvmeUuid
-      result.value = canonicalUuid(rest)
+      result.value = canonical
     else:
       # The composite fallback of the kernel names the namespace and no
       # persistent identifier of it. It is given **no** authority.

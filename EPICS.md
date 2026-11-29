@@ -295,15 +295,26 @@ storage device.
 
 ### IRK-05 — Safety and device ownership detection
 
-* **Status:** planned
+* **Status:** implementation qualified; operator acceptance pending
 * **Priority:** P0
 * **Dependencies:** IRK-03
 * **Acceptance criteria:** Mounted filesystems, partitions, swap, device
   mapper, LVM, MD RAID, ZFS membership, multipath and open handles are
   all accounted for; unavailable or incomplete ownership evidence is
   treated as "not proven unused"; intrusive operations require proof.
-* **Next step:** Define the ownership-evidence model and its
-  unavailable/partial states.
+* **Delivered by ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01:** the
+  ownership-evidence model with its scoped statuses, the canonical
+  block-device dependency graph, the mount namespace and swap providers,
+  the operation-specific policy, the advisory preflight and the
+  invocation-scoped guard. The passive ownership and preflight commands
+  are public. The decision and the separation of ownership, eligibility
+  and execution authority are recorded in
+  [ADR-0015](../docs/adr/0015-ownership-evidence-and-operation-eligibility.md).
+* **Open:** the operator live acceptance on the storage host
+  (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed; the native
+  kernel block-device qualification of the descriptor path is pending; and
+  the ZFS, LVM, MD and residual-signature providers report their residual
+  coverage as incomplete rather than as absence.
 
 ### IRK-06 — Durable job engine and restart reconciliation
 

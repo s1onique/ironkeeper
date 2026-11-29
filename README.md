@@ -123,6 +123,12 @@ ironkeeper inventory list --transport sas --json
 # Passive inspection of one explicitly selected device.
 ironkeeper device inspect --wwn <wwn> --json
 
+# Passive ownership evidence of one explicitly selected device.
+ironkeeper device ownership --wwn <wwn> --json
+
+# Advisory preflight of one proposed operation.
+ironkeeper device preflight --wwn <wwn> --operation surface_read --json
+
 # Active, read-only inspection of one explicitly selected device.
 ironkeeper device inspect \
   --wwn <wwn> \
@@ -144,6 +150,20 @@ contradict each other, is never resolved arbitrarily.
 A successfully acquired observation of an **unhealthy** device is not a
 command failure: the command exits successfully and the document reports
 the device's own assessment of itself.
+
+The ownership command reports what the kernel says about the use of the
+selected device: the mounted filesystems, the active swap areas, the
+partition ancestry and the transitive consumers. It is passive and never
+probes the sectors of the device.
+
+The preflight command evaluates one proposed operation against one
+selected device and reports `eligible`, `denied` or `indeterminate`. A
+denied or indeterminate preflight is a legitimate policy result, not a
+failure to produce the report: the command exits successfully and the
+decision is carried by the document. The report is **advisory**: it does
+not reserve the device, it does not acquire a descriptor, and it cannot
+authorise a later operation. The document says so explicitly in its
+`execution_authority` field.
 
 Human-readable output goes to stdout. Machine-readable output (`--json`)
 also goes to stdout, and stdout then carries exactly one JSON document.

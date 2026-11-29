@@ -43,11 +43,24 @@ import std/[os, posix, strutils]
 static int irk_fs_flag_directory(void) { return O_DIRECTORY; }
 static int irk_fs_flag_nofollow(void) { return O_NOFOLLOW; }
 static int irk_fs_flag_cloexec(void) { return O_CLOEXEC; }
+static int irk_fs_flag_exclusive(void) { return O_EXCL; }
 """.}
 
 proc c_flag_directory(): cint {.importc: "irk_fs_flag_directory", nodecl.}
 proc c_flag_nofollow(): cint {.importc: "irk_fs_flag_nofollow", nodecl.}
 proc c_flag_cloexec(): cint {.importc: "irk_fs_flag_cloexec", nodecl.}
+proc c_flag_exclusive(): cint {.importc: "irk_fs_flag_exclusive", nodecl.}
+
+proc OExclusive*(): cint =
+  ## The flag that requests the exclusive claim on a block device.
+  ##
+  ## The value is the one of the **target platform**: `O_EXCL` of
+  ## `<fcntl.h>`. It is never a hardcoded number.
+  ##
+  ## The flag is only used where an explicit guarded acquisition is
+  ## authorised. It is never used to open a known blocked device merely to
+  ## demonstrate that the exclusive acquisition fails.
+  c_flag_exclusive()
 
 proc ODirectory*(): cint =
   ## The flag that requires the opened object to be a directory.
@@ -269,9 +282,20 @@ proc openDirectoryComponents*(path: string): FsResult =
         continue
       let next = openComponent(current, part)
       if not next.ok:
+        # The descriptor that is open at this moment belongs to this
+        # scope: it is the root descriptor on the first iteration and a
+        # component descriptor afterwards. It is closed before the
+        # failure is reported.
+        discard posix.close(current)
         return FsResult(ok: false, fd: -1, errorCode: next.errorCode)
+      # The descriptor of the previous component is released **before**
+      # the new one takes its place. The root descriptor is released on
+      # the first iteration: it is owned by this scope like every other
+      # component descriptor, and it is never leaked.
       if owned:
         discard posix.close(current)
+      else:
+        discard posix.close(root.fd)
       current = next.fd
       owned = true
     if not isDirectoryDescriptor(current):
@@ -281,4 +305,6 @@ proc openDirectoryComponents*(path: string): FsResult =
   except:
     if owned:
       discard posix.close(current)
+    else:
+      discard posix.close(root.fd)
     raise

@@ -182,6 +182,63 @@ proc runSuite*(): int =
   t.check("the passive inspection runs no observation tool",
           not fileExists(marker))
 
+  # ---- the passive ownership inspection ------------------------------------
+  #
+  # The ownership fixture is a synthetic host: one SAS disk with a
+  # partition, a logical volume on the partition, a mounted filesystem on
+  # the logical volume and an active swap area on the partition.
+  let ownershipRoot = fixtureRoot() / "ownership"
+  var ownershipEnv = initTable[string, string]()
+  ownershipEnv["IRONKEEPER_SYSFS_ROOT"] = ownershipRoot / "sys"
+  ownershipEnv["IRONKEEPER_DEV_ROOT"] = ownershipRoot / "dev"
+  ownershipEnv["IRONKEEPER_UDEV_ROOT"] = ownershipRoot / "run/udev/data"
+  ownershipEnv["IRONKEEPER_PROC_ROOT"] = ownershipRoot / "proc"
+
+  r = runBinary(@["device", "ownership", "--wwn", "5000c500a1b2c3d4", "--json"],
+                ownershipEnv)
+  t.checkEq("the ownership command succeeds", r.exitCode, 0)
+  var ownership = parseDoc(r.stdoutText)
+  t.check("the ownership document is a JSON document", ownership.kind == JObject)
+  t.checkEq("the ownership document declares its schema version",
+            ownership["schema_version"].getInt, 1)
+  t.checkEq("the ownership subject is the selected device",
+            ownership["subject"].getStr, "8:16")
+  var claims = ""
+  for e in ownership["evidence"]:
+    claims.add e["claim"].getStr & " | "
+  t.checkContains("the ownership evidence names the logical volume", claims, "dm-0")
+  t.checkContains("the ownership evidence names the mounted filesystem", claims,
+                  "mounted from")
+  t.checkContains("the ownership evidence names the swap area", claims, "swap")
+
+  r = runBinary(@["device", "preflight", "--wwn", "5000c500a1b2c3d4",
+                  "--operation", "surface_read", "--json"], ownershipEnv)
+  t.checkEq("the preflight command succeeds", r.exitCode, 0)
+  var preflight = parseDoc(r.stdoutText)
+  t.checkEq("the preflight of an owned device is denied",
+            preflight["decision"].getStr, "denied")
+  t.checkEq("the preflight grants no execution authority",
+            preflight["execution_authority"].getStr, "not_granted")
+  t.check("the preflight carries the policy version",
+          preflight["policy_version"].getStr.len > 0)
+
+  # A passive preflight of an intrusive operation is legitimately
+  # indeterminate when the residual metadata has not been probed.
+  r = runBinary(@["device", "preflight", "--wwn", "5000c500a1b2c3d4",
+                  "--operation", "metadata_probe", "--json"], ownershipEnv)
+  t.checkEq("the metadata probe preflight succeeds", r.exitCode, 0)
+  preflight = parseDoc(r.stdoutText)
+  # The metadata probe of a device that carries a positive ownership
+  # blocker is **indeterminate**: the blocker is reported, and the
+  # decision is never `eligible`.
+  t.check("the metadata probe preflight of an owned device is not eligible",
+          preflight["decision"].getStr != "eligible")
+
+  # An unknown operation is refused.
+  r = runBinary(@["device", "preflight", "--wwn", "5000c500a1b2c3d4",
+                  "--operation", "erase", "--json"], ownershipEnv)
+  t.check("an unknown operation is refused", r.exitCode != 0)
+
   # ---- the transport filter ----------------------------------------------
   r = runBinary(@["inventory", "list", "--transport", "nvme", "--json"],
                 storageEnv())

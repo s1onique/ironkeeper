@@ -1,0 +1,307 @@
+## The ownership and preflight commands of the Ironkeeper command line
+## application.
+##
+## Two commands are implemented:
+##
+## ```text
+## ironkeeper device ownership --wwn <wwn> [--json]
+## ironkeeper device preflight --wwn <wwn> --operation <name> [--json]
+## ```
+##
+## The ownership command is **passive** by default: it reads sysfs, procfs
+## and the already-existing metadata observations, and it never probes the
+## sectors of the selected disk.
+##
+## The preflight command produces an **advisory** report. It never reserves
+## the disk, it never acquires a device handle, and it never authorises a
+## later operation: the report says so in its `execution_authority` field.
+##
+## Neither command starts a SMART self-test, reads the surface of a device
+## or writes anything to a device.
+
+import std/[json, strutils, tables, os, posix]
+
+from ironkeeper/storage/types import DeviceRecord, Inventory,
+  confidenceName, icAuthoritative, icAmbiguous, icUnresolved
+from ironkeeper/storage/sysfs import discover, DiscoveryRoots
+from ironkeeper/storage/identity import reconcile, selectDevice, Selector
+from ironkeeper/storage/ownership.types import Decision, decisionName,
+  OwnershipEvidence, ecMultipath, ecFilesystemSignature, ecPartitionTable,
+  ecLvmPv, ecMdMember, ecZfsLabel, ecSwap, esPresent, esConflicting
+from ironkeeper/storage/ownership.graph import buildGraph
+from ironkeeper/storage/ownership/mounts import enumerateNamespaces
+from ironkeeper/storage/ownership/reconcile import collectOwnership, coverageName,
+  SourceCoverage, covPartial, covComplete, OwnershipReport
+from ironkeeper/storage/ownership/collect import OwnershipRoots, readSwaps,
+  defaultOwnershipRoots
+from ironkeeper/storage/ownership/signatures import SignatureProbe, SignatureKind,
+  skPartitionTable, skLvmPhysicalVolume, skMdMember, skZfsMember, skSwap
+import ironkeeper/storage/ownership/signatures as signatures
+from ironkeeper/storage/safety.devicehandle import acquireReadOnly, close
+from ironkeeper/storage/safety/policy import OperationType, operationName,
+  parseOperation
+from ironkeeper/storage/safety/preflight import newPreflightReport,
+  ownershipDocument, preflightDocument
+from ironkeeper/storage/documents import nowUtc
+from ironkeeper/core.version import TestingBuild
+from ironkeeper/core/errors import newIrkError, EInvalidInvocation
+from ironkeeper/contracts/validator import newValidator, validateAgainst
+from ironkeeper/contracts/schemaregistry import schemaText
+
+const
+  ProcRootEnv* = "IRONKEEPER_PROC_ROOT"
+    ## The environment variable through which the test harness points the
+    ## ownership collection at a synthetic procfs tree.
+
+type
+  OwnershipOptions* = object
+    ## The options of the ownership and preflight commands.
+    selector*: Selector
+      ## The explicitly selected target.
+    operation*: string
+      ## The requested operation, for the preflight command.
+    probeMetadata*: bool
+      ## True when the operator explicitly authorised a bounded read-only
+      ## metadata probe of the selected device.
+    roots*: DiscoveryRoots
+      ## The discovery roots of this invocation.
+    ownershipRoots*: OwnershipRoots
+      ## The ownership roots of this invocation.
+
+  OwnershipResult* = object
+    ## The result of an ownership or preflight command.
+    document*: JsonNode
+      ## The machine-readable document.
+    humanLines*: seq[string]
+      ## The human-readable rendering.
+    exitCode*: int
+      ## The exit status of the command.
+
+proc contractIssue(schemaName: string, document: JsonNode): string =
+  ## The reason why a document does not satisfy its contract, or the empty
+  ## string when it does.
+  let validator = newValidator()
+  let schema = parseJson(schemaText(schemaName))
+  let outcome = validateAgainst(validator, document, schema)
+  if outcome.ok:
+    return ""
+  if outcome.error != nil:
+    return outcome.error.msg
+  if outcome.issues.len > 0:
+    return outcome.issues[0].message
+  "the document does not satisfy the " & schemaName & " contract"
+
+proc devicePathMap*(inventory: Inventory): Table[string, string] =
+  ## The map from an access path to the device number of the device.
+  result = initTable[string, string]()
+  for d in inventory.devices:
+    let key = d.major & ":" & d.minor
+    if key == ":":
+      continue
+    for p in d.paths:
+      if not result.hasKey(p):
+        result[p] = key
+    for a in d.aliases:
+      if not result.hasKey(a):
+        result[a] = key
+    # The kernel name is a join key too: the kernel reports the swap
+    # source as an absolute path of the host, and the device root of the
+    # invocation may be a synthetic tree.
+    if not result.hasKey(d.kernelName):
+      result[d.kernelName] = key
+
+proc selectedDevice*(options: OwnershipOptions): DeviceRecord =
+  ## Resolve the explicitly selected target.
+  ##
+  ## The selection never resolves arbitrarily: an ambiguous selector is
+  ## refused, and a device without an authoritative identity is refused for
+  ## every operation that requires one.
+  var inventory = discover(options.roots)
+  reconcile(inventory)
+  let selection = selectDevice(inventory, options.selector)
+  if not selection.ok:
+    raise newIrkError(EInvalidInvocation, selection.message)
+  selection.device
+
+proc requireOwnershipRoots*(roots: DiscoveryRoots): OwnershipRoots =
+  ## The ownership roots of this invocation.
+  ##
+  ## The defaults are the real roots of a Linux host. A **test-enabled**
+  ## build overrides the procfs root through the documented environment
+  ## variable, so that the production code path can be exercised against
+  ## fixtures. A production build does not read that variable at all.
+  let defaults = defaultOwnershipRoots()
+  when TestingBuild:
+    let procRoot = getEnv(ProcRootEnv)
+    OwnershipRoots(sysfsRoot: roots.sysfsRoot,
+                   procRoot: (if procRoot.len > 0: procRoot else: defaults.procRoot),
+                   devRoot: roots.devRoot)
+  else:
+    OwnershipRoots(sysfsRoot: roots.sysfsRoot, procRoot: defaults.procRoot,
+                   devRoot: roots.devRoot)
+
+proc addSignatureEvidence*(ownership: var OwnershipReport,
+                           probe: SignatureProbe, collectedAt: string,
+                           registration: string) =
+  ## Add the residual-metadata evidence of one probe to the report.
+  ##
+  ## A recognised signature is a **blocker**: under the initial
+  ## conservative policy, residual ownership metadata prevents a future
+  ## qualification. A probe that failed is an incomplete coverage, never an
+  ## absence.
+  if not probe.performed:
+    return
+  if not probe.ok:
+    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+      reason: probe.reason)
+    ownership.complete = false
+    ownership.findings.add "the metadata probe did not complete: " & probe.reason
+    return
+  ownership.coverage.add SourceCoverage(name: "signatures", status: covComplete)
+  for f in probe.findings:
+    var category = ecFilesystemSignature
+    if f.kind == skPartitionTable:
+      category = ecPartitionTable
+    elif f.kind == skLvmPhysicalVolume:
+      category = ecLvmPv
+    elif f.kind == skMdMember:
+      category = ecMdMember
+    elif f.kind == skZfsMember:
+      category = ecZfsLabel
+    elif f.kind == skSwap:
+      category = ecSwap
+    var status = esPresent
+    var reason = ""
+    if f.ambiguous:
+      status = esConflicting
+      reason = "the probed region carries more than one recognised signature"
+    let claim = "the metadata probe found the signature " & f.name &
+      " at offset " & f.offset
+    ownership.evidence.add OwnershipEvidence(
+      evidenceId: "signature:" & f.name & ":" & f.offset,
+      subject: ownership.subjectKey, registration: registration,
+      source: "metadata_probe", sourceVersion: "", scope: "signatures",
+      collectedAt: collectedAt, category: category, status: status,
+      claim: claim, relationships: @[], reason: reason)
+    ownership.blockers.add claim
+
+proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
+                          ownership: var OwnershipReport): bool =
+  ## Probe the selected device, when the operator authorised the probe.
+  ##
+  ## The probe opens the device **read-only** and reads a bounded set of
+  ## regions. It never writes anything and it never reads the whole
+  ## device.
+  result = false
+  if not options.probeMetadata:
+    return
+  var path = ""
+  for p in device.paths:
+    path = p
+    break
+  if path.len == 0:
+    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+      reason: "the selected device has no access path")
+    ownership.complete = false
+    return
+  # The path is **canonicalised** before it is opened, so that the
+  # descriptor names a stable object rather than a link that could be
+  # replaced between the selection and the probe.
+  var canonical = path
+  var buffer: array[4096, char]
+  let resolved = posix.realpath(path.cstring, cast[cstring](addr buffer[0]))
+  if not resolved.isNil:
+    canonical = $resolved
+  let acquired = acquireReadOnly(canonical)
+  if not acquired.ok:
+    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+      reason: acquired.reason)
+    ownership.complete = false
+    ownership.findings.add acquired.reason
+    return
+  var handle = acquired.handle
+  let probe = signatures.probe(handle.fd)
+  close(handle)
+  addSignatureEvidence(ownership, probe, nowUtc(), device.diskSequence)
+  result = probe.ok
+
+proc cmdDeviceOwnership*(options: OwnershipOptions): OwnershipResult =
+  ## `ironkeeper device ownership`
+  let device = selectedDevice(options)
+  var inventory = discover(options.roots)
+  reconcile(inventory)
+  let paths = devicePathMap(inventory)
+  let graph = buildGraph(options.ownershipRoots.sysfsRoot, nowUtc(), nowUtc())
+  let namespaces = enumerateNamespaces(options.ownershipRoots.procRoot)
+  let swaps = readSwaps(options.ownershipRoots, paths)
+  let key = device.major & ":" & device.minor
+  var ownership = collectOwnership(key, device.kernelName,
+                                    confidenceName(device.identity.confidence),
+                                    device.diskSequence, graph, namespaces.records,
+                                    namespaces.coverage, swaps.entries, nowUtc())
+  discard probeSelectedDevice(device, options, ownership)
+  result.document = ownershipDocument(ownership, nowUtc())
+  let issue = contractIssue("ownership", result.document)
+  if issue.len > 0:
+    raise newIrkError(EInvalidInvocation,
+      "the ownership document does not satisfy its contract: " & issue)
+  result.humanLines = @[]
+  result.humanLines.add "device: " & device.kernelName
+  result.humanLines.add "identity: " & confidenceName(device.identity.confidence)
+  for b in ownership.blockers:
+    result.humanLines.add "blocker: " & b
+  for c in ownership.coverage:
+    result.humanLines.add "coverage " & c.name & ": " & coverageName(c.status)
+  if not ownership.complete:
+    result.humanLines.add "the ownership evidence is not complete"
+  result.exitCode = 0
+
+proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
+  ## `ironkeeper device preflight`
+  let parsed = parseOperation(options.operation)
+  if not parsed.ok:
+    raise newIrkError(EInvalidInvocation,
+      "unknown operation: " & options.operation)
+  let device = selectedDevice(options)
+  var inventory = discover(options.roots)
+  reconcile(inventory)
+  let paths = devicePathMap(inventory)
+  let graph = buildGraph(options.ownershipRoots.sysfsRoot, nowUtc(), nowUtc())
+  let namespaces = enumerateNamespaces(options.ownershipRoots.procRoot)
+  let swaps = readSwaps(options.ownershipRoots, paths)
+  let key = device.major & ":" & device.minor
+  var ownership = collectOwnership(key, device.kernelName,
+                                    confidenceName(device.identity.confidence),
+                                    device.diskSequence, graph, namespaces.records,
+                                    namespaces.coverage, swaps.entries, nowUtc())
+  let authoritative = device.identity.confidence == icAuthoritative
+  let usable = device.identity.confidence != icAmbiguous and
+               device.identity.confidence != icUnresolved
+  var multipath = false
+  for e in ownership.evidence:
+    if e.category == ecMultipath:
+      multipath = true
+  let probed = probeSelectedDevice(device, options, ownership)
+  let report = newPreflightReport(parsed.operation, true, ownership,
+                                  authoritative, usable, true, multipath, probed)
+  result.document = preflightDocument(report, key, nowUtc())
+  let issue = contractIssue("preflight", result.document)
+  if issue.len > 0:
+    raise newIrkError(EInvalidInvocation,
+      "the preflight document does not satisfy its contract: " & issue)
+  result.humanLines = @[]
+  result.humanLines.add "device: " & device.kernelName
+  result.humanLines.add "identity: " & confidenceName(device.identity.confidence)
+  result.humanLines.add "operation: " & operationName(parsed.operation)
+  result.humanLines.add "decision: " & decisionName(report.decision)
+  for b in report.blockers:
+    result.humanLines.add "blocker: " & b
+  for r in report.reasons:
+    result.humanLines.add "reason: " & r
+  for c in report.coverage:
+    result.humanLines.add "coverage " & c.name & ": " & coverageName(c.status)
+  result.humanLines.add "execution authority: NOT GRANTED"
+  # A denied or indeterminate preflight is a legitimate policy result, not
+  # a failure to produce the report. The document was produced, so the
+  # command itself succeeded.
+  result.exitCode = 0

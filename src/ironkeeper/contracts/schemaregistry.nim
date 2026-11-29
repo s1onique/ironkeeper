@@ -18,6 +18,8 @@ const
     "evidence",
     "inventory",
     "observation",
+    "ownership",
+    "preflight",
     "report",
     "schemaindex",
     "validation",
@@ -1099,6 +1101,330 @@ let
         "type": "string",
         "maxLength": 2048
       }
+    }
+  }
+}
+""",
+    """{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ironkeeper.invalid/schemas/v1/ownership.schema.json",
+  "title": "Ironkeeper ownership evidence",
+  "description": "The ownership evidence of one block device. The document reports what was observed about the use of the device. It carries no health claim, no admission verdict and no execution authority. A relationship that could not be resolved is reported as such, never as an absence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "subject",
+    "kernel_name",
+    "identity_confidence",
+    "complete",
+    "evidence",
+    "coverage",
+    "blockers"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this ownership contract. Only version 1 is implemented.",
+      "type": "integer",
+      "const": 1
+    },
+    "generated_at": {
+      "description": "RFC 3339 timestamp of the collection.",
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 64,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "subject": {
+      "description": "The device number of the subject, as `major:minor`.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32
+    },
+    "kernel_name": {
+      "description": "The kernel name of the subject. It is a label, not an identity.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "identity_confidence": {
+      "description": "The confidence of the identity of the subject.",
+      "type": "string",
+      "enum": ["authoritative", "probable", "ambiguous", "unresolved"]
+    },
+    "complete": {
+      "description": "True when every relevant ownership source was covered completely.",
+      "type": "boolean"
+    },
+    "evidence": {
+      "description": "The ownership evidence records.",
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidence_id",
+          "subject",
+          "registration",
+          "source",
+          "scope",
+          "collected_at",
+          "category",
+          "status",
+          "claim"
+        ],
+        "properties": {
+          "evidence_id": {
+            "description": "The stable identity of this evidence record.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "subject": {
+            "description": "The device the evidence is about, as `major:minor`.",
+            "type": "string",
+            "maxLength": 32
+          },
+          "registration": {
+            "description": "The device registration identity the evidence was observed for.",
+            "type": "string",
+            "maxLength": 128
+          },
+          "source": {
+            "description": "The backend that produced the evidence.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "scope": {
+            "description": "The observation scope the evidence belongs to.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "collected_at": {
+            "description": "RFC 3339 timestamp of the collection.",
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 64
+          },
+          "category": {
+            "description": "The closed vocabulary of evidence categories.",
+            "type": "string",
+            "enum": [
+              "mount",
+              "swap",
+              "partition",
+              "block_holder",
+              "block_dependency",
+              "lvm_pv",
+              "lvm_lv",
+              "md_member",
+              "md_array",
+              "dm_mapping",
+              "multipath",
+              "zfs_active_member",
+              "zfs_label",
+              "filesystem_signature",
+              "partition_table",
+              "raw_device_consumer",
+              "kernel_exclusive_claim",
+              "unsupported_storage_relationship"
+            ]
+          },
+          "status": {
+            "description": "The status of the evidence.",
+            "type": "string",
+            "enum": [
+              "present",
+              "absent_within_scope",
+              "unavailable",
+              "unsupported",
+              "invalid",
+              "conflicting"
+            ]
+          },
+          "claim": {
+            "description": "The human-readable claim the evidence supports.",
+            "type": "string",
+            "maxLength": 2048
+          },
+          "reason": {
+            "description": "Why the evidence is unavailable, unsupported, invalid or conflicting.",
+            "type": "string",
+            "maxLength": 2048
+          },
+          "relationships": {
+            "description": "The supporting relationships, as `major:minor` pairs.",
+            "type": "array",
+            "maxItems": 64,
+            "items": { "type": "string", "maxLength": 32 }
+          }
+        }
+      }
+    },
+    "coverage": {
+      "description": "The coverage of every ownership source.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status"],
+        "properties": {
+          "name": {
+            "description": "The stable name of the source.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "description": "How completely the source was covered.",
+            "type": "string",
+            "enum": ["complete", "partial", "unavailable", "not_requested"]
+          },
+          "reason": {
+            "description": "Why the coverage is not complete.",
+            "type": "string",
+            "maxLength": 2048
+          }
+        }
+      }
+    },
+    "blockers": {
+      "description": "The positive ownership blockers that were established.",
+      "type": "array",
+      "maxItems": 1024,
+      "items": { "type": "string", "maxLength": 2048 }
+    },
+    "findings": {
+      "description": "The findings of the collection.",
+      "type": "array",
+      "maxItems": 1024,
+      "items": { "type": "string", "maxLength": 2048 }
+    }
+  }
+}
+""",
+    """{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ironkeeper.invalid/schemas/v1/preflight.schema.json",
+  "title": "Ironkeeper operation preflight",
+  "description": "The advisory evaluation of one proposed operation against one device. The decision is `eligible`, `denied` or `indeterminate`. An indeterminate decision prevents a future intrusive execution exactly as a denial does. The document never carries an execution permit: the `execution_authority` field is always `not_granted`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "target",
+    "operation",
+    "policy_version",
+    "decision",
+    "reasons",
+    "blockers",
+    "coverage",
+    "execution_authority",
+    "authority_note",
+    "intent_present"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this preflight contract. Only version 1 is implemented.",
+      "type": "integer",
+      "const": 1
+    },
+    "generated_at": {
+      "description": "RFC 3339 timestamp of the evaluation.",
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 64,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "target": {
+      "description": "The evaluated target, as `major:minor`.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32
+    },
+    "operation": {
+      "description": "The evaluated operation.",
+      "type": "string",
+      "enum": [
+        "passive_inventory",
+        "read_only_observation",
+        "metadata_probe",
+        "smart_short_self_test",
+        "smart_extended_self_test",
+        "surface_read"
+      ]
+    },
+    "policy_version": {
+      "description": "The policy the decision was judged against.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "decision": {
+      "description": "The eligibility decision.",
+      "type": "string",
+      "enum": ["eligible", "denied", "indeterminate"]
+    },
+    "reasons": {
+      "description": "The reasons of the decision.",
+      "type": "array",
+      "maxItems": 1024,
+      "items": { "type": "string", "maxLength": 2048 }
+    },
+    "blockers": {
+      "description": "The positive blockers that were established.",
+      "type": "array",
+      "maxItems": 1024,
+      "items": { "type": "string", "maxLength": 2048 }
+    },
+    "coverage": {
+      "description": "The coverage of every ownership source.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status"],
+        "properties": {
+          "name": {
+            "description": "The stable name of the source.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "description": "How completely the source was covered.",
+            "type": "string",
+            "enum": ["complete", "partial", "unavailable", "not_requested"]
+          },
+          "reason": {
+            "description": "Why the coverage is not complete.",
+            "type": "string",
+            "maxLength": 2048
+          }
+        }
+      }
+    },
+    "execution_authority": {
+      "description": "Whether the document grants execution authority. It never does.",
+      "type": "string",
+      "const": "not_granted"
+    },
+    "authority_note": {
+      "description": "The explicit statement that the document is advisory.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    },
+    "intent_present": {
+      "description": "True when an explicit operator intent was supplied.",
+      "type": "boolean"
     }
   }
 }

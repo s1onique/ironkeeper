@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ironkeeper.invalid/schemas/v1/preflight.schema.json",
+  "title": "Ironkeeper operation preflight",
+  "description": "The advisory evaluation of one proposed operation against one device. The decision is `eligible`, `denied` or `indeterminate`. An indeterminate decision prevents a future intrusive execution exactly as a denial does. The document never carries an execution permit: the `execution_authority` field is always `not_granted`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "target",
+    "operation",
+    "policy_version",
+    "decision",
+    "reasons",
+    "blockers",
+    "coverage",
+    "execution_authority",
+    "authority_note",
+    "intent_present"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this preflight contract. Only version 1 is implemented.",
+      "type": "integer",
+      "const": 1
+    },
+    "generated_at": {
+      "description": "RFC 3339 timestamp of the evaluation.",
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 64,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "target": {
+      "description": "The evaluated target, as `major:minor`.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32
+    },
+    "operation": {
+      "description": "The evaluated operation.",
+      "type": "string",
+      "enum": [
+        "passive_inventory",
+        "read_only_observation",
+        "metadata_probe",
+        "smart_short_self_test",
+        "smart_extended_self_test",
+        "surface_read"
+      ]
+    },
+    "policy_version": {
+      "description": "The policy the decision was judged against.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "decision": {
+      "description": "The eligibility decision.",
+      "type": "string",
+      "enum": ["eligible", "denied", "indeterminate"]
+    },
+    "reasons": {
+      "description": "The reasons of the decision.",
+      "type": "array",
+      "maxItems": 1024,
+      "items": { "type": "string", "maxLength": 2048 }
+    },
+    "blockers": {
+      "description": "The positive blockers that were established.",
+      "type": "array",
+      "maxItems": 1024,
+      "items": { "type": "string", "maxLength": 2048 }
+    },
+    "coverage": {
+      "description": "The coverage of every ownership source.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status"],
+        "properties": {
+          "name": {
+            "description": "The stable name of the source.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "description": "How completely the source was covered.",
+            "type": "string",
+            "enum": ["complete", "partial", "unavailable", "not_requested"]
+          },
+          "reason": {
+            "description": "Why the coverage is not complete.",
+            "type": "string",
+            "maxLength": 2048
+          }
+        }
+      }
+    },
+    "execution_authority": {
+      "description": "Whether the document grants execution authority. It never does.",
+      "type": "string",
+      "const": "not_granted"
+    },
+    "authority_note": {
+      "description": "The explicit statement that the document is advisory.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    },
+    "intent_present": {
+      "description": "True when an explicit operator intent was supplied.",
+      "type": "boolean"
+    }
+  }
+}

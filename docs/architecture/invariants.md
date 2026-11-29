@@ -88,16 +88,49 @@ any attempt to change them. *Enforced by:* the configuration schema and
 
 **I-14. Absence of evidence of usage is not evidence that a device is
 unused.**
-*Not yet enforceable:* the ownership subsystem does not exist. The rule is
-recorded here so that it is implemented correctly when it is.
+Every ownership observation carries a scope and a status. The status
+vocabulary distinguishes `present`, `absent_within_scope`, `unavailable`,
+`unsupported`, `invalid` and `conflicting`. An inaccessible mount
+namespace, an unreadable swap inventory and an unresolved relationship
+produce incomplete coverage, and incomplete coverage never yields an
+`eligible` decision. *Enforced by:* `src/ironkeeper/storage/ownership/types.nim`
+and `src/ironkeeper/storage/ownership/reconcile.nim`; witnessed by
+`tests/unit/storage_ownership_tests.nim`.
 
 **I-15. Ambiguous identity prevents intrusive operations.**
-*Not yet enforceable:* the identity subsystem does not exist.
+An operation that requires an authoritative identity is refused when the
+identity is ambiguous or unresolved, and it is refused when the device
+registration does not match the evaluated identity. *Enforced by:*
+`src/ironkeeper/storage/safety/policy.nim`; witnessed by
+`tests/unit/storage_ownership_tests.nim`.
 
 **I-16. A device operation binds identity verification to the opened
 handle.**
-The path used to reach a device is never the identity of the device.
-*Not yet enforceable:* the identity subsystem does not exist.
+The path used to reach a device is never the identity of the device. The
+descriptor that an operation uses is verified against the inventory
+record with `fstat`, the native major/minor extraction and the disk
+sequence number of the registration. Major/minor equality alone is never
+sufficient, and the absence of a disk sequence number keeps the intrusive
+policy indeterminate. *Enforced by:*
+`src/ironkeeper/storage/safety/devicehandle.nim`; witnessed by
+`tests/unit/storage_ownership_tests.nim`.
+
+**I-22. A serialized report is not an execution capability.**
+The preflight document states `execution_authority: not_granted`, and the
+guard is the only boundary that owns a descriptor and an operation-specific
+authority. A preflight from an earlier invocation can never authorize a
+later operation. *Enforced by:* `src/ironkeeper/storage/safety/preflight.nim`
+and `src/ironkeeper/storage/safety/guard.nim`; witnessed by
+`tests/unit/storage_ownership_tests.nim` and the preflight contract test.
+
+**I-23. An indeterminate decision prevents an intrusive operation exactly
+as a denial does.**
+The decision vocabulary is `eligible`, `denied` and `indeterminate`. The
+guard refuses an operation whose decision is not `eligible`, and it refuses
+an operation whose ownership coverage is incomplete. *Enforced by:*
+`src/ironkeeper/storage/safety/policy.nim` and
+`src/ironkeeper/storage/safety/guard.nim`; witnessed by
+`tests/unit/storage_ownership_tests.nim`.
 
 ## Execution, assessment and lifecycle
 

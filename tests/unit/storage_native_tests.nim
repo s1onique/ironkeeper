@@ -67,6 +67,23 @@ proc allFiles(root: string): seq[string] =
       for nested in allFiles(path):
         result.add nested
 
+
+proc openDescriptorCount(): int =
+  ## The number of descriptors that this process currently holds.
+  ##
+  ## The count is read from the kernel's own descriptor directory, so it
+  ## observes the state of the process and not an intention.
+  var root = "/proc/self/fd"
+  when defined(macosx):
+    root = "/dev/fd"
+  if not dirExists(root):
+    return 0
+  var count = 0
+  for kind, entry in walkDir(root):
+    if kind == pcDir or kind == pcFile or kind == pcLinkToDir:
+      inc count
+  count
+
 proc runSuite*(): int =
   var t = newTestSuite("storage-native")
 
@@ -142,6 +159,36 @@ proc runSuite*(): int =
           not openedFileLink.ok)
   if openedFileLink.fd >= 0:
     discard posix.close(openedFileLink.fd)
+
+  # ---- the descriptor lifecycle of the component-wise resolution ----------
+  #
+  # The traversal opens the root descriptor and one descriptor per path
+  # component. Every descriptor but the last one must be released, on the
+  # success path and on the rejection path. The witness therefore counts
+  # the open descriptors of the process before and after a bounded number
+  # of repeated traversals: a leak grows the count.
+  let descriptorCountBefore = openDescriptorCount()
+  var traversed = 0
+  for _ in 0 ..< 64:
+    let opened = openDirectoryComponents(ordinary)
+    if opened.ok:
+      inc traversed
+      discard posix.close(opened.fd)
+  let descriptorCountAfter = openDescriptorCount()
+  t.check("the component-wise resolution succeeds", traversed == 64)
+  t.check("the component-wise resolution does not leak a descriptor",
+          descriptorCountAfter <= descriptorCountBefore + 1)
+
+  # The rejection path must not leak either.
+  let rejectedBefore = openDescriptorCount()
+  for _ in 0 ..< 64:
+    let rejected = openDirectoryComponents(linkToFile)
+    if rejected.fd >= 0:
+      discard posix.close(rejected.fd)
+  let rejectedAfter = openDescriptorCount()
+  t.check("the rejected component-wise resolution does not leak a descriptor",
+          rejectedAfter <= rejectedBefore + 1)
+
   removeDir(ordinary)
 
   # ======================================================================

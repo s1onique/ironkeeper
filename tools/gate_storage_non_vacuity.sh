@@ -586,6 +586,84 @@ build_unit
 expect_unit_failure smart-bitmask-2 "the bit 8 is decoded independently"
 restore
 
+echo "=== non-vacuity: the transitive ownership propagation ==="
+cat > "$WORK/mutate_transitive.py" <<'PYTRANS"
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  for edge in graph.edges:
+    # The partition relationship is a dependency like every other one: the
+    # partition depends on the whole disk, and a consumer of the partition
+    # is therefore a consumer of the disk.
+    outgoing.mgetOrPut(edge.backing, @[]).add edge.consumer"""
+new = """  for edge in graph.edges:
+    if edge.kind == "block_holder":
+      outgoing.mgetOrPut(edge.backing, @[]).add edge.consumer"""
+assert old in text, "the transitive mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYTRANS
+mutate src/ironkeeper/storage/ownership/graph.nim "$WORK/mutate_transitive.py"
+build_unit
+expect_unit_failure transitive-ownership "the transitive consumer of the disk is found"
+restore
+
+echo "=== non-vacuity: a missing provider is never an absence ==="
+cat > "$WORK/mutate_absence.py" <<'PYABSENCE"
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """    if not entry.resolved:
+      result.findings.add "the swap source " & entry.source &
+        " could not be resolved: " & entry.reason
+      result.coverage.add SourceCoverage(name: "swap", status: covPartial,
+        reason: "a swap source could not be resolved")
+      result.complete = false
+      continue"""
+new = """    if not entry.resolved:
+      continue"""
+assert old in text, "the absence mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYABSENCE
+mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_absence.py"
+build_unit
+expect_unit_failure missing-provider "the active swap area is an evidence record"
+restore
+
+echo "=== non-vacuity: the disk sequence mismatch is refused ==="
+cat > "$WORK/mutate_diskseq.py" <<'PYDISKSEQ"
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if identity.diskSequence != expectedDiskSequence:
+    return (ok: false, reason: "the opened descriptor names the registration " &
+      identity.diskSequence & " and not the expected " & expectedDiskSequence)"""
+new = """  if identity.diskSequence.len == 0:
+    return (ok: false, reason: "the opened descriptor has no disk sequence")"""
+assert old in text, "the disk sequence mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYDISKSEQ
+mutate src/ironkeeper/storage/safety/devicehandle.nim "$WORK/mutate_diskseq.py"
+build_unit
+expect_unit_failure disk-sequence "the disk sequence mismatch is refused"
+restore
+
+echo "=== non-vacuity: the descriptor lifecycle of the traversal ==="
+cat > "$WORK/mutate_descriptor.py" <<'PYDESCRIPTOR"
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """      else:
+        discard posix.close(root.fd)
+      current = next.fd"""
+new = """      current = next.fd"""
+assert old in text, "the descriptor mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYDESCRIPTOR
+mutate src/ironkeeper/storage/fsauth.nim "$WORK/mutate_descriptor.py"
+build_unit
+expect_unit_failure descriptor-lifecycle "the component-wise resolution does not leak a descriptor"
+restore
+
 echo "=== the shipped binaries are the restored ones ==="
 # The mutations above rebuilt the shipped binaries from a mutated source.
 # The restored implementation must be the one that the later gates of the
