@@ -582,7 +582,8 @@ proc cmdDeviceOwnership(ctx: var CliContext, args: argmod.ParsedArgs) =
     probeMetadata: args.hasFlag("probe-metadata"),
     allowWake: args.hasFlag("allow-wake"),
     roots: roots,
-    ownershipRoots: ownershipmod.requireOwnershipRoots(roots))
+    ownershipRoots: ownershipmod.requireOwnershipRoots(roots),
+    evidenceDir: args.optionalOption("evidence-dir"))
   let result = ownershipmod.cmdDeviceOwnership(options)
   if ctx.json:
     ctx.emitJson(result.document)
@@ -600,7 +601,8 @@ proc cmdDevicePreflight(ctx: var CliContext, args: argmod.ParsedArgs) =
     probeMetadata: args.hasFlag("probe-metadata"),
     allowWake: args.hasFlag("allow-wake"),
     roots: roots,
-    ownershipRoots: ownershipmod.requireOwnershipRoots(roots))
+    ownershipRoots: ownershipmod.requireOwnershipRoots(roots),
+    evidenceDir: args.optionalOption("evidence-dir"))
   let result = ownershipmod.cmdDevicePreflight(options)
   if ctx.json:
     ctx.emitJson(result.document)
@@ -688,8 +690,9 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
     if command[1] notin ["inspect", "ownership", "preflight"]:
       failInvocation("unknown device subcommand: " & command[1])
     if command[1] == "ownership":
-      let sub = argmod.parseArgs(argv[2 .. ^1], @["wwn", "serial", "path"],
-                                 @["probe-metadata", "allow-wake"])
+      let sub = argmod.parseArgs(argv[2 .. ^1],
+        @["wwn", "serial", "path", "evidence-dir"],
+        @["probe-metadata", "allow-wake"])
       if sub.help:
         ctx.writeOut(OwnershipUsage.strip())
         return
@@ -697,7 +700,8 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
       return
     if command[1] == "preflight":
       let sub = argmod.parseArgs(argv[2 .. ^1],
-        @["wwn", "serial", "path", "operation"], @["probe-metadata", "allow-wake"])
+        @["wwn", "serial", "path", "operation", "evidence-dir"],
+        @["probe-metadata", "allow-wake"])
       if sub.help:
         ctx.writeOut(PreflightUsage.strip())
         return

@@ -71,6 +71,19 @@ type
       ## passive observation - a bounded metadata probe, for example. An
       ## additional result never replaces what this pass observed; a
       ## differing result stands as a contradiction.
+    extraEvidence*: seq[OwnershipEvidence]
+      ## The evidence records that the same pass produced outside the
+      ## passive observation. They are merged **before** the pass is
+      ## finalised, so the identity of the pass binds them: an observation
+      ## that the pass did not seal is not published as its evidence.
+    extraCoverage*: seq[SourceCoverage]
+      ## The coverage records of those same additional observations.
+    extraBlockers*: seq[string]
+      ## The blockers those same additional observations established. A
+      ## blocker contributed inside the pass survives the pass exactly like a
+      ## blocker the passive observation established.
+    extraFindings*: seq[string]
+      ## The findings those same additional observations raised.
 
   CollectedOwnershipState = object
     ## The sealed evidence of one collection pass.
@@ -430,18 +443,30 @@ proc observePass(request: CollectionRequest, collectedAt: string):
   when defined(ironkeeperTestSeams):
     if seamObservations.installed:
       let o = seamObservations.observations
-      return collectOwnership(request.subjectKey, request.kernelName,
+      result = collectOwnership(request.subjectKey, request.kernelName,
         request.identityConfidence, request.registration, o.graph, o.mounts,
         o.coverage, o.swaps, o.swapProvider, request.extraProviders,
         collectedAt, requested = reportUndertaking(request.undertaken))
-  let graph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
-  let namespaces = enumerateNamespaces(request.roots.procRoot)
-  let swaps = readSwaps(request.roots, request.pathToKey)
-  collectOwnership(request.subjectKey, request.kernelName,
-    request.identityConfidence, request.registration, graph,
-    namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
-    request.extraProviders, collectedAt,
-    requested = reportUndertaking(request.undertaken))
+  else:
+    let graph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
+    let namespaces = enumerateNamespaces(request.roots.procRoot)
+    let swaps = readSwaps(request.roots, request.pathToKey)
+    result = collectOwnership(request.subjectKey, request.kernelName,
+      request.identityConfidence, request.registration, graph,
+      namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
+      request.extraProviders, collectedAt,
+      requested = reportUndertaking(request.undertaken))
+  # The observations a pass produced outside the passive reading are merged
+  # here, **before** the pass is finalised, so that the identity of the pass
+  # binds them like everything else it observed.
+  for record in request.extraEvidence:
+    result.evidence.add record
+  for record in request.extraCoverage:
+    result.coverage.add record
+  for blocker in request.extraBlockers:
+    result.blockers.add blocker
+  for finding in request.extraFindings:
+    result.findings.add finding
 
 proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
   ## Run one ownership collection pass and **finalise** its evidence.

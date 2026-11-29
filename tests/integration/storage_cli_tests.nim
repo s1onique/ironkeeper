@@ -414,6 +414,93 @@ proc runSuite*(): int =
                   "--allow-wake", "--json"], storageEnv())
   t.checkEq("an unambiguous selector is accepted", r.exitCode, 0)
 
+  # ---- the ownership evidence bundle --------------------------------------
+  # An ownership command publishes the evidence of the collection pass that
+  # produced it, not a copy of a structure a caller happened to hold. The
+  # manifest is validated by the production bundle boundary, every digest is
+  # re-checked against the preserved bytes, and the identity of the pass is
+  # preserved alongside the records it binds.
+  let ownershipEvidence = uniqueTempDir("ironkeeper-ownership-evidence")
+  r = runBinary(@["device", "ownership", "--wwn", "5000c500a1b2c3d4",
+                  "--evidence-dir", ownershipEvidence, "--json"], ownershipEnv)
+  t.checkEq("the ownership evidence export exits successfully", r.exitCode, 0)
+  var ownershipBundles: seq[string] = @[]
+  for kind, path in walkDir(ownershipEvidence):
+    if kind == pcDir:
+      ownershipBundles.add path
+  t.checkEq("the ownership export creates exactly one bundle",
+            ownershipBundles.len, 1)
+  if ownershipBundles.len == 1:
+    let bundle = ownershipBundles[0]
+    for name in ["manifest.json", "ownership.json", "ownership-evidence.json",
+                 "collection-identity.json"]:
+      t.check("the ownership bundle contains " & name, fileExists(bundle / name))
+    var ownershipManifest = parseDoc(readFile(bundle / "manifest.json"))
+    t.checkEq("the ownership manifest declares its schema version",
+              ownershipManifest["schema_version"].getInt, 1)
+    t.check("the ownership manifest lists the artefacts",
+            ownershipManifest["artifacts"].len >= 3)
+    var ownershipDigestsOk = true
+    for a in ownershipManifest["artifacts"]:
+      if a["sha256"].getStr != sha256Hex(readFile(bundle / a["name"].getStr)):
+        ownershipDigestsOk = false
+    t.check("every ownership manifest digest matches the preserved bytes",
+            ownershipDigestsOk)
+    let passIdentity = parseDoc(readFile(bundle / "collection-identity.json"))
+    let passSubject = passIdentity["subject"].getStr
+    var preserved = parseDoc(readFile(bundle / "ownership-evidence.json"))
+    t.check("the bundle preserves the evidence records of the pass",
+            preserved.len > 0)
+    var recordsMatch = true
+    for record in preserved:
+      if record["subject"].getStr.len == 0 or
+          record["subject"].getStr != passSubject:
+        recordsMatch = false
+    t.check("every preserved record is bound to one selected subject",
+            recordsMatch)
+    t.check("the identity of the pass is preserved", passIdentity["ordinal"].getInt > 0)
+    t.check("the identity names the subject the pass was run for",
+            passSubject.len > 0)
+    t.check("the identity binds the digest of the content it produced",
+            passIdentity["digest"].getStr.len == 64)
+    let published = parseDoc(r.stdoutText)
+    let preservedDocument = parseDoc(readFile(bundle / "ownership.json"))
+    t.check("the bundle preserves the document the command published",
+            preservedDocument == published)
+
+  # ---- the preflight evidence bundle --------------------------------------
+  # A preflight that denies still publishes the evidence behind the denial,
+  # and the published evidence says the same thing the command said: an
+  # evidence export never turns a denial into a grant.
+  let preflightEvidence = uniqueTempDir("ironkeeper-preflight-evidence")
+  r = runBinary(@["device", "preflight", "--wwn", "5000c500a1b2c3d4",
+                  "--operation", "surface_read", "--evidence-dir",
+                  preflightEvidence, "--json"], ownershipEnv)
+  t.checkEq("the preflight evidence export exits successfully", r.exitCode, 0)
+  var preflightBundles: seq[string] = @[]
+  for kind, path in walkDir(preflightEvidence):
+    if kind == pcDir:
+      preflightBundles.add path
+  t.checkEq("the preflight export creates exactly one bundle",
+            preflightBundles.len, 1)
+  if preflightBundles.len == 1:
+    let bundle = preflightBundles[0]
+    for name in ["manifest.json", "preflight.json", "ownership-evidence.json",
+                 "collection-identity.json"]:
+      t.check("the preflight bundle contains " & name, fileExists(bundle / name))
+    let preflightManifest = parseDoc(readFile(bundle / "manifest.json"))
+    var preflightDigestsOk = true
+    for a in preflightManifest["artifacts"]:
+      if a["sha256"].getStr != sha256Hex(readFile(bundle / a["name"].getStr)):
+        preflightDigestsOk = false
+    t.check("every preflight manifest digest matches the preserved bytes",
+            preflightDigestsOk)
+    let preservedPreflight = parseDoc(readFile(bundle / "preflight.json"))
+    t.checkEq("the preserved preflight still denies",
+              preservedPreflight["decision"].getStr, "denied")
+    t.checkEq("the preserved preflight grants no execution authority",
+              preservedPreflight["execution_authority"].getStr, "not_granted")
+
   # ---- the evidence bundle ------------------------------------------------
   let evidenceParent = uniqueTempDir("ironkeeper-evidence-tests")
   r = runBinary(@["device", "inspect", "--wwn", "5000c500a1b2c3d4", "--smart",

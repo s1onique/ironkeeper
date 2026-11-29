@@ -35,8 +35,10 @@ from ironkeeper/storage/ownership/reconcile import collectOwnership, coverageNam
 from ironkeeper/storage/ownership.providers import ProviderResult, pvResidualSignature,
   poComplete, poPartial, poUnavailable, poUnsupported
 from ironkeeper/storage/ownership/collect import OwnershipRoots, readSwaps,
-  defaultOwnershipRoots
-from ironkeeper/storage/ownership/collection import issueCollection
+  defaultOwnershipRoots, CollectionRequest, CollectedOwnership,
+  collectSubjectOwnership, verifyCollected, reportOf, identityOf
+from ironkeeper/storage/ownership.providers import passiveUndertaking
+from ironkeeper/storage/evidence import writeBundle, EvidenceArtifact
 from ironkeeper/storage/ownership/signatures import SignatureProbe, SignatureKind,
   skPartitionTable, skLvmPhysicalVolume, skMdMember, skZfsMember, skSwap
 import ironkeeper/storage/ownership/signatures as signatures
@@ -76,6 +78,9 @@ type
       ## The discovery roots of this invocation.
     ownershipRoots*: OwnershipRoots
       ## The ownership roots of this invocation.
+    evidenceDir*: string
+      ## The directory an invocation-scoped evidence bundle is published to.
+      ## Empty means that no bundle is published.
 
   OwnershipResult* = object
     ## The result of an ownership or preflight command.
@@ -85,6 +90,10 @@ type
       ## The human-readable rendering.
     exitCode*: int
       ## The exit status of the command.
+    evidenceDirectory*: string
+      ## The bundle directory that was published, or empty.
+    collectionIdentity*: string
+      ## The identity of the collection pass that produced the evidence.
 
 proc contractIssue(schemaName: string, document: JsonNode): string =
   ## The reason why a document does not satisfy its contract, or the empty
@@ -149,9 +158,24 @@ proc requireOwnershipRoots*(roots: DiscoveryRoots): OwnershipRoots =
     OwnershipRoots(sysfsRoot: roots.sysfsRoot, procRoot: defaults.procRoot,
                    devRoot: roots.devRoot)
 
-proc addSignatureEvidence*(ownership: var OwnershipReport,
-                           probe: SignatureProbe, collectedAt: string,
-                           registration: string) =
+type
+  ProbeContribution* = object
+    ## What the metadata probe **observed**, before it is merged into a
+    ## collection pass.
+    ##
+    ## The probe never mutates a collected report. It contributes provider
+    ## results, evidence records, coverage and findings to the request of the
+    ## pass, which merges them **before** the pass is finalised, so that the
+    ## identity of the pass binds the probe like any other observation.
+    providers*: seq[ProviderResult]
+    evidence*: seq[OwnershipEvidence]
+    coverage*: seq[SourceCoverage]
+    blockers*: seq[string]
+    findings*: seq[string]
+
+proc addSignatureEvidence*(contribution: var ProbeContribution,
+                           subjectKey: string, probe: SignatureProbe,
+                           collectedAt: string, registration: string) =
   ## Add the residual-metadata evidence of one probe to the report.
   ##
   ## A recognised signature is a **blocker**: under the initial
@@ -161,14 +185,13 @@ proc addSignatureEvidence*(ownership: var OwnershipReport,
   if not probe.performed:
     return
   if not probe.ok:
-    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: probe.reason)
-    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
-      outcome: poPartial, reason: probe.reason, source: "metadata_probe"),
-      false)
-    ownership.findings.add "the metadata probe did not complete: " & probe.reason
+    contribution.providers.add ProviderResult(provider: pvResidualSignature,
+      outcome: poPartial, reason: probe.reason, source: "metadata_probe")
+    contribution.findings.add "the metadata probe did not complete: " & probe.reason
     return
-  ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+  contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
     reason: "the residual signature provider of this build is not qualified")
   # The **positive** findings are evidence: a recognised signature is a
   # blocker, and a blocker survives every other failure.
@@ -191,28 +214,28 @@ proc addSignatureEvidence*(ownership: var OwnershipReport,
       reason = "the probed region carries more than one recognised signature"
     let claim = "the metadata probe found the signature " & f.name &
       " at offset " & f.offset
-    ownership.evidence.add OwnershipEvidence(
+    contribution.evidence.add OwnershipEvidence(
       evidenceId: "signature:" & f.name & ":" & f.offset,
-      subject: ownership.subjectKey, registration: registration,
+      subject: subjectKey, registration: registration,
       source: "metadata_probe", sourceVersion: "", scope: "signatures",
       collectedAt: collectedAt, category: category, status: status,
       claim: claim, relationships: @[], reason: reason)
-    ownership.blockers.add claim
+    contribution.blockers.add claim
   # The **negative** observation is not an absence of residual ownership
   # metadata: the recogniser of this build is not a qualified residual
   # signature provider, so a completed probe leaves the obligation
   # **unsupported** rather than complete. An intrusive operation therefore
   # stays unavailable until a qualified provider (a narrow libblkid
   # low-level probe) replaces it.
-  applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+  contribution.providers.add ProviderResult(provider: pvResidualSignature,
     outcome: poUnsupported,
     reason: "the residual signature provider of this build is not qualified; " &
             "a completed probe establishes no absence of residual ownership " &
             "metadata",
-    source: "metadata_probe"), false)
+    source: "metadata_probe")
 
 proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
-                          ownership: var OwnershipReport): bool =
+                          contribution: var ProbeContribution): bool =
   ## Probe the selected device, when the operator authorised the probe.
   ##
   ## The probe is an **explicitly authorised active operation**: it needs
@@ -231,25 +254,25 @@ proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
   if not options.probeMetadata:
     return
   if not options.allowWake:
-    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: "the metadata probe was requested without the explicit wake " &
               "authorisation")
-    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+    contribution.providers.add ProviderResult(provider: pvResidualSignature,
       outcome: poUnavailable,
       reason: "the metadata probe was not authorised by the operator",
-      source: "metadata_probe"), false)
-    ownership.findings.add "the metadata probe was not authorised"
+      source: "metadata_probe")
+    contribution.findings.add "the metadata probe was not authorised"
     return
   var path = ""
   for p in device.paths:
     path = p
     break
   if path.len == 0:
-    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: "the selected device has no access path")
-    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+    contribution.providers.add ProviderResult(provider: pvResidualSignature,
       outcome: poUnavailable, reason: "the selected device has no access path",
-      source: "metadata_probe"), false)
+      source: "metadata_probe")
     return
   # The path is **canonicalised** before it is opened, so that the
   # descriptor names a stable object rather than a link that could be
@@ -261,12 +284,12 @@ proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
     canonical = $resolved
   let acquired = acquireReadOnly(canonical)
   if not acquired.ok:
-    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: acquired.reason)
-    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+    contribution.providers.add ProviderResult(provider: pvResidualSignature,
       outcome: poUnavailable, reason: acquired.reason,
-      source: "metadata_probe"), false)
-    ownership.findings.add acquired.reason
+      source: "metadata_probe")
+    contribution.findings.add acquired.reason
     return
   var handle = acquired.handle
   # The opened descriptor is verified against the **selected** device
@@ -287,20 +310,114 @@ proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
                               device.diskSequence, expectedGeometry)
   if not verified.ok:
     close(handle)
-    ownership.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: "the opened descriptor does not name the selected device: " &
               verified.reason)
-    applyProvider(ownership, ProviderResult(provider: pvResidualSignature,
+    contribution.providers.add ProviderResult(provider: pvResidualSignature,
       outcome: poUnavailable,
       reason: "the opened descriptor does not name the selected device: " &
-              verified.reason, source: "metadata_probe"), false)
-    ownership.findings.add "the metadata probe refused the opened descriptor: " &
+              verified.reason, source: "metadata_probe")
+    contribution.findings.add "the metadata probe refused the opened descriptor: " &
       verified.reason
     return
   let probe = signatures.probe(handle.fd)
   close(handle)
-  addSignatureEvidence(ownership, probe, nowUtc(), device.diskSequence)
+  addSignatureEvidence(contribution, device.major & ":" & device.minor, probe,
+                        nowUtc(), device.diskSequence)
   result = probe.ok
+
+proc publishedIdentity*(evidence: CollectedOwnership): string =
+  ## The published identity of the pass that produced `evidence`.
+  let identity = identityOf(evidence)
+  identity.marker & ":" & $identity.ordinal
+
+proc collectCliOwnership*(device: DeviceRecord, options: OwnershipOptions,
+                          paths: Table[string, string],
+                          contribution: ProbeContribution): CollectedOwnership =
+  ## Run the **one** collection pass of a CLI command and verify its evidence.
+  ##
+  ## The command does not assemble ownership evidence itself: it hands a
+  ## request to the production collection boundary, which owns the interval of
+  ## the pass, the reconciliation of the observations, the digest of the
+  ## content and the sealing of the result. The evidence a command publishes
+  ## is therefore the evidence a pass finalised, and a pass whose result does
+  ## not verify is refused instead of published: the command fails closed.
+  let key = device.major & ":" & device.minor
+  var undertaken = passiveUndertaking()
+  if options.probeMetadata:
+    undertaken.add pvResidualSignature
+  let evidence = collectSubjectOwnership(CollectionRequest(
+    subjectKey: key, kernelName: device.kernelName,
+    registration: device.diskSequence,
+    identityConfidence: confidenceName(device.identity.confidence),
+    roots: options.ownershipRoots, pathToKey: paths, undertaken: undertaken,
+    extraProviders: contribution.providers, extraEvidence: contribution.evidence,
+    extraCoverage: contribution.coverage, extraBlockers: contribution.blockers,
+    extraFindings: contribution.findings))
+  let refusal = verifyCollected(evidence, key, device.diskSequence)
+  if refusal.len > 0:
+    raise newIrkError(EInvalidInvocation,
+      "the ownership collection of this invocation is not verifiable: " & refusal)
+  evidence
+
+proc publishEvidenceBundle*(options: OwnershipOptions, device: DeviceRecord,
+                            document: JsonNode, artifactName: string,
+                            ownership: OwnershipReport,
+                            evidence: CollectedOwnership): string =
+  ## Publish the invocation-scoped evidence bundle of an ownership or
+  ## preflight command, or the empty text when no bundle was asked for.
+  ##
+  ## The bundle carries the command document, the evidence records as the
+  ## collection pass finalised them, and the identity of that pass. The
+  ## manifest is validated against its schema by the same production bundle
+  ## boundary the acquisition command uses. A digest in the manifest is an
+  ## integrity check over the preserved bytes and is never presented as a
+  ## proof of provenance.
+  if options.evidenceDir.len == 0:
+    return ""
+  let identity = identityOf(evidence)
+  var evidenceJson = newJArray()
+  for record in ownership.evidence:
+    var node = newJObject()
+    node["evidence_id"] = newJString(record.evidenceId)
+    node["category"] = newJString($record.category)
+    node["status"] = newJString($record.status)
+    node["claim"] = newJString(record.claim)
+    node["scope"] = newJString(record.scope)
+    node["collected_at"] = newJString(record.collectedAt)
+    node["subject"] = newJString(record.subject)
+    node["registration"] = newJString(record.registration)
+    node["source"] = newJString(record.source)
+    node["reason"] = newJString(record.reason)
+    evidenceJson.add node
+  var identityJson = newJObject()
+  identityJson["ordinal"] = newJInt(identity.ordinal)
+  identityJson["marker"] = newJString(identity.marker)
+  identityJson["started_at"] = newJString(identity.startedAt)
+  identityJson["finished_at"] = newJString(identity.finishedAt)
+  identityJson["subject"] = newJString(identity.subjectKey)
+  identityJson["registration"] = newJString(identity.registration)
+  identityJson["digest"] = newJString(identity.digest)
+  var artifacts = @[
+    EvidenceArtifact(name: artifactName, content: document.pretty(2) & "\n",
+      kind: "normalized_document", note: "the document this command published"),
+    EvidenceArtifact(name: "ownership-evidence.json",
+      content: $evidenceJson & "\n", kind: "normalized_document",
+      note: "the ownership evidence records as the collection pass finalised " &
+            "them"),
+    EvidenceArtifact(name: "collection-identity.json",
+      content: $identityJson & "\n", kind: "normalized_document",
+      note: "the identity of the collection pass that produced the evidence, " &
+            "including the digest of its content")]
+  let bundle = writeBundle(options.evidenceDir, nowUtc(), device, artifacts,
+    document, true, "the evidence is bound to the collection pass " &
+      identity.marker & ":" & $identity.ordinal & ", which observed it inside " &
+      "its own interval",
+    (if ownership.complete: "complete" else: "partial"),
+    (if ownership.complete: ""
+     else: "the collection did not cover every obligation it undertook, so the " &
+           "requested observation is partial"))
+  bundle.directory
 
 proc cmdDeviceOwnership*(options: OwnershipOptions): OwnershipResult =
   ## `ironkeeper device ownership`
@@ -308,21 +425,11 @@ proc cmdDeviceOwnership*(options: OwnershipOptions): OwnershipResult =
   var inventory = discover(options.roots)
   reconcile(inventory)
   let paths = devicePathMap(inventory)
-  let collectionStartedAt = nowUtc()
-  let graph = buildGraph(options.ownershipRoots.sysfsRoot, collectionStartedAt,
-                          nowUtc())
-  let namespaces = enumerateNamespaces(options.ownershipRoots.procRoot)
-  let swaps = readSwaps(options.ownershipRoots, paths)
-  let key = device.major & ":" & device.minor
-  var ownership = collectOwnership(key, device.kernelName,
-                                    confidenceName(device.identity.confidence),
-                                    device.diskSequence, graph, namespaces.records,
-                                    namespaces.coverage, swaps.entries,
-                                    swaps.provider, @[], nowUtc(),
-                                    issueCollection(key, device.diskSequence,
-                                                    collectionStartedAt,
-                                                    nowUtc()))
-  discard probeSelectedDevice(device, options, ownership)
+  var contribution = ProbeContribution()
+  discard probeSelectedDevice(device, options, contribution)
+  let evidence = collectCliOwnership(device, options, paths, contribution)
+  let ownership = reportOf(evidence)
+  result.collectionIdentity = publishedIdentity(evidence)
   result.document = ownershipDocument(ownership, nowUtc())
   let issue = contractIssue("ownership", result.document)
   if issue.len > 0:
@@ -337,6 +444,11 @@ proc cmdDeviceOwnership*(options: OwnershipOptions): OwnershipResult =
     result.humanLines.add "coverage " & c.name & ": " & coverageName(c.status)
   if not ownership.complete:
     result.humanLines.add "the ownership evidence is not complete"
+  result.humanLines.add "collection: " & result.collectionIdentity
+  result.evidenceDirectory = publishEvidenceBundle(options, device,
+    result.document, "ownership.json", ownership, evidence)
+  if result.evidenceDirectory.len > 0:
+    result.humanLines.add "evidence: " & result.evidenceDirectory
   result.exitCode = 0
 
 proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
@@ -349,20 +461,12 @@ proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
   var inventory = discover(options.roots)
   reconcile(inventory)
   let paths = devicePathMap(inventory)
-  let collectionStartedAt = nowUtc()
-  let graph = buildGraph(options.ownershipRoots.sysfsRoot, collectionStartedAt,
-                          nowUtc())
-  let namespaces = enumerateNamespaces(options.ownershipRoots.procRoot)
-  let swaps = readSwaps(options.ownershipRoots, paths)
+  var contribution = ProbeContribution()
+  let probed = probeSelectedDevice(device, options, contribution)
+  let evidence = collectCliOwnership(device, options, paths, contribution)
+  let ownership = reportOf(evidence)
+  result.collectionIdentity = publishedIdentity(evidence)
   let key = device.major & ":" & device.minor
-  var ownership = collectOwnership(key, device.kernelName,
-                                    confidenceName(device.identity.confidence),
-                                    device.diskSequence, graph, namespaces.records,
-                                    namespaces.coverage, swaps.entries,
-                                    swaps.provider, @[], nowUtc(),
-                                    issueCollection(key, device.diskSequence,
-                                                    collectionStartedAt,
-                                                    nowUtc()))
   let authoritative = device.identity.confidence == icAuthoritative
   let usable = device.identity.confidence != icAmbiguous and
                device.identity.confidence != icUnresolved
@@ -370,7 +474,6 @@ proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
   for e in ownership.evidence:
     if e.category == ecMultipath:
       multipath = true
-  let probed = probeSelectedDevice(device, options, ownership)
   let report = newPreflightReport(parsed.operation, true, ownership,
                                   authoritative, usable, true, multipath, probed)
   result.document = preflightDocument(report, key, nowUtc())
@@ -390,6 +493,11 @@ proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
   for c in report.coverage:
     result.humanLines.add "coverage " & c.name & ": " & coverageName(c.status)
   result.humanLines.add "execution authority: NOT GRANTED"
+  result.humanLines.add "collection: " & result.collectionIdentity
+  result.evidenceDirectory = publishEvidenceBundle(options, device,
+    result.document, "preflight.json", ownership, evidence)
+  if result.evidenceDirectory.len > 0:
+    result.humanLines.add "evidence: " & result.evidenceDirectory
   # A denied or indeterminate preflight is a legitimate policy result, not
   # a failure to produce the report. The document was produced, so the
   # command itself succeeded.
