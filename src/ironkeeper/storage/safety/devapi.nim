@@ -85,10 +85,15 @@ when defined(linux):
     return 0;
   }
   static unsigned int irk_dev_major(unsigned long rdev) {
-    return gnu_dev_major((dev_t)rdev);
+    /* The kernel's own decoding macro, never a hand-written bit layout. */
+    return (unsigned int)major((dev_t)rdev);
   }
   static unsigned int irk_dev_minor(unsigned long rdev) {
-    return gnu_dev_minor((dev_t)rdev);
+    return (unsigned int)minor((dev_t)rdev);
+  }
+  static unsigned long irk_dev_makedev(unsigned int major_number,
+                                       unsigned int minor_number) {
+    return (unsigned long)makedev((dev_t)major_number, (dev_t)minor_number);
   }
   """.}
 
@@ -100,8 +105,42 @@ when defined(linux):
     {.importc: "irk_blksszget", nodecl.}
   proc c_blkpbszget(fd: cint, outPtr: ptr cuint, written: ptr cuint): cint
     {.importc: "irk_blkpbszget", nodecl.}
-  proc c_dev_major(rdev: culong): cuint {.importc: "irk_dev_major", nodecl.}
-  proc c_dev_minor(rdev: culong): cuint {.importc: "irk_dev_minor", nodecl.}
+else:
+  # The device-number macros exist outside Linux too, and the **same** C
+  # boundary decodes a native `dev_t` on every platform. A platform whose
+  # block layer is not Linux still has an encoding, and a hand-written
+  # guess of that encoding is what this module exists to prevent. No query
+  # of a Linux block-device ABI is compiled here.
+  {.emit: """
+  #include <sys/types.h>
+  #include <sys/stat.h>
+
+  static unsigned int irk_dev_major(unsigned long rdev) {
+    return (unsigned int)major((dev_t)rdev);
+  }
+  static unsigned int irk_dev_minor(unsigned long rdev) {
+    return (unsigned int)minor((dev_t)rdev);
+  }
+  static unsigned long irk_dev_makedev(unsigned int major_number,
+                                       unsigned int minor_number) {
+    return (unsigned long)makedev((dev_t)major_number, (dev_t)minor_number);
+  }
+  """.}
+
+when defined(linux):
+  proc c_blkgetsize64(fd: cint, outPtr: ptr uint64, written: ptr cuint): cint
+    {.importc: "irk_blkgetsize64", nodecl.}
+  proc c_blkgetdiskseq(fd: cint, outPtr: ptr uint64, written: ptr cuint): cint
+    {.importc: "irk_blkgetdiskseq", nodecl.}
+  proc c_blksszget(fd: cint, outPtr: ptr cint, written: ptr cuint): cint
+    {.importc: "irk_blksszget", nodecl.}
+  proc c_blkpbszget(fd: cint, outPtr: ptr cuint, written: ptr cuint): cint
+    {.importc: "irk_blkpbszget", nodecl.}
+
+proc c_dev_major(rdev: culong): cuint {.importc: "irk_dev_major", nodecl.}
+proc c_dev_minor(rdev: culong): cuint {.importc: "irk_dev_minor", nodecl.}
+proc c_dev_makedev(majorNumber: cuint, minorNumber: cuint): culong
+  {.importc: "irk_dev_makedev", nodecl.}
 
 type
   NativeValue* = object
@@ -154,6 +193,68 @@ proc isCanonicalDecimal*(text: string): bool =
     if c < '0' or c > '9':
       return false
   text.len == 1 or text[0] != '0'
+
+type
+  NativeDeviceNumber* = object
+    ## One native device number, decoded by the target platform's own macros.
+    observed*: bool
+      ## True when the platform's decoding boundary answered. A platform with
+      ## no device-number ABI reports `false` and carries no numbers at all,
+      ## which is a refusal and never a zero.
+    raw*: uint64
+      ## The native `dev_t` exactly as it was carried in.
+    major*: string
+      ## The major number, as exact decimal text.
+    minor*: string
+      ## The minor number, as exact decimal text.
+    reason*: string
+      ## Why the number is not observed.
+
+proc decodeDeviceNumber*(raw: uint64): NativeDeviceNumber =
+  ## The **one** device-number authority of this project.
+  ##
+  ## A `dev_t` is an opaque native type: its bit layout is the C library's
+  ## business, not ours. A hand-written mask of it is wrong in both directions
+  ## at once - a minor number of 4096 or more disappears under the mask, and a
+  ## major number that needs the high field loses bits. The decoding therefore
+  ## goes through `major()` and `minor()` of the target header, which is what
+  ## the kernel and every user-space tool of the platform agree on.
+  ##
+  ## Nothing here judges whether the value is a block device: `st_mode` decides
+  ## that, and the caller refuses a non-block object before asking for its
+  ## number.
+  if raw > cast[uint64](high(culong)):
+    # A `dev_t` is `unsigned long` on the target. A value wider than that is
+    # not a device number of this platform, and narrowing it would invent one.
+    return NativeDeviceNumber(observed: false, raw: raw, major: "", minor: "",
+                              reason: "the value " & $raw & " is wider than the " &
+                                "native dev_t of the target platform")
+  let number = cast[culong](raw)
+  NativeDeviceNumber(observed: true, raw: raw, major: $c_dev_major(number),
+                     minor: $c_dev_minor(number), reason: "")
+
+func deviceNumberText*(raw: uint64): string =
+  ## The canonical `major:minor` text of one native device number, or the
+  ## empty text when the platform could not decode it.
+  let decoded = decodeDeviceNumber(raw)
+  if not decoded.observed:
+    return ""
+  decoded.major & ":" & decoded.minor
+
+when defined(ironkeeperTestSeams):
+  proc makeDeviceNumber*(major, minor: int): uint64 =
+    ## The **fixture** constructor of a native device number.
+    ##
+    ## A qualification witness cannot create a block-node, so it states the
+    ## device number of a fixture as major and minor. Those two numbers reach
+    ## the production decoder through the platform's own `makedev()`, exactly
+    ## as a kernel-produced `st_rdev` would: the witness therefore exercises
+    ## the real encoding and the real decoding, and not an integer that a test
+    ## formatted by hand. Production code never calls this: nothing in this
+    ## project fabricates a device number.
+    if major < 0 or minor < 0:
+      return 0
+    cast[uint64](c_dev_makedev(cuint(major), cuint(minor)))
 
 proc parseExactDecimal*(text: string): tuple[ok: bool, value: uint64] =
   ## The exact unsigned value of a canonical decimal string, refusing an
@@ -281,10 +382,14 @@ proc observeNativeAbi*(fd: cint): NativeAbiObservation =
   if not posix.S_ISBLK(st.st_mode):
     return
   result.isBlockDevice = true
+  # The device number is decoded by the one authority of the platform, on
+  # every platform. There is no second encoding anywhere in this project, and
+  # a value that the platform cannot decode is not reported as a number.
+  let number = decodeDeviceNumber(cast[uint64](st.st_rdev))
+  if number.observed:
+    result.major = number.major
+    result.minor = number.minor
   when defined(linux):
-    let rdev = cast[culong](st.st_rdev)
-    result.major = $c_dev_major(rdev)
-    result.minor = $c_dev_minor(rdev)
 
     var capacity: uint64 = 0
     var capacityWidth: cuint = 0
@@ -318,8 +423,9 @@ proc observeNativeAbi*(fd: cint): NativeAbiObservation =
         result.firstErrorCode = entry[1].errorCode
         result.firstErrorField = entry[0]
   else:
-    result.major = $cast[culong](st.st_rdev)
-    result.minor = ""
+    # The device number above was decoded by the platform's own macros; the
+    # Linux block-device queries simply do not exist here, and an unobserved
+    # quantity is reported as unobserved rather than as zero.
     result.capacity = unobserved("the target platform has no block-device ABI")
     result.diskSequence = unobserved("the target platform has no block-device ABI")
     result.logicalSectorSize = unobserved("the target platform has no " &

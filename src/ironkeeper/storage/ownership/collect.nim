@@ -27,8 +27,11 @@ from ironkeeper/storage/ownership.collection import beginCollection,
 from ironkeeper/util/sha256 import sha256
 import ironkeeper/storage/ownership/zfsstatus as zfsstatus
 import ironkeeper/storage/ownership/zfsmembership as zfsmembership
+import ironkeeper/storage/ownership/metadataprobe as metadataprobe
 import ironkeeper/storage/sysfs as discovery
 import ironkeeper/storage/identity as persistentidentity
+from ironkeeper/storage/types import DeviceRecord, Inventory, IdentityConfidence,
+  icAuthoritative, icProbable, icAmbiguous, icUnresolved, confidenceName
 
 
 from ironkeeper/storage/documents import nowUtc
@@ -50,49 +53,70 @@ type
   CollectionRequest* = object
     ## What a collection pass is **asked** to observe.
     ##
-    ## A request is an input, never an authority: it names the subject, the
-    ## roots to read and the obligations the pass undertakes. It carries no
-    ## evidence record, no provider outcome that this pass did not observe
-    ## and no collection identity, so a caller cannot hand the collector a
-    ## conclusion and call it a collection.
+    ## A request is an input, never an authority: in a production build it
+    ## names the subject, the obligation the pass undertakes and nothing else.
+    ## The roots the pass reads, the confidence of the subject's persistent
+    ## identity, the mapping of kernel paths to device keys, the evidence,
+    ## coverage, blockers and findings of the pass and any additional provider
+    ## result are all **established by the pass itself**, from observations made
+    ## inside its own interval. A caller cannot hand the collector a conclusion
+    ## and call it a collection.
+    ##
+    ## The fields below the production boundary exist only in a build compiled
+    ## with `-d:ironkeeperTestSeams`, and they exist so that a qualified witness
+    ## can place the observation sources at synthetic roots and add the result of
+    ## a bounded non-passive observation that the same pass runs. A production
+    ## binary does not contain those inputs at all: there is nothing for a caller
+    ## to forge.
     subjectKey*: string
-      ## The device number to collect for.
-    kernelName*: string
-      ## The kernel name of the subject, as a label.
-    registration*: string
-      ## The registration identity the pass is run for.
-    identityConfidence*: string
-      ## The confidence of the identity of the subject as the identity stage
-      ## of the invocation established it. It is an input of the pass and it
-      ## is published **inside** the evidence, so that a consumer can refuse
-      ## an evidence set that does not itself claim an authoritative
-      ## identity rather than one a caller asserted beside it.
-    roots*: OwnershipRoots
-      ## The roots the pass reads.
-    pathToKey*: Table[string, string]
-      ## The mapping of a kernel path to a device key.
+      ## The device number the pass is asked to observe. The pass resolves the
+      ## device behind that number **itself**: the caller names what to look
+      ## for, never what was found.
     undertaken*: seq[ProviderId]
       ## The obligations the pass declares it covers. Narrowing this never
       ## removes an obligation from the assessment or from the prerequisite
       ## completeness a consumer computes for itself.
-    extraProviders*: seq[ProviderResult]
-      ## The results of providers that ran **in the same pass** outside the
-      ## passive observation - a bounded metadata probe, for example. An
-      ## additional result never replaces what this pass observed; a
-      ## differing result stands as a contradiction.
-    extraEvidence*: seq[OwnershipEvidence]
-      ## The evidence records that the same pass produced outside the
-      ## passive observation. They are merged **before** the pass is
-      ## finalised, so the identity of the pass binds them: an observation
-      ## that the pass did not seal is not published as its evidence.
-    extraCoverage*: seq[SourceCoverage]
-      ## The coverage records of those same additional observations.
-    extraBlockers*: seq[string]
-      ## The blockers those same additional observations established. A
-      ## blocker contributed inside the pass survives the pass exactly like a
-      ## blocker the passive observation established.
-    extraFindings*: seq[string]
-      ## The findings those same additional observations raised.
+    roots*: OwnershipRoots
+      ## Where this invocation looks. Roots say where the pass reads, never
+      ## what was found: the pass performs every read behind them itself, and
+      ## an empty root means the roots of the host it runs on.
+    probe*: metadataprobe.ProbeRequest
+      ## The operator's authorisation for the bounded metadata probe. This is
+      ## an **operation** parameter: the pass performs the probe itself, inside
+      ## its own interval, and never accepts a probe result from its caller.
+    when defined(ironkeeperTestSeams):
+      kernelName*: string
+        ## The kernel name the fixture host publishes for the subject. A
+        ## production pass observes it.
+      registration*: string
+        ## The registration the fixture host publishes for the subject. A
+        ## production pass observes it from the kernel's `diskseq` attribute.
+      identityConfidence*: string
+        ## The confidence of the subject's persistent identity as the identity
+        ## stage of the invocation established it. A production pass performs
+        ## that observation itself; the seam only lets a fixture state what the
+        ## host it imitates publishes.
+      pathToKey*: Table[string, string]
+        ## The mapping of a kernel path to a device key, as the fixture
+        ## inventory publishes it.
+      extraProviders*: seq[ProviderResult]
+        ## The results of providers that ran **in the same pass** outside the
+        ## passive observation - a bounded metadata probe, for example. An
+        ## additional result never replaces what this pass observed; a
+        ## differing result stands as a contradiction.
+      extraEvidence*: seq[OwnershipEvidence]
+        ## The evidence records that the same pass produced outside the
+        ## passive observation. They are merged **before** the pass is
+        ## finalised, so the identity of the pass binds them: an observation
+        ## that the pass did not seal is not published as its evidence.
+      extraCoverage*: seq[SourceCoverage]
+        ## The coverage records of those same additional observations.
+      extraBlockers*: seq[string]
+        ## The blockers those same additional observations established. A
+        ## blocker contributed inside the pass survives the pass exactly like a
+        ## blocker the passive observation established.
+      extraFindings*: seq[string]
+        ## The findings those same additional observations raised.
 
   CollectedOwnershipState = object
     ## The sealed evidence of one collection pass.
@@ -452,16 +476,164 @@ when defined(ironkeeperTestSeams):
       evidence.report.collectionIdentity = identity.marker & ':' &
         $identity.ordinal
 
-proc observePass(request: CollectionRequest, collectedAt: string):
-                 OwnershipReport =
+proc requestRoots*(request: CollectionRequest): OwnershipRoots =
+  ## The roots this invocation reads.
+  ##
+  ## The roots say **where** the pass looks; they say nothing about what was
+  ## found there, and the pass performs every read itself. A production
+  ## invocation reads the roots of the host it runs on unless the operator
+  ## named other roots for this invocation - a container, a name space, or the
+  ## fixture tree of a test-enabled build. What was observed is never an input.
+  if request.roots.sysfsRoot.len > 0 or request.roots.procRoot.len > 0 or
+      request.roots.devRoot.len > 0:
+    request.roots
+  else:
+    defaultOwnershipRoots()
+
+proc discoveryRootsOf(roots: OwnershipRoots): discovery.DiscoveryRoots =
+  ## The roots of the accepted discovery, from the roots of this pass.
+  discovery.DiscoveryRoots(sysfsRoot: roots.sysfsRoot, devRoot: roots.devRoot,
+    udevDataDir: (if roots.udevDataRoot.len > 0: roots.udevDataRoot
+                  else: "/run/udev/data"))
+
+proc devicePathMap*(inventory: Inventory): Table[string, string] =
+  ## The mapping of an access path, an alias or a kernel name to the device
+  ## number that publishes it, as **this pass** observed it.
+  ##
+  ## The pass builds this mapping from its own inventory; a caller never states
+  ## which path means which device. The kernel name is a join key too: the
+  ## kernel reports a swap source as an absolute path of the host, while the
+  ## device root of the invocation may name the same object elsewhere.
+  result = initTable[string, string]()
+  for d in inventory.devices:
+    let key = d.major & ":" & d.minor
+    if key == ":":
+      continue
+    for p in d.paths:
+      if not result.hasKey(p):
+        result[p] = key
+    for a in d.aliases:
+      if not result.hasKey(a):
+        result[a] = key
+    if not result.hasKey(d.kernelName):
+      result[d.kernelName] = key
+
+proc resolveSubjectRecord*(inventory: Inventory, subjectKey: string): DeviceRecord =
+  ## The record the accepted discovery published for `subjectKey`, or an empty
+  ## record when the inventory does not name that device number. An empty
+  ## record is distinguishable from a resolved one by its empty major number,
+  ## so absence is never a zero value.
+  for d in inventory.devices:
+    if d.major.len > 0 and d.major & ":" & d.minor == subjectKey:
+      return d
+  DeviceRecord()
+
+proc confidenceOfLabel*(label: string): IdentityConfidence =
+  ## The confidence vocabulary of `storage/types.nim` from its wire name.
+  ## An unrecognised name is `unresolved`: an unusable label establishes no
+  ## confidence.
+  case label
+  of "authoritative": icAuthoritative
+  of "probable": icProbable
+  of "ambiguous": icAmbiguous
+  else: icUnresolved
+
+type
+    SubjectAuthority* = object
+      ## What the pass established about its subject.
+      ##
+      ## This is not a second identity subsystem: it is the view of the
+      ## **accepted** discovery and identity reconciliation of
+      ## `storage/sysfs.nim` and `storage/identity.nim` for one subject. The
+      ## pass resolves the subject itself, so the collector publishes the
+      ## identity of the device it observed instead of repeating a statement its
+      ## caller made about a device its caller had selected.
+      observed*: bool
+        ## False when the accepted discovery published no such device number.
+      kernelName*: string
+        ## The kernel name the discovery observed.
+      registration*: string
+        ## The registration generation the kernel reported (`diskseq`). Empty
+        ## when the kernel reported none - absence, never a zero value.
+      registrationSource*: string
+        ## Which observation the registration came from.
+      confidence*: IdentityConfidence
+        ## The confidence of the persistent identity, as the accepted
+        ## reconciliation classified it from every identifier it observed and
+        ## from the duplicates and conflicts it found across the inventory.
+      conflicts*: seq[string]
+        ## The contradictory identity observations the reconciliation reported.
+
+when defined(ironkeeperTestSeams):
+  proc fixtureAuthority(request: CollectionRequest): SubjectAuthority =
+      ## The authority of a **test fixture**: what the host the fixture imitates
+      ## publishes for the subject. Only a build compiled with the isolated test
+      ## seam has this path, and the pass then records that the confidence was
+      ## published rather than observed.
+      SubjectAuthority(observed: true, kernelName: request.kernelName,
+                       registration: request.registration,
+                       registrationSource: "<test seam>",
+                       confidence: confidenceOfLabel(request.identityConfidence),
+                       conflicts: @["the identity of this subject was published " &
+                                    "by a test fixture and was not observed from " &
+                                    "a host"])
+
+proc inventoryAuthority(inventory: Inventory, subjectKey: string):
+                          SubjectAuthority =
+    ## The subject's identity **as the accepted implementation established it**.
+    ##
+    ## `identity.reconcile` has already compared every identifier of the
+    ## inventory, marked duplicate serials and recorded conflicts, and
+    ## classified the confidence; the pass reads that conclusion instead of
+    ## normalising identifiers a second time. A subject the discovery did not
+    ## publish is `observed == false`, which is a refusal, never an empty
+    ## observation.
+    let device = resolveSubjectRecord(inventory, subjectKey)
+    if device.major.len == 0:
+      return SubjectAuthority(observed: false, confidence: icUnresolved,
+        conflicts: @["the accepted discovery published no device numbered " &
+                     subjectKey & " at the roots of this pass"])
+    SubjectAuthority(observed: true, kernelName: device.kernelName,
+      registration: device.diskSequence,
+      registrationSource: (if device.diskSequence.len > 0:
+                             "sysfs:diskseq of " & device.sysfsPath
+                           else: ""),
+      confidence: device.identity.confidence,
+      conflicts: device.identity.conflicts)
+
+proc authorityOf(request: CollectionRequest, inventory: Inventory):
+                   SubjectAuthority =
+    ## What the subject's identity **is**, as this pass establishes it.
+    ##
+    ## The kernel name, the registration generation and the confidence of the
+    ## persistent identity are observations of the pass, taken from the
+    ## inventory it discovered at the roots it reads. A caller states none of
+    ## them.
+    when defined(ironkeeperTestSeams):
+      if request.identityConfidence.len > 0:
+        return fixtureAuthority(request)
+    inventoryAuthority(inventory, request.subjectKey)
+
+proc discoverInventory(roots: OwnershipRoots): Inventory =
+    ## One discovery of the accepted implementation, reconciled.
+    var inventory = discovery.discover(discoveryRootsOf(roots))
+    persistentidentity.reconcile(inventory)
+    inventory
+
+proc observePass(request: CollectionRequest, collectedAt: string,
+                 roots: OwnershipRoots, authority: SubjectAuthority,
+                 inventory: Inventory, device: DeviceRecord): OwnershipReport =
   ## Run the observation of one pass and reconcile it.
   ##
-  ## Every observation - the sysfs graph, the mount namespaces, the swap
-  ## inventory and the active ZFS membership - is performed **here**, inside
-  ## the interval of the pass, and every provider result is derived from what
-  ## was observed. A caller contributes nothing to this list: the pass that
-  ## claims an observation is the pass that makes it.
-  var providers = request.extraProviders
+  ## Every observation - the sysfs block graph, the discovered inventory, the
+  ## mount namespaces, the swap inventory, the active ZFS membership and, when
+  ## the operator authorised it, the bounded metadata probe - is performed
+  ## **here**, inside the interval of the pass, and every provider result is
+  ## derived from what was observed. A caller contributes nothing to this list:
+  ## the pass that claims an observation is the pass that makes it.
+  var providers: seq[ProviderResult] = @[]
+  when defined(ironkeeperTestSeams):
+    providers = request.extraProviders
   # The block graph of the pass is built **once**. The active ZFS membership is
   # bound through that same graph, so that the membership of a pool and the
   # dependencies of the subject are statements about one observation interval
@@ -471,14 +643,14 @@ proc observePass(request: CollectionRequest, collectedAt: string):
     if seamObservations.installed:
       passGraph = seamObservations.observations.graph
     else:
-      passGraph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
+      passGraph = buildGraph(roots.sysfsRoot, collectedAt, nowUtc())
   else:
-    passGraph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
+    passGraph = buildGraph(roots.sysfsRoot, collectedAt, nowUtc())
   # The roots whose ZFS subsystem state the observation consults. The seam may
   # point these at a synthetic tree; they never change the roots the mount
   # namespaces are enumerated from, and they never supply a result.
-  var zfsSysfsRoot = request.roots.sysfsRoot
-  var zfsProcRoot = request.roots.procRoot
+  var zfsSysfsRoot = roots.sysfsRoot
+  var zfsProcRoot = roots.procRoot
   when defined(ironkeeperTestSeams):
     if seamObservations.installed:
       if seamObservations.observations.zfsSysfsRoot.len > 0:
@@ -501,35 +673,41 @@ proc observePass(request: CollectionRequest, collectedAt: string):
     # reconciliation of `storage/sysfs.nim` and `storage/identity.nim` are the
     # only identity authority in this pass; the membership module adds no second
     # one, and a member whose identity cannot be reconciled stays unbound.
-    var inventory = discovery.discover(discovery.DiscoveryRoots(
-      sysfsRoot: request.roots.sysfsRoot, devRoot: request.roots.devRoot,
-      udevDataDir: (if request.roots.udevDataRoot.len > 0:
-          request.roots.udevDataRoot else: "/run/udev/data")))
-    persistentidentity.reconcile(inventory)
     membership = zfsmembership.observeZfsMembers(status.document, passGraph,
-      inventory, request.roots.devRoot, request.roots.sysfsRoot)
+      inventory, roots.devRoot, roots.sysfsRoot)
   providers.add zfsstatus.providerResult(status, membership)
-
+  # The operator-authorised metadata probe runs **inside** the pass, over the
+  # device the pass resolved and the registration the pass observed. Its
+  # records join the pass before the pass is finalised, so the identity of the
+  # pass binds them like any other observation.
+  let probe = metadataprobe.runMetadataProbe(device, request.probe,
+    request.subjectKey, authority.registration, collectedAt)
+  for provider in probe.providers:
+    providers.add provider
+  # The mapping of a kernel path to a device number is built from the inventory
+  # of this pass. A caller never states which path names which device.
+  var pathToKey = devicePathMap(inventory)
   when defined(ironkeeperTestSeams):
+    if request.pathToKey.len > 0:
+      pathToKey = request.pathToKey
     if seamObservations.installed:
       let o = seamObservations.observations
-      result = collectOwnership(request.subjectKey, request.kernelName,
-        request.identityConfidence, request.registration, o.graph, o.mounts,
-        o.coverage, o.swaps, o.swapProvider, providers,
-        collectedAt, requested = reportUndertaking(request.undertaken))
-    else:
-      let namespaces = enumerateNamespaces(request.roots.procRoot)
-      let swaps = readSwaps(request.roots, request.pathToKey)
-      result = collectOwnership(request.subjectKey, request.kernelName,
-        request.identityConfidence, request.registration, passGraph,
-        namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
-        providers, collectedAt,
+      result = collectOwnership(request.subjectKey, authority.kernelName,
+        confidenceName(authority.confidence), authority.registration, o.graph, o.mounts,
+        o.coverage, o.swaps, o.swapProvider, providers, collectedAt,
         requested = reportUndertaking(request.undertaken))
+    else:
+      let namespaces = enumerateNamespaces(roots.procRoot)
+      let swaps = readSwaps(roots, pathToKey)
+      result = collectOwnership(request.subjectKey, authority.kernelName,
+        confidenceName(authority.confidence), authority.registration, passGraph,
+        namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
+        providers, collectedAt, requested = reportUndertaking(request.undertaken))
   else:
-    let namespaces = enumerateNamespaces(request.roots.procRoot)
-    let swaps = readSwaps(request.roots, request.pathToKey)
-    result = collectOwnership(request.subjectKey, request.kernelName,
-      request.identityConfidence, request.registration, passGraph,
+    let namespaces = enumerateNamespaces(roots.procRoot)
+    let swaps = readSwaps(roots, pathToKey)
+    result = collectOwnership(request.subjectKey, authority.kernelName,
+      confidenceName(authority.confidence), authority.registration, passGraph,
       namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
       providers, collectedAt, requested = reportUndertaking(request.undertaken))
   for record in zfsmembership.evidenceOf(membership, status.document,
@@ -549,58 +727,119 @@ proc observePass(request: CollectionRequest, collectedAt: string):
       (if binding.vdevClass.len > 0: binding.vdevClass else: "a vdev") &
       " in state " & (if binding.state.len > 0: binding.state
                       else: "unstated")
-
-  # The observations a pass produced outside the passive reading are merged
-  # here, **before** the pass is finalised, so that the identity of the pass
-  # binds them like everything else it observed.
-  for record in request.extraEvidence:
+  # The records of the probe the pass ran are merged **before** the pass is
+  # finalised, so that the identity of the pass binds them like everything else
+  # it observed.
+  for record in probe.evidence:
     result.evidence.add record
-  for record in request.extraCoverage:
+  for record in probe.coverage:
     result.coverage.add record
-  for blocker in request.extraBlockers:
+  for blocker in probe.blockers:
     result.blockers.add blocker
-  for finding in request.extraFindings:
+  for finding in probe.findings:
     result.findings.add finding
+  when defined(ironkeeperTestSeams):
+    # A seam witness may add the result of a bounded observation that the same
+    # pass performed outside the passive reading. The seam is compiled only into
+    # a test build; a production pass has no such input.
+    for record in request.extraEvidence:
+      result.evidence.add record
+    for record in request.extraCoverage:
+      result.coverage.add record
+    for blocker in request.extraBlockers:
+      result.blockers.add blocker
+    for finding in request.extraFindings:
+      result.findings.add finding
 
 proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
   ## Run one ownership collection pass and **finalise** its evidence.
   ##
-  ## This is the production collector. It owns the interval of the pass, the
-  ## reconciliation of the observations, the digest of the content and the
-  ## sealing of the result. A caller chooses what to observe; it never hands
-  ## the collector a report to be trusted.
+  ## This is the production collector. It owns the roots it reads, the
+  ## resolution of the subject, the observation of that subject's kernel name,
+  ## registration and persistent-identity confidence, the graph, the inventory,
+  ## the providers, the active observation the operator authorised, the
+  ## reconciliation, the interval of the pass, the digest of the content and the
+  ## sealing of the result. A caller names what to observe and authorises the
+  ## active observation; it never hands the collector a report to be trusted.
   if request.subjectKey.len == 0:
     return CollectedOwnership(finalised: false,
                               failure: "the collection request names no " &
                                 "subject, so no pass can be run")
-  if request.registration.len == 0:
-    return CollectedOwnership(finalised: false,
-                              failure: "the collection request names no " &
-                                "registration, so its evidence could not be " &
-                                "bound to a device registration")
-  let started = beginCollection(request.subjectKey, request.registration)
+  let roots = requestRoots(request)
+  # The subject is resolved **before** the pass begins, because the pass is
+  # named by the registration it observed and not by a registration its caller
+  # asserted. That first resolution only says which pass to begin: the identity
+  # the pass publishes is the one it observed **inside** its own interval.
+  let preliminaryInventory = discoverInventory(roots)
+  let preliminary = authorityOf(request, preliminaryInventory)
+  when defined(ironkeeperTestSeams):
+    if preliminary.registration.len == 0:
+      # Even behind the seam the refusal says **why** nothing could be bound:
+      # a fixture that published no registration, a subject this pass did not
+      # observe, or a device the kernel states no generation for. An empty
+      # observation is never returned in place of a refusal.
+      let reason =
+        if request.identityConfidence.len > 0:
+          "the collection request names no registration, so its evidence " &
+          "could not be bound to a device registration"
+        elif not preliminary.observed:
+          "the subject " & request.subjectKey & " was not observed at the " &
+          "roots of this pass, so no registration could be bound to it"
+        else:
+          "the kernel states no registration for " & request.subjectKey &
+          ", so the evidence of the pass could not be bound to a device " &
+          "registration"
+      return CollectedOwnership(finalised: false, failure: reason)
+  else:
+    if not preliminary.observed:
+      return CollectedOwnership(finalised: false,
+                                failure: "the subject " & request.subjectKey &
+                                  " is not a device this host names: " &
+                                  (if preliminary.conflicts.len > 0:
+                                     preliminary.conflicts[0]
+                                   else: "the accepted discovery published no " &
+                                     "such device"))
+    if preliminary.registration.len == 0:
+      return CollectedOwnership(finalised: false,
+                                failure: "the kernel states no registration " &
+                                  "for " & request.subjectKey & ", so the " &
+                                  "evidence of the pass could not be bound to a " &
+                                  "device registration")
+  let started = beginCollection(request.subjectKey, preliminary.registration)
   if started.ordinal <= 0:
     return CollectedOwnership(finalised: false,
                               failure: "no collection pass could be started " &
                                 "for the requested subject")
   let collectedAt = nowUtc()
-  let report = observePass(request, collectedAt)
+  # The authority of the pass, observed **inside** its interval. A registration
+  # that changed between the resolution of the subject and this re-observation
+  # is a substitution: the pass is refused rather than bound to a device that
+  # is no longer the one the invocation resolved.
+  let inventory = discoverInventory(roots)
+  let authority = authorityOf(request, inventory)
+  if authority.registration != preliminary.registration:
+    return CollectedOwnership(finalised: false,
+                              failure: "the registration of " & request.subjectKey &
+                                " changed between the resolution of the subject " &
+                                "and its re-observation inside the interval of " &
+                                "the pass, so the pass would not be about the " &
+                                "device the invocation resolved")
+  let device = resolveSubjectRecord(inventory, request.subjectKey)
+  let report = observePass(request, collectedAt, roots, authority, inventory,
+                           device)
   sealOwnership(report, started)
 
-
-
-proc collectPassiveOwnership*(deviceKey: string, kernelName: string,
-                              identityConfidence: string, registration: string,
-                              roots: OwnershipRoots,
-                              pathToKey: Table[string, string],
-                              extraProviders: seq[ProviderResult] = @[]): OwnershipReport =
-  ## Collect the ownership evidence of one device, passively, and publish it.
+proc collectPassiveOwnership*(deviceKey: string,
+                              undertaken: seq[ProviderId] = @[],
+                              probe: metadataprobe.ProbeRequest =
+                                metadataprobe.ProbeRequest(),
+                              roots: OwnershipRoots = OwnershipRoots()):
+                              OwnershipReport =
+  ## Collect the ownership evidence of one device and publish it.
   ##
   ## The pass is run and finalised inside the collection boundary; what is
   ## returned is the **published copy** of that evidence. Mutating the copy
   ## changes nothing about what the pass observed, and the copy is not an
   ## authority a guard accepts.
   collectSubjectOwnership(CollectionRequest(subjectKey: deviceKey,
-    kernelName: kernelName, registration: registration,
-    identityConfidence: identityConfidence, roots: roots,
-    pathToKey: pathToKey, extraProviders: extraProviders)).report
+    undertaken: undertaken, roots: roots, probe: probe)).report

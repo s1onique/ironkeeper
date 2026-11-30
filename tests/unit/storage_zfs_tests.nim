@@ -46,6 +46,52 @@ when defined(ironkeeperTestSeams):
     clearSyntheticBlockNodes
 from ironkeeper/storage/sysfs import discover, DiscoveryRoots
 from ironkeeper/storage/identity import reconcile
+from ironkeeper/storage/safety/devapi import decodeDeviceNumber, deviceNumberText
+when defined(ironkeeperTestSeams):
+  # The fixture-only native encoder. It states a fixture's device number the
+  # way a kernel does, so the production decoder is what reads it back.
+  from ironkeeper/storage/safety/devapi import makeDeviceNumber
+
+type
+  AbiFixtureDevice = object
+    ## One block device of the device-number ABI host, named by the number the
+    ## kernel would give it.
+    name: string
+    major: int
+    minor: int
+    sequence: string
+
+func abiDeviceTable(): seq[AbiFixtureDevice] =
+  result = @[
+    AbiFixtureDevice(name: "sda", major: 8, minor: 0, sequence: "101"),
+    AbiFixtureDevice(name: "sda1", major: 8, minor: 1, sequence: "101"),
+    AbiFixtureDevice(name: "sdminor255", major: 8, minor: 255, sequence: "103")
+  ]
+  when defined(linux):
+    # The NVMe major and every minor at or above 256 need the kernel's extended
+    # encoding. These are the numbers the removed mask got wrong.
+    result.add @[
+      AbiFixtureDevice(name: "nvme0n1", major: 259, minor: 0, sequence: "102"),
+      AbiFixtureDevice(name: "nvme0n1p1", major: 259, minor: 1, sequence: "102"),
+      AbiFixtureDevice(name: "sdminor256", major: 8, minor: 256, sequence: "104"),
+      AbiFixtureDevice(name: "sdminor4095", major: 8, minor: 4095, sequence: "105"),
+      AbiFixtureDevice(name: "sdminor4096", major: 8, minor: 4096, sequence: "106"),
+      AbiFixtureDevice(name: "sdminor4097", major: 8, minor: 4097, sequence: "107")
+    ]
+
+const abiDevices* = abiDeviceTable()
+  ## Ordinary SCSI numbers, NVMe numbers and the minor numbers at which the
+  ## hand-written `dev_t` mask this project removed stopped working: 255 and
+  ## 256 straddle the low byte, 4095 and 4096 straddle the first extended
+  ## field, and 4097 is the first value after it.
+  ##
+  ## A `dev_t` is decoded by the **target** platform's own macros, so the
+  ## numbers that can be stated at all depend on that platform. Linux carries
+  ## the kernel's extended encoding and represents the full set; a workstation
+  ## whose C library carries the legacy BSD encoding represents only majors and
+  ## minors within one byte, and the witnesses there stay within its ABI. The
+  ## full mandated set is therefore qualified on native Linux, and the reduced
+  ## set is what a non-Linux development host can honestly assert.
 
 const fixtureRoot = currentSourcePath().parentDir().parentDir() /
                     "fixtures/storage/zfs"
@@ -289,6 +335,43 @@ proc runSuite*(): int =
           not completeCoverage(contradictory))
   t.check("and the disagreement is named",
           contradictory.issues.join("; ").contains("contradictory"))
+
+  # A recognised allocation-class container whose JSON type is wrong is a gap the
+  # document has to name. Reading such a container only when it happens to be an
+  # object would let `special: null` or `cache: []` vanish: the pool would then
+  # look complete on the strength of its data topology while the members of that
+  # class were never established. The shape is reported, and what was read
+  # positively is kept.
+  let nullClass = fixtureDoc("null-shaped-allocation-class.json")
+  t.check("an allocation class published as null names its own shape",
+          nullClass.issues.join("; ").contains("special") and
+          nullClass.issues.join("; ").contains("JNull"))
+  t.check("and a class published as null is never completeness",
+          not completeCoverage(nullClass))
+  t.checkEq("the members of the valid data topology survive it",
+            nullClass.leafCount, 2)
+
+  let arrayClass = fixtureDoc("array-shaped-allocation-class.json")
+  t.check("an allocation class published as an array names its own shape",
+          arrayClass.issues.join("; ").contains("cache") and
+          arrayClass.issues.join("; ").contains("JArray"))
+  t.check("and a class published as an array is never completeness",
+          not completeCoverage(arrayClass))
+  t.checkEq("the members of the valid data topology survive it",
+            arrayClass.leafCount, 2)
+
+  # Completeness is accounted per pool, not across the document: a second
+  # imported pool whose data-topology container is an empty object establishes
+  # nothing about that pool, however well the first pool read. The aggregate leaf
+  # count is not coverage, and the pool whose membership is unknown is named.
+  let emptySecond = fixtureDoc("empty-second-pool-vdevs.json")
+  t.checkEq("both imported pools are enumerated", emptySecond.pools.len, 2)
+  t.check("the pool whose membership is unknown is named by the gap",
+          emptySecond.issues.join("; ").contains("tank"))
+  t.check("an empty data-topology container is never completeness",
+          not completeCoverage(emptySecond))
+  t.checkEq("the leaves of the pool that did read stay leaves",
+            emptySecond.leafCount, 2)
 
   # ---- 3. documents this build must refuse --------------------------------
   # An unqualified version is an interface question, not a parse failure: the
@@ -578,24 +661,61 @@ proc runSuite*(): int =
   t.check("it is reported as file-backed", fileMember.fileBacked)
   t.checkContains("with the missing backing stated", fileMember.failure, "file")
 
-  # ---- 7. what a name is not, and what the graph is ------------------------
-  # Two published paths of the same basename that resolve to two distinct
-  # objects are refused for **both**: choosing either one would be authority by
-  # name, which is exactly what this module removes.
+  # ---- 7. a shared basename carries no authority either way -----------------
+  # Two published paths that end with the same component and resolve to two
+  # distinct objects are bound **independently**: independently resolved and
+  # reconciled objects are not ambiguous merely because their names look alike.
+  # What carries no authority is the name itself - an alias that resolves
+  # nowhere stays unbound even though an object of the same basename exists,
+  # and no device inherits a binding from a similar name.
   createDir(devRoot / "disk/by-mpath")
   createSymlink("../../sdb1", devRoot / "disk/by-mpath/ata-IRON-C-part1")
-  let collisionDoc = decodeStatusDocument(memberText.replace(
+  let sharedBasenameDoc = decodeStatusDocument(memberText.replace(
     "/dev/disk/by-id/ata-IRON-B-part1",
     "/dev/disk/by-mpath/ata-IRON-C-part1"))
-  let colliding = observeZfsMembers(collisionDoc, graph, inv, devRoot, sysfsRoot)
-  t.check("neither member of a basename collision binds",
-          not named(colliding, "/dev/disk/by-id/ata-IRON-C-part1").bound)
-  t.checkContains("both name the collision",
-                  named(colliding, "/dev/disk/by-mpath/ata-IRON-C-part1").failure,
-                  "distinct objects")
-  t.checkContains("including the member that would otherwise have resolved",
-                  named(colliding, "/dev/disk/by-id/ata-IRON-C-part1").failure,
-                  "distinct objects")
+  let shared = observeZfsMembers(sharedBasenameDoc, graph, inv, devRoot, sysfsRoot)
+  let byIdMember = named(shared, "/dev/disk/by-id/ata-IRON-C-part1")
+  let byMpathMember = named(shared, "/dev/disk/by-mpath/ata-IRON-C-part1")
+  t.check("the member under disk/by-id is bound by the object it resolved to",
+          byIdMember.bound)
+  t.check("the member under disk/by-mpath is bound by the object it resolved to",
+          byMpathMember.bound)
+  t.checkEq("the first is the partition of sdc it resolved to",
+            byIdMember.deviceKey, "8:33")
+  t.checkEq("the second is the partition of sdb it resolved to",
+            byMpathMember.deviceKey, "8:17")
+  t.checkNe("the shared basename does not merge their registrations",
+            byIdMember.registration, byMpathMember.registration)
+  t.checkEq("both members stay bound, so nothing positive was discarded",
+            boundOf(shared), 3)
+  # An unresolved path cannot bind through a matching basename: the alias of a
+  # published member is dangling, and an object of that same basename exists
+  # elsewhere in the device root. The member stays unbound.
+  #
+  # The object that carries the matching name is deliberately a **real device of
+  # this pass** - the same device number the block graph holds for the partition
+  # of sdb - so that a reintroduced fallback by name would resolve the dangling
+  # alias to it, bind it and make this witness fail. A fixture object with a
+  # number no graph node has would let such a fallback pass unseen.
+  writeFile(devRoot / "ata-ABSENT-part1", "")
+  when defined(ironkeeperTestSeams):
+    installSyntheticBlockNode(devRoot / "ata-ABSENT-part1", 8, 17)
+  let danglingDoc = decodeStatusDocument(memberText.replace(
+    "/dev/disk/by-id/ata-FILE-part1", "/dev/disk/by-id/ata-ABSENT-part1"))
+  let dangling = named(observeZfsMembers(danglingDoc, graph, inv, devRoot,
+                                         sysfsRoot),
+                       "/dev/disk/by-id/ata-ABSENT-part1")
+  t.check("a dangling alias binds nothing even when the basename exists",
+          not dangling.bound)
+  t.checkContains("and the failure says the alias is stale",
+                  dangling.failure, "stale")
+  # Membership never propagates by name. The subject that shares only a name
+  # component with a bound member is blocked by nothing.
+  createSymlink("../../sdc1", devRoot / "disk/by-id/ata-IRON-C-part1-part9")
+  t.check("a device whose name merely resembles a member's is not blocked",
+          not memberBlocks(graph, "8:98", "8:33"))
+  t.checkEq("and no pool blocks it",
+            blockedBy(shared, graph, "8:98").len, 0)
 
   # A member the host no longer publishes is a missing member, not an absent
   # pool.
@@ -692,6 +812,135 @@ proc runSuite*(): int =
   t.checkEq("an incomplete half keeps the whole obligation open",
             outcomeName(mergedUnrelated.outcome), "partial")
   t.checkEq("while every positively bound member is kept", boundOf(allBound), 5)
+
+  # ---- 9b. the native device-number ABI ------------------------------------
+  # The device number of a member is decoded by the platform's own `major()`
+  # and `minor()`, never by a hand-written mask of `dev_t`. A mask of that
+  # encoding is wrong in both directions: it drops every minor of 4096 or more
+  # and loses the high field of a large major. The witnesses below state each
+  # fixture number through `makedev()` - the way a kernel produces `st_rdev` -
+  # and read it back through the production decoder, once directly and once
+  # through the membership binding of a real document.
+  proc abiHost(root: string): (string, string) =
+    let sysfsRoot = root / "sysfs"
+    let devRoot = root / "dev"
+    let devices = sysfsRoot / "devices/pci0/block"
+    createDir(sysfsRoot / "class/block")
+    createDir(sysfsRoot / "dev/block")
+    createDir(devRoot / "disk/by-id")
+    for entry in abiDevices:
+      let dir = devices / entry.name
+      createDir(dir)
+      writeFile(dir / "dev", $entry.major & ":" & $entry.minor & "\n")
+      writeFile(dir / "diskseq", entry.sequence & "\n")
+      writeFile(dir / "size", "1000\n")
+      createSymlink("../../devices/pci0/block/" & entry.name,
+                    sysfsRoot / "class/block/" & entry.name)
+      createSymlink("../../devices/pci0/block/" & entry.name,
+                    sysfsRoot / ("dev/block/" & $entry.major & ":" & $entry.minor))
+      writeFile(devRoot / entry.name, "")
+      createSymlink("../../" & entry.name,
+                    devRoot / ("disk/by-id/abi-" & entry.name))
+      when defined(ironkeeperTestSeams):
+        installSyntheticBlockNode(devRoot / entry.name, entry.major, entry.minor)
+    # A directory is not a block device. Where block-device identity is
+    # required it is refused, and it is never numbered.
+    createDir(devRoot / "directorymember")
+    createSymlink("../../directorymember", devRoot / "disk/by-id/abi-directory")
+    (sysfsRoot, devRoot)
+
+  let abiRoot = temp / "abi-host"
+  let abiHostRoots = abiHost(abiRoot)
+  let abiSysfs = abiHostRoots[0]
+  let abiDev = abiHostRoots[1]
+  var abiInv = discover(DiscoveryRoots(sysfsRoot: abiSysfs, devRoot: abiDev,
+                                       udevDataDir: abiRoot / "run/udev/data"))
+  reconcile(abiInv)
+  let abiGraph = buildGraph(abiSysfs, "2026-01-01T00:00:00Z",
+                            "2026-01-01T00:00:01Z")
+
+  proc abiDocument(alias: string): ZfsStatusDocument =
+    ## The qualified allocation-class document with one member pointed at the
+    ## alias of an ABI fixture and the other four pointed at aliases this host
+    ## does not publish. One bindable member per document keeps the witness
+    ## about **this** device number; the stale members stay unresolved.
+    decodeStatusDocument(fixtureText("classes-log-cache-spare.json").
+      replace("/dev/disk/by-id/ata-DISK-A-part1", alias).
+      replace("/dev/disk/by-id/ata-DISK-B-part1", "/dev/disk/by-id/abi-absent-1").
+      replace("/dev/disk/by-id/ata-LOG-A-part1", "/dev/disk/by-id/abi-absent-2").
+      replace("/dev/disk/by-id/ata-CACHE-A-part1", "/dev/disk/by-id/abi-absent-3").
+      replace("/dev/disk/by-id/ata-SPARE-A-part1", "/dev/disk/by-id/abi-absent-4"))
+
+  for entry in abiDevices:
+    let expectedKey = $entry.major & ":" & $entry.minor
+    t.check("the block graph of the ABI host holds " & expectedKey,
+            abiGraph.nodes.hasKey(expectedKey))
+    when defined(ironkeeperTestSeams):
+      # The fixture number enters through the native encoder, and the native
+      # decoder is what reads it back.
+      let decoded = decodeDeviceNumber(makeDeviceNumber(entry.major, entry.minor))
+      t.check("the native decoder answers for " & expectedKey, decoded.observed)
+      t.checkEq("its major survives the native encoding of " & expectedKey,
+                decoded.major, $entry.major)
+      t.checkEq("its minor survives the native encoding of " & expectedKey,
+                decoded.minor, $entry.minor)
+      t.checkEq("the canonical text of " & expectedKey & " is canonical",
+                deviceNumberText(makeDeviceNumber(entry.major, entry.minor)),
+                expectedKey)
+    let alias = "/dev/disk/by-id/abi-" & entry.name
+    let observation = observeZfsMembers(abiDocument(alias), abiGraph, abiInv,
+                                        abiDev, abiSysfs)
+    let binding = named(observation, alias)
+    t.check("the member whose node is " & expectedKey & " is bound", binding.bound)
+    t.checkEq("the member of " & expectedKey & " is bound to the number the " &
+              "native ABI decodes, not to a hand-written mask of it",
+              binding.deviceKey, expectedKey)
+    t.checkEq("and it carries the registration of that device",
+              binding.registration, entry.sequence)
+
+  when defined(ironkeeperTestSeams):
+    when defined(linux):
+      # The representation the kernel actually uses: a major number that needs
+      # the high field and a minor number above the low byte. The hand-written
+      # masks this replaces lost both, so these assertions are the reproduction
+      # of that defect against the native boundary.
+      for pair in [(4096'u32, 4096'u32), (4097'u32, 1'u32), (259'u32, 4096'u32),
+                   (8'u32, 65535'u32), (16777215'u32, 1048575'u32)]:
+        let decoded = decodeDeviceNumber(makeDeviceNumber(int(pair[0]),
+                                                         int(pair[1])))
+        t.checkEq("the native major of " & $pair[0] & ":" & $pair[1] &
+                  " keeps its high field", decoded.major, $pair[0])
+        t.checkEq("the native minor of " & $pair[0] & ":" & $pair[1] &
+                  " keeps every bit above the low byte", decoded.minor, $pair[1])
+    # A value wider than the native `dev_t` is not a device number of this
+    # platform, and the decoder refuses it instead of narrowing it into one.
+    # On a target whose `unsigned long` is 64-bit every `uint64` fits, so the
+    # refusal belongs to a narrower target and is asserted for the target that
+    # has it - never faked for the one that does not.
+    let widest = decodeDeviceNumber(high(uint64))
+    when sizeof(culong) >= 8:
+      t.check("a 64-bit target decodes the widest uint64", widest.observed)
+    else:
+      t.check("a narrower target refuses a value wider than its dev_t",
+              not widest.observed)
+      t.check("and the refusal says why", widest.reason.len > 0)
+      t.checkEq("the refusal publishes no device number",
+                deviceNumberText(high(uint64)), "")
+
+  # A non-block object where block-device identity is required is refused and
+  # never numbered: this member resolves to a real object that is simply not a
+  # device.
+  let directoryBinding = named(observeZfsMembers(
+    abiDocument("/dev/disk/by-id/abi-directory"), abiGraph, abiInv, abiDev,
+    abiSysfs), "/dev/disk/by-id/abi-directory")
+  t.check("a member that resolves to a directory is not bound",
+          not directoryBinding.bound)
+  t.checkEq("a directory yields no device number", directoryBinding.deviceKey, "")
+  t.checkContains("and the refusal says it is neither a block device nor a file",
+                  directoryBinding.failure, "neither a block device nor a file")
+
+  when defined(ironkeeperTestSeams):
+    clearSyntheticBlockNodes()
 
   # ---- 10. the assessment cannot be complete without this provider ---------
   let withoutZfs = evaluateCompleteness(@[], activeProviders())

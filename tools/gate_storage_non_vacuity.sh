@@ -897,21 +897,74 @@ expect_unit_failure zfs-membership-observation "the membership of a pool the bac
 restore
 
 echo "=== non-vacuity: a ZFS member name is never authority for a binding ==="
-cat > "$WORK/mutate_zfs_collision.py" <<'PYZFSBIND'
+# The forbidden behaviour is **not** a refusal of shared names: two members that
+# end with the same component and resolve to distinct objects must both bind,
+# and the suite witnesses that. What must stay forbidden is a fallback *by name*
+# - resolving a published member as a name under the device root when the path
+# it states resolves nowhere. This mutation reintroduces exactly that fallback,
+# and the witness that catches it is the dangling alias whose basename matches a
+# real device of the pass: under the mutant the alias binds that device.
+cat > "$WORK/mutate_zfs_basename_fallback.py" <<'PYZFSBIND'
 import sys
 path = sys.argv[1]
 text = open(path).read()
-old = """    if targets.len > 1:
-      for index in indexes:"""
-new = """    if targets.len > 2:
-      for index in indexes:"""
-assert old in text, "the ZFS basename-collision mutation anchor was not found"
-assert text.count(old) == 1, "the ZFS basename-collision mutation anchor is not unique"
+old = """    let resolved = resolveMemberPath(devRoot, binding.statedPath)"""
+new = """    var resolved = resolveMemberPath(devRoot, binding.statedPath)
+    if resolved.failure.len > 0:
+      resolved = resolveMemberPath(devRoot, binding.statedPath.splitPath.tail)"""
+assert old in text, "the ZFS basename-fallback mutation anchor was not found"
+assert text.count(old) == 1, "the ZFS basename-fallback mutation anchor is not unique"
 open(path, "w").write(text.replace(old, new, 1))
 PYZFSBIND
-mutate src/ironkeeper/storage/ownership/zfsmembership.nim "$WORK/mutate_zfs_collision.py"
+mutate src/ironkeeper/storage/ownership/zfsmembership.nim "$WORK/mutate_zfs_basename_fallback.py"
 build_unit
-expect_unit_failure zfs-basename-collision "neither member of a basename collision binds"
+expect_unit_failure zfs-basename-fallback "a dangling alias binds nothing even when the basename exists"
+restore
+
+echo "=== non-vacuity: a recognised allocation class is accounted in any shape ==="
+# The predecessor read a pool-level allocation-class container only when it
+# happened to be an object, so `special: null` or `cache: []` disappeared without
+# a word and the pool looked complete on the strength of its data topology. This
+# mutation restores that predecessor behaviour.
+cat > "$WORK/mutate_zfs_class_shape.py" <<'PYZFSCLASS'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """      if value.kind == JObject:
+        pool.containers.add field
+      decodeContainer(state, pool, field, value)"""
+new = """      if value.kind != JObject:
+        continue
+      pool.containers.add field
+      decodeContainer(state, pool, field, value)"""
+assert old in text, "the allocation-class shape mutation anchor was not found"
+assert text.count(old) == 1, "the allocation-class shape mutation anchor is not unique"
+open(path, "w").write(text.replace(old, new, 1))
+PYZFSCLASS
+mutate src/ironkeeper/storage/ownership/zfsdocument.nim "$WORK/mutate_zfs_class_shape.py"
+build_unit
+expect_unit_failure zfs-allocation-class-shape "an allocation class published as null names its own shape"
+restore
+
+echo "=== non-vacuity: completeness is accounted per imported pool ==="
+# An aggregate leaf count across pools is not coverage: a pool whose own
+# data-topology container is empty established nothing about that pool. The
+# mutation removes the per-pool accounting, leaving a document with one good pool
+# and one empty pool looking complete.
+cat > "$WORK/mutate_zfs_per_pool.py" <<'PYZFSPOOL'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if pool.containers.len > 0 and pool.roots.len == 0 and
+      ZfsPoolContainerKey in pool.containers:"""
+new = """  if false:"""
+assert old in text, "the per-pool completeness mutation anchor was not found"
+assert text.count(old) == 1, "the per-pool completeness mutation anchor is not unique"
+open(path, "w").write(text.replace(old, new, 1))
+PYZFSPOOL
+mutate src/ironkeeper/storage/ownership/zfsdocument.nim "$WORK/mutate_zfs_per_pool.py"
+build_unit
+expect_unit_failure zfs-per-pool-completeness "an empty data-topology container is never completeness"
 restore
 
 echo "=== non-vacuity: a member's registration comes from its own device ==="

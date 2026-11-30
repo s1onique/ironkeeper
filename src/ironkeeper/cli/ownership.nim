@@ -19,7 +19,7 @@
 ## Neither command starts a SMART self-test, reads the surface of a device
 ## or writes anything to a device.
 
-import std/[json, strutils, tables, os, posix]
+import std/[json, os]
 
 from ironkeeper/storage/types import DeviceRecord, Inventory,
   confidenceName, icAuthoritative, icAmbiguous, icUnresolved
@@ -29,7 +29,6 @@ from ironkeeper/storage/ownership.types import Decision, decisionName,
   OwnershipEvidence, ecMultipath, ecFilesystemSignature, ecPartitionTable,
   ecLvmPv, ecMdMember, ecZfsLabel, ecSwap, esPresent, esConflicting
 from ironkeeper/storage/ownership.graph import buildGraph
-from ironkeeper/storage/ownership/mounts import enumerateNamespaces
 from ironkeeper/storage/ownership/reconcile import collectOwnership, coverageName,
   SourceCoverage, covPartial, covComplete, OwnershipReport, applyProvider
 from ironkeeper/storage/ownership.providers import ProviderResult, pvResidualSignature,
@@ -39,11 +38,7 @@ from ironkeeper/storage/ownership/collect import OwnershipRoots, readSwaps,
   collectSubjectOwnership, verifyCollected, reportOf, identityOf
 from ironkeeper/storage/ownership.providers import passiveUndertaking
 from ironkeeper/storage/evidence import writeBundle, EvidenceArtifact
-from ironkeeper/storage/ownership/signatures import SignatureProbe, SignatureKind,
-  skPartitionTable, skLvmPhysicalVolume, skMdMember, skZfsMember, skSwap
-import ironkeeper/storage/ownership/signatures as signatures
-from ironkeeper/storage/safety.devicehandle import acquireReadOnly, close,
-  verifyHandle, GeometryExpectation
+from ironkeeper/storage/ownership/metadataprobe import ProbeRequest
 from ironkeeper/storage/safety/policy import OperationType, operationName,
   parseOperation
 from ironkeeper/storage/safety/preflight import newPreflightReport,
@@ -109,25 +104,6 @@ proc contractIssue(schemaName: string, document: JsonNode): string =
     return outcome.issues[0].message
   "the document does not satisfy the " & schemaName & " contract"
 
-proc devicePathMap*(inventory: Inventory): Table[string, string] =
-  ## The map from an access path to the device number of the device.
-  result = initTable[string, string]()
-  for d in inventory.devices:
-    let key = d.major & ":" & d.minor
-    if key == ":":
-      continue
-    for p in d.paths:
-      if not result.hasKey(p):
-        result[p] = key
-    for a in d.aliases:
-      if not result.hasKey(a):
-        result[a] = key
-    # The kernel name is a join key too: the kernel reports the swap
-    # source as an absolute path of the host, and the device root of the
-    # invocation may be a synthetic tree.
-    if not result.hasKey(d.kernelName):
-      result[d.kernelName] = key
-
 proc selectedDevice*(options: OwnershipOptions): DeviceRecord =
   ## Resolve the explicitly selected target.
   ##
@@ -158,202 +134,49 @@ proc requireOwnershipRoots*(roots: DiscoveryRoots): OwnershipRoots =
     OwnershipRoots(sysfsRoot: roots.sysfsRoot, procRoot: defaults.procRoot,
                    devRoot: roots.devRoot)
 
-type
-  ProbeContribution* = object
-    ## What the metadata probe **observed**, before it is merged into a
-    ## collection pass.
-    ##
-    ## The probe never mutates a collected report. It contributes provider
-    ## results, evidence records, coverage and findings to the request of the
-    ## pass, which merges them **before** the pass is finalised, so that the
-    ## identity of the pass binds the probe like any other observation.
-    providers*: seq[ProviderResult]
-    evidence*: seq[OwnershipEvidence]
-    coverage*: seq[SourceCoverage]
-    blockers*: seq[string]
-    findings*: seq[string]
-
-proc addSignatureEvidence*(contribution: var ProbeContribution,
-                           subjectKey: string, probe: SignatureProbe,
-                           collectedAt: string, registration: string) =
-  ## Add the residual-metadata evidence of one probe to the report.
-  ##
-  ## A recognised signature is a **blocker**: under the initial
-  ## conservative policy, residual ownership metadata prevents a future
-  ## qualification. A probe that failed is an incomplete coverage, never an
-  ## absence.
-  if not probe.performed:
-    return
-  if not probe.ok:
-    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-      reason: probe.reason)
-    contribution.providers.add ProviderResult(provider: pvResidualSignature,
-      outcome: poPartial, reason: probe.reason, source: "metadata_probe")
-    contribution.findings.add "the metadata probe did not complete: " & probe.reason
-    return
-  contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-    reason: "the residual signature provider of this build is not qualified")
-  # The **positive** findings are evidence: a recognised signature is a
-  # blocker, and a blocker survives every other failure.
-  for f in probe.findings:
-    var category = ecFilesystemSignature
-    if f.kind == skPartitionTable:
-      category = ecPartitionTable
-    elif f.kind == skLvmPhysicalVolume:
-      category = ecLvmPv
-    elif f.kind == skMdMember:
-      category = ecMdMember
-    elif f.kind == skZfsMember:
-      category = ecZfsLabel
-    elif f.kind == skSwap:
-      category = ecSwap
-    var status = esPresent
-    var reason = ""
-    if f.ambiguous:
-      status = esConflicting
-      reason = "the probed region carries more than one recognised signature"
-    let claim = "the metadata probe found the signature " & f.name &
-      " at offset " & f.offset
-    contribution.evidence.add OwnershipEvidence(
-      evidenceId: "signature:" & f.name & ":" & f.offset,
-      subject: subjectKey, registration: registration,
-      source: "metadata_probe", sourceVersion: "", scope: "signatures",
-      collectedAt: collectedAt, category: category, status: status,
-      claim: claim, relationships: @[], reason: reason)
-    contribution.blockers.add claim
-  # The **negative** observation is not an absence of residual ownership
-  # metadata: the recogniser of this build is not a qualified residual
-  # signature provider, so a completed probe leaves the obligation
-  # **unsupported** rather than complete. An intrusive operation therefore
-  # stays unavailable until a qualified provider (a narrow libblkid
-  # low-level probe) replaces it.
-  contribution.providers.add ProviderResult(provider: pvResidualSignature,
-    outcome: poUnsupported,
-    reason: "the residual signature provider of this build is not qualified; " &
-            "a completed probe establishes no absence of residual ownership " &
-            "metadata",
-    source: "metadata_probe")
-
-proc probeSelectedDevice*(device: DeviceRecord, options: OwnershipOptions,
-                          contribution: var ProbeContribution): bool =
-  ## Probe the selected device, when the operator authorised the probe.
-  ##
-  ## The probe is an **explicitly authorised active operation**: it needs
-  ## both the metadata-probe request and the explicit wake authorisation.
-  ##
-  ## The probe opens the device **read-only** and reads a bounded set of
-  ## regions. It never writes anything and it never reads the whole
-  ## device.
-  ##
-  ## The **authority** of the probe is the opened descriptor, not the
-  ## pathname: after the descriptor is opened, the actual object, its
-  ## device number, its registration and its geometry are verified
-  ## against the selected device. A substituted regular file, a character
-  ## device or another block device is refused **before** any read.
-  result = false
-  if not options.probeMetadata:
-    return
-  if not options.allowWake:
-    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-      reason: "the metadata probe was requested without the explicit wake " &
-              "authorisation")
-    contribution.providers.add ProviderResult(provider: pvResidualSignature,
-      outcome: poUnavailable,
-      reason: "the metadata probe was not authorised by the operator",
-      source: "metadata_probe")
-    contribution.findings.add "the metadata probe was not authorised"
-    return
-  var path = ""
-  for p in device.paths:
-    path = p
-    break
-  if path.len == 0:
-    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-      reason: "the selected device has no access path")
-    contribution.providers.add ProviderResult(provider: pvResidualSignature,
-      outcome: poUnavailable, reason: "the selected device has no access path",
-      source: "metadata_probe")
-    return
-  # The path is **canonicalised** before it is opened, so that the
-  # descriptor names a stable object rather than a link that could be
-  # replaced between the selection and the probe.
-  var canonical = path
-  var buffer: array[4096, char]
-  let resolved = posix.realpath(path.cstring, cast[cstring](addr buffer[0]))
-  if not resolved.isNil:
-    canonical = $resolved
-  let acquired = acquireReadOnly(canonical)
-  if not acquired.ok:
-    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-      reason: acquired.reason)
-    contribution.providers.add ProviderResult(provider: pvResidualSignature,
-      outcome: poUnavailable, reason: acquired.reason,
-      source: "metadata_probe")
-    contribution.findings.add acquired.reason
-    return
-  var handle = acquired.handle
-  # The opened descriptor is verified against the **selected** device
-  # before a single byte is read.
-  #
-  # The geometry of the selected record is **mandatory**: a probe that does
-  # not know the capacity and the sector sizes of the device it is about to
-  # read cannot establish where a signature offset lives, so an unobserved
-  # or contradictory geometry refuses the probe rather than letting it read
-  # an unknown object.
-  let expectedGeometry = GeometryExpectation(
-    capacityBytes: device.capacityBytes,
-    logicalSectorSizeBytes: (if device.logicalBlockSize > 0:
-                              $device.logicalBlockSize else: ""),
-    physicalSectorSizeBytes: (if device.physicalBlockSize > 0:
-                               $device.physicalBlockSize else: ""))
-  let verified = verifyHandle(handle, device.major, device.minor,
-                              device.diskSequence, expectedGeometry)
-  if not verified.ok:
-    close(handle)
-    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-      reason: "the opened descriptor does not name the selected device: " &
-              verified.reason)
-    contribution.providers.add ProviderResult(provider: pvResidualSignature,
-      outcome: poUnavailable,
-      reason: "the opened descriptor does not name the selected device: " &
-              verified.reason, source: "metadata_probe")
-    contribution.findings.add "the metadata probe refused the opened descriptor: " &
-      verified.reason
-    return
-  let probe = signatures.probe(handle.fd)
-  close(handle)
-  addSignatureEvidence(contribution, device.major & ":" & device.minor, probe,
-                        nowUtc(), device.diskSequence)
-  result = probe.ok
-
 proc publishedIdentity*(evidence: CollectedOwnership): string =
   ## The published identity of the pass that produced `evidence`.
   let identity = identityOf(evidence)
   identity.marker & ":" & $identity.ordinal
 
-proc collectCliOwnership*(device: DeviceRecord, options: OwnershipOptions,
-                          paths: Table[string, string],
-                          contribution: ProbeContribution): CollectedOwnership =
+proc probedMetadata*(report: OwnershipReport): bool =
+  ## True when the collection pass **ran** the bounded metadata probe over a
+  ## verified descriptor.
+  ##
+  ## The command does not probe the device itself: the pass does, inside its own
+  ## interval (see `ownership/metadataprobe.nim`). What the command reports is
+  ## therefore whether that observation happened, read from the provider result
+  ## the pass produced. A probe that was not authorised, that could not be
+  ## opened or that the descriptor verification refused left the provider
+  ## unavailable, and an unavailable provider probed nothing.
+  for p in report.providers:
+    if p.provider == pvResidualSignature and p.source == "metadata_probe" and
+        (p.outcome == poUnsupported or p.outcome == poComplete):
+      return true
+  false
+
+proc collectCliOwnership*(device: DeviceRecord,
+                          options: OwnershipOptions): CollectedOwnership =
   ## Run the **one** collection pass of a CLI command and verify its evidence.
   ##
   ## The command does not assemble ownership evidence itself: it hands a
-  ## request to the production collection boundary, which owns the interval of
-  ## the pass, the reconciliation of the observations, the digest of the
-  ## content and the sealing of the result. The evidence a command publishes
-  ## is therefore the evidence a pass finalised, and a pass whose result does
-  ## not verify is refused instead of published: the command fails closed.
+  ## request to the production collection boundary, which owns the roots it
+  ## reads, the resolution of the subject, the observation of that subject's
+  ## identity and registration, the interval of the pass, the reconciliation of
+  ## the observations, the digest of the content and the sealing of the result.
+  ## The command contributes **no** identity claim, no path mapping, no evidence
+  ## record and no provider result: the pass produces them. The evidence a
+  ## command publishes is therefore the evidence a pass finalised, and a pass
+  ## whose result does not verify is refused instead of published: the command
+  ## fails closed.
   let key = device.major & ":" & device.minor
   var undertaken = passiveUndertaking()
   if options.probeMetadata:
     undertaken.add pvResidualSignature
   let evidence = collectSubjectOwnership(CollectionRequest(
-    subjectKey: key, kernelName: device.kernelName,
-    registration: device.diskSequence,
-    identityConfidence: confidenceName(device.identity.confidence),
-    roots: options.ownershipRoots, pathToKey: paths, undertaken: undertaken,
-    extraProviders: contribution.providers, extraEvidence: contribution.evidence,
-    extraCoverage: contribution.coverage, extraBlockers: contribution.blockers,
-    extraFindings: contribution.findings))
+    subjectKey: key, undertaken: undertaken, roots: options.ownershipRoots,
+    probe: ProbeRequest(requested: options.probeMetadata,
+                        wakeAuthorized: options.allowWake)))
   let refusal = verifyCollected(evidence, key, device.diskSequence)
   if refusal.len > 0:
     raise newIrkError(EInvalidInvocation,
@@ -422,12 +245,7 @@ proc publishEvidenceBundle*(options: OwnershipOptions, device: DeviceRecord,
 proc cmdDeviceOwnership*(options: OwnershipOptions): OwnershipResult =
   ## `ironkeeper device ownership`
   let device = selectedDevice(options)
-  var inventory = discover(options.roots)
-  reconcile(inventory)
-  let paths = devicePathMap(inventory)
-  var contribution = ProbeContribution()
-  discard probeSelectedDevice(device, options, contribution)
-  let evidence = collectCliOwnership(device, options, paths, contribution)
+  let evidence = collectCliOwnership(device, options)
   let ownership = reportOf(evidence)
   result.collectionIdentity = publishedIdentity(evidence)
   result.document = ownershipDocument(ownership, nowUtc())
@@ -458,15 +276,11 @@ proc cmdDevicePreflight*(options: OwnershipOptions): OwnershipResult =
     raise newIrkError(EInvalidInvocation,
       "unknown operation: " & options.operation)
   let device = selectedDevice(options)
-  var inventory = discover(options.roots)
-  reconcile(inventory)
-  let paths = devicePathMap(inventory)
-  var contribution = ProbeContribution()
-  let probed = probeSelectedDevice(device, options, contribution)
-  let evidence = collectCliOwnership(device, options, paths, contribution)
+  let evidence = collectCliOwnership(device, options)
   let ownership = reportOf(evidence)
   result.collectionIdentity = publishedIdentity(evidence)
   let key = device.major & ":" & device.minor
+  let probed = probedMetadata(ownership)
   let authoritative = device.identity.confidence == icAuthoritative
   let usable = device.identity.confidence != icAmbiguous and
                device.identity.confidence != icUnresolved

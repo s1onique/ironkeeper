@@ -10,10 +10,18 @@
 ##
 ## ## The binding is by resolved object, never by basename
 ##
-##   1. resolve every symbolic link of the published path, bounded, and refuse a
-##      link that escapes the observation root;
+##   1. resolve every symbolic link of the published path, bounded by
+##      `MaxMemberAliasHops`, and refuse a link whose target does not exist: a
+##      stale alias names a device this pass cannot see. The resolution follows
+##      the observation's device-root convention for host-absolute paths; it
+##      makes **no claim** of confining the target to that root. What binds a
+##      member is the checks below, applied to whatever object the link names -
+##      never the position of the path in a tree, which the implementation does
+##      not enforce and does not pretend to;
 ##   2. require the resolved object to be a **block device** node, and take its
-##      device number from `st_rdev` - not from the name it is filed under;
+##      device number from `st_rdev`, decoded by the native device-number
+##      authority of `ironkeeper/storage/safety/devapi.nim` - not from the name
+##      it is filed under;
 ##   3. require that device number to have a node in the block graph of the same
 ##      pass, and require that node to report its `diskseq`: the **registration**
 ##      of the member, read from the member's own node and never copied from the
@@ -52,6 +60,12 @@ from ironkeeper/storage/ownership.types import EvidenceCategory, EvidenceStatus,
 from ironkeeper/storage/ownership.zfsdocument import ZfsPoolTopology,
   ZfsStatusDocument, leavesOf, versionLabel
 from ironkeeper/storage/types import DeviceRecord, Inventory, icAmbiguous
+from ironkeeper/storage/safety/devapi import deviceNumberText
+when defined(ironkeeperTestSeams):
+  # The fixture-only constructor of a native device number. It exists so that
+  # a witness states a fixture's number the way a kernel would - through
+  # `makedev()` - instead of formatting a string. Production builds never see it.
+  from ironkeeper/storage/safety/devapi import makeDeviceNumber
 
 const
   MaxMemberAliasHops* = 8
@@ -114,20 +128,21 @@ func deviceKeyOf(stat: Stat): string =
   ## The device number an `lstat` result names, as `major:minor`.
   ##
   ## The number comes from the **node**, never from the name the node is filed
-  ## under, and it is decoded with the kernel's own `dev_t` encoding. A platform
-  ## with no block-device ABI cannot bind a member at all, and says so instead of
-  ## guessing a number from a name.
-  when defined(linux):
-    if not S_ISBLK(stat.st_mode):
-      return ""
-    let raw = cast[uint64](stat.st_rdev)
-    let major = ((raw shr 8) and 0xfff) or ((raw shr 32) and 0xfffffff)
-    let minor = (raw and 0xff) or ((raw shr 12) and 0xfff)
-    $major & ":" & $minor
-  else:
-    ""
+  ## under, and it is decoded by the one native authority of this project:
+  ## `ironkeeper/storage/safety/devapi.nim`, which asks the target platform's
+  ## own `major()` and `minor()` what a `dev_t` means. A hand-written mask of
+  ## that encoding drops every minor number of 4096 or more and loses bits of a
+  ## major number that needs the high field, so it is not used here at all.
+  ##
+  ## A non-block object yields no device number: block-device identity is what
+  ## the membership binding requires, and a regular file, a directory or a
+  ## symbolic link that was not followed is refused rather than numbered.
+  if not S_ISBLK(stat.st_mode):
+    return ""
+  deviceNumberText(cast[uint64](stat.st_rdev))
+
 when defined(ironkeeperTestSeams):
-  var syntheticNodes {.global.}: Table[string, (int, int)]
+  var syntheticNodes {.global.}: Table[string, uint64]
 
   proc installSyntheticBlockNode*(path: string, major, minor: int) =
     ## Test seam: declare that the object at `path` **is** a block-device node
@@ -136,12 +151,15 @@ when defined(ironkeeperTestSeams):
     ## A block node cannot be created by an unprivileged test on any platform,
     ## and a real disk must never be touched by a test. The seam therefore
     ## replaces only the one fact that `lstat` would have supplied about the
-    ## resolved object. Everything the binding then does - the graph node, the
-    ## registration that node reports, the fresh `dev/block/<major>:<minor>`
-    ## link, the persistent identity record of the pass - is the production
-    ## path, reading the fixture the same way it reads a host. Production builds
-    ## do not compile this seam, and no caller of the collection can reach it.
-    syntheticNodes[normalizedPath(path)] = (major, minor)
+    ## resolved object. The number it installs is built by the platform's own
+    ## `makedev()` and is then read back by the **production** decoder, so the
+    ## witness exercises the real encoding instead of a string a test wrote.
+    ## Everything the binding then does - the graph node, the registration that
+    ## node reports, the fresh `dev/block/<major>:<minor>` link, the persistent
+    ## identity record of the pass - is the production path, reading the
+    ## fixture the same way it reads a host. Production builds do not compile
+    ## this seam, and no caller of the collection can reach it.
+    syntheticNodes[normalizedPath(path)] = makeDeviceNumber(major, minor)
 
   proc clearSyntheticBlockNodes*() =
     ## Forget every synthetic node: witnesses of one suite never leak into the
@@ -149,11 +167,12 @@ when defined(ironkeeperTestSeams):
     syntheticNodes.clear()
 
   proc syntheticDeviceKey(path: string): string =
-    let hit = syntheticNodes.getOrDefault(normalizedPath(path), (0, 0))
-    if hit[0] <= 0 or hit[1] < 0:
-      ""
-    else:
-      $hit[0] & ":" & $hit[1]
+    ## What the production decoder makes of a fixture's native device number.
+    ## The decoder is not part of the seam: only the presence of the number is.
+    let key = normalizedPath(path)
+    if not syntheticNodes.hasKey(key):
+      return ""
+    deviceNumberText(syntheticNodes[key])
 else:
   proc syntheticDeviceKey(path: string): string =
     ## Production: nothing is synthetic, and nothing is supplied from outside
@@ -305,10 +324,6 @@ proc observeZfsMembers*(document: ZfsStatusDocument, graph: BlockGraph,
       result.outcome = poPartial
       result.failures.add result.reason
     return
-  # A basename that names two distinct published objects is refused for both:
-  # choosing either one would be authority by name, which is exactly the failure
-  # this module exists to remove.
-  var byBasename = initTable[string, seq[int]]()
   var unresolved: seq[string]
   unresolved.setLen(bindings.len)
   for index, binding in bindings.mpairs:
@@ -321,28 +336,18 @@ proc observeZfsMembers*(document: ZfsStatusDocument, graph: BlockGraph,
     binding.resolvedPath = resolved.resolved
     binding.fileBacked = resolved.fileBacked
     unresolved[index] = resolved.failure
-    if binding.resolvedPath.len > 0:
-      byBasename.mgetOrPut(binding.statedPath.lastPathPart, @[]).add index
-  # A basename that names two distinct published objects is refused for **both**.
-  # The refusal is decided over the whole document, so that the outcome never
-  # depends on the order in which the producer happened to publish; choosing
-  # either one would be authority by name, which is what this module removes.
-  for basename, indexes in byBasename.pairs:
-    var targets: seq[string] = @[]
-    for index in indexes:
-      let path = bindings[index].resolvedPath
-      if path.len > 0 and not targets.contains(path):
-        targets.add path
-    if targets.len > 1:
-      for index in indexes:
-        bindings[index].failure = "the published basename " & basename &
-          " names " & $targets.len & " distinct objects in this document, and " &
-          "name matching is not authority for a membership binding"
-        unresolved[index] = bindings[index].failure
+  # Nothing here is decided by a name. Two members that share a basename and
+  # resolve to two distinct objects are **both** bound, each to the object it
+  # actually resolved to: independently resolved and reconciled objects are not
+  # ambiguous merely because their names end with the same component, and
+  # refusing them would discard positive ownership observations. What carries no
+  # authority is the name itself: a member whose object cannot be resolved stays
+  # unbound even when another object of the same basename exists, and no member
+  # ever inherits a binding, a registration or a blocker from a device that
+  # merely has a similar name.
   for index, binding in bindings.mpairs:
     if binding.failure.len > 0:
-      # No published path, or a basename this document cannot resolve to one
-      # object. Either way nothing is bound, and nothing is guessed.
+      # No published path. Nothing is bound, and nothing is guessed.
       continue
     if unresolved[index].len > 0:
       binding.failure = unresolved[index]

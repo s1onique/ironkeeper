@@ -50,6 +50,9 @@ from ironkeeper/storage/ownership/collect import CollectionRequest,
   CollectedOwnership, collectSubjectOwnership, verifyCollected, reportOf,
   identityOf, outsideInterval, evidenceDigest
 from ironkeeper/storage/documents import nowUtc
+from ironkeeper/storage/sysfs import discover, DiscoveryRoots
+from ironkeeper/storage/identity import reconcile
+from ironkeeper/storage/types import confidenceName
 when defined(ironkeeperTestSeams):
   # The ZFS backend of the pass is driven through its isolated seam: a fixture
   # `zpool` executable, and the device number of the node a published member
@@ -971,6 +974,62 @@ proc runSuite*(): int =
           cleanReport.prerequisitesComplete)
   t.checkEq("the clean subject carries no positive blocker",
             cleanReport.blockers.len, 0)
+
+  # ---- the collector establishes its own selected identity ------------------
+  #
+  # The request below names a subject and nothing else: no kernel name, no
+  # registration, no identity confidence, no path mapping, no provider result.
+  # That is the **production** shape of a request - the fields it omits exist
+  # only in a build compiled with the isolated test seam - so the pass has to
+  # resolve the device behind the number at the roots it reads and publish what
+  # the accepted discovery and identity reconciliation observed. A caller that
+  # cannot state a conclusion cannot make the pass publish one.
+  let observedOnlyRequest = CollectionRequest(
+    subjectKey: "8:16",
+    roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
+                          devRoot: temp / "dev"),
+    undertaken: @[])
+  let observedOnlyEvidence = collectSubjectOwnership(observedOnlyRequest)
+  t.checkEq("a pass about a subject its caller did not describe still verifies",
+            verifyCollected(observedOnlyEvidence, "8:16", "42"), "")
+  let observedOnlyReport = reportOf(observedOnlyEvidence)
+  t.checkEq("the pass publishes the kernel name it observed",
+            observedOnlyReport.kernelName, "sdb")
+  t.checkEq("the pass publishes the registration the kernel states for that " &
+            "device, not one its caller asserted",
+            observedOnlyReport.registration, "42")
+  t.checkEq("the identity of the pass is bound to the registration it observed",
+            identityOf(observedOnlyEvidence).registration, "42")
+  var witnessInventory = discover(DiscoveryRoots(sysfsRoot: sysRoot,
+    devRoot: temp / "dev", udevDataDir: temp / "run/udev/data"))
+  reconcile(witnessInventory)
+  var observedConfidence = ""
+  for d in witnessInventory.devices:
+    if d.major == "8" and d.minor == "16":
+      observedConfidence = confidenceName(d.identity.confidence)
+  t.check("the fixture inventory names the subject of the pass",
+          observedConfidence.len > 0)
+  t.checkEq("the published confidence is the confidence the accepted identity " &
+            "reconciliation established",
+            observedOnlyReport.identityConfidence, observedConfidence)
+  t.check("the pass claims no authoritative identity the fixture host does not " &
+          "support", observedOnlyReport.identityConfidence != "authoritative")
+
+  # A subject the pass cannot observe is a refusal, never an empty observation:
+  # the caller's statement that a device exists is not evidence that it does.
+  let unobservedRequest = CollectionRequest(
+    subjectKey: "8:77",
+    roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
+                          devRoot: temp / "dev"),
+    undertaken: @[])
+  let unobservedEvidence = collectSubjectOwnership(unobservedRequest)
+  t.check("a subject the pass cannot observe yields no sealed evidence",
+          verifyCollected(unobservedEvidence, "8:77", "").len > 0)
+  t.checkContains("and the refusal says the subject was not observed",
+                  verifyCollected(unobservedEvidence, "8:77", ""),
+                  "was not observed")
+  t.check("no collection pass is minted for an unobservable subject",
+          identityOf(unobservedEvidence).ordinal <= 0)
 
   # ---- the pass performs the ZFS membership observation itself -------------
   #

@@ -121,7 +121,11 @@ for the separation of eligibility from execution authority and
 [ADR-0016](adr/0016-collection-identity-and-observed-scope-authority.md)
 for the issued identity of a collection, the refusal of a replay, the
 observed scope authority and the mandatoriness of the geometry of the
-subject.
+subject. See [ADR-0017](adr/0017-production-collection-authority-from-own-observations.md)
+for why the selected identity, the registration, the provider results and the
+blockers of a collection are observations of that collection and never
+statements its caller hands to it, and for the single native device-number
+authority the ownership providers share.
 
 ### 6. Job execution and scheduling
 

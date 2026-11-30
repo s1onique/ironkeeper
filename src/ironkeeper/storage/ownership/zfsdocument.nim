@@ -368,8 +368,16 @@ proc decodePool(state: var DecodeState, key: string,
     if field == ZfsPoolContainerKey:
       pool.containers.add field
       decodeContainer(state, pool, field, value)
-    elif field in AllocationClasses and value.kind == JObject:
-      pool.containers.add field
+    elif field in AllocationClasses:
+      # A recognised allocation-class container is accounted for whatever shape
+      # it arrives in. Reading it only when it happens to be an object would let
+      # `special: null` or `cache: []` disappear silently: the pool would then
+      # look complete on the strength of its data topology while the members of
+      # that class were never established. `decodeContainer` reports the shape
+      # and counts nothing, and an unread class is never recorded as a container
+      # this contract read.
+      if value.kind == JObject:
+        pool.containers.add field
       decodeContainer(state, pool, field, value)
     elif value.kind == JObject and value.len > 0:
       var shapedLikeVdevs = false
@@ -384,6 +392,15 @@ proc decodePool(state: var DecodeState, key: string,
         state.note "pool " & pool.name & " publishes the container " & field &
           ", which this contract does not qualify, so its members are not " &
           "counted as coverage"
+  if pool.containers.len > 0 and pool.roots.len == 0 and
+      ZfsPoolContainerKey in pool.containers:
+    # The leaf count of a document is an aggregate, and an aggregate is not
+    # completeness. A pool that published its data-topology container with no
+    # vdev in it established nothing about what that pool holds, however well the
+    # topology of another pool in the same document read.
+    state.note "pool " & pool.name & " published the " & ZfsPoolContainerKey &
+      " container with no vdev in it, so the membership of that pool was not " &
+      "established"
   if pool.containers.len == 0:
     state.note "pool " & pool.name & " publishes no vdev container at all, so " &
       "what it holds was not established"
