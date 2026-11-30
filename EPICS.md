@@ -385,10 +385,20 @@ storage device.
   exclusion model) are **absent**, and an
   absent required provider is an incomplete obligation, so the intrusive
   eligibility is **indeterminate** and not available. The **active** ZFS
-  membership is no longer absent: `storage/ownership/zfs.nim` observes it from
-  the kstat tree the ZFS module publishes, and it is part of the passive
-  undertaking, so a collection that did not observe it has no complete
-  ownership assessment. The qualified
+  membership is no longer absent: `storage/ownership/zfsstatus.nim` invokes the
+  qualified `zpool status --json` interface (a document whose `output_version`
+  names command `zpool status` at version 0.1) once per collection pass,
+  `storage/ownership/zfsdocument.nim` decodes that versioned document and
+  `storage/ownership/zfsmembership.nim` binds every published member to the
+  device its path actually resolves to - block-device node, device number,
+  block-graph node, fresh `dev/block/<major>:<minor>` link and persistent
+  identity - and never to its basename. It belongs to the passive undertaking,
+  so a collection that did not observe it has no complete ownership assessment,
+  and a backend that was unreachable, that refused the interface or that
+  answered undecodable output leaves the obligation open instead of reporting an
+  absent pool. The kernel kstat tree is no longer consulted: a host with
+  imported pools can publish no relevant kstat row, so a false complete negative
+  was the easiest failure that provider could reach. The qualified
   residual-signature provider (a narrow libblkid low-level probe) is
   absent. The only exclusion this build establishes is the kernel's exclusive
   claim (`kernel-exclusive-claim`) on a descriptor it holds; a scope file alone

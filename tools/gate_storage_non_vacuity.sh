@@ -885,34 +885,51 @@ cat > "$WORK/mutate_zfs_membership.py" <<'PYZFSMEMBER'
 import sys
 path = sys.argv[1]
 text = open(path).read()
-old = """  providers.add zfs.providerResult(membership)"""
-new = """  discard membership"""
+old = """  providers.add zfsstatus.providerResult(status, membership)"""
+new = """"""
 assert old in text, "the ZFS membership mutation anchor was not found"
 assert text.count(old) == 1, "the ZFS membership mutation anchor is not unique"
 open(path, "w").write(text.replace(old, new, 1))
 PYZFSMEMBER
 mutate src/ironkeeper/storage/ownership/collect.nim "$WORK/mutate_zfs_membership.py"
 build_unit
-expect_unit_failure zfs-membership-observation "the membership of the published pool is observed by the pass"
+expect_unit_failure zfs-membership-observation "the membership of a pool the backend published is observed by the pass"
 restore
 
-echo "=== non-vacuity: an unbound ZFS member is never bound by guessing ==="
-cat > "$WORK/mutate_zfs_binding.py" <<'PYZFSBIND'
+echo "=== non-vacuity: a ZFS member name is never authority for a binding ==="
+cat > "$WORK/mutate_zfs_collision.py" <<'PYZFSBIND'
 import sys
 path = sys.argv[1]
 text = open(path).read()
-old = """        if not resolved.ok:
-          member.unresolved = true
-          member.failure = resolved.failure"""
-new = """        if not resolved.ok:
-          member.subjectKey = member.path"""
-assert old in text, "the ZFS binding mutation anchor was not found"
-assert text.count(old) == 1, "the ZFS binding mutation anchor is not unique"
+old = """    if targets.len > 1:
+      for index in indexes:"""
+new = """    if targets.len > 2:
+      for index in indexes:"""
+assert old in text, "the ZFS basename-collision mutation anchor was not found"
+assert text.count(old) == 1, "the ZFS basename-collision mutation anchor is not unique"
 open(path, "w").write(text.replace(old, new, 1))
 PYZFSBIND
-mutate src/ironkeeper/storage/ownership/zfs.nim "$WORK/mutate_zfs_binding.py"
+mutate src/ironkeeper/storage/ownership/zfsmembership.nim "$WORK/mutate_zfs_collision.py"
 build_unit
-expect_unit_failure zfs-unbound-member "a member whose path was never identified leaves the observation "
+expect_unit_failure zfs-basename-collision "neither member of a basename collision binds"
+restore
+
+echo "=== non-vacuity: a member's registration comes from its own device ==="
+cat > "$WORK/mutate_zfs_registration.py" <<'PYZFSREG'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """      registration = graph.nodes[node.parentKey].registration
+      registrationSource = node.parentKey"""
+new = """      registration = ""
+      registrationSource = node.parentKey"""
+assert old in text, "the ZFS registration mutation anchor was not found"
+assert text.count(old) == 1, "the ZFS registration mutation anchor is not unique"
+open(path, "w").write(text.replace(old, new, 1))
+PYZFSREG
+mutate src/ironkeeper/storage/ownership/zfsmembership.nim "$WORK/mutate_zfs_registration.py"
+build_unit
+expect_unit_failure zfs-member-registration "its registration is the disk sequence of its own parent disk"
 restore
 
 echo "=== the shipped binaries are the restored ones ==="

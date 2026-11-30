@@ -1,0 +1,43 @@
+{
+  "output_version": {
+    "command": "zpool status",
+    "vers_major": 0,
+    "vers_minor": 1
+  },
+  "pools": {
+    "ironkeeper": {
+      "guid": "9000000000000000080",
+      "hotspares": {
+        "ata-DISK-Z-part1": {
+          "class": "normal",
+          "guid": "9000000000000000082",
+          "name": "ata-DISK-Z-part1",
+          "path": "/dev/disk/by-id/ata-DISK-Z-part1",
+          "state": "ONLINE",
+          "vdev_type": "disk"
+        }
+      },
+      "name": "ironkeeper",
+      "state": "ONLINE",
+      "vdevs": {
+        "root": {
+          "class": "normal",
+          "guid": "9000000000000000001",
+          "name": "root",
+          "state": "ONLINE",
+          "vdev_type": "root",
+          "vdevs": {
+            "ata-DISK-A-part1": {
+              "class": "normal",
+              "guid": "9000000000000000081",
+              "name": "ata-DISK-A-part1",
+              "path": "/dev/disk/by-id/ata-DISK-A-part1",
+              "state": "ONLINE",
+              "vdev_type": "disk"
+            }
+          }
+        }
+      }
+    }
+  }
+}

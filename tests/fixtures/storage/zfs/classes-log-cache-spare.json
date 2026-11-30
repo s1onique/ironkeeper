@@ -1,0 +1,89 @@
+{
+  "output_version": {
+    "command": "zpool status",
+    "vers_major": 0,
+    "vers_minor": 1
+  },
+  "pools": {
+    "ironkeeper": {
+      "cache": {
+        "ata-CACHE-A-part1": {
+          "class": "cache",
+          "guid": "9000000000000000016",
+          "name": "ata-CACHE-A-part1",
+          "path": "/dev/disk/by-id/ata-CACHE-A-part1",
+          "state": "ONLINE",
+          "vdev_type": "disk"
+        }
+      },
+      "guid": "9000000000000000010",
+      "log": {
+        "mirror-1": {
+          "class": "log",
+          "guid": "9000000000000000014",
+          "name": "mirror-1",
+          "state": "ONLINE",
+          "vdev_type": "mirror",
+          "vdevs": {
+            "ata-LOG-A-part1": {
+              "class": "log",
+              "guid": "9000000000000000015",
+              "name": "ata-LOG-A-part1",
+              "path": "/dev/disk/by-id/ata-LOG-A-part1",
+              "state": "ONLINE",
+              "vdev_type": "disk"
+            }
+          }
+        }
+      },
+      "name": "ironkeeper",
+      "spare": {
+        "ata-SPARE-A-part1": {
+          "class": "spare",
+          "guid": "9000000000000000017",
+          "name": "ata-SPARE-A-part1",
+          "path": "/dev/disk/by-id/ata-SPARE-A-part1",
+          "state": "ONLINE",
+          "vdev_type": "disk"
+        }
+      },
+      "state": "ONLINE",
+      "vdevs": {
+        "root": {
+          "class": "normal",
+          "guid": "9000000000000000001",
+          "name": "root",
+          "state": "ONLINE",
+          "vdev_type": "root",
+          "vdevs": {
+            "mirror-0": {
+              "class": "normal",
+              "guid": "9000000000000000011",
+              "name": "mirror-0",
+              "state": "ONLINE",
+              "vdev_type": "mirror",
+              "vdevs": {
+                "ata-DISK-A-part1": {
+                  "class": "normal",
+                  "guid": "9000000000000000012",
+                  "name": "ata-DISK-A-part1",
+                  "path": "/dev/disk/by-id/ata-DISK-A-part1",
+                  "state": "ONLINE",
+                  "vdev_type": "disk"
+                },
+                "ata-DISK-B-part1": {
+                  "class": "normal",
+                  "guid": "9000000000000000013",
+                  "name": "ata-DISK-B-part1",
+                  "path": "/dev/disk/by-id/ata-DISK-B-part1",
+                  "state": "ONLINE",
+                  "vdev_type": "disk"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

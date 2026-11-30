@@ -1,0 +1,32 @@
+{
+  "output_version": {
+    "command": "zpool status",
+    "vers_major": 0,
+    "vers_minor": 1
+  },
+  "pools": {
+    "ironkeeper": {
+      "guid": "9000000000000000040",
+      "name": "ironkeeper",
+      "state": "ONLINE",
+      "vdevs": {
+        "root": {
+          "class": "normal",
+          "guid": "9000000000000000001",
+          "name": "root",
+          "state": "ONLINE",
+          "vdev_type": "root",
+          "vdevs": {
+            "mirror-0": {
+              "guid": "9000000000000000041",
+              "name": "mirror-0",
+              "state": "ONLINE",
+              "vdev_type": "mirror",
+              "vdevs": {}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -14,6 +14,7 @@ import testkit
 from ironkeeper/storage/ownership.types import OwnershipEvidence, EvidenceCategory,
   EvidenceStatus, Decision, decisionName, statusName, categoryName,
   ecMount, ecSwap, ecPartition, ecBlockDependency, ecLvmLv, ecMultipath, ecZfsLabel,
+  ecZfsActiveMember,
   esPresent
 from ironkeeper/storage/ownership.graph import buildGraph, dependentsOf,
   descendantsOf, nodeOf, BlockGraph
@@ -24,7 +25,7 @@ from ironkeeper/storage/ownership.swap import parseSwaps, SwapEntry
 from ironkeeper/storage/ownership.reconcile import collectOwnership, coverageName,
   applyProvider, OwnershipReport
 from ironkeeper/storage/ownership.collect import readSwaps, OwnershipRoots
-from ironkeeper/storage/ownership.zfs import ZfsKstatSource
+from ironkeeper/storage/ownership/zfsmembership import MembershipSource
 from ironkeeper/storage/ownership.providers import ProviderId, ProviderOutcome,
   ProviderResult, providerName, outcomeName, requiredProviders, evaluateCompleteness,
   prerequisiteProviders, passiveUndertaking,
@@ -50,6 +51,16 @@ from ironkeeper/storage/ownership/collect import CollectionRequest,
   identityOf, outsideInterval, evidenceDigest
 from ironkeeper/storage/documents import nowUtc
 when defined(ironkeeperTestSeams):
+  # The ZFS backend of the pass is driven through its isolated seam: a fixture
+  # `zpool` executable, and the device number of the node a published member
+  # resolves to. Neither supplies a document, an outcome or a verdict: the
+  # invocation, the decoding, the binding and the provider result stay on the
+  # production path.
+  import ironkeeper/storage/ownership/zfsstatus
+  from ironkeeper/storage/ownership/zfsmembership import installSyntheticBlockNode,
+    clearSyntheticBlockNodes
+
+when defined(ironkeeperTestSeams):
   # The synthetic observations are installed only behind the isolated test
   # seam. They supply what the pass reads - never a report, an identity or a
   # verdict: reconciliation, digesting, sealing and verification stay on the
@@ -67,6 +78,40 @@ proc writeFixture(path: string, content: string) =
   ## Write a fixture file.
   createDir(path.parentDir())
   system.writeFile(path, content)
+
+const zfsFixtureRoot = currentSourcePath().parentDir().parentDir() /
+                       "fixtures/storage/zfs"
+  ## The qualified `zpool status --json` documents that the backend stand-ins
+  ## answer with. They are the shapes OpenZFS publishes, not shapes the decoder
+  ## happens to accept.
+
+proc writeExecutable(path, content: string) =
+  ## One executable stand-in for `zpool`. Production resolves the canonical
+  ## locations of the utility; a witness reaches the fixture executable only
+  ## through the isolated seam, and never writes anywhere a host would look.
+  writeFixture(path, content)
+  setFilePermissions(path, {fpUserExec..fpOthersRead})
+
+func zpoolAnswering(document: string): string =
+  ## A `zpool` that answers `status --json` with one qualified document.
+  "#!/bin/sh\n" &
+  "if [ \"$1\" = \"--version\" ]; then echo 'zpool-2.4.2-pve1'; exit 0; fi\n" &
+  "if [ \"$1\" = \"status\" ] && [ \"$2\" = \"--json\" ]; then cat '" &
+  zfsFixtureRoot / document & "'; exit 0; fi\nexit 2\n"
+
+func zpoolFailing: string =
+  ## A `zpool` that fails: the backend exists and was invoked, and it answered
+  ## nothing.
+  "#!/bin/sh\n" &
+  "if [ \"$1\" = \"--version\" ]; then echo 'zpool-2.4.2-pve1'; exit 0; fi\n" &
+  "if [ \"$1\" = \"status\" ]; then echo 'cannot open pool list: I/O error' >&2; " &
+  "exit 1; fi\nexit 2\n"
+
+func zpoolOf(version, body: string): string =
+  ## A `zpool` of a stated utility version, answering `status` with `body`.
+  "#!/bin/sh\n" &
+  "if [ \"$1\" = \"--version\" ]; then echo '" & version & "'; exit 0; fi\n" &
+  body
 
 proc buildSysfs(root: string) =
   ## Build a synthetic sysfs tree.
@@ -138,7 +183,8 @@ proc completeExtras(): seq[ProviderResult] =
   ## pools. They enter through the additional-provider path of the same
   ## pass, which is how a real bounded metadata probe contributes a result.
   # The active ZFS membership is **not** among these: the pass observes it
-  # itself through the kstat provider, and a caller that supplied a membership
+  # itself by invoking the qualified `zpool status --json` interface and binding
+  # what that document publishes, and a caller that supplied a membership
   # result for a pool it never looked at would be contradicted by the pass.
   for id in prerequisiteProviders():
     result.add ProviderResult(provider: id, outcome: poComplete,
@@ -854,15 +900,34 @@ proc runSuite*(): int =
   # The synthetic observations sit behind the isolated test seam, and only
   # the seam installs them. They supply what a pass reads: the reconciliation,
   # the digest, the sealing and the verification stay production code.
-  # The ZFS membership observation reads a synthetic procfs tree through the
-  # seam: the tree states that the ZFS module is loaded and that no pool is
-  # imported, which is an **observed** absence. A tree whose kstat directory
-  # holds a pool is exercised separately, through the provider witnesses.
-  let zfsProcRoot = temp / "zfs-proc"
-  createDir(zfsProcRoot / "spl" / "kstat" / "zfs")
+  #
+  # The baseline host has no ZFS subsystem at all: the fixture sysfs has no
+  # `module/zfs` entry and the fixture procfs names no `spl` entry. That is an
+  # **observed absence**, which closes the membership obligation without
+  # invoking any backend. A loaded subsystem is placed in front of the pass by
+  # the provider witnesses below, and those witnesses answer the qualified
+  # invocation with a `zpool status --json` document, never with a conclusion.
+  let zfsAbsentRoot = temp / "zfs-absent"
+  createDir(zfsAbsentRoot / "sysfs")
+  createDir(zfsAbsentRoot / "proc")
+  let zfsLoadedRoot = temp / "zfs-loaded"
+  createDir(zfsLoadedRoot / "sysfs/module/zfs")
+  createDir(zfsLoadedRoot / "proc")
+  writeFile(zfsLoadedRoot / "proc/spl", "")
+  let holdingTool = zfsLoadedRoot / "zpool-holding"
+  let emptyTool = zfsLoadedRoot / "zpool-empty"
+  let failingTool = zfsLoadedRoot / "zpool-failing"
+  let legacyTool = zfsLoadedRoot / "zpool-legacy"
+  writeExecutable(holdingTool, zpoolAnswering("status-holding-sdb.json"))
+  writeExecutable(emptyTool, zpoolAnswering("empty-pool-collection.json"))
+  writeExecutable(failingTool, zpoolFailing())
+  writeExecutable(legacyTool, zpoolOf("zpool-2.2.99",
+    "if [ \"$1\" = \"status\" ]; then echo 'unrecognized option --json' >&2; " &
+    "exit 2; fi\nexit 2\n"))
   installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
     coverage: namespaceCoverage, swaps: swapRead.entries,
-    swapProvider: swapRead.provider, zfsProcRoot: zfsProcRoot))
+    swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+    zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
 
   proc requestFor(subject, registration: string,
                   undertaken: seq[ProviderId] = requiredProviders(true),
@@ -909,49 +974,75 @@ proc runSuite*(): int =
 
   # ---- the pass performs the ZFS membership observation itself -------------
   #
-  # The seam supplies only the procfs tree the membership observation reads.
-  # The provider, the reconciliation, the digest and the sealing are
-  # production code, so what a witness changes here is **what the host
-  # states**, never what the pass concludes.
-  let holdingProcRoot = temp / "zfs-proc-holding"
-  createDir(holdingProcRoot / "spl" / "kstat" / "zfs" / "tank")
-  writeFile(holdingProcRoot / "spl/kstat/zfs/tank/vdev-0",
-    "name          type    data                                     crtime  mtime\n" &
-    "state         enum    ONLINE                                   0       0\n" &
-    "devid         uint64  14953472681121734567                     0       0\n" &
-    "path          string  \"/dev/disk/by-id/wwn-0x5000c50000d0a2b1\" 0       0\n")
-  let holdingRequest = CollectionRequest(subjectKey: "8:99", kernelName: "sdbz",
+  # The seam supplies only what the host states: a `zpool` executable that
+  # answers the qualified invocation, and the device number a published member
+  # resolves to. The invocation, the decoding, the binding, the provider
+  # result, the reconciliation, the digest and the sealing are production code,
+  # so what a witness changes here is **what the host states**, never what the
+  # pass concludes.
+  #
+  # The pool document below publishes /dev/disk/by-id/wwn-0x5000c50000d0a2b1,
+  # which in this fixture is a symlink to the whole disk whose graph node is
+  # 8:16 and whose own disk sequence is 42 - the registration the evidence must
+  # carry, established by the device and not by the subject of the pass.
+  createDir(temp / "dev" / "disk/by-id")
+  writeFile(temp / "dev" / "sdb", "")
+  createSymlink("../../sdb",
+    temp / "dev/disk/by-id/wwn-0x5000c50000d0a2b1")
+  when defined(ironkeeperTestSeams):
+    clearSyntheticBlockNodes()
+    installSyntheticBlockNode(temp / "dev/sdb", 8, 16)
+  let holdingRequest = CollectionRequest(subjectKey: "8:16", kernelName: "sdb",
     registration: "42", identityConfidence: "authoritative",
     roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
                           devRoot: temp / "dev"),
-    pathToKey: {"path": "8:99",
-                "/dev/disk/by-id/wwn-0x5000c50000d0a2b1": "8:99"}.toTable,
+    pathToKey: initTable[string, string](),
     undertaken: requiredProviders(true), extraProviders: completeExtras())
   installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
     coverage: namespaceCoverage, swaps: swapRead.entries,
-    swapProvider: swapRead.provider, zfsProcRoot: holdingProcRoot))
+    swapProvider: swapRead.provider, zfsProcRoot: zfsLoadedRoot / "proc",
+    zfsSysfsRoot: zfsLoadedRoot / "sysfs"))
+  when defined(ironkeeperTestSeams):
+    installZfsStatusTool(holdingTool)
   let holdingEvidence = collectSubjectOwnership(holdingRequest)
   let holdingReport = reportOf(holdingEvidence)
   t.checkEq("the pass verifies against its own identity",
-            verifyCollected(holdingEvidence, "8:99", "42"), "")
-  t.check("a pool the kernel published becomes evidence in the pass",
-          holdingReport.evidence.anyIt(it.category == ecZfsLabel and
-            it.subject == "8:99"))
-  t.check("the membership of the published pool is observed by the pass",
+            verifyCollected(holdingEvidence, "8:16", "42"), "")
+  t.check("the membership of a pool the backend published is observed by the pass",
           holdingReport.providers.anyIt(it.provider == pvZfsActiveMembership and
-            it.outcome == poComplete and it.source == ZfsKstatSource))
-  t.check("the finding says the imported pool holds the subject",
+            it.outcome == poComplete and it.source == MembershipSource))
+  t.check("a bound member becomes evidence about the device it actually is",
+          holdingReport.evidence.anyIt(it.category == ecZfsActiveMember and
+            it.subject == "8:16" and it.registration == "42"))
+  t.check("the claim names the pool that holds the device",
           holdingReport.evidence.anyIt(it.claim.contains("imported ZFS pool tank")))
-  # A kstat tree that cannot be read leaves the membership unobserved, and an
-  # unobserved pool member is not an absent pool member: the assessment is
-  # then incomplete, and the reason names the obligation that stays open.
-  let unreadableProcRoot = temp / "zfs-proc-unreadable"
-  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
-    coverage: namespaceCoverage, swaps: swapRead.entries,
-    swapProvider: swapRead.provider, zfsProcRoot: unreadableProcRoot))
-  let unobservedEvidence = collectSubjectOwnership(cleanRequest)
-  let unobservedReport = reportOf(unobservedEvidence)
-  t.check("an unreadable kstat tree leaves the assessment incomplete",
+  t.check("active membership is a category distinct from a residual label",
+          ecZfsActiveMember != ecZfsLabel)
+  t.check("the membership of the subject reaches the blockers of the pass",
+          holdingReport.blockers.anyIt(it.contains("imported ZFS pool tank")))
+  # A qualified empty pool inventory is a complete negative answer: the backend
+  # was invoked, it answered the qualified interface, and nothing holds the
+  # devices. That is not the same thing as a backend that was not reached.
+  when defined(ironkeeperTestSeams):
+    installZfsStatusTool(emptyTool)
+  let emptyInventoryReport = reportOf(collectSubjectOwnership(holdingRequest))
+  t.check("a qualified empty pool inventory closes the membership obligation",
+          emptyInventoryReport.providers.anyIt(
+            it.provider == pvZfsActiveMembership and it.outcome == poComplete))
+  t.check("and it publishes no active membership evidence",
+          not emptyInventoryReport.evidence.anyIt(
+            it.category == ecZfsActiveMember))
+  t.check("an empty inventory publishes no pool membership blocker",
+          not emptyInventoryReport.blockers.anyIt(
+            it.contains("imported ZFS pool")))
+
+  # A backend that fails leaves the membership unobserved, and an unobserved
+  # pool member is not an absent pool member: the assessment stays incomplete
+  # and the reason names the obligation that could not be covered.
+  when defined(ironkeeperTestSeams):
+    installZfsStatusTool(failingTool)
+  let unobservedReport = reportOf(collectSubjectOwnership(cleanRequest))
+  t.check("a backend that failed leaves the assessment incomplete",
           not unobservedReport.assessmentComplete)
   t.check("the refusal names the ZFS membership obligation it could not cover",
           unobservedReport.findings.anyIt(it.contains(providerName(pvZfsActiveMembership)) and
@@ -960,11 +1051,32 @@ proc runSuite*(): int =
           unobservedReport.providers.anyIt(it.provider == pvZfsActiveMembership and
             it.outcome == poUnavailable))
   t.check("an unobserved membership is not reported as covered",
-          not unobservedReport.providers.anyIt(it.provider == pvZfsActiveMembership and
-            it.outcome == poComplete))
+          not unobservedReport.providers.anyIt(
+            it.provider == pvZfsActiveMembership and it.outcome == poComplete))
+  t.check("an unavailable backend publishes no membership evidence",
+          not unobservedReport.evidence.anyIt(it.category == ecZfsActiveMember))
+
+  # A utility of major version 2 that refuses the qualified interface is
+  # unsupported: OpenZFS 2.0-2.2 carry that major version without the JSON
+  # status interface, so a version never substitutes for the invocation.
+  when defined(ironkeeperTestSeams):
+    installZfsStatusTool(legacyTool)
+  let legacyReport = reportOf(collectSubjectOwnership(cleanRequest))
+  t.check("a utility that refuses the qualified interface is unsupported",
+          legacyReport.providers.anyIt(it.provider == pvZfsActiveMembership and
+            it.outcome == poUnsupported))
+  t.check("an unsupported provider leaves the assessment incomplete",
+          not legacyReport.assessmentComplete)
+  t.check("an unsupported provider publishes no membership evidence",
+          not legacyReport.evidence.anyIt(it.category == ecZfsActiveMember))
+
+  when defined(ironkeeperTestSeams):
+    clearZfsStatusTool()
+    clearSyntheticBlockNodes()
   installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
     coverage: namespaceCoverage, swaps: swapRead.entries,
-    swapProvider: swapRead.provider, zfsProcRoot: zfsProcRoot))
+    swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+    zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
 
 
   # The baseline establishes every authority the guard can read without a

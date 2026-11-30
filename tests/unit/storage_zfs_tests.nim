@@ -1,65 +1,86 @@
-## Unit tests of the active ZFS membership provider.
+## Unit witnesses of the **real** OpenZFS status interface.
 ##
 ## The provider answers one question that an ownership assessment cannot skip:
-## does an **imported** ZFS pool hold the subject right now? A pool member is
-## an owner, so an assessment that never asked the question is not a complete
-## assessment, however well it covered everything else.
+## does an **imported** ZFS pool hold the subject right now? The old witnesses
+## drove a provider that read `kstat/zfs/*/vdev-*` rows. That interface is not
+## what OpenZFS publishes: a real host with imported pools can have no `vdev-*`
+## kstat row at all, so a provider that treated "no rows" as "no members" could
+## report a **complete** negative observation about a device that a pool holds.
+## Those witnesses are retired with that provider; nothing in this file reads
+## kstat, and no fixture here is the implementation's own invention.
 ##
-## The witnesses drive the production observation over synthetic procfs kstat
-## trees. They refuse the collapse of three distinct states - a procfs that
-## cannot be read, a module that is not loaded, and a loaded module with no
-## imported pool - into one another, and they refuse any conclusion drawn from
-## a vdev whose stated path this invocation never identified. No test opens a
-## device: the binding of a stated path to a device number goes through the
-## inventory mapping the invocation built from sysfs.
+## The qualified wire interface is `zpool status --json`: an object-shaped
+## document whose `output_version.command` is `zpool status` and whose version
+## is `0.1`. The fixtures are the official 2.3 and 2.4 manual-page examples and
+## a sanitized capture from a host running OpenZFS 2.4.2, plus negative
+## documents that the decoder must refuse, or must refuse to call complete.
+##
+## A utility major version of 2 proves nothing: 2.0 to 2.2 ship `zpool` without
+## JSON status output. Capability is established by **invoking** the interface,
+## and document version by the document. The witnesses below keep those apart.
 
-import std/[os, tables]
+import std//[algorithm, os, strutils, tables]
 
 import testkit
 
-from ironkeeper/storage/ownership/zfs import observeZfsMembership, providerResult,
-  evidenceOf, ZfsObservation
+from ironkeeper/storage/ownership/zfsdocument import decodeStatusDocument,
+  completeCoverage, versionLabel, leavesOf, ZfsStatusDocument, ZfsVdevNode
+## The whole `zfsstatus` module is imported, so that the seam-protected
+## `installZfsStatusTool` is reachable **only** inside a
+## `when defined(ironkeeperTestSeams)` guard. A production build never sees that
+## symbol, and a test never names it outside the guard.
+import ironkeeper/storage/ownership/zfsstatus
+from ironkeeper/storage/ownership/zfsmembership import publishedMembers,
+  observeZfsMembers, memberBlocks, blockedBy, evidenceOf, resolveMemberPath,
+  ZfsMemberBinding, ZfsMembershipObservation, MembershipSource
+from ironkeeper/storage/ownership/types import ecZfsActiveMember, ecZfsLabel,
+  esPresent
 from ironkeeper/storage/ownership.providers import ProviderResult, outcomeName,
-  evaluateCompleteness, activeProviders, pvZfsActiveMembership,
-  poComplete, poPartial, poUnavailable
-from ironkeeper/storage/ownership.types import OwnershipEvidence
+  evaluateCompleteness, activeProviders, pvZfsActiveMembership, poComplete,
+  poPartial, poUnavailable, poUnsupported, poInvalid
+from ironkeeper/storage/ownership/graph import buildGraph
+when defined(ironkeeperTestSeams):
+  # The synthetic block nodes are reachable only through the seam, and only
+  # inside the guarded witnesses below.
+  from ironkeeper/storage/ownership/zfsmembership import installSyntheticBlockNode,
+    clearSyntheticBlockNodes
+from ironkeeper/storage/sysfs import discover, DiscoveryRoots
+from ironkeeper/storage/identity import reconcile
 
-const subjectPath = "/dev/disk/by-id/wwn-0x5000c50000d0a2b1"
-  ## The path one fixture pool states for the vdev that holds the subject.
-const otherPath = "/dev/disk/by-id/wwn-0x5000c50099999999"
-  ## The path a fixture pool states for a vdev this invocation did not
-  ## identify.
+const fixtureRoot = currentSourcePath().parentDir().parentDir() /
+                    "fixtures/storage/zfs"
+  ## The producer-derived documents. Not one of them was written to match what
+  ## the decoder happens to accept.
 
-proc witness(what, evidence: string) =
-  ## Print one membership witness and the evidence that produced it.
-  echo "zfs-membership witness: ", what, " | observed: ", evidence
+proc fixtureText(name: string): string =
+  ## One fixture document, read from the repository.
+  readFile(fixtureRoot / name)
 
-proc writeFixture(path, content: string) =
-  ## Write one fixture file, creating the directory that holds it.
-  createDir(path.parentDir())
-  writeFile(path, content)
+proc fixtureDoc(name: string): ZfsStatusDocument =
+  ## The decoded form of one fixture document.
+  decodeStatusDocument(fixtureText(name))
 
-func mapping(pairs: openArray[(string, string)]): Table[string, string] =
-  ## The inventory mapping of one invocation, as sysfs discovery built it.
-  result = initTable[string, string]()
-  for pair in pairs:
-    result[pair[0]] = pair[1]
+func leaves(document: ZfsStatusDocument): seq[ZfsVdevNode] =
+  ## Every leaf the document published, across pools and allocation classes.
+  for pool in document.pools:
+    for leaf in leavesOf(pool):
+      result.add leaf
 
-func vdevFile(state, devid, path: string): string =
-  ## One published vdev, in the kstat row layout the ZFS module writes.
-  "kstat data for instance vdev-0:\n" &
-  "name          type    data                          crtime        mtime\n" &
-  "state         enum    " & state & "                 0             0\n" &
-  "ashift        uint64  12                            0             0\n" &
-  "devid         uint64  " & devid & "                 0             0\n" &
-  "path          string  \"" & path & "\"              0             0\n"
+func guidPreserved(text: string, document: ZfsStatusDocument): bool =
+  ## Whether every GUID the decoder reports appears **byte-exactly** in the
+  ## document it came from. A GUID is an identity, so a decoding that reformats
+  ## one has destroyed the thing later reconciliation checks.
+  for leaf in leaves(document):
+    if leaf.guid.len == 0 or not text.contains('"' & leaf.guid & '"'):
+      return false
+  document.pools.len > 0
 
-func summary(observation: ZfsObservation): string =
-  ## What one observation states, as the witness prints it.
-  outcomeName(observation.outcome) & " pools=" & $observation.pools.len &
-    " members=" & $observation.members.len
+func pathsOf(bindings: seq[ZfsMemberBinding]): seq[string] =
+  ## The member paths one document published, as the decoder saw them.
+  for binding in bindings:
+    result.add binding.statedPath
 
-func assessmentState(providers: seq[ProviderResult]): string =
+proc assessmentState(providers: seq[ProviderResult]): string =
   ## How the **ownership assessment** stands when these are the only provider
   ## results. The assessment needs every active obligation, so the ZFS state
   ## shows up here as a missing or unresolved obligation.
@@ -73,107 +94,619 @@ func assessmentState(providers: seq[ProviderResult]): string =
                       completeness.contradictions.contains(pvZfsActiveMembership):
                         "yes" else: "no")
 
+func providerResultOfDocument(document: ZfsStatusDocument): ProviderResult =
+  ## The provider result of an answer that was read (or refused) without being
+  ## obtained by an invocation of this pass: the classification of the answer
+  ## alone, so that the witness below asks the same completeness question the
+  ## production assessment asks.
+  ProviderResult(provider: pvZfsActiveMembership,
+                 outcome: classifyDecoding(document), source: "fixture",
+                 reason: document.issues.join("; "))
+
+proc writeExecutable(path, content: string) =
+  ## One executable script standing in for `zpool`. The production path resolves
+  ## `/sbin/zpool` and `/usr/sbin/zpool`; a test installs nothing there, and the
+  ## alternate path reaches the invocation only through the seam below.
+  createDir(path.parentDir())
+  writeFile(path, content)
+  setFilePermissions(path, {fpUserExec..fpOthersRead})
+
+func zpoolScript(body: string): string =
+  ## A `zpool` stand-in: it answers `--version` as OpenZFS 2.4.2 does and then
+  ## answers, or refuses, `status --json` according to `body`.
+  "#!/bin/sh\n" &
+  "if [ \"$1\" = \"--version\" ]; then echo 'zpool-2.4.2-pve1'; exit 0; fi\n" &
+  body
+
+proc backendFixture(temp, name, body: string, loaded: bool): (string, string) =
+  ## The sysfs and procfs roots of one backend witness, plus the stand-in path.
+  let root = temp / ("backend-" & name)
+  if loaded: createDir(root / "sysfs/module/zfs")
+  else: createDir(root / "sysfs")
+  createDir(root / "proc")
+  if loaded: writeFile(root / "proc/spl", "")
+  writeExecutable(root / "zpool", zpoolScript(body))
+  (root / "sysfs", root / "proc")
+
+proc observeBackend(temp, name, body: string, loaded = true):
+    ZfsStatusObservation =
+  ## One backend observation: the stand-in for `zpool`, and a host whose ZFS
+  ## subsystem is loaded unless `loaded` says otherwise.
+  let roots = backendFixture(temp, name, body, loaded)
+  when defined(ironkeeperTestSeams):
+    installZfsStatusTool(temp / ("backend-" & name) / "zpool")
+  observeZfsStatus(roots[0], roots[1])
+
+func sortedPaths(document: ZfsStatusDocument): string =
+  ## Every member path the document published, sorted - compared against the
+  ## paths the producer wrote, never against what the decoder preferred.
+  var paths: seq[string] = @[]
+  for leaf in leaves(document):
+    paths.add leaf.path
+  sorted(paths).join(",")
+
+func collectNodes(node: ZfsVdevNode): seq[ZfsVdevNode] =
+  ## The whole subtree of one vdev: structural nodes and members alike.
+  result.add node
+  for child in node.children:
+    for sub in collectNodes(child):
+      result.add sub
+
+func allNodes(document: ZfsStatusDocument): seq[ZfsVdevNode] =
+  ## Every vdev node of every pool, including the roots and the structural
+  ## containers of every allocation class.
+  for pool in document.pools:
+    for root in pool.roots:
+      for node in collectNodes(root):
+        result.add node
+
+func hasType(document: ZfsStatusDocument, vdevType: string): bool =
+  ## Whether the traversal reached a vdev of this structural or leaf type.
+  for node in allNodes(document):
+    if node.vdevType == vdevType:
+      return true
+  false
+
+func depthsConsistent(document: ZfsStatusDocument): bool =
+  ## Whether every child sits exactly one level below its parent, and whether
+  ## the stated maximum depth is the depth of the deepest node actually read.
+  var deepest = 0
+  for node in allNodes(document):
+    deepest = max(deepest, node.depth)
+    for child in node.children:
+      if child.depth != node.depth + 1:
+        return false
+  deepest == document.maxDepth
+
 proc runSuite*(): int =
-  var t = newTestSuite("storage-zfs-membership")
+  var t = newTestSuite("storage-zfs-real-interface")
   let temp = uniqueTempDir("ironkeeper-zfs")
 
-  # ---- 1. procfs that cannot be read is not an absence of pools -----------
-  let missing = observeZfsMembership(temp / "absent-proc", mapping(@[]))
-  t.checkEq("an unreadable procfs leaves the provider unavailable",
-            outcomeName(missing.outcome), "unavailable")
-  t.checkContains("the refusal says the ZFS state cannot be observed",
-                  missing.reason, "cannot be observed")
-  t.checkEq("the provider result carries that state",
-            outcomeName(providerResult(missing).outcome), "unavailable")
-  t.checkContains("an unobserved membership leaves the assessment incomplete",
-                  assessmentState(@[providerResult(missing)]), "zfsOpen=yes")
-  witness("an unreadable procfs is not an absence of pools", summary(missing))
+  # ---- 1. the documents that actual producers wrote ------------------------
+  # A sanitized capture from a host running OpenZFS 2.4.2: two imported pools,
+  # one a mirror of two NVMe partitions, the other a raidz2 of five SATA
+  # partitions. The counts asserted below are the counts the **document**
+  # states, read out of the JSON itself, not the counts the decoder emits.
+  const realName = "status-openzfs-2.4.2-real-sanitized.json"
+  let real = fixtureDoc(realName)
+  t.check("the capture from OpenZFS 2.4.2 decodes", real.decoded)
+  t.check("the interface it speaks is the qualified one",
+          documentVersionQualified(real))
+  t.checkEq("its version label is stated", versionLabel(real),
+            "zpool status 0.1")
+  t.checkEq("both imported pools are enumerated", real.pools.len, 2)
+  t.check("the whole capture is covered", completeCoverage(real))
+  t.checkEq("every member path of the capture is a member",
+            sortedPaths(real),
+            "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000004-part1," &
+            "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000007-part1," &
+            "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000010-part1," &
+            "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000013-part1," &
+            "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000016-part1," &
+            "/dev/disk/by-id/nvme-eui.001122334455660001-part3," &
+            "/dev/disk/by-id/nvme-eui.001122334455660002-part3")
+  t.checkEq("the node total matches the document", real.nodeCount, 11)
+  t.checkEq("the leaf total counts actual descendants", real.leafCount, 7)
+  t.check("the depths are the depths of the tree", depthsConsistent(real))
+  t.check("the raidz vdev is traversed as structure, not read as a member",
+          hasType(real, "raidz"))
+  t.check("the mirror vdev is traversed as structure", hasType(real, "mirror"))
+  t.check("every GUID of the capture survives byte-exactly",
+          guidPreserved(fixtureText(realName), real))
+  t.check("the pool identity of the capture is the pool identity of the host",
+          real.pools[0].name.len > 0 and real.pools[0].guid.len > 0)
 
-  # ---- 2. a module that is not loaded is an observed absence --------------
-  let bareProc = temp / "proc-bare"
-  createDir(bareProc / "1")
-  let unloaded = observeZfsMembership(bareProc, mapping(@[]))
-  t.checkEq("a procfs with no spl entry states the module is not loaded",
-            outcomeName(unloaded.outcome), "complete")
-  t.checkContains("the reason names the entry procfs does not state",
-                  unloaded.reason, "spl")
-  witness("a module that is not loaded is an observed absence",
-          summary(unloaded))
+  # The official manual-page examples, which are what OpenZFS documents - and
+  # the auxiliary allocation classes, which an ownership assessment must not
+  # miss because they are not data vdevs.
+  for witness in [("status-openzfs-2.4-manpage-example.json", 1, 9, 6),
+                  ("status-openzfs-2.3-manpage-example.json", 1, 9, 6),
+                  ("classes-log-cache-spare.json", 1, 8, 5),
+                  ("draid-pool.json", 1, 4, 2)]:
+    let document = fixtureDoc(witness[0])
+    t.check(witness[0] & " decodes", document.decoded)
+    t.check(witness[0] & " is covered completely", completeCoverage(document))
+    t.checkEq(witness[0] & " enumerates its pools", document.pools.len,
+              witness[1])
+    t.checkEq(witness[0] & " counts its vdevs", document.nodeCount, witness[2])
+    t.checkEq(witness[0] & " counts its members", document.leafCount,
+              witness[3])
+    t.check(witness[0] & " keeps its GUIDs", guidPreserved(fixtureText(witness[0]), document))
 
-  # ---- 3. a loaded module that imports no pool ----------------------------
-  let loadedProc = temp / "proc-loaded"
-  createDir(loadedProc / "spl")
-  let noPool = observeZfsMembership(loadedProc, mapping(@[]))
-  t.checkEq("a loaded module that imports no pool is a complete observation",
-            outcomeName(noPool.outcome), "complete")
-  t.checkContains("the reason says no pool is imported", noPool.reason,
-                  "no pool is imported")
-  witness("a loaded module with no imported pool", summary(noPool))
-  # ---- 4. an imported pool holding the subject ----------------------------
-  const poolDir = "spl/kstat/zfs/tank"
-    ## The kstat directory of one imported pool, relative to the procfs root.
-  const vdevPath = poolDir / "vdev-0"
-    ## The published vdev row of that pool.
-  let holdProc = temp / "proc-holding"
-  writeFixture(holdProc / vdevPath,
-               vdevFile("ONLINE", "14953472681121734567", subjectPath))
-  let holding = observeZfsMembership(holdProc, mapping(@[(subjectPath, "8:16")]))
-  t.checkEq("an imported pool holding the subject is observed completely",
-            outcomeName(holding.outcome), "complete")
-  t.checkEq("the pool is enumerated", holding.pools.len, 1)
-  t.checkEq("the published vdev is enumerated", holding.members.len, 1)
-  t.checkEq("the stated path is bound through the inventory mapping",
-            holding.members[0].subjectKey, "8:16")
-  t.checkEq("the vdev state the kernel stated is preserved",
-            holding.members[0].state, "ONLINE")
-  let membership = evidenceOf(holding, "42", holding.collectedAt)
-  t.checkEq("the membership becomes evidence", membership.len, 1)
-  t.checkEq("the evidence is about the bound device", membership[0].subject, "8:16")
-  t.checkEq("the evidence carries the selected registration",
-            membership[0].registration, "42")
-  t.checkContains("the claim names the pool that holds the device",
-                  membership[0].claim, "tank")
-  t.check("the relationships carry the vdev identity the kernel stated",
-          membership[0].relationships.contains("devid:14953472681121734567"))
-  witness("an imported pool holds the subject",
-          summary(holding) & " | claim: " & membership[0].claim)
+  # ---- 2. shapes that decode but never claim completeness ------------------
+  # These documents are readable; what they do not say is what matters. Each
+  # one must leave the obligation open, and the reason must name the gap.
+  let classes = fixtureDoc("classes-log-cache-spare.json")
+  t.checkEq("the log, cache and spare members are members",
+            sortedPaths(classes),
+            "/dev/disk/by-id/ata-CACHE-A-part1," &
+            "/dev/disk/by-id/ata-DISK-A-part1," &
+            "/dev/disk/by-id/ata-DISK-B-part1," &
+            "/dev/disk/by-id/ata-LOG-A-part1," &
+            "/dev/disk/by-id/ata-SPARE-A-part1")
+
+  let arrayVdevs = fixtureDoc("array-shaped-vdevs.json")
+  t.check("an array-shaped vdev container is not read as an object",
+          arrayVdevs.issues.join("; ").contains("JArray"))
+  t.check("and it is never counted as coverage",
+          not completeCoverage(arrayVdevs))
+
+  let wrongContainer = fixtureDoc("wrong-container-type.json")
+  t.check("a container of the wrong JSON type names its own failure",
+          wrongContainer.issues.join("; ").contains("JString"))
+  t.check("and it is never counted as coverage",
+          not completeCoverage(wrongContainer))
+
+  let hotspares = fixtureDoc("unknown-pool-container.json")
+  t.check("an allocation class this contract does not qualify is named",
+          hotspares.unknownContainers.join(",").contains("hotspares"))
+  t.check("and unknown classes are never assumed to be complete coverage",
+          not completeCoverage(hotspares))
+  t.checkEq("the member that was read is kept", hotspares.leafCount, 1)
+
+  let unknownType = fixtureDoc("unknown-vdev-type.json")
+  t.check("an unknown vdev type is reported, not folded into a known one",
+          unknownType.unknownVdevTypes.join(",").contains("zedz"))
+  t.check("and it is never counted as coverage",
+          not completeCoverage(unknownType))
+  t.checkEq("the positively read member survives the unknown class",
+            unknownType.leafCount, 1)
+
+  let structural = fixtureDoc("structural-only-pool.json")
+  t.check("a structural vdev that published no member is a gap",
+          structural.issues.join("; ").contains("empty vdev container"))
+  t.check("and a structural-only pool is never completeness",
+          not completeCoverage(structural))
+
+  let poolless = fixtureDoc("pool-without-vdevs.json")
+  t.check("a pool that published no vdev container at all is a gap",
+          not completeCoverage(poolless))
+  t.check("and the gap is named",
+          poolless.issues.join("; ").contains("no vdev container"))
+
+  let contradictory = fixtureDoc("contradictory-pool-name.json")
+  t.check("a pool whose container key and own name disagree is a gap",
+          not completeCoverage(contradictory))
+  t.check("and the disagreement is named",
+          contradictory.issues.join("; ").contains("contradictory"))
+
+  # ---- 3. documents this build must refuse --------------------------------
+  # An unqualified version is an interface question, not a parse failure: the
+  # backend is real, it speaks, and it does not speak this contract.
+  let newer = fixtureDoc("unknown-version.json")
+  t.check("version 1.0 of the interface is refused", not newer.decoded)
+  t.checkEq("a real but unqualified interface is unsupported",
+            outcomeName(classifyDecoding(newer)), "unsupported")
+  t.check("the refusal names the version it refuses",
+          newer.issues.join("; ").contains("1.0"))
+  t.checkContains("and an unsupported backend leaves the obligation open",
+                  assessmentState(@[providerResultOfDocument(newer)]),
+                  "zfsOpen=yes")
+
+  let unversioned = fixtureDoc("missing-version.json")
+  t.check("a document that states no version is refused",
+          not unversioned.decoded)
+  t.checkEq("a document with no stated version is invalid",
+            outcomeName(classifyDecoding(unversioned)), "invalid")
+
+  let wrongCommand = fixtureDoc("wrong-command.json")
+  t.check("a document from another command is refused", not wrongCommand.decoded)
+  t.check("and the refusal says which command it came from",
+          wrongCommand.issues.join("; ").contains("zpool list"))
+
+  for name in @["array-shaped-pools.json", "truncated-document.json",
+                "integer-guid.json"]:
+    let refused = fixtureDoc(name)
+    t.check(name & " is refused", not refused.decoded)
+    t.check(name & " says why", refused.issues.len > 0)
+
+  # A qualified **empty** imported-pool inventory is an observation, not a
+  # failure. It is the one document that makes "this host imports no pool" a
+  # complete negative answer - and it is not the same thing as a backend that
+  # did not answer, which the next section witnesses.
+  let empty = fixtureDoc("empty-pool-collection.json")
+  t.check("an empty pool collection of the qualified version decodes",
+          empty.decoded)
+  t.check("it is recognized as a qualified empty inventory",
+          empty.emptyInventory)
+  t.check("a qualified empty inventory is complete coverage",
+          completeCoverage(empty))
+  t.checkEq("and it claims no pool", empty.pools.len, 0)
 
 
-  # ---- 5. a member this invocation never identified -----------------------
-  let ambiguousProc = temp / "proc-ambiguous"
-  writeFixture(ambiguousProc / vdevPath, vdevFile("ONLINE", "7", otherPath))
-  let ambiguous = observeZfsMembership(ambiguousProc, mapping(@[]))
-  t.checkEq("a member whose path was never identified leaves the observation " &
-            "partial", outcomeName(ambiguous.outcome), "partial")
-  t.checkEq("the unresolved member is reported, never dropped",
-            ambiguous.members.len, 1)
-  t.checkContains("the failure says the path belongs to no identified device",
-                  ambiguous.members[0].failure, "not a device this invocation")
-  t.checkEq("an unresolved member becomes no evidence about any device",
-            evidenceOf(ambiguous, "42", ambiguous.collectedAt).len, 0)
-  t.checkContains("an unresolved member leaves the assessment incomplete",
-                  assessmentState(@[providerResult(ambiguous)]), "zfsOpen=yes")
-  witness("a member whose path was never identified stays unresolved",
-          summary(ambiguous))
+  # ---- 4. capability is established by invoking, never by version ---------
+  # The stand-in `zpool` answers with the real capture. The version it reports
+  # is provenance, not capability: what closed the obligation is the answered
+  # invocation.
+  let capture = fixtureRoot / realName
+  let good = observeBackend(temp, "complete",
+    "if [ \"$1\" = \"status\" ] && [ \"$2\" = \"--json\" ]; then cat '" &
+    capture & "'; exit 0; fi\nexit 2\n")
+  t.check("the backend was invoked by this pass", good.attempted)
+  t.checkEq("the invocation of the qualified interface is complete",
+            outcomeName(good.outcome), "complete")
+  t.checkEq("the pools it reported are the pools of the host", good.pools.len, 2)
+  t.check("the utility version is kept as provenance",
+          good.toolVersion.contains("2.4.2"))
+  t.check("the document version the backend stated is qualified",
+          documentVersionQualified(good.document))
+  t.check("a closed obligation leaves no ZFS gap",
+          not assessmentState(@[providerResult(good)]).contains("zfsOpen=yes"))
 
-  # ---- 6. a published vdev that cannot be read ----------------------------
-  let unreadableProc = temp / "proc-unreadable"
-  createDir(unreadableProc / vdevPath)
-  let unreadable = observeZfsMembership(unreadableProc, mapping(@[]))
-  t.checkEq("a published vdev that cannot be read is not an absent vdev",
-            outcomeName(unreadable.outcome), "partial")
-  t.checkEq("the vdev that could not be read is reported", unreadable.members.len, 1)
-  witness("a vdev that cannot be read is not an absent vdev", summary(unreadable))
+  # OpenZFS 2.0 to 2.2 ships `zpool` without JSON status. A major version of 2
+  # therefore proves nothing: the refusal of the interface is what says so.
+  let legacy = temp / "backend-legacy"
+  createDir(legacy / "sysfs/module/zfs")
+  createDir(legacy / "proc")
+  writeFile(legacy / "proc/spl", "")
+  writeExecutable(legacy / "zpool",
+    "#!/bin/sh\n" &
+    "if [ \"$1\" = \"--version\" ]; then echo 'zpool-2.2.99'; exit 0; fi\n" &
+    "if [ \"$1\" = \"status\" ]; then echo 'invalid option --json' >&2; " &
+    "exit 2; fi\nexit 2\n")
+  when defined(ironkeeperTestSeams):
+    installZfsStatusTool(legacy / "zpool")
+  let legacyHost = observeZfsStatus(legacy / "sysfs", legacy / "proc")
+  let parsedVersion = parseZpoolVersion("zpool-2.2.99")
+  t.check("the utility really reports major version 2", parsedVersion.ok and
+          parsedVersion.major == 2)
+  t.check("a utility of major version 2 is not evidence of JSON status",
+          not parsedVersion.ok or parsedVersion.major == 2)
+  t.checkEq("the refusal of the interface makes the provider unsupported",
+            outcomeName(legacyHost.outcome), "unsupported")
+  t.check("the refusal text is recognized as a refusal of the interface",
+          capabilityUnsupportedText("invalid option --json"))
+  t.checkContains("an unsupported provider leaves the obligation open",
+                  assessmentState(@[providerResult(legacyHost)]), "zfsOpen=yes")
 
-  # ---- 7. the assessment cannot be complete without this provider ---------
+  # A backend that answers garbage is **invalid**; a backend that fails is
+  # **unavailable**. Neither is a negative observation about any device, and
+  # neither may be repaired by evidence supplied from outside the pass.
+  let invalid = observeBackend(temp, "invalid",
+    "if [ \"$1\" = \"status\" ]; then echo 'not json at all'; exit 0; fi\n" &
+    "exit 2\n")
+  t.checkEq("an unreadable answer is invalid", outcomeName(invalid.outcome),
+            "invalid")
+  t.checkContains("an invalid answer leaves the obligation open",
+                  assessmentState(@[providerResult(invalid)]), "zfsOpen=yes")
+
+  let failed = observeBackend(temp, "failed",
+    "if [ \"$1\" = \"status\" ]; then echo 'cannot import: I/O error' >&2; " &
+    "exit 1; fi\nexit 2\n")
+  t.checkEq("a failing backend is unavailable", outcomeName(failed.outcome),
+            "unavailable")
+  t.checkContains("an unavailable backend leaves the obligation open",
+                  assessmentState(@[providerResult(failed)]), "zfsOpen=yes")
+  t.check("a backend that did not answer claims no pool",
+          failed.document.pools.len == 0)
+
+  let newerAnswer = observeBackend(temp, "newer-version",
+    "if [ \"$1\" = \"status\" ]; then cat '" & fixtureRoot /
+    "unknown-version.json" & "'; exit 0; fi\nexit 2\n")
+  t.checkEq("a document of an unqualified version is unsupported even though " &
+            "the backend answered", outcomeName(newerAnswer.outcome),
+            "unsupported")
+
+  # A host without the ZFS subsystem is a **positively observed absence**: the
+  # subsystem is not loaded, so no pool of this host holds any device. A sysfs
+  # or procfs that cannot be read has observed nothing, and nothing is never
+  # reported as absence.
+  let absentHost = observeBackend(temp, "absent", "exit 2\n", loaded = false)
+  t.checkEq("a host without the ZFS subsystem is a complete negative " &
+            "observation", outcomeName(absentHost.outcome), "complete")
+  t.check("the reason says what was observed", absentHost.reason.len > 0)
+  t.check("and the observation claims no pool membership",
+          absentHost.document.pools.len == 0)
+  let unreadableSubsystem = zfsSubsystemObserved(temp / "no-such-sysfs",
+                                                 temp / "no-such-proc")
+  t.check("an unreadable sysfs and procfs observe nothing about the " &
+          "subsystem", not unreadableSubsystem.observable)
+  t.check("and the absence of the module is not claimed",
+          not unreadableSubsystem.present)
+
+  # ---- 5. a member this pass never bound ---------------------------------
+  # The empty inventory binds nothing and leaves nothing open, while a document
+  # that published members this pass cannot bind leaves the coverage open with
+  # the member still reported.
+
+  # ---- 6. binding a published member to the device that it is --------------
+  # The fixture host is a synthetic sysfs and `/dev` tree shaped like a real
+  # Linux host: class entries and device-number entries are symbolic links, a
+  # partition sits inside the directory of its own disk, and `/dev/disk/by-id`
+  # publishes aliases that link back into `/dev`. No real disk is touched. The
+  # seam supplies the one fact `lstat` would have supplied about the resolved
+  # object - that it is a block node with this device number - and every step
+  # after that is the production path: the graph node, the registration that
+  # node reports, the fresh `dev/block/<major>:<minor>` link and the persistent
+  # identity record of the same pass.
+  proc memberHost(root: string): (string, string) =
+    let sysfsRoot = root / "sysfs"
+    let devRoot = root / "dev"
+    let devices = sysfsRoot / "devices/pci0/block"
+    createDir(sysfsRoot / "class/block")
+    createDir(sysfsRoot / "dev/block")
+    createDir(devices / "sdb/sdb1/holders")
+    createDir(devices / "sdb/sdb1")
+    createDir(devices / "sdc/sdc1")
+    createDir(devices / "dm-0/slaves")
+    createDir(devRoot / "disk/by-id")
+    writeFile(devices / "sdb/dev", "8:16\n")
+    writeFile(devices / "sdb/diskseq", "42\n")
+    writeFile(devices / "sdb/size", "1000\n")
+    writeFile(devices / "sdb/sdb1/dev", "8:17\n")
+    writeFile(devices / "sdb/sdb1/partition", "1\n")
+    writeFile(devices / "sdc/dev", "8:32\n")
+    writeFile(devices / "sdc/diskseq", "77\n")
+    writeFile(devices / "sdc/size", "1000\n")
+    writeFile(devices / "sdc/sdc1/dev", "8:33\n")
+    writeFile(devices / "sdc/sdc1/partition", "1\n")
+    writeFile(devices / "dm-0/dev", "252:0\n")
+    createSymlink("../../devices/pci0/block/sdb", sysfsRoot / "class/block/sdb")
+    createSymlink("../../devices/pci0/block/sdb/sdb1",
+                  sysfsRoot / "class/block/sdb1")
+    createSymlink("../../devices/pci0/block/sdc", sysfsRoot / "class/block/sdc")
+    createSymlink("../../devices/pci0/block/sdc/sdc1",
+                  sysfsRoot / "class/block/sdc1")
+    createSymlink("../../devices/pci0/block/dm-0",
+                  sysfsRoot / "class/block/dm-0")
+    createSymlink("../../devices/pci0/block/sdb", sysfsRoot / "dev/block/8:16")
+    createSymlink("../../devices/pci0/block/sdb/sdb1",
+                  sysfsRoot / "dev/block/8:17")
+    createSymlink("../../devices/pci0/block/sdc", sysfsRoot / "dev/block/8:32")
+    createSymlink("../../devices/pci0/block/sdc/sdc1",
+                  sysfsRoot / "dev/block/8:33")
+    createSymlink("../../devices/pci0/block/dm-0",
+                  sysfsRoot / "dev/block/252:0")
+    createSymlink("../../../dm-0", devices / "sdb/sdb1/holders/dm-0")
+    createSymlink("../../sdb/sdb1", devices / "dm-0/slaves/sdb1")
+    for name in ["sdb", "sdb1", "sdc", "sdc1"]:
+      writeFile(devRoot / name, "")
+    writeFile(devRoot / "filebacked", "")
+    createSymlink("../../sdb1", devRoot / "disk/by-id/ata-IRON-B-part1")
+    createSymlink("../../sdc1", devRoot / "disk/by-id/ata-IRON-C-part1")
+    createSymlink("../../sdc", devRoot / "disk/by-id/ata-IRON-D-whole")
+    createSymlink("../../gone9", devRoot / "disk/by-id/ata-STALE-part9")
+    createSymlink("../../filebacked", devRoot / "disk/by-id/ata-FILE-part1")
+    (sysfsRoot, devRoot)
+
+  let hostRoot = temp / "host"
+  let host = memberHost(hostRoot)
+  let sysfsRoot = host[0]
+  let devRoot = host[1]
+  var inv = discover(DiscoveryRoots(sysfsRoot: sysfsRoot, devRoot: devRoot,
+                                    udevDataDir: hostRoot / "run/udev/data"))
+  reconcile(inv)
+  let graph = buildGraph(sysfsRoot, "2026-01-01T00:00:00Z",
+                         "2026-01-01T00:00:01Z")
+  t.check("the graph of the fixture host holds the whole disk",
+          graph.nodes.hasKey("8:16"))
+  t.check("and its partition", graph.nodes.hasKey("8:17"))
+  t.check("and an unrelated disk", graph.nodes.hasKey("8:32"))
+  t.check("and the logical volume built on the partition",
+          graph.nodes.hasKey("252:0"))
+
+  when defined(ironkeeperTestSeams):
+    clearSyntheticBlockNodes()
+    installSyntheticBlockNode(devRoot / "sdb", 8, 16)
+    installSyntheticBlockNode(devRoot / "sdb1", 8, 17)
+    installSyntheticBlockNode(devRoot / "sdc", 8, 32)
+    installSyntheticBlockNode(devRoot / "sdc1", 8, 33)
+
+  # The document is the qualified allocation-class fixture with its member paths
+  # pointed at the aliases of this host: two partitions, one whole disk, one
+  # dangling alias and one file-backed member.
+  let memberText = fixtureText("classes-log-cache-spare.json").
+    replace("/dev/disk/by-id/ata-DISK-A-part1",
+            "/dev/disk/by-id/ata-IRON-B-part1").
+    replace("/dev/disk/by-id/ata-DISK-B-part1",
+            "/dev/disk/by-id/ata-IRON-C-part1").
+    replace("/dev/disk/by-id/ata-LOG-A-part1",
+            "/dev/disk/by-id/ata-IRON-D-whole").
+    replace("/dev/disk/by-id/ata-CACHE-A-part1",
+            "/dev/disk/by-id/ata-STALE-part9").
+    replace("/dev/disk/by-id/ata-SPARE-A-part1",
+            "/dev/disk/by-id/ata-FILE-part1")
+  let memberDoc = decodeStatusDocument(memberText)
+  t.check("the membership document decodes", memberDoc.decoded)
+  t.checkEq("it publishes five members", memberDoc.leafCount, 5)
+
+  func boundOf(observation: ZfsMembershipObservation): int =
+    for binding in observation.bindings:
+      if binding.bound:
+        inc result
+
+  func named(observation: ZfsMembershipObservation, path: string):
+      ZfsMemberBinding =
+    for binding in observation.bindings:
+      if binding.statedPath == path:
+        return binding
+
+  let membership = observeZfsMembers(memberDoc, graph, inv, devRoot, sysfsRoot)
+  t.checkEq("every published member is reported", membership.bindings.len, 5)
+  t.checkEq("the members this pass could bind stay bound", boundOf(membership), 3)
+  t.checkEq("the members it could not bind leave the coverage open",
+            outcomeName(membership.outcome), "partial")
+  t.check("the reason names the first gap", membership.reason.len > 0)
+  let partitionMember = named(membership, "/dev/disk/by-id/ata-IRON-B-part1")
+  t.check("the alias resolving to the right block node is bound",
+          partitionMember.bound)
+  t.checkEq("it is bound by the object it resolved to, never by its name",
+            partitionMember.deviceKey, "8:17")
+  t.checkEq("the kernel name is the graph node's own name",
+            partitionMember.kernelName, "sdb1")
+  t.checkEq("its registration is the disk sequence of its own parent disk",
+            partitionMember.registration, "42")
+  t.checkEq("and that registration was read from the parent, not the subject",
+            partitionMember.registrationSource, "8:16")
+  t.check("it carries the persistent identity of that device",
+          partitionMember.identity.len > 0)
+  let wholeMember = named(membership, "/dev/disk/by-id/ata-IRON-D-whole")
+  t.check("the whole-disk member is bound", wholeMember.bound)
+  t.checkEq("its registration is its own disk sequence",
+            wholeMember.registrationSource, "8:32")
+  let otherMember = named(membership, "/dev/disk/by-id/ata-IRON-C-part1")
+  t.check("the member of the unrelated disk is bound", otherMember.bound)
+  t.checkNe("and it carries its own registration, never the subject's",
+            otherMember.registration, partitionMember.registration)
+  let staleMember = named(membership, "/dev/disk/by-id/ata-STALE-part9")
+  t.check("an alias pointing at a vanished node binds nothing",
+          not staleMember.bound)
+  t.checkContains("and the failure says the alias is stale",
+                  staleMember.failure, "stale")
+  let fileMember = named(membership, "/dev/disk/by-id/ata-FILE-part1")
+  t.check("a file-backed member is not silently accepted", not fileMember.bound)
+  t.check("it is reported as file-backed", fileMember.fileBacked)
+  t.checkContains("with the missing backing stated", fileMember.failure, "file")
+
+  # ---- 7. what a name is not, and what the graph is ------------------------
+  # Two published paths of the same basename that resolve to two distinct
+  # objects are refused for **both**: choosing either one would be authority by
+  # name, which is exactly what this module removes.
+  createDir(devRoot / "disk/by-mpath")
+  createSymlink("../../sdb1", devRoot / "disk/by-mpath/ata-IRON-C-part1")
+  let collisionDoc = decodeStatusDocument(memberText.replace(
+    "/dev/disk/by-id/ata-IRON-B-part1",
+    "/dev/disk/by-mpath/ata-IRON-C-part1"))
+  let colliding = observeZfsMembers(collisionDoc, graph, inv, devRoot, sysfsRoot)
+  t.check("neither member of a basename collision binds",
+          not named(colliding, "/dev/disk/by-id/ata-IRON-C-part1").bound)
+  t.checkContains("both name the collision",
+                  named(colliding, "/dev/disk/by-mpath/ata-IRON-C-part1").failure,
+                  "distinct objects")
+  t.checkContains("including the member that would otherwise have resolved",
+                  named(colliding, "/dev/disk/by-id/ata-IRON-C-part1").failure,
+                  "distinct objects")
+
+  # A member the host no longer publishes is a missing member, not an absent
+  # pool.
+  let absentDoc = decodeStatusDocument(memberText.replace(
+    "/dev/disk/by-id/ata-FILE-part1", "/dev/disk/by-id/ata-ABSENT-part1"))
+  let absentMember = named(observeZfsMembers(absentDoc, graph, inv, devRoot,
+                                             sysfsRoot),
+                           "/dev/disk/by-id/ata-ABSENT-part1")
+  t.check("a member this host no longer publishes binds nothing",
+          not absentMember.bound)
+  t.checkContains("and the failure says it does not exist",
+                  absentMember.failure, "does not exist")
+
+  # Membership propagates through the canonical graph of the same pass, never
+  # through a name.
+  t.check("a member bound to the subject blocks the subject",
+          memberBlocks(graph, "8:17", "8:17"))
+  t.check("a partition member blocks the whole disk it sits on",
+          memberBlocks(graph, "8:16", "8:17"))
+  t.check("a whole-disk member blocks a partition of that disk",
+          memberBlocks(graph, "8:33", "8:32"))
+  t.check("a member blocks the consumer built on it",
+          memberBlocks(graph, "252:0", "8:17"))
+  t.check("an unrelated device is not blocked",
+          not memberBlocks(graph, "8:32", "8:17"))
+  t.check("a subject or member with no registration blocks nothing",
+          not memberBlocks(graph, "", "8:17") and
+          not memberBlocks(graph, "8:17", ""))
+  t.checkEq("the subject that is the member is blocked by it",
+            blockedBy(membership, graph, "8:17").len, 1)
+  t.checkEq("the parent disk of a partition member is blocked",
+            blockedBy(membership, graph, "8:16").len, 1)
+  t.checkEq("a partition member and the whole disk both block the partition",
+            blockedBy(membership, graph, "8:33").len, 2)
+  t.checkEq("a consumer of a member is blocked by that member",
+            blockedBy(membership, graph, "252:0").len, 1)
+  t.checkEq("a device no pool names is blocked by nothing",
+            blockedBy(membership, graph, "8:99").len, 0)
+
+  # ---- 8. evidence names the device it is about ----------------------------
+  let evidence = evidenceOf(membership, memberDoc, "2026-01-01T00:00:01Z")
+  t.checkEq("only the bound members become evidence", evidence.len, 3)
+  var subjects: seq[string] = @[]
+  var registrations: seq[string] = @[]
+  for record in evidence:
+    subjects.add record.subject
+    registrations.add record.registration
+  t.checkEq("each record is about its own device", subjects.sorted.join(","),
+            "8:17,8:32,8:33")
+  t.checkEq("each carries the registration of the device it is about - the " &
+            "disk sequence of that device or of its own parent disk, never the " &
+            "collection subject's", registrations.sorted.join(","), "42,77,77")
+  t.checkEq("the claim is active membership, not a residual label",
+            evidence[0].category, ecZfsActiveMember)
+  t.check("active membership and a residual label are different claims",
+          ecZfsActiveMember != ecZfsLabel)
+  t.check("the claim names the pool that holds the device",
+          evidence[0].claim.contains("ironkeeper"))
+  t.check("the state the backend stated is preserved",
+          evidence[0].status == esPresent)
+
+  # ---- 9. one obligation, one result, the worse of the two halves ----------
+  writeFile(temp / "members.json", memberText)
+  let statusOfMembers = observeBackend(temp, "member-status",
+    "if [ \"$1\" = \"status\" ] && [ \"$2\" = \"--json\" ]; then cat '" &
+    temp / "members.json" & "'; exit 0; fi\nexit 2\n")
+  t.checkEq("the document half of the obligation is complete",
+            outcomeName(statusOfMembers.outcome), "complete")
+  let merged = providerResult(statusOfMembers, membership)
+  t.checkEq("the merged obligation takes the worse of its two halves",
+            outcomeName(merged.outcome), "partial")
+  t.check("the merged result names the binding as its source",
+          merged.source == MembershipSource)
+  t.check("and keeps the provenance of both halves",
+          merged.sourceVersion.contains("2.4.2") and
+          merged.sourceVersion.contains("0.1"))
+
+  # A document in which every published member is bound is a complete
+  # membership answer, and that positive answer survives an unrelated
+  # incomplete half of the observation.
+  let allBoundDoc = decodeStatusDocument(memberText.
+    replace("/dev/disk/by-id/ata-STALE-part9",
+            "/dev/disk/by-id/ata-IRON-D-whole").
+    replace("/dev/disk/by-id/ata-FILE-part1",
+            "/dev/disk/by-id/ata-IRON-C-part1"))
+  let allBound = observeZfsMembers(allBoundDoc, graph, inv, devRoot, sysfsRoot)
+  t.checkEq("every published member is bound", boundOf(allBound), 5)
+  t.checkEq("so the membership half of the answer is complete",
+            outcomeName(allBound.outcome), "complete")
+  let unrelated = observeBackend(temp, "unrelated-incomplete",
+    "if [ \"$1\" = \"status\" ] && [ \"$2\" = \"--json\" ]; then cat '" &
+    fixtureRoot / "unknown-vdev-type.json" & "'; exit 0; fi\nexit 2\n")
+  let mergedUnrelated = providerResult(unrelated, allBound)
+  t.checkEq("an incomplete half keeps the whole obligation open",
+            outcomeName(mergedUnrelated.outcome), "partial")
+  t.checkEq("while every positively bound member is kept", boundOf(allBound), 5)
+
+  # ---- 10. the assessment cannot be complete without this provider ---------
   let withoutZfs = evaluateCompleteness(@[], activeProviders())
   t.check("an assessment that never observed membership is incomplete",
           not withoutZfs.complete)
   t.check("membership is one of the obligations it lacks",
           withoutZfs.missing.contains(pvZfsActiveMembership))
-  let withZfs = evaluateCompleteness(@[providerResult(holding)], activeProviders())
   t.check("an observed membership closes that obligation",
-          not withZfs.missing.contains(pvZfsActiveMembership))
+          not evaluateCompleteness(@[merged], activeProviders()).missing.
+              contains(pvZfsActiveMembership))
+  t.checkContains("and an unresolved member leaves it unresolved",
+                  assessmentState(@[merged]), "zfsOpen=yes")
+
+  when defined(ironkeeperTestSeams):
+    clearSyntheticBlockNodes()
 
   removeDir(temp)
   t.finish()

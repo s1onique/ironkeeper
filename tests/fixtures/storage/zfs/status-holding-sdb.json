@@ -1,0 +1,42 @@
+{
+  "output_version": {
+    "command": "zpool status",
+    "vers_major": 0,
+    "vers_minor": 1
+  },
+  "pools": {
+    "tank": {
+      "guid": "14953472681121734560",
+      "name": "tank",
+      "state": "ONLINE",
+      "vdevs": {
+        "root": {
+          "class": "normal",
+          "guid": "14953472681121734561",
+          "name": "root",
+          "state": "ONLINE",
+          "vdev_type": "root",
+          "vdevs": {
+            "mirror-0": {
+              "class": "normal",
+              "guid": "14953472681121734562",
+              "name": "mirror-0",
+              "state": "ONLINE",
+              "vdev_type": "mirror",
+              "vdevs": {
+                "wwn-0x5000c50000d0a2b1": {
+                  "class": "normal",
+                  "guid": "14953472681121734567",
+                  "name": "wwn-0x5000c50000d0a2b1",
+                  "path": "/dev/disk/by-id/wwn-0x5000c50000d0a2b1",
+                  "state": "ONLINE",
+                  "vdev_type": "disk"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

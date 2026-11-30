@@ -25,7 +25,10 @@ from ironkeeper/storage/ownership.reconcile import SourceCoverage, CoverageStatu
 from ironkeeper/storage/ownership.collection import beginCollection,
   finalizeCollection, isIssued, isPending, collectorIdentitySource
 from ironkeeper/util/sha256 import sha256
-import ironkeeper/storage/ownership/zfs as zfs
+import ironkeeper/storage/ownership/zfsstatus as zfsstatus
+import ironkeeper/storage/ownership/zfsmembership as zfsmembership
+import ironkeeper/storage/sysfs as discovery
+import ironkeeper/storage/identity as persistentidentity
 
 
 from ironkeeper/storage/documents import nowUtc
@@ -39,6 +42,11 @@ type
       ## The procfs root. Defaults to `/proc`.
     devRoot*: string
       ## The device root, used to resolve a swap source. Defaults to `/dev`.
+    udevDataRoot*: string
+      ## The udev data directory the accepted discovery consults for the
+      ## persistent identity of a device. Empty means `/run/udev/data`: the
+      ## root of a real host, which is what a passive pass reads unless a
+      ## fixture names another one.
   CollectionRequest* = object
     ## What a collection pass is **asked** to observe.
     ##
@@ -394,8 +402,11 @@ when defined(ironkeeperTestSeams):
       swaps*: seq[SwapEntry]
       swapProvider*: ProviderResult
       zfsProcRoot*: string
-        ## The procfs root whose kstat tree the ZFS membership observation
-        ## reads. It is a synthetic tree, never the host procfs.
+        ## The procfs root whose ZFS subsystem state the membership observation
+        ## consults. It is a synthetic tree, never the host procfs.
+      zfsSysfsRoot*: string
+        ## The sysfs root whose `module/zfs` entry the membership observation
+        ## consults. It is a synthetic tree, never the host sysfs.
 
   var seamObservations: tuple[installed: bool, observations: SeamObservations]
 
@@ -451,21 +462,54 @@ proc observePass(request: CollectionRequest, collectedAt: string):
   ## was observed. A caller contributes nothing to this list: the pass that
   ## claims an observation is the pass that makes it.
   var providers = request.extraProviders
-  # The root whose kstat tree the membership observation reads. The seam may
-  # point this at a synthetic tree; it never changes the root the mount
-  # namespaces are enumerated from, and it never supplies a result.
-  var membershipRoot = request.roots.procRoot
+  # The block graph of the pass is built **once**. The active ZFS membership is
+  # bound through that same graph, so that the membership of a pool and the
+  # dependencies of the subject are statements about one observation interval
+  # and not about two walks that could disagree.
+  var passGraph: BlockGraph
   when defined(ironkeeperTestSeams):
-    if seamObservations.installed and seamObservations.observations.zfsProcRoot.len > 0:
-      membershipRoot = seamObservations.observations.zfsProcRoot
-  # The active ZFS membership is observed by the pass itself, at the instant
-  # of the pass. A pool member is an owner, so the observation belongs to the
-  # assessment; and an observation that could not be made leaves the provider
-  # unavailable rather than silent, because an unobserved pool member is not
-  # an absent pool member.
-  let membership = zfs.observeZfsMembership(membershipRoot, request.pathToKey,
-                                            collectedAt)
-  providers.add zfs.providerResult(membership)
+    if seamObservations.installed:
+      passGraph = seamObservations.observations.graph
+    else:
+      passGraph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
+  else:
+    passGraph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
+  # The roots whose ZFS subsystem state the observation consults. The seam may
+  # point these at a synthetic tree; they never change the roots the mount
+  # namespaces are enumerated from, and they never supply a result.
+  var zfsSysfsRoot = request.roots.sysfsRoot
+  var zfsProcRoot = request.roots.procRoot
+  when defined(ironkeeperTestSeams):
+    if seamObservations.installed:
+      if seamObservations.observations.zfsSysfsRoot.len > 0:
+        zfsSysfsRoot = seamObservations.observations.zfsSysfsRoot
+      if seamObservations.observations.zfsProcRoot.len > 0:
+        zfsProcRoot = seamObservations.observations.zfsProcRoot
+  # The active ZFS membership is observed by the pass itself, at the instant of
+  # the pass: the backend is invoked once and bounded, the document it answers
+  # with is decoded against the qualified interface version, and the members
+  # that document publishes are bound to the devices they actually resolve to.
+  # A pool member is an owner, so this observation belongs to the assessment;
+  # and an observation that could not be made leaves the provider unavailable,
+  # unsupported or invalid rather than silent, because an unobserved pool member
+  # is not an absent pool member.
+  let status = zfsstatus.observeZfsStatus(zfsSysfsRoot, zfsProcRoot, collectedAt)
+  var membership = zfsmembership.ZfsMembershipObservation()
+  if status.document.decoded:
+    # The inventory of the **same** pass supplies the persistent identity that a
+    # member must reconcile against. The accepted discovery and identity
+    # reconciliation of `storage/sysfs.nim` and `storage/identity.nim` are the
+    # only identity authority in this pass; the membership module adds no second
+    # one, and a member whose identity cannot be reconciled stays unbound.
+    var inventory = discovery.discover(discovery.DiscoveryRoots(
+      sysfsRoot: request.roots.sysfsRoot, devRoot: request.roots.devRoot,
+      udevDataDir: (if request.roots.udevDataRoot.len > 0:
+          request.roots.udevDataRoot else: "/run/udev/data")))
+    persistentidentity.reconcile(inventory)
+    membership = zfsmembership.observeZfsMembers(status.document, passGraph,
+      inventory, request.roots.devRoot, request.roots.sysfsRoot)
+  providers.add zfsstatus.providerResult(status, membership)
+
   when defined(ironkeeperTestSeams):
     if seamObservations.installed:
       let o = seamObservations.observations
@@ -474,24 +518,38 @@ proc observePass(request: CollectionRequest, collectedAt: string):
         o.coverage, o.swaps, o.swapProvider, providers,
         collectedAt, requested = reportUndertaking(request.undertaken))
     else:
-      let graph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
       let namespaces = enumerateNamespaces(request.roots.procRoot)
       let swaps = readSwaps(request.roots, request.pathToKey)
       result = collectOwnership(request.subjectKey, request.kernelName,
-        request.identityConfidence, request.registration, graph,
+        request.identityConfidence, request.registration, passGraph,
         namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
         providers, collectedAt,
         requested = reportUndertaking(request.undertaken))
   else:
-    let graph = buildGraph(request.roots.sysfsRoot, collectedAt, nowUtc())
     let namespaces = enumerateNamespaces(request.roots.procRoot)
     let swaps = readSwaps(request.roots, request.pathToKey)
     result = collectOwnership(request.subjectKey, request.kernelName,
-      request.identityConfidence, request.registration, graph,
+      request.identityConfidence, request.registration, passGraph,
       namespaces.records, namespaces.coverage, swaps.entries, swaps.provider,
       providers, collectedAt, requested = reportUndertaking(request.undertaken))
-  for record in zfs.evidenceOf(membership, request.registration, collectedAt):
+  for record in zfsmembership.evidenceOf(membership, status.document,
+                                         collectedAt):
     result.evidence.add record
+  # Positive membership reaches the blocker derivation **inside** the pass, so
+  # that a pool holding the subject - as itself, as its whole disk, as one of its
+  # partitions or as a device the subject depends on - blocks an operation the
+  # way a mount or a swap area does. An unbound member contributes no blocker and
+  # no evidence of membership: it is carried by the provider outcome instead,
+  # which leaves the coverage of the obligation open.
+  for binding in zfsmembership.blockedBy(membership, passGraph,
+                                         request.subjectKey):
+    result.blockers.add "the imported ZFS pool " & binding.pool & " holds " &
+      (if binding.kernelName.len > 0: binding.kernelName
+       else: binding.deviceKey) & " (" & binding.deviceKey & ") as " &
+      (if binding.vdevClass.len > 0: binding.vdevClass else: "a vdev") &
+      " in state " & (if binding.state.len > 0: binding.state
+                      else: "unstated")
+
   # The observations a pass produced outside the passive reading are merged
   # here, **before** the pass is finalised, so that the identity of the pass
   # binds them like everything else it observed.

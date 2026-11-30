@@ -1,0 +1,235 @@
+{
+  "output_version": {
+    "command": "zpool status",
+    "vers_major": 0,
+    "vers_minor": 1
+  },
+  "pools": {
+    "ironpool0": {
+      "error_count": "0",
+      "name": "ironpool0",
+      "pool_guid": "9000060875761393061",
+      "scan_stats": {
+        "bytes_per_scan": "0B",
+        "end_time": "Sun Nov  8 12:24:04 AM UTC 2026",
+        "errors": "0",
+        "examined": "2.12G",
+        "function": "SCRUB",
+        "issued": "2.12G",
+        "issued_bytes_per_scan": "0B",
+        "pass_start": "1795122790",
+        "processed": "0B",
+        "scrub_pause": "-",
+        "scrub_spent_paused": "0",
+        "skipped": "848K",
+        "start_time": "Sun Nov  8 12:24:01 AM UTC 2026",
+        "state": "FINISHED",
+        "to_examine": "2.10G"
+      },
+      "spa_version": "5000",
+      "state": "ONLINE",
+      "txg": "302736",
+      "vdevs": {
+        "ironpool0": {
+          "alloc_space": "4.39G",
+          "checksum_errors": "0",
+          "class": "normal",
+          "def_space": "78.5G",
+          "guid": "9000060875761393061",
+          "name": "ironpool0",
+          "read_errors": "0",
+          "state": "ONLINE",
+          "total_space": "78.5G",
+          "vdev_type": "root",
+          "vdevs": {
+            "mirror-0": {
+              "alloc_space": "4.39G",
+              "checksum_errors": "0",
+              "class": "normal",
+              "def_space": "78.5G",
+              "guid": "9000078766132183774",
+              "name": "mirror-0",
+              "read_errors": "0",
+              "rep_dev_size": "78.5G",
+              "state": "ONLINE",
+              "total_space": "78.5G",
+              "vdev_type": "mirror",
+              "vdevs": {
+                "nvme-eui.001122334455660001-part3": {
+                  "checksum_errors": "0",
+                  "class": "normal",
+                  "guid": "9000107604602691928",
+                  "name": "nvme-eui.001122334455660001-part3",
+                  "path": "/dev/disk/by-id/nvme-eui.001122334455660001-part3",
+                  "phys_space": "79.0G",
+                  "read_errors": "0",
+                  "rep_dev_size": "78.5G",
+                  "slow_ios": "0",
+                  "state": "ONLINE",
+                  "vdev_type": "disk",
+                  "write_errors": "0"
+                },
+                "nvme-eui.001122334455660002-part3": {
+                  "checksum_errors": "0",
+                  "class": "normal",
+                  "guid": "9000156529638438695",
+                  "name": "nvme-eui.001122334455660002-part3",
+                  "path": "/dev/disk/by-id/nvme-eui.001122334455660002-part3",
+                  "phys_space": "79.0G",
+                  "read_errors": "0",
+                  "rep_dev_size": "78.5G",
+                  "slow_ios": "0",
+                  "state": "ONLINE",
+                  "vdev_type": "disk",
+                  "write_errors": "0"
+                }
+              },
+              "write_errors": "0"
+            }
+          },
+          "write_errors": "0"
+        }
+      },
+      "zpl_version": "5"
+    },
+    "ironpool1": {
+      "error_count": "0",
+      "name": "ironpool1",
+      "pool_guid": "9000252904835534959",
+      "scan_stats": {
+        "bytes_per_scan": "0B",
+        "end_time": "Sun Nov  8 12:24:02 AM UTC 2026",
+        "errors": "0",
+        "examined": "1.44M",
+        "function": "SCRUB",
+        "issued": "1.05M",
+        "issued_bytes_per_scan": "0B",
+        "pass_start": "1795122792",
+        "processed": "0B",
+        "scrub_pause": "-",
+        "scrub_spent_paused": "0",
+        "skipped": "396K",
+        "start_time": "Sun Nov  8 12:24:02 AM UTC 2026",
+        "state": "FINISHED",
+        "to_examine": "1.44M"
+      },
+      "spa_version": "5000",
+      "state": "ONLINE",
+      "txg": "165307",
+      "vdevs": {
+        "ironpool1": {
+          "alloc_space": "427G",
+          "checksum_errors": "0",
+          "class": "normal",
+          "def_space": "2.58T",
+          "guid": "9000252904835534959",
+          "name": "ironpool1",
+          "read_errors": "0",
+          "state": "ONLINE",
+          "total_space": "4.36T",
+          "vdev_type": "root",
+          "vdevs": {
+            "raidz2-0": {
+              "alloc_space": "427G",
+              "checksum_errors": "0",
+              "class": "normal",
+              "def_space": "2.58T",
+              "guid": "9000107337094872935",
+              "name": "raidz2-0",
+              "read_errors": "0",
+              "rep_dev_size": "4.36T",
+              "state": "ONLINE",
+              "total_space": "4.36T",
+              "vdev_type": "raidz",
+              "vdevs": {
+                "ata-IRONKEEPER_SYNTHDISK_0000000000000003": {
+                  "checksum_errors": "0",
+                  "class": "normal",
+                  "devid": "ata-IRONKEEPER_SYNTHDISK_0000000000000004-part1",
+                  "guid": "9000074548948328159",
+                  "name": "ata-IRONKEEPER_SYNTHDISK_0000000000000003",
+                  "path": "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000004-part1",
+                  "phys_path": "pci-IRONKEEPER_SYNTHDISK_0000000000000005",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "rep_dev_size": "893G",
+                  "slow_ios": "0",
+                  "state": "ONLINE",
+                  "vdev_type": "disk",
+                  "write_errors": "0"
+                },
+                "ata-IRONKEEPER_SYNTHDISK_0000000000000006": {
+                  "checksum_errors": "0",
+                  "class": "normal",
+                  "devid": "ata-IRONKEEPER_SYNTHDISK_0000000000000007-part1",
+                  "guid": "9000172877724158617",
+                  "name": "ata-IRONKEEPER_SYNTHDISK_0000000000000006",
+                  "path": "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000007-part1",
+                  "phys_path": "pci-IRONKEEPER_SYNTHDISK_0000000000000008",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "rep_dev_size": "893G",
+                  "slow_ios": "0",
+                  "state": "ONLINE",
+                  "vdev_type": "disk",
+                  "write_errors": "0"
+                },
+                "ata-IRONKEEPER_SYNTHDISK_0000000000000009": {
+                  "checksum_errors": "0",
+                  "class": "normal",
+                  "devid": "ata-IRONKEEPER_SYNTHDISK_0000000000000010-part1",
+                  "guid": "9000259741914403671",
+                  "name": "ata-IRONKEEPER_SYNTHDISK_0000000000000009",
+                  "path": "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000010-part1",
+                  "phys_path": "pci-IRONKEEPER_SYNTHDISK_0000000000000011",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "rep_dev_size": "893G",
+                  "slow_ios": "0",
+                  "state": "ONLINE",
+                  "vdev_type": "disk",
+                  "write_errors": "0"
+                },
+                "ata-IRONKEEPER_SYNTHDISK_0000000000000012": {
+                  "checksum_errors": "0",
+                  "class": "normal",
+                  "devid": "ata-IRONKEEPER_SYNTHDISK_0000000000000013-part1",
+                  "guid": "9000211175769238872",
+                  "name": "ata-IRONKEEPER_SYNTHDISK_0000000000000012",
+                  "path": "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000013-part1",
+                  "phys_path": "pci-IRONKEEPER_SYNTHDISK_0000000000000014",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "rep_dev_size": "893G",
+                  "slow_ios": "0",
+                  "state": "ONLINE",
+                  "vdev_type": "disk",
+                  "write_errors": "0"
+                },
+                "ata-IRONKEEPER_SYNTHDISK_0000000000000015": {
+                  "checksum_errors": "0",
+                  "class": "normal",
+                  "devid": "ata-IRONKEEPER_SYNTHDISK_0000000000000016-part1",
+                  "guid": "9000164901908421177",
+                  "name": "ata-IRONKEEPER_SYNTHDISK_0000000000000015",
+                  "path": "/dev/disk/by-id/ata-IRONKEEPER_SYNTHDISK_0000000000000016-part1",
+                  "phys_path": "pci-IRONKEEPER_SYNTHDISK_0000000000000017",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "rep_dev_size": "893G",
+                  "slow_ios": "0",
+                  "state": "ONLINE",
+                  "vdev_type": "disk",
+                  "write_errors": "0"
+                }
+              },
+              "write_errors": "0"
+            }
+          },
+          "write_errors": "0"
+        }
+      },
+      "zpl_version": "5"
+    }
+  }
+}
