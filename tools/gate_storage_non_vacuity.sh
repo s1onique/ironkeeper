@@ -362,8 +362,18 @@ build_integration() {
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" --path:src \
     "${DEPS_ARG[@]}" -o:"$WORK/ironkeeper" src/ironkeeper.nim \
     > "$WORK/build.log" 2>&1 || return 1
+  # The test-enabled variant carries **both** test definitions, exactly as
+  # `tools/build.sh` builds it. The observation-root substitution that a
+  # compiled-CLI witness needs in order to place a collection pass at a
+  # named fixture environment exists behind `ironkeeperTestSeams` alone
+  # (ADR-0017): a variant compiled with only `ironkeeperTesting` refuses the
+  # fixture environment, the collector's own fresh discovery then withholds
+  # the fixture subject, and the compiled-CLI suite dies on a missing
+  # document key long before the witness this phase is looking for. The
+  # production variant above stays free of both definitions, which is what
+  # the seam-isolation phase below mutates.
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE_TESTING" \
-    -d:ironkeeperTesting --path:src "${DEPS_ARG[@]}" \
+    -d:ironkeeperTesting -d:ironkeeperTestSeams --path:src "${DEPS_ARG[@]}" \
     -o:"$WORK/ironkeeper-testing" src/ironkeeper.nim \
     >> "$WORK/build.log" 2>&1 || return 1
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" --path:src \
