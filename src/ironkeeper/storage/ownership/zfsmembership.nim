@@ -75,6 +75,31 @@ const
     ## status document, and the sysfs object its path resolves to.
 
 type
+  ZfsAttribution* = enum
+    maUnresolved
+      ## The member was published but nothing about it could be established:
+      ## the path resolves nowhere, the object is not a block device, no graph
+      ## node reports it, no registration is stated, its identity conflicts or
+      ## the pass has no identity record for it.
+    maPathAssociation
+      ## The published path resolved to a block object of this pass, and that
+      ## object was reconciled with the graph, the fresh sysfs filing and the
+      ## discovery of the same pass. This is the strongest claim the qualified
+      ## interface supports: the pool names a path, and this pass knows which
+      ## device that path currently is. It is **not** persistent attribution of
+      ## the member to that device.
+    maReconciled
+      ## The member is associated by a persistent identifier that the backend
+      ## published for that vdev **and** whose mapping into the accepted
+      ## persistent-identity vocabulary has been qualified. No build of this
+      ## project reaches this state, because that mapping is unqualified; it
+      ## exists so that the claim which is missing stays visibly missing rather
+      ## than being taken for granted by `maPathAssociation`.
+    maContradictory
+      ## The backend published a persistent identifier for the vdev, and no
+      ## accepted identity term of the device the path resolved to reports it.
+      ## The association is contradictory: the member keeps its conservative
+      ## blocker, and definitive membership is refused.
   ZfsMemberBinding* = object
     ## One published member, and what could be established about it.
     pool*: string
@@ -88,6 +113,13 @@ type
       ## removed vdev is still a member of the pool.
     statedPath*: string
       ## The path exactly as the backend published it.
+    persistentIdentity*: string
+      ## The persistent identifier the backend published for this vdev, as exact
+      ## text, empty when it published none. Never authority on its own.
+    attribution*: ZfsAttribution
+      ## How far this binding actually reaches.
+    attributionReason*: string
+      ## Why the attribution stops where it does.
     resolvedPath*: string
       ## The object the path resolves to, empty when it resolves nowhere.
     deviceKey*: string
@@ -123,6 +155,15 @@ type
       ## Why the membership is not complete.
     failures*: seq[string]
       ## Every member that could not be bound, each with its own reason.
+
+func attributionLabel*(attribution: ZfsAttribution): string =
+  ## How one attribution is named in a published record, so that the claim, the
+  ## evidence category and the policy effect can be shown to agree.
+  case attribution
+  of maUnresolved: "unresolved member"
+  of maPathAssociation: "path association"
+  of maReconciled: "reconciled membership"
+  of maContradictory: "contradictory association"
 
 func deviceKeyOf(stat: Stat): string =
   ## The device number an `lstat` result names, as `major:minor`.
@@ -188,7 +229,9 @@ func publishedMembers*(document: ZfsStatusDocument): seq[ZfsMemberBinding] =
       result.add ZfsMemberBinding(pool: pool.name, guid: leaf.guid,
         vdevClass: (if leaf.vdevType.len > 0: leaf.vdevType
                     else: leaf.statedClass),
-        state: leaf.state, statedPath: leaf.path)
+        state: leaf.state, statedPath: leaf.path,
+        persistentIdentity: leaf.persistentIdentity,
+        attribution: maUnresolved)
 
 proc memberCandidate(devRoot, statedPath: string): string =
   ## Where a published member path is looked for in this observation.
@@ -410,6 +453,41 @@ proc observeZfsMembers*(document: ZfsStatusDocument, graph: BlockGraph,
     binding.identity = (if record.wwn.len > 0: "wwn:" & record.wwn
                         elif record.serial.len > 0: "serial:" & record.serial
                         else: "diskseq:" & record.diskSequence)
+    binding.attribution = maPathAssociation
+    if binding.persistentIdentity.len > 0:
+      # The backend published a persistent identifier for this very vdev. Its
+      # mapping into the accepted persistent-identity vocabulary has never been
+      # qualified on any host, so a match cannot promote the association to
+      # definitive membership; what the identifier can still do is **contradict**
+      # the device this path resolved to, which is the substitution this
+      # boundary exists to catch.
+      binding.attributionReason = "the vdev published the persistent identity " &
+        binding.persistentIdentity & ", and no accepted identity source of the " &
+        "device " & key & " this path resolved to reports it, so the " &
+        "association is contradictory and definitive membership is refused"
+      if binding.persistentIdentity == record.wwn or
+          binding.persistentIdentity == record.serial or
+          binding.persistentIdentity == record.diskSequence:
+        binding.attribution = maPathAssociation
+        binding.attributionReason = "the vdev published the persistent identity " &
+          binding.persistentIdentity & ", which one accepted identity source of " &
+          "the device " & key & " does report; the mapping of a published ZFS " &
+          "identifier into the accepted vocabulary is unqualified, so the " &
+          "association stays a path association"
+      elif binding.persistentIdentity.startsWith("wwn:") and
+          record.wwn.len > 0 and
+          binding.persistentIdentity[4 .. ^1] == record.wwn or
+          binding.persistentIdentity.startsWith("serial:") and
+          record.serial.len > 0 and
+          binding.persistentIdentity[7 .. ^1] == record.serial:
+        binding.attribution = maPathAssociation
+        binding.attributionReason = "the vdev published the persistent identity " &
+          binding.persistentIdentity & ", which names the device " & key &
+          " in this project's own vocabulary; the mapping of a published ZFS " &
+          "identifier into that vocabulary is unqualified, so the association " &
+          "stays a path association"
+      else:
+        binding.attribution = maContradictory
     binding.bound = true
   for binding in bindings:
     if not binding.bound:
@@ -418,6 +496,14 @@ proc observeZfsMembers*(document: ZfsStatusDocument, graph: BlockGraph,
         binding.failure
       if result.reason.len == 0:
         result.reason = binding.failure
+    elif binding.attribution == maContradictory:
+      # A contradictory association is a coverage gap, not a bound member: the
+      # pool's own identifier and the device the path now resolves to disagree.
+      result.outcome = poPartial
+      result.failures.add binding.pool & " (" & binding.statedPath & "): " &
+        binding.attributionReason
+      if result.reason.len == 0:
+        result.reason = binding.attributionReason
     result.bindings.add binding
 
 func memberBlocks*(graph: BlockGraph, subjectKey, memberKey: string): bool =
@@ -466,8 +552,17 @@ func evidenceOf*(observation: ZfsMembershipObservation,
   ## later. An unbound member contributes no evidence; it is carried by the
   ## provider outcome instead, so that it leaves the coverage open rather than
   ## disappearing.
+  ##
+  ## A **contradictory** association contributes no evidence either, even though
+  ## it stays bound and keeps its blocker: publishing this member as an active
+  ## member of the pool would state a membership that the pool's own published
+  ## identifier contradicts. The record names the attribution it actually is, so
+  ## that the claim, the coverage and the policy effect can be checked against
+  ## each other instead of being read as more than they are.
   for binding in observation.bindings:
     if not binding.bound:
+      continue
+    if binding.attribution == maContradictory:
       continue
     result.add OwnershipEvidence(
       evidenceId: "zfs-" & binding.pool & "-" &
@@ -488,7 +583,8 @@ func evidenceOf*(observation: ZfsMembershipObservation,
         "class:" & (if binding.vdevClass.len > 0: binding.vdevClass
                     else: "unstated"),
         "state:" & (if binding.state.len > 0: binding.state else: "unstated"),
-        "identity:" & binding.identity],
+        "identity:" & binding.identity,
+        "attribution:" & attributionLabel(binding.attribution)],
       rawReference: binding.statedPath)
 
 

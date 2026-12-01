@@ -32,7 +32,7 @@ from ironkeeper/storage/ownership/zfsdocument import decodeStatusDocument,
 import ironkeeper/storage/ownership/zfsstatus
 from ironkeeper/storage/ownership/zfsmembership import publishedMembers,
   observeZfsMembers, memberBlocks, blockedBy, evidenceOf, resolveMemberPath,
-  ZfsMemberBinding, ZfsMembershipObservation, MembershipSource
+  attributionLabel, ZfsMemberBinding, ZfsMembershipObservation, MembershipSource
 from ironkeeper/storage/ownership/types import ecZfsActiveMember, ecZfsLabel,
   esPresent
 from ironkeeper/storage/ownership.providers import ProviderResult, outcomeName,
@@ -798,6 +798,107 @@ proc runSuite*(): int =
             blockedBy(membership, graph, "252:0").len, 1)
   t.checkEq("a device no pool names is blocked by nothing",
             blockedBy(membership, graph, "8:99").len, 0)
+
+  # ---- 7b. what a bound member may and may not claim ------------------------
+  # A bound member is bound by the object its published path resolved to in this
+  # pass: the pool named a path, and this pass established which device that
+  # path currently is. That is a **path association**, and it is not persistent
+  # attribution of the member to that device. Where the backend states a
+  # persistent identifier for the vdev, that identifier can only be checked
+  # against what this pass independently reports about the device the path
+  # resolved to. Agreement does not promote the association, because the mapping
+  # of a published ZFS identifier into this project's persistent-identity
+  # vocabulary has never been qualified on any host; disagreement makes the
+  # association contradictory, which keeps its conservative blocker and
+  # publishes no membership claim at all.
+  createDir(devRoot / "disk/by-vdev")
+  createSymlink("../../sdc1", devRoot / "disk/by-vdev/ata-IRON-B-part1")
+  let substitutedText = memberText.replace("/dev/disk/by-id/ata-IRON-B-part1",
+                                           "/dev/disk/by-vdev/ata-IRON-B-part1")
+  let substitutedDoc = decodeStatusDocument(substitutedText)
+  let substituted = observeZfsMembers(substitutedDoc, graph, inv, devRoot,
+                                      sysfsRoot)
+  let moved = named(substituted, "/dev/disk/by-vdev/ata-IRON-B-part1")
+  t.check("the member follows the object its path resolves to, not its name",
+          moved.bound)
+  t.checkEq("and the substitution lands on the other disk's partition",
+            moved.deviceKey, "8:33")
+  t.checkEq("its registration is that device's own, read from its parent disk",
+            moved.registration, "77")
+  t.checkEq("the strongest claim this interface supports is a path association",
+            attributionLabel(moved.attribution), "path association")
+  t.checkEq("the device it resolved to and its pool keep blocking that device",
+            blockedBy(substituted, graph, "8:32").len, 3)
+  t.checkEq("and the disk that is no longer named blocks nothing",
+            blockedBy(substituted, graph, "8:16").len, 0)
+  var labelled = 0
+  for record in evidenceOf(substituted, substitutedDoc, "2026-01-01T00:00:01Z"):
+    for relation in record.relationships:
+      if relation == "attribution:path association":
+        inc labelled
+        break
+  t.checkEq("every published record names the attribution it actually is",
+            labelled, 3)
+
+  let contradictedText = substitutedText.replace(
+    "\"path\": \"/dev/disk/by-vdev/ata-IRON-B-part1\"",
+    "\"devid\": \"6000c50000d0cafe\", \"path\": " &
+    "\"/dev/disk/by-vdev/ata-IRON-B-part1\"")
+  let contradictedDoc = decodeStatusDocument(contradictedText)
+  t.check("a stated persistent identifier is not a topology defect",
+          contradictedDoc.decoded and completeCoverage(contradictedDoc))
+  let contradicted = observeZfsMembers(contradictedDoc, graph, inv, devRoot,
+                                       sysfsRoot)
+  let conflict = named(contradicted, "/dev/disk/by-vdev/ata-IRON-B-part1")
+  t.check("the identifier the pool published is preserved exactly",
+          conflict.persistentIdentity == "6000c50000d0cafe")
+  t.check("the association is contradictory",
+          attributionLabel(conflict.attribution) == "contradictory association")
+  t.check("and the member stays bound, so its conservative blocker survives",
+          conflict.bound)
+  t.checkContains("the failure names the identifier that contradicts",
+                  contradicted.failures.join("\n"), "6000c50000d0cafe")
+  t.checkContains("and calls the association contradictory",
+                  contradicted.failures.join("\n"), "contradictory")
+  t.checkEq("the coverage is partial, never complete",
+            outcomeName(contradicted.outcome), "partial")
+  t.checkEq("the resolved device is still blocked by it",
+            blockedBy(contradicted, graph, "8:32").len, 3)
+  var claims = 0
+  for record in evidenceOf(contradicted, contradictedDoc, "2026-01-01T00:00:01Z"):
+    if record.rawReference == "/dev/disk/by-vdev/ata-IRON-B-part1":
+      inc claims
+  t.checkEq("no membership claim is published for a contradictory member",
+            claims, 0)
+
+  let agreeingText = memberText.replace(
+    "\"path\": \"/dev/disk/by-id/ata-IRON-D-whole\"",
+    "\"devid\": \"77\", \"path\": \"/dev/disk/by-id/ata-IRON-D-whole\"")
+  let agreeingDoc = decodeStatusDocument(agreeingText)
+  let agreeing = observeZfsMembers(agreeingDoc, graph, inv, devRoot, sysfsRoot)
+  let agreed = named(agreeing, "/dev/disk/by-id/ata-IRON-D-whole")
+  t.checkEq("the member is bound to the disk its path resolves to",
+            agreed.deviceKey, "8:32")
+  t.check("a published identifier this pass also reports never fabricates " &
+          "definitive membership",
+          attributionLabel(agreed.attribution) == "path association")
+  t.check("and the reason says why: the mapping of the identifier is " &
+          "unqualified", agreed.attributionReason.contains("unqualified"))
+  var definitive = 0
+  for binding in agreeing.bindings:
+    if attributionLabel(binding.attribution) == "reconciled membership":
+      inc definitive
+  t.checkEq("no observation of this build reaches reconciled membership",
+            definitive, 0)
+
+  let shapeDoc = decodeStatusDocument(fixtureText("classes-log-cache-spare.json").
+    replace("\"path\": \"/dev/disk/by-id/ata-DISK-A-part1\"",
+            "\"devid\": 6000000000, \"path\": " &
+            "\"/dev/disk/by-id/ata-DISK-A-part1\""))
+  t.check("a persistent identifier stated as a number names its own shape",
+          shapeDoc.issues.join("; ").contains("devid") and
+          shapeDoc.issues.join("; ").contains("JInt"))
+  t.check("and it is never counted as coverage", not completeCoverage(shapeDoc))
 
   # ---- 8. evidence names the device it is about ----------------------------
   let evidence = evidenceOf(membership, memberDoc, "2026-01-01T00:00:01Z")

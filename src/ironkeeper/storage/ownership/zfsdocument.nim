@@ -101,6 +101,13 @@ type
       ## The `class` the node states, empty when it states none.
     path*: string
       ## The member path the node states, empty when it states none.
+    persistentIdentity*: string
+      ## A persistent identifier the backend published **for this vdev** - the
+      ## `devid` of OpenZFS - preserved as exact text, empty when none was
+      ## published. Recording it is not qualifying it: the mapping from the ZFS
+      ## identifier vocabulary to this project's accepted persistent-identity
+      ## vocabulary has never been qualified, so this value can contradict an
+      ## observation but can never on its own attribute a member definitively.
     depth*: int
       ## The depth of this node within its pool, counting from one.
     pool*: string
@@ -237,6 +244,17 @@ proc decodeNode(state: var DecodeState, pool: string, container: string,
   decoded.state = statedText(node, "state")
   decoded.statedClass = statedText(node, "class")
   decoded.path = statedText(node, "path")
+  # A published persistent identifier is preserved exactly as stated. The
+  # qualified status interface publishes member paths, not identifiers, so a
+  # document that states a `devid` is stating something this contract has not
+  # qualified the shape or the vocabulary of: it is recorded so that a later
+  # reconciliation can notice a contradiction, and it is never read as an
+  # identity in the accepted vocabulary.
+  decoded.persistentIdentity = statedText(node, "devid")
+  if node.contains("devid") and node["devid"].kind != JString:
+    state.note "pool " & pool & " vdev " & key & " states its devid as " &
+      $node["devid"].kind & ", not as text; this contract preserves a published " &
+      "persistent identifier as exact text or not at all"
   decoded.vdevType = statedText(node, "vdev_type")
   if node.contains("vdev_type") and node["vdev_type"].kind != JString:
     state.note "pool " & pool & " vdev " & key & " states vdev_type as " &
