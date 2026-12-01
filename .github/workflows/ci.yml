@@ -450,6 +450,258 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------
+  # The native libblkid qualification.
+  #
+  # The residual-signature provider links the host's own libblkid, so that
+  # dependency's contract is qualified here rather than assumed. The runner's
+  # development header, runtime SONAME, library version and exported symbol
+  # version tags are recorded from the runner itself; the tree is type-checked
+  # both without and with the define; and the provider's fixture witnesses run
+  # against images created by the **real producers** (`mkfs.ext4`, `mkswap`,
+  # `sfdisk`, and `pvcreate` where it exists) under
+  # `IRONKEEPER_BLKID_QUALIFICATION=mandatory`, which turns an unexecuted native
+  # witness into a failure rather than a silence.
+  #
+  # The witnesses own disposable sparse image files in the runner's scratch
+  # space and bind the probe to the descriptor of an image, exactly as they bind
+  # it to the descriptor of a device. No block device is allocated, no loop
+  # device is touched, no runner disk is written, no step is privileged and no
+  # physical storage is used.
+  # ---------------------------------------------------------------------
+  libblkid-qualification:
+    name: libblkid provider (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            architecture: amd64
+          - runner: ubuntu-24.04-arm
+            architecture: arm64
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Nim toolchain
+        run: |
+          set -euo pipefail
+          tools/install_nim_toolchain.sh
+
+      - name: Verify the pinned toolchain
+        run: tools/verify_nim_toolchain.sh
+
+      # The build dependency and the runtime dependency are separate facts, and
+      # both are recorded rather than assumed. The runtime library is already
+      # part of the runner image; the development header is what a build needs,
+      # and installing it does not change the runtime library that the produced
+      # executable loads. A host with the runtime library and no header cannot
+      # build this provider at all, which is why the absence is recorded first.
+      - name: Record the native contract before the build dependency
+        run: |
+          set -euo pipefail
+          runtime=$(ldconfig -p | awk '/libblkid\.so\.1 /{print $NF; exit}')
+          test -n "${runtime}"
+          {
+            echo "runner_arch: $(uname -m)"
+            echo "runtime_soname_path: ${runtime}"
+            echo "runtime_soname_link: $(readlink -f "${runtime}")"
+            echo "libblkid1_package: $(dpkg-query -W -f='${Version}' libblkid1)"
+            echo "util_linux_package: $(dpkg-query -W -f='${Version}' util-linux)"
+            echo "development_header_before: $(test -e /usr/include/blkid/blkid.h && echo present || echo absent)"
+          } | tee native-contract-before.txt
+          cat native-contract-before.txt
+
+      - name: Install the build dependency and the fixture producers
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libblkid-dev e2fsprogs util-linux lvm2 pkg-config
+          pkg-config --modversion blkid | tee blkid-pkg-config-version.txt
+
+      - name: Record the native contract after the build dependency
+        run: |
+          set -euo pipefail
+          runtime=$(ldconfig -p | awk '/libblkid\.so\.1 /{print $NF; exit}')
+          {
+            echo "libblkid_dev_package: $(dpkg-query -W -f='${Version}' libblkid-dev)"
+            echo "development_header_after: $(test -e /usr/include/blkid/blkid.h && echo present || echo absent)"
+            echo "compile_flags: $(pkg-config --cflags blkid)"
+            echo "link_line: $(pkg-config --libs blkid)"
+            echo "runtime_soname_path: ${runtime}"
+            echo "runtime_soname_link: $(readlink -f "${runtime}")"
+          } | tee native-contract-after.txt
+          # The entry points this boundary calls, as this library names them and
+          # with their symbol version tags. The two metadata-writing interfaces
+          # are listed here because their absence from the produced executable is
+          # asserted later: the library offering them is not a reason to call
+          # them.
+          nm -D --defined-only "${runtime}" |
+            grep -E 'blkid_(new_probe|probe_set_device|probe_enable_superblocks|probe_set_superblocks_flags|probe_enable_partitions|probe_set_partitions_flags|do_safeprobe|do_probe|reset_probe|probe_numof_values|probe_get_value|free_probe|get_library_version|do_wipe|wipe_all)$' |
+            sed 's/  */ /g' | sort | tee native-contract-symbols.txt
+          cat native-contract-after.txt
+          cat native-contract-symbols.txt
+
+      - name: Resolve pinned dependencies
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/jschema"
+          git clone --quiet https://github.com/Niminem/jschema.git \
+            "$RUNNER_TEMP/jschema"
+          git -C "$RUNNER_TEMP/jschema" checkout --quiet "${JSCHEMA_COMMIT}"
+          actual=$(git -C "$RUNNER_TEMP/jschema" archive HEAD | sha256sum | cut -d" " -f1)
+          test "${actual}" = "${JSCHEMA_TREE_SHA256}"
+          mkdir -p "$HOME/.nimble/pkgs2/jschema-0.1.0"
+          cp -R "$RUNNER_TEMP/jschema/src" "$HOME/.nimble/pkgs2/jschema-0.1.0/src"
+          cp "$RUNNER_TEMP/jschema/LICENSE" "$HOME/.nimble/pkgs2/jschema-0.1.0/"
+          cp "$RUNNER_TEMP/jschema/jschema.nimble" \
+            "$HOME/.nimble/pkgs2/jschema-0.1.0/jschema.nimble"
+          printf '%s\n' 'requires "jschema == 0.1.0"' \
+            > "$HOME/.nimble/pkgs2/jschema-0.1.0/nimble.paths"
+          echo "IRK_DEPS_PATH=$HOME/.nimble/pkgs2/jschema-0.1.0/src" \
+            >> "$GITHUB_ENV"
+
+      # A build that does not link the library is a **valid** build of this
+      # project, and it has to type-check: the backend reports itself
+      # unavailable rather than answering the question it cannot answer. The
+      # absence path is qualified independently of the presence path, so the
+      # check without the define runs first and on its own.
+      - name: Type-check the build without the library
+        run: |
+          set -euo pipefail
+          nim check --mm:orc --path:src --path:tests/unit \
+            --path:"$IRK_DEPS_PATH" tests/unit/all_unit_tests.nim \
+            > check-without-blkid.log 2>&1
+          grep -qE 'Error:' check-without-blkid.log && exit 1
+          grep -qE 'blkidapi' check-without-blkid.log || true
+          tail -3 check-without-blkid.log
+
+      # With the define, the boundary's declarations and the emitted C are
+      # compiled against the target's real header. This is the gate a macOS
+      # workstation cannot provide: `nim check` does not look inside an emitted C
+      # block, but `nim c` does, and a declaration that disagrees with
+      # `<blkid/blkid.h>` fails here.
+      - name: Compile the boundary against the target header
+        run: |
+          set -euo pipefail
+          nim c --mm:orc --hints:off -d:ironkeeperTestSeams \
+            -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread \
+            --passL:-pthread --passL:-lblkid \
+            --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
+            -o:build/unit_tests_blkid tests/unit/all_unit_tests.nim \
+            > compile-with-blkid.log 2>&1
+          grep -qE 'Error:' compile-with-blkid.log && exit 1
+          test -x build/unit_tests_blkid
+          tail -3 compile-with-blkid.log
+
+      # The linkage is a fact about the produced artefact, not about a build
+      # flag. The executable must load the host's own shared library, and it must
+      # reference neither of the two metadata-writing interfaces the library
+      # offers. The count has to be zero, and a non-zero count fails the job.
+      - name: Verify the linkage of the produced artefact
+        run: |
+          set -euo pipefail
+          ldd build/unit_tests_blkid > linked-libraries.txt
+          grep -q 'libblkid.so.1' linked-libraries.txt
+          writing=$(nm -u build/unit_tests_blkid |
+            grep -cE 'blkid_(do_wipe|wipe_all)' || true)
+          {
+            echo "linked_libblkid: $(awk '/libblkid\.so\.1/{print $1, $3}' linked-libraries.txt)"
+            echo "referenced_writing_interfaces: ${writing}"
+            echo "undefined_blkid_references: $(nm -u build/unit_tests_blkid |
+              grep -c 'blkid_' || true)"
+          } | tee linkage-identity.txt
+          cat linkage-identity.txt
+          test "${writing}" = "0"
+
+      # The witnesses are run in mandatory mode: an unexecuted native witness
+      # fails the job rather than reporting itself as not applicable, and the log
+      # carries the library version and the flag values that a negative answer is
+      # bounded by. The hand-written magic bytes of the retired recognizer are not
+      # used anywhere here; the fixtures come from mkfs.ext4, mkswap, sfdisk and,
+      # where the runner has it, pvcreate.
+      - name: Run the native libblkid witnesses
+        run: |
+          set -euo pipefail
+          IRONKEEPER_BLKID_QUALIFICATION=mandatory \
+            ./build/unit_tests_blkid > blkid-witness.log 2>&1
+          status=$?
+          grep -E '^(blkid-|ok  |FAIL )' blkid-witness.log || true
+          test "${status}" -eq 0
+          grep -q '^ok   storage-blkid-native' blkid-witness.log
+
+      # The witness's own refusal, executed against a build that does **not** link
+      # the library: demanding a native libblkid qualification from such a build
+      # has to fail. Without this step a passing job could be a job that quietly
+      # skipped the native provider.
+      - name: Prove that mandatory mode refuses a build without the library
+        run: |
+          set -euo pipefail
+          nim c --mm:orc --hints:off -d:ironkeeperTestSeams \
+            --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
+            -o:build/unit_tests_without_blkid tests/unit/all_unit_tests.nim
+          status=0
+          IRONKEEPER_BLKID_QUALIFICATION=mandatory \
+            ./build/unit_tests_without_blkid > mandatory-without-library.log 2>&1 || status=$?
+          test "${status}" -ne 0
+          grep -q 'a mandatory libblkid qualification needs a build that links libblkid' \
+            mandatory-without-library.log
+          grep -E '^(blkid-backend|FAIL )' mandatory-without-library.log || true
+
+      - name: Record the qualification in the job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo '### Native libblkid qualification'
+            echo '```'
+            for f in native-contract-before.txt native-contract-after.txt \
+                     native-contract-symbols.txt blkid-pkg-config-version.txt \
+                     linked-libraries.txt linkage-identity.txt; do
+              [ -e "$f" ] || continue
+              echo "--- $f ---"
+              cat "$f"
+            done
+            for f in check-without-blkid.log compile-with-blkid.log \
+                     blkid-witness.log mandatory-without-library.log; do
+              [ -e "$f" ] || continue
+              echo "--- $f ---"
+              grep -E '^(blkid-|ok  |FAIL |Hint: |CC:|Error:)' "$f" || tail -5 "$f"
+            done
+            echo '```'
+            echo ''
+            echo 'This job qualifies the descriptor-bound residual-signature provider only.'
+            echo 'It is not the full mutation, schema or secret-scan gate, and it observes no'
+            echo 'storage device: every fixture is a disposable image file in scratch space.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the qualification evidence
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: libblkid-qualification-${{ matrix.architecture }}
+          path: |
+            native-contract-before.txt
+            native-contract-after.txt
+            native-contract-symbols.txt
+            blkid-pkg-config-version.txt
+            linked-libraries.txt
+            linkage-identity.txt
+            check-without-blkid.log
+            compile-with-blkid.log
+            blkid-witness.log
+            mandatory-without-library.log
+          retention-days: 7
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------
   # Secret scanning. Runs against the whole history, not just the tip.
   # ---------------------------------------------------------------------
   secret-scan:
