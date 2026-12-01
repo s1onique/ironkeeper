@@ -1,0 +1,33 @@
+=== binutils ===
+nm: /usr/bin/nm
+objdump: /usr/bin/objdump
+readelf: /usr/bin/readelf
+apt-cache: /usr/bin/apt-cache
+=== build dependency candidates (read-only) ===
+libblkid-dev:
+  Installed: (none)
+  Candidate: 2.41.5-0+deb13u1
+  Version table:
+     2.41.5-0+deb13u1 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+        500 http://security.debian.org/debian-security trixie-security/main amd64 Packages
+util-linux:
+  Installed: 2.41-5
+  Candidate: 2.41.5-0+deb13u1
+  Version table:
+     2.41.5-0+deb13u1 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+        500 http://security.debian.org/debian-security trixie-security/main amd64 Packages
+ *** 2.41-5 100
+        100 /var/lib/dpkg/status
+libblkid1:
+  Installed: 2.41-5
+  Candidate: 2.41.5-0+deb13u1
+  Version table:
+     2.41.5-0+deb13u1 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+        500 http://security.debian.org/debian-security trixie-security/main amd64 Packages
+ *** 2.41-5 100
+=== entry points the real library exports ===
+=== soname ===
+  SONAME               libblkid.so.1

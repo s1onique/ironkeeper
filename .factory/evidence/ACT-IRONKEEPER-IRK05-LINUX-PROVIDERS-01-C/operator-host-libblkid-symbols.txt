@@ -1,0 +1,29 @@
+=== exported entry points this boundary calls, as the real library names them ===
+blkid_do_probe@@BLKID_2.15
+blkid_do_safeprobe@@BLKID_2.15
+blkid_do_wipe@@BLKID_2.21
+blkid_free_probe@@BLKID_2.15
+blkid_get_library_version@@BLKID_1.0
+blkid_new_probe@@BLKID_2.15
+blkid_new_probe_from_filename@@BLKID_2.17
+blkid_probe_enable_partitions@@BLKID_2.17
+blkid_probe_enable_superblocks@@BLKID_2.17
+blkid_probe_get_value@@BLKID_2.15
+blkid_probe_lookup_value@@BLKID_2.15
+blkid_probe_numof_values@@BLKID_2.15
+blkid_probe_set_device@@BLKID_2.15
+blkid_probe_set_partitions_flags@@BLKID_2.17
+blkid_probe_set_superblocks_flags@@BLKID_2.17
+blkid_reset_probe@@BLKID_2.15
+blkid_wipe_all@@BLKID_2_40
+=== symbol version tags ===
+BLKID_1.0
+BLKID_2
+BLKID_2.15
+BLKID_2.17
+BLKID_2.18
+BLKID_2.20
+BLKID_2.21
+BLKID_2.23
+BLKID_2.25
+BLKID_2.30
