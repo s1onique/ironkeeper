@@ -127,15 +127,13 @@ else:
   }
   """.}
 
-when defined(linux):
-  proc c_blkgetsize64(fd: cint, outPtr: ptr uint64, written: ptr cuint): cint
-    {.importc: "irk_blkgetsize64", nodecl.}
-  proc c_blkgetdiskseq(fd: cint, outPtr: ptr uint64, written: ptr cuint): cint
-    {.importc: "irk_blkgetdiskseq", nodecl.}
-  proc c_blksszget(fd: cint, outPtr: ptr cint, written: ptr cuint): cint
-    {.importc: "irk_blksszget", nodecl.}
-  proc c_blkpbszget(fd: cint, outPtr: ptr cuint, written: ptr cuint): cint
-    {.importc: "irk_blkpbszget", nodecl.}
+# The ioctl-bound declarations belong to the Linux branch above, beside the C
+# that implements them. They are declared exactly once: a second `when
+# defined(linux)` block repeating them is a redefinition on every Linux build,
+# and the libblkid boundary that sits behind `metadataprobe.nim` imports this
+# module, so a Linux libblkid build could not compile while the duplicate was
+# here. `-d:linux` type-checking is what found it, and it is the reason the
+# Linux CI job has to exist: this defect is invisible to a macOS build.
 
 proc c_dev_major(rdev: culong): cuint {.importc: "irk_dev_major", nodecl.}
 proc c_dev_minor(rdev: culong): cuint {.importc: "irk_dev_minor", nodecl.}
