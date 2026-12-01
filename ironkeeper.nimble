@@ -48,7 +48,29 @@ const DepPath = getEnv("IRK_DEPS_PATH", "$HOME/.nimble/pkgs2/jschema-0.1.0/src")
 # external service: the application remains one executable.
 const BlkidFlags =
   if getEnv("IRK_BLKID", "0") == "1":
-    " --define:ironkeeperBlkid --passL:-lblkid --passL:-lpthread"
+    # The flags are the native build contract, so they are written out rather
+    # than left to a compiler's dialect defaults.
+    #
+    # `-lblkid` is the only library the boundary calls, and it is the host's own
+    # shared library: the emitted block references `blkid_new_probe`,
+    # `blkid_probe_set_device`, the two enable/flag configuration calls,
+    # `blkid_do_safeprobe`, the iterative `blkid_do_probe`/`blkid_reset_probe`
+    # pair, the value-extraction calls and `blkid_free_probe` - and no
+    # metadata-writing call.
+    #
+    # `-pthread` is passed to both the compile and the link step because the
+    # boundary owns a worker thread and a semaphore: the worker is what makes the
+    # execution bound real (W3D), and a worker that could not be started is
+    # reported as a boundary failure rather than run inline.
+    #
+    # `-D_GNU_SOURCE` fixes the feature-test dialect. `pthread_create`,
+    # `sem_init`, `sem_timedwait` and `clock_gettime` are all hidden behind
+    # glibc's feature-test macros, so a build whose dialect differs from the
+    # compiler's default would not see the very declarations the boundary uses.
+    # Making that explicit is what keeps the native contract from depending on a
+    # default nobody chose.
+    " --define:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread" &
+    " --passL:-pthread --passL:-lblkid"
   else:
     ""
 
