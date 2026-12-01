@@ -1,0 +1,36 @@
+=== the gate scripts are present and executable ===
+ok   tools/gate.sh
+ok   tools/gate_build_test.sh
+ok   tools/gate_schema_drift.sh
+ok   tools/gate_independent_check.sh
+ok   tools/gate_secret_scan.sh
+
+=== the gate scripts contain no failure-masking constructs ===
+ok   no continue-on-error in the gate scripts
+
+=== secret-scan gate: controlled scanner fixtures ===
+ok   secret-scan-finding: the gate exited 1
+ok   secret-scan-clean: the gate exited 0
+ok   secret-scan-broken: the gate exited 1
+ok   secret-scan-noreport: the gate exited 1
+ok   secret-scan-missing: the gate exited 1
+ok   secret-scan-nonempty-array: the gate exited 1
+ok   secret-scan-trailing-garbage: the gate exited 1
+ok   secret-scan-truncated-report: the gate exited 1
+ok   secret-scan-report-not-array: the gate exited 1
+
+=== schema-drift gate: a failing drift check must fail the gate ===
+ok   schema-drift-failure: the gate exited 1
+
+=== build-test gate: a failing mandatory step must fail the gate ===
+ok   build-test-typecheck-failure: the gate exited 1
+ok   build-test-build-failure: the gate exited 1
+ok   build-test-unit-test-failure: the gate exited 1
+
+=== independent-check gate: a failing validation must fail the gate ===
+ok   independent-check-validation-failure: the gate exited 1
+ok   independent-check-missing-validator: the gate exited 1
+
+=== summary ===
+passed: 21  failed: 0
+RESULT: PASS — every injected fault was detected by the production gate

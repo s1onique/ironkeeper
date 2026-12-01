@@ -1,0 +1,36 @@
+=== a first push of a branch has no comparison authority ===
+ok   the all-zero base requires the qualification
+ok   an empty base requires the qualification
+
+=== an unresolvable comparison base requires the qualification ===
+ok   an unknown ref requires the qualification
+
+=== every relevant path requires the qualification ===
+ok   a change to src/ironkeeper/contracts/validator.nim requires the qualification
+ok   a change to src/ironkeeper/json/strictjson.nim requires the qualification
+ok   a change to src/ironkeeper/qualification/harness.nim requires the qualification
+ok   a change to tools/validator_conformance.nim requires the qualification
+ok   a change to tools/validator_conformance_witnesses.nim requires the qualification
+ok   a change to tools/qualify_validator.sh requires the qualification
+ok   a change to tools/requalification_needed.sh requires the qualification
+ok   a change to tools/install_nim_toolchain.sh requires the qualification
+ok   a change to tools/embed_schemas.nim requires the qualification
+ok   a change to schemas/v1/report.schema.json requires the qualification
+ok   a change to tests/fixtures/conformance/minimal-corpus.json requires the qualification
+ok   a change to tests/draft2020-12/integer.json requires the qualification
+ok   a change to remotes/draft2020-12/name.json requires the qualification
+ok   a change to ironkeeper.nimble requires the qualification
+ok   a change to .github/workflows/ci.yml requires the qualification
+
+=== a known documentation-only change may be skipped ===
+ok   a documentation-only change does not require the qualification
+
+=== the script reports a reason with every decision ===
+ok   the decision carries a reason
+
+=== the script does not suppress a failing comparison ===
+ok   a broken comparison requires the qualification
+
+=== summary ===
+passed: 21  failed: 0
+RESULT: PASS — the requalification decision is fail-closed

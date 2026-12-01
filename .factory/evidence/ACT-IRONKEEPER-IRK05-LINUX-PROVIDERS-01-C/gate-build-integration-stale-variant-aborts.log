@@ -1,0 +1,8 @@
+ok   integration (102 checks, 888 ms)
+/private/tmp/irkwt4/tests/integration/all_integration_tests.nim(21) all_integration_tests
+/private/tmp/irkwt4/tests/integration/all_integration_tests.nim(12) main
+/private/tmp/irkwt4/tests/integration/storage_cli_tests.nim(205) runSuite
+/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/lib/pure/json.nim(525) []
+/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/lib/pure/collections/tables.nim(244) []
+/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/lib/pure/collections/tables.nim(232) raiseKeyError
+Error: unhandled exception: key not found: subject [KeyError]

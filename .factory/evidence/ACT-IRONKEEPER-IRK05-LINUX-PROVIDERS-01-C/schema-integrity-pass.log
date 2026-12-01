@@ -1,0 +1,32 @@
+=== a changed remote input is detected ===
+ok   a mutated remote schema changes the inputs digest
+
+=== the remote digest of the reader covers the remote tree ===
+ok   the reader reads the remote tree
+ok   a well-formed remote tree produces no problem
+
+=== a malformed remote schema is refused, not skipped ===
+ok   a malformed remote schema produces a problem
+ok   the problem names the malformed document
+ok   the malformed remote schema is not counted as read
+
+=== the qualification authority is decided by the verification ===
+ok   a modified input with the repository pin is refused
+ok   the refusal names the pinned digest
+ok   the refused input is not classified as authoritative
+ok   a caller-supplied digest accepts the modified input
+ok   a caller-supplied digest yields a non-authoritative result
+ok   the development-only result is classified as such
+ok   a caller cannot promote a development-only result to authoritative
+ok   the promotion attempt leaves the result development-only
+ok   the production gate refuses a development-only result
+ok   the gate names the authority requirement
+ok   the qualification script reads no authority assertion
+
+=== the qualification script binds both trees ===
+ok   the qualification script digests the remote tree
+ok   the qualification script digests the inputs together
+
+=== summary ===
+passed: 19  failed: 0
+RESULT: PASS — the qualification input integrity holds
