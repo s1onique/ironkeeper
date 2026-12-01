@@ -23,7 +23,8 @@ from ironkeeper/storage/ownership/collection import CollectionIdentity,
 from ironkeeper/storage/ownership.reconcile import SourceCoverage, CoverageStatus,
   covComplete, coverageName, reportUndertaking
 from ironkeeper/storage/ownership.collection import beginCollection,
-  finalizeCollection, isIssued, isPending, collectorIdentitySource
+  finalizeCollection, isIssued, isPending, abandonCollection,
+  collectorIdentitySource
 from ironkeeper/util/sha256 import sha256
 import ironkeeper/storage/ownership/zfsstatus as zfsstatus
 import ironkeeper/storage/ownership/zfsmembership as zfsmembership
@@ -147,6 +148,18 @@ type
       registration*: string
         ## The registration the fixture host publishes for the subject. A
         ## production pass observes it from the kernel's `diskseq` attribute.
+      lateRegistration*: string
+        ## The registration the fixture host publishes for the subject at the
+        ## **end** of the interval of the pass. A production pass has no such
+        ## field: it re-observes the subject there and the answer is whatever the
+        ## kernel states at that instant. This field exists so that a witness can
+        ## state that the device behind a number changed generation while the
+        ## pass was observing it - the one substitution the collector can only
+        ## catch by reconciling at the end of its own interval - and it publishes
+        ## state, never authority: the reconciliation, the refusal and the
+        ## retirement of the pass are the production code's. An empty value means
+        ## the fixture publishes no change, which is not a claim that the pass
+        ## re-observed anything.
       identityConfidence*: string
         ## The confidence of the subject's persistent identity as the identity
         ## stage of the invocation established it. A production pass performs
@@ -789,6 +802,29 @@ proc authorityOf(request: CollectionRequest, inventory: Inventory):
         return fixtureAuthority(request)
     inventoryAuthority(inventory, request.subjectKey)
 
+proc authorityAtIntervalEnd(request: CollectionRequest, inventory: Inventory):
+                            SubjectAuthority =
+    ## What the subject's identity **is** at the instant the interval of the pass
+    ## closes, as the pass establishes it by re-observing the environment it
+    ## reads.
+    ##
+    ## A production pass performs a fresh discovery here and takes what that
+    ## discovery and the accepted reconciliation publish: nothing about the
+    ## subject at the end of the interval is an assertion of a caller, and a
+    ## device that was replaced while the pass was observing it is caught by this
+    ## observation rather than by trust in the observation that opened the
+    ## interval. A test-enabled fixture states the registration its imitation of
+    ## a host publishes at that instant, so that a witness can drive the one
+    ## substitution that is invisible to every earlier check.
+    when defined(ironkeeperTestSeams):
+      if request.identityConfidence.len > 0:
+        var published = fixtureAuthority(request)
+        if request.lateRegistration.len > 0:
+          published.registration = request.lateRegistration
+          published.registrationSource = "<test seam: end of the interval>"
+        return published
+    inventoryAuthority(inventory, request.subjectKey)
+
 proc discoverInventory(roots: OwnershipRoots): Inventory =
     ## One discovery of the accepted implementation, reconciled.
     var inventory = discovery.discover(discoveryRootsOf(roots))
@@ -1050,6 +1086,17 @@ proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
     return CollectedOwnership(finalised: false,
                               failure: "no collection pass could be started " &
                                 "for the requested subject")
+  # A begun pass owns a pending identity, and every way out of this procedure
+  # that does not seal has to retire it - including an exception raised inside a
+  # provider. A pending identity describes an interval in which this process
+  # claims a collection is in flight over one published device state; once the
+  # pass is refused that state no longer holds, and an identity a later
+  # finalisation could still match would bind content to an interval that never
+  # contained it. Retirement mints nothing, so a pass that did not seal leaves
+  # neither sealed authority nor pending authority behind.
+  defer:
+    if isPending(started):
+      discard abandonCollection(started)
   let collectedAt = nowUtc()
   # The authority of the pass, observed **inside** its interval. A registration
   # that changed between the resolution of the subject and this re-observation
@@ -1077,6 +1124,33 @@ proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
   let device = resolveSubjectRecord(inventory, request.subjectKey)
   let report = observePass(request, collectedAt, roots, environment, authority,
                            inventory, device)
+  # The interval of the pass closes with a reconciliation of its subject, and it
+  # closes **before** any authority is sealed. The observation that opened the
+  # interval and the observation inside it can both agree and still be stale by
+  # the time the last provider answered: a device removed and re-created during
+  # the pass carries a new registration generation, and evidence gathered across
+  # that event describes no single device. The pass therefore re-observes the
+  # subject at the end of its own interval and refuses to seal if the subject is
+  # gone or has changed generation. What the pass positively established is still
+  # returned - it is a real observation of a device that existed - but it is
+  # returned unsealed, so nothing downstream can use it as authority.
+  let closing = authorityAtIntervalEnd(request, discoverInventory(roots))
+  if not closing.observed:
+    return CollectedOwnership(report: report, finalised: false,
+                              failure: "the subject " & request.subjectKey &
+                                " is no longer observed at the roots of this " &
+                                "pass at the end of its interval, so the pass " &
+                                "would seal evidence about a device that " &
+                                "disappeared while it was being collected")
+  if closing.registration != authority.registration:
+    return CollectedOwnership(report: report, finalised: false,
+                              failure: "the registration of " &
+                                request.subjectKey & " changed from " &
+                                authority.registration & " to " &
+                                closing.registration & " at the end of the " &
+                                "interval of the pass, so the evidence of the " &
+                                "pass spans two device registrations and is not " &
+                                "about one device")
   sealOwnership(report, started)
 
 proc collectPassiveOwnership*(deviceKey: string,

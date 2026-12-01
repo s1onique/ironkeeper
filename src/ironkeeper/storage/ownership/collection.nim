@@ -190,6 +190,39 @@ proc isPending*(identity: CollectionIdentity): bool =
       return true
   false
 
+proc abandonCollection*(started: CollectionIdentity): bool =
+  ## Retire the pending identity of a pass that is not going to seal.
+  ##
+  ## A begun pass owns an identity that says a collection of this process is in
+  ## flight. When the pass is refused - a registration that changed inside its
+  ## own interval, an expectation of the invocation that its observation
+  ## contradicts, an exception inside a provider - that identity describes an
+  ## interval whose published state no longer holds. Leaving it pending leaves a
+  ## sealable authority behind: a later finalisation that matched it would bind
+  ## content to an interval that never contained it. The record is therefore
+  ## removed here and **no** identity is issued for it, so a refused pass leaves
+  ## neither a sealed authority nor a pending one. Abandoning an identity that
+  ## was already finalised, or that this process never began, is reported as
+  ## such and changes nothing: retirement is total and never mints evidence.
+  for i, record in pending:
+    if record.ordinal == started.ordinal and record.marker == started.marker and
+        record.subjectKey == started.subjectKey and
+        record.registration == started.registration:
+      pending.delete(i)
+      return true
+  false
+
+when defined(ironkeeperTestSeams):
+  proc pendingPasses*(): int =
+    ## How many passes of this process are begun and not yet retired.
+    ##
+    ## A witness needs to see the pending registry to show that a refused pass
+    ## left no reusable authority behind, and from outside this module that state
+    ## is otherwise invisible. This read is compiled only into a build with the
+    ## isolated test seam, reads a counter, and changes no behaviour: a production
+    ## binary contains neither this procedure nor the seam that installs one.
+    pending.len
+
 proc issueCollection*(subjectKey: string, registration: string,
                       startedAt: string, finishedAt: string):
                       CollectionIdentity =

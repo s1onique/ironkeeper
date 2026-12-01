@@ -76,6 +76,11 @@ when defined(ironkeeperTestSeams):
     seamDescriptorLive
   from ironkeeper/storage/safety/devapi import NativeAbiObservation,
     NativeValue
+  # A refused pass must leave no authority behind, and from outside the
+  # collection boundary the pending registry is invisible. This read of the
+  # number of begun-and-not-yet-retired passes exists so a witness can show it;
+  # it changes no behaviour and is compiled out of a production binary.
+  from ironkeeper/storage/ownership/collection import pendingPasses
 from ironkeeper/storage/safety.devicehandle import GeometryExpectation
 from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIdentity,
   isOpen, verifyHandle, verifyRegistration
@@ -973,6 +978,43 @@ proc runSuite*(): int =
   let cleanEvidence = collectSubjectOwnership(cleanRequest)
   t.checkEq("a finalised pass verifies against its own identity",
             verifyCollected(cleanEvidence, "8:99", "42"), "")
+  # ---- W1D: the pass reconciles its subject at the end of its interval ------
+  #
+  # The two observations a pass makes on the way in can agree and still be stale
+  # by the time its last provider answered: a device removed and re-created
+  # during the pass carries a new registration generation, and evidence gathered
+  # across that event is not evidence about one device. The pass therefore
+  # re-observes the subject at the end of its own interval, before anything is
+  # sealed, and it retires the identity of every pass that does not seal - a
+  # pending identity that outlives its pass is an authority a later finalisation
+  # could bind content to.
+  let pendingBefore = pendingPasses()
+  var drifting = requestFor("8:99", "42")
+  drifting.lateRegistration = "77"
+  let drifted = collectSubjectOwnership(drifting)
+  let driftedReason = verifyCollected(drifted, "8:99", "42")
+  t.check("a subject re-registered at the end of the interval seals nothing",
+          driftedReason.len > 0)
+  t.check("the refusal places the change at the end of the interval",
+          driftedReason.contains("at the end of the interval of the pass"))
+  t.check("the refusal names the two generations it observed",
+          driftedReason.contains("from 42 to 77"))
+  # What the pass observed before the substitution was a real observation of a
+  # device that existed, so the refusal carries it. A failed acquisition does not
+  # erase the findings that were positively established; it withholds only the
+  # authority that sealing would have granted them.
+  t.check("the refusal preserves the providers the pass completed",
+          reportOf(drifted).providers.len > 0)
+  t.check("a pass refused at the end of its interval leaves nothing pending",
+          pendingPasses() == pendingBefore)
+  # The positive control: the same fixture publishing one registration
+  # throughout its interval seals normally, so the refusal above measures the
+  # substitution and not a collector that never seals.
+  let steady = collectSubjectOwnership(requestFor("8:99", "42"))
+  t.checkEq("a subject that keeps one registration through the interval seals",
+            verifyCollected(steady, "8:99", "42"), "")
+  t.checkEq("a sealed pass leaves nothing pending", pendingPasses(),
+            pendingBefore)
   let cleanReport = reportOf(cleanEvidence)
   t.check("a pass that covered what it undertook is complete",
           cleanReport.complete)
