@@ -430,6 +430,58 @@ proc requiredFixtures(t: TestSuite, dir: string) =
       t.checkEq("a substituted descriptor leaves the coverage partial, never " &
                 "complete", contribution.coverage[0].status, covPartial)
 
+proc descriptorAuthorityWitnesses(t: TestSuite) =
+  ## The authority that precedes the library: what holds in every build.
+  ##
+  ## The probe is bound to a descriptor that has already been verified against the
+  ## object the pass resolved. That verification runs **before** any library call,
+  ## so it is witnessed here rather than only where libblkid is linked. A build
+  ## that links no library must still refuse to probe a path naming an ordinary
+  ## file when the pass resolved a device — and it must report *which* refusal it
+  ## is making, because a build with no library has two independent reasons to
+  ## decline: an unauthorised descriptor, and an absent backend. Collapsing those
+  ## two is exactly the conflation the coverage matrix forbids, and a suite that
+  ## only witnesses the second one cannot tell whether the first is enforced at
+  ## all. A targeted mutation that removes the verification refusal in
+  ## `metadataprobe.nim` has to fail here and nowhere else in a non-linked build.
+  let dir = uniqueTempDir("irk-blkid-authority")
+  createDir(dir)
+  let ordinary = dir / "ordinary-file"
+  writeFile(ordinary, "")
+  var device = DeviceRecord(kernelName: "irkauthority", deviceClass: dcPhysical,
+                            paths: @[ordinary], capacityBytes: "4096",
+                            major: "8", minor: "16")
+  let contribution = runMetadataProbe(device,
+    ProbeRequest(requested: true, wakeAuthorized: true),
+    "device:irkauthority", "8:16", "2026-01-01T00:00:00Z")
+  echo "blkid-authority: performed=", $contribution.performed, " ok=",
+       $contribution.ok, " evidence=", $contribution.evidence.len, " providers=",
+       $contribution.providers.len, " coverage=",
+       (if contribution.coverage.len > 0: $contribution.coverage[0].status
+        else: "none"), " reason=",
+       (if contribution.coverage.len > 0:
+          contribution.coverage[0].reason.replace("\n", " ") else: "")
+  t.check("a path naming an ordinary file never reaches the probe backend",
+          not contribution.performed)
+  t.check("a path naming an ordinary file is not an ok probe",
+          not contribution.ok)
+  t.checkEq("a refused descriptor produces no signature evidence",
+            contribution.evidence.len, 0)
+  t.checkEq("a refused descriptor reports one provider",
+            contribution.providers.len, 1)
+  t.checkEq("a refused descriptor records one coverage entry",
+            contribution.coverage.len, 1)
+  if contribution.coverage.len > 0:
+    t.checkContains("the refusal says the descriptor did not name the resolved " &
+                    "device", contribution.coverage[0].reason,
+                    "does not name the device")
+    t.checkEq("a refused descriptor leaves the coverage partial, never complete",
+              contribution.coverage[0].status, covPartial)
+  if contribution.providers.len > 0:
+    t.checkEq("a refused descriptor leaves the provider unavailable",
+              contribution.providers[0].outcome, poUnavailable)
+  removeDir(dir)
+
 proc absentBackendWitnesses(t: TestSuite, config: BlkidConfiguration) =
   ## What holds in every build, linked or not.
   var observed = BlkidConfiguration()
@@ -470,6 +522,7 @@ proc runSuite*(): int =
        " partition_flags=", $config.partitionFlags,
        (if config.reason.len > 0: " reason=" & config.reason else: "")
   absentBackendWitnesses(t, config)
+  descriptorAuthorityWitnesses(t)
 
   if not config.available:
     if mandatoryQualification():
