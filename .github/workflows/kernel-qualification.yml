@@ -214,13 +214,56 @@ jobs:
             echo "cleanup qualification failed: the backing file of ${device} is not the allocation of this invocation, so its ownership is unresolved and detaching it is refused" >&2
             exit 1
           fi
-          sudo losetup -d "${device}"
-          echo "detached ${device}"
-          if [ -b "${device}" ]; then
-            echo "cleanup qualification failed: ${device} is still present after the detach" >&2
+          # The teardown target is the **association** this invocation owns, never a
+          # device node it does not own. `/dev/loopN` nodes are created and kept by
+          # the kernel and the device manager, and a node normally survives the
+          # association that used it, so a present node after a successful detach is
+          # not a leak. An oracle that judged the node instead of the association
+          # would fail a correct teardown and would push a later change towards
+          # deleting device nodes this invocation has no authority over.
+          #
+          # The qualified oracle is therefore the disappearance of the owned backing
+          # association, observed within a bounded interval. Two independent reads
+          # are used: the loop listing must no longer carry this device, and asking
+          # the device for its backing file must now fail. The interval is bounded
+          # so that a teardown which never completes fails the job instead of
+          # hanging it, and the persistent node is recorded as a fact rather than
+          # judged.
+          sudo losetup --detach "${device}"
+          deadline_seconds=10
+          elapsed=0
+          echo "detached ${device}; observing the owned association for at most ${deadline_seconds}s"
+          while :; do
+            if ! losetup --list --noheadings --output DEVICE | grep -Fxq -- "${device}"; then
+              echo "cleanup qualified: the owned association is gone after ${elapsed}s"
+              break
+            fi
+            if [ "${elapsed}" -ge "${deadline_seconds}" ]; then
+              echo "cleanup qualification failed: ${device} still reports an association after ${elapsed}s" >&2
+              losetup --list --output DEVICE,BACK-FILE >&2 || true
+              exit 1
+            fi
+            sleep 1
+            elapsed=$((elapsed + 1))
+          done
+          # The second read does not come from the listing above, so a stale or
+          # cached listing cannot carry the oracle on its own.
+          if backing=$(sudo losetup "${device}" --noheadings --output BACK-FILE 2>/dev/null); then
+            echo "cleanup qualification failed: ${device} still reports backing file ${backing}" >&2
             exit 1
           fi
-          losetup -l | tee loop-state-after.txt || true
+          if [ -b "${device}" ]; then
+            echo "note: ${device} remains as a device node; a persistent loop node is not a leaked association"
+          fi
+          losetup --list --output DEVICE,BACK-FILE | tee loop-state-after.txt || true
+          # Nothing this invocation created may still be bound. This is checked
+          # against the image path rather than the device name, because a leaked
+          # association could reappear under a different loop index.
+          if [ -n "${image:-}" ] && [ -e loop-state-after.txt ] &&
+             grep -Fq -- "${image}" loop-state-after.txt; then
+            echo "cleanup qualification failed: ${image} is still bound to a loop device" >&2
+            exit 1
+          fi
 
       - name: Collect diagnostics
         if: always()
