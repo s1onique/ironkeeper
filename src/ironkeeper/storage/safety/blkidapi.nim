@@ -1,0 +1,845 @@
+## The thin native boundary to the util-linux **libblkid** low-level probe.
+##
+## This module owns exactly one thing: running one qualified libblkid probe over
+## an **already opened, already verified** read-only descriptor, and reporting
+## what the library answered. It never decides whether the probe was authorised,
+## never opens a device, never closes one, and never judges what a result means
+## for an operation: that judgement lives in
+## `storage/ownership/metadataprobe.nim`.
+##
+## ## The dependency, as recorded in docs/architecture/overview.md
+##
+## * header: the target's own `<blkid/blkid.h>`, shipped by the util-linux
+##   development package (`libblkid-dev` on Debian and Ubuntu). This module does
+##   **not** re-declare library structs or hand-write library constants: the
+##   flags and the return codes are read back from the target header through
+##   `irk_blkid_*` helpers, exactly as `safety/devapi.nim` reads `major()` and
+##   `minor()` back from the kernel headers instead of writing a bit layout;
+## * linkage: `-lblkid`, one shared object at runtime
+##   (`/usr/lib/x86_64-linux-gnu/libblkid.so.1`, soname `libblkid.so.1`, in the
+##   `libblkid1` package on Ubuntu 24.04). The application stays a single
+##   executable; this is a documented native runtime dependency, not a service;
+## * licence: the header carries the GNU Lesser General Public Licence,
+##   version 2.1 or later. The library is used through its public C interface
+##   and dynamically linked, which is the linking mode that licence permits;
+##   nothing is statically embedded and no source is copied into this project;
+## * compile gate: the boundary is compiled **only** for
+##   `when defined(linux) and defined(ironkeeperBlkid)`. The switch is off by
+##   default because the native qualification that licenses its activation
+##   (W3E/W4) has not been executed. A build without the link is still a valid
+##   build: it reports the backend as **absent**, which is never a signature
+##   observation.
+##
+## ## Descriptor authority
+##
+## The probe runs on the descriptor the caller already holds:
+## `blkid_probe_set_device(pr, fd, 0, 0)` - offset 0 and size 0 tell the library
+## to use the whole object that this descriptor names, and the library then reads
+## through that same descriptor. The pathname-based entry points
+## (`blkid_new_probe_from_filename`, `blkid_probe_open_device`) are **not used**,
+## because a pathname can name a different object from the one that was verified.
+## The probe also never invokes a metadata-writing interface: neither
+## `blkid_do_wipe` nor `blkid_wipe_all` is bound here. The descriptor stays owned
+## by the caller: this module closes nothing.
+##
+## ## The qualified probing configuration
+##
+## Superblock probing and partition-table probing are both enabled, with the
+## result flags `TYPE`, `SECTYPE`, `USAGE` and `VERSION` for superblocks and
+## `ENTRY_DETAILS` for partition tables. No type or usage filter is applied, so
+## the **detector set is the set built into the linked library version** - which
+## is why the runtime library version is captured with every result: a negative
+## answer is only ever an answer about that detector set of that version.
+##
+## ## The result contract, taken from the public header
+##
+## `blkid_do_safeprobe` answers `BLKID_PROBE_OK` (0, one usable result),
+## `BLKID_PROBE_NONE` (1, nothing recognised), `BLKID_PROBE_ERROR` (-1, see
+## `errno`) or `BLKID_PROBE_AMBIGUOUS` (-2, more than one result, in which case
+## the library itself declares that automatic use is unsafe). Those four codes
+## are mapped to a Nim outcome without interpretation; the `errno` of the failed
+## call is captured immediately, before any other library call can change it.
+## The library's value strings belong to the probe object, so every value is
+## copied into Nim **before** the probe is released.
+##
+## ## What this boundary does not claim
+##
+## There is no deadline and no cancellation here. `blkid_do_safeprobe` performs
+## its own blocking reads through the descriptor; nothing in the qualified API
+## bounds its duration, and this module does not pretend otherwise. The caller
+## that wants a bound must own an execution boundary of its own; see the W3D
+## note in `metadataprobe.nim`.
+
+## This module deliberately imports nothing from the standard library: the
+## compiled boundary needs no string helpers, and a non-Linux build of it is
+## an empty refusal.
+
+
+const
+  BlkidBoundaryCompiled* = defined(linux) and defined(ironkeeperBlkid)
+    ## Whether this build actually links libblkid. A caller that finds this
+    ## false must report the backend as unavailable, never as negative.
+
+  BlkidProbeTimeoutMilliseconds* = 5_000
+    ## The wall-clock bound of the invocation-owned execution boundary (W3D).
+    ## It bounds how long the **caller waits**, not how long the library may
+    ## run: when the bound expires the worker is still inside the library and
+    ## the result is reported as unresolved, never as negative and never as
+    ## cancelled.
+
+  BlkidMaxRecords* = 24
+    ## The bound on the number of individual recognised matches one probe
+    ## reports. Beyond it the channel says so; it never silently drops.
+
+when BlkidBoundaryCompiled:
+  {.emit: """
+
+  #include <blkid/blkid.h>
+  #include <errno.h>
+  #include <pthread.h>
+  #include <semaphore.h>
+  #include <stdint.h>
+  #include <stdlib.h>
+  #include <string.h>
+  #include <time.h>
+
+  /* ------------------------------------------------------------------ *
+   * The resource bounds of the observation channel.                     *
+   *                                                                     *
+   * The channel is a bounded, NUL-separated sequence of lines. A probe  *
+   * that would exceed a bound sets `truncated`; it is never silently    *
+   * clipped, and a truncated channel is never reported as complete.     *
+   * ------------------------------------------------------------------ */
+  #define IRK_BLKID_MAX_RECORDS 24u
+  #define IRK_BLKID_MAX_VALUES 48u
+  #define IRK_BLKID_MAX_NAME 63u
+  #define IRK_BLKID_MAX_TEXT 255u
+  #define IRK_BLKID_INITIAL_CAP 4096u
+  #define IRK_BLKID_MAX_CAP 262144u
+
+  /* Statuses of the boundary itself. They are distinct from the library's
+   * own probing return codes: "the probe could not be configured" is not
+   * "the probe found nothing". */
+  #define IRK_BLKID_OK 0
+  #define IRK_BLKID_NO_PROBE 1
+  #define IRK_BLKID_SET_DEVICE_FAILED 2
+  #define IRK_BLKID_CONFIGURE_FAILED 3
+  #define IRK_BLKID_NO_MEMORY 4
+  #define IRK_BLKID_CHANNEL_FULL 5
+
+  /* ------------------------------------------------------------------ *
+   * The qualified probing configuration, read back from the header.     *
+   *                                                                     *
+   * Not one flag value and not one return code is written by hand here: *
+   * each is the target header's own macro. A library that revalues or   *
+   * renames a flag is compiled against, not guessed at.                 *
+   * ------------------------------------------------------------------ */
+  static int irk_blkid_superblock_flags(void) {
+    return BLKID_SUBLKS_TYPE | BLKID_SUBLKS_SECTYPE | BLKID_SUBLKS_USAGE |
+           BLKID_SUBLKS_VERSION;
+  }
+  static int irk_blkid_partition_flags(void) {
+    return BLKID_PARTS_ENTRY_DETAILS;
+  }
+  static int irk_blkid_rc_ok(void)        { return BLKID_PROBE_OK; }
+  static int irk_blkid_rc_none(void)      { return BLKID_PROBE_NONE; }
+  static int irk_blkid_rc_error(void)     { return BLKID_PROBE_ERROR; }
+  static int irk_blkid_rc_ambiguous(void) { return BLKID_PROBE_AMBIGUOUS; }
+
+  /* The boundary's own status codes, read back the same way, so that the
+   * Nim side never hard-codes a value the C side is free to change. */
+  static int irk_blkid_st_ok(void) { return IRK_BLKID_OK; }
+  static int irk_blkid_st_no_probe(void) { return IRK_BLKID_NO_PROBE; }
+  static int irk_blkid_st_set_device(void) { return IRK_BLKID_SET_DEVICE_FAILED; }
+  static int irk_blkid_st_configure(void) { return IRK_BLKID_CONFIGURE_FAILED; }
+  static int irk_blkid_st_no_memory(void) { return IRK_BLKID_NO_MEMORY; }
+  static int irk_blkid_st_channel_full(void) { return IRK_BLKID_CHANNEL_FULL; }
+  static int irk_blkid_st_thread_failed(void) { return IRK_BLKID_THREAD_FAILED; }
+  static int irk_blkid_job_done(void) { return IRK_BLKID_JOB_DONE; }
+  static int irk_blkid_job_unresolved(void) { return IRK_BLKID_JOB_UNRESOLVED; }
+  static int irk_blkid_job_failed(void) { return IRK_BLKID_JOB_FAILED; }
+
+
+  /* The version the **linked library** reports. The function body lives in
+   * the shared object, so what is read back is the runtime library's own
+   * version - not the version of the header this file was compiled against.
+   * It is copied into caller-owned bounded buffers rather than handed out as
+   * a library-owned pointer. */
+  static int irk_blkid_library_version(char *version, int version_cap,
+                                       char *date, int date_cap) {
+    const char *v = NULL;
+    const char *d = NULL;
+    if (blkid_get_library_version(&v, &d) != 0) return -1;
+    if (version_cap > 0) {
+      version[0] = '\0';
+      if (version && v) { strncpy(version, v, (size_t)version_cap - 1);
+                          version[version_cap - 1] = '\0'; }
+    }
+    if (date_cap > 0) {
+      date[0] = '\0';
+      if (date && d) { strncpy(date, d, (size_t)date_cap - 1);
+                       date[date_cap - 1] = '\0'; }
+    }
+    return 0;
+  }
+
+
+  /* ------------------------------------------------------------------ *
+   * The observation channel.                                            *
+   *                                                                     *
+   * Lines are NUL separated. A record starts with the single line "R";  *
+   * a value line is 'V' then NAME '=' TEXT. NUL cannot appear inside a  *
+   * line, so the framing is unambiguous whatever the library answers.   *
+   * ------------------------------------------------------------------ */
+  typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+    int truncated;
+  } irk_sink;
+
+  static void irk_sink_init(irk_sink *sink) {
+    sink->data = NULL;
+    sink->len = 0u;
+    sink->cap = 0u;
+    sink->truncated = 0;
+  }
+
+  static int irk_sink_room(irk_sink *sink, size_t need) {
+    if (sink->truncated) return IRK_BLKID_CHANNEL_FULL;
+    if (sink->len + need > IRK_BLKID_MAX_CAP) {
+      sink->truncated = 1;
+      return IRK_BLKID_CHANNEL_FULL;
+    }
+    if (sink->len + need <= sink->cap) return IRK_BLKID_OK;
+    size_t want = sink->cap ? sink->cap : IRK_BLKID_INITIAL_CAP;
+    while (want < sink->len + need) {
+      if (want > IRK_BLKID_MAX_CAP) {
+        sink->truncated = 1;
+        return IRK_BLKID_CHANNEL_FULL;
+      }
+      want *= 2u;
+    }
+    char *grown = (char *)realloc(sink->data, want);
+    if (!grown) {
+      sink->truncated = 1;
+      return IRK_BLKID_NO_MEMORY;
+    }
+    sink->data = grown;
+    sink->cap = want;
+    return IRK_BLKID_OK;
+  }
+
+  static int irk_sink_record(irk_sink *sink) {
+    if (sink->truncated) return IRK_BLKID_CHANNEL_FULL;
+    if (irk_sink_room(sink, 2u) != IRK_BLKID_OK) return IRK_BLKID_CHANNEL_FULL;
+    sink->data[sink->len++] = 'R';
+    sink->data[sink->len++] = '\0';
+    return IRK_BLKID_OK;
+  }
+
+  static int irk_sink_value(irk_sink *sink, const char *name, const char *text) {
+    size_t name_len = name ? strlen(name) : 0u;
+    size_t text_len = text ? strlen(text) : 0u;
+    if (!name || name_len == 0u || name_len > IRK_BLKID_MAX_NAME ||
+        text_len > IRK_BLKID_MAX_TEXT) {
+      sink->truncated = 1;
+      return IRK_BLKID_CHANNEL_FULL;
+    }
+    if (irk_sink_room(sink, 1u + name_len + 1u + text_len + 1u) != IRK_BLKID_OK)
+      return IRK_BLKID_CHANNEL_FULL;
+    size_t at = sink->len;
+    sink->data[at++] = 'V';
+    memcpy(sink->data + at, name, name_len);
+    at += name_len;
+    sink->data[at++] = '=';
+    if (text_len) memcpy(sink->data + at, text, text_len);
+    at += text_len;
+    sink->data[at++] = '\0';
+    sink->len = at;
+    return IRK_BLKID_OK;
+  }
+
+  /* Copy every NAME=value pair the probe holds right now into the channel.
+   * The enumeration is the library's own: blkid_probe_numof_values() and
+   * blkid_probe_get_value() are the public interface the blkid(8) tool
+   * itself uses, so no tag name list is maintained here. */
+  static void irk_sink_probe_values(irk_sink *sink, blkid_probe pr) {
+    irk_sink_record(sink);
+    int count = blkid_probe_numof_values(pr);
+    if (count < 0) count = 0;
+    if ((unsigned int)count > IRK_BLKID_MAX_VALUES) {
+      sink->truncated = 1;
+      count = (int)IRK_BLKID_MAX_VALUES;
+    }
+    for (int i = 0; i < count; i++) {
+      const char *name = NULL;
+      const char *value = NULL;
+      size_t len = 0u;
+      if (blkid_probe_get_value(pr, i, &name, &value, &len) != 0 || !name) {
+        sink->truncated = 1;
+        continue;
+      }
+      char text[IRK_BLKID_MAX_TEXT + 1];
+      size_t copied = 0u;
+      while (copied < len && copied < IRK_BLKID_MAX_TEXT &&
+             value && value[copied] != '\0') {
+        text[copied] = value[copied];
+        copied++;
+      }
+      text[copied] = '\0';
+      if (value && len > copied && value[copied] != '\0')
+        sink->truncated = 1; /* the answer did not fit the bound */
+      irk_sink_value(sink, name, text);
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The probe chain over an already open descriptor.                    *
+   *                                                                     *
+   * The probe object is created here and released here. The descriptor   *
+   * is the caller's: this boundary never opens, reopens, resolves or     *
+   * closes anything, and it binds the probe to the descriptor with      *
+   * blkid_probe_set_device() rather than to a pathname.                 *
+   *                                                                     *
+   * No metadata-writing interface (blkid_do_wipe, blkid_wipe_all) is    *
+   * referenced anywhere in this file.                                   *
+   * ------------------------------------------------------------------ */
+  static int irk_blkid_probe_into(int fd, irk_sink *sink, int *rc_out,
+                                  int *err_out, unsigned int *matches_out,
+                                  int *configured_out) {
+    blkid_probe pr = blkid_new_probe();
+    unsigned int found = 0u;
+    int rc, r, iter;
+
+    if (!pr) { *err_out = errno; return IRK_BLKID_NO_PROBE; }
+    if (blkid_probe_set_device(pr, fd, 0, 0) != 0) {
+      *err_out = errno;
+      blkid_free_probe(pr);
+      return IRK_BLKID_SET_DEVICE_FAILED;
+    }
+    if (blkid_probe_enable_superblocks(pr, 1) != 0 ||
+        blkid_probe_set_superblocks_flags(pr, irk_blkid_superblock_flags()) != 0 ||
+        blkid_probe_enable_partitions(pr, 1) != 0 ||
+        blkid_probe_set_partitions_flags(pr, irk_blkid_partition_flags()) != 0) {
+      *err_out = errno;
+      blkid_free_probe(pr);
+      return IRK_BLKID_CONFIGURE_FAILED;
+    }
+    *configured_out = 1;
+
+    rc = blkid_do_safeprobe(pr);
+    *rc_out = rc;
+
+    if (rc == BLKID_PROBE_OK) {
+      irk_sink_probe_values(sink, pr);
+      *matches_out = 1u;
+      blkid_free_probe(pr);
+      return IRK_BLKID_OK;
+    }
+    if (rc == BLKID_PROBE_NONE) {
+      /* Nothing recognised inside the qualified detector set. */
+      *matches_out = 0u;
+      blkid_free_probe(pr);
+      return IRK_BLKID_OK;
+    }
+    if (rc == BLKID_PROBE_ERROR) {
+      *err_out = errno;
+      blkid_free_probe(pr);
+      return IRK_BLKID_OK;
+    }
+    if (rc == BLKID_PROBE_AMBIGUOUS) {
+      /* The library itself refuses to choose. Enumerate the individual
+       * matches with the iterative interface so that the conflict is
+       * reported instead of being hidden behind one arbitrary winner.
+       * blkid_reset_probe() rewinds every chain, and each blkid_do_probe()
+       * call probes the next candidate and resets that chain's values. */
+      blkid_reset_probe(pr);
+      iter = 0;
+      r = BLKID_PROBE_NONE;
+      while ((r = blkid_do_probe(pr)) == BLKID_PROBE_OK) {
+        irk_sink_probe_values(sink, pr);
+        found++;
+        iter++;
+        if (found >= IRK_BLKID_MAX_RECORDS) { sink->truncated = 1; break; }
+        if (iter > 4 * (int)IRK_BLKID_MAX_RECORDS) { sink->truncated = 1; break; }
+      }
+      if (r < 0) *err_out = errno;
+      *matches_out = found;
+      blkid_free_probe(pr);
+      return IRK_BLKID_OK;
+    }
+
+    /* A return code this boundary does not know is a boundary failure. It is
+     * never folded into "nothing was found". */
+    *err_out = EINVAL;
+    blkid_free_probe(pr);
+    return IRK_BLKID_CONFIGURE_FAILED;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The invocation-owned execution boundary (W3D).                      *
+   *                                                                     *
+   * blkid_do_safeprobe() performs its own blocking reads through the    *
+   * descriptor. Nothing in the qualified interface bounds how long a    *
+   * kernel read may block, so this boundary does not pretend it can     *
+   * interrupt one. It gives the probe a worker it created, waits for    *
+   * that worker for a bounded interval, and reports one honest state:   *
+   *                                                                     *
+   *   DONE        the worker answered; its channel is handed over and   *
+   *               everything the boundary allocated is released;        *
+   *   UNRESOLVED  the interval expired while the worker was still       *
+   *               inside the library. The worker is NOT cancelled and   *
+   *               NOT detached: the job, its channel and the descriptor *
+   *               it reads stay owned by this process, the job token is *
+   *               returned so the caller can record custody, and the    *
+   *               observation is unresolved - never negative - and the  *
+   *               caller must refuse further intrusive authority;       *
+   *   FAILED      the worker could not be started; nothing was read.    *
+   *                                                                     *
+   * The worker inherits the already verified descriptor. It never       *
+   * resolves a pathname and never opens a device of its own.            *
+   * ------------------------------------------------------------------ */
+  #define IRK_BLKID_JOB_DONE 0
+  #define IRK_BLKID_JOB_UNRESOLVED 1
+  #define IRK_BLKID_JOB_FAILED 2
+  #define IRK_BLKID_THREAD_FAILED 6
+
+  typedef struct {
+    int fd;
+    int rc;
+    int err;
+    int boundary;
+    int configured;
+    int truncated;
+    unsigned int matches;
+    irk_sink sink;
+    sem_t done;
+  } irk_probe_job;
+
+  static void *irk_probe_worker(void *arg) {
+    irk_probe_job *job = (irk_probe_job *)arg;
+    job->boundary = irk_blkid_probe_into(job->fd, &job->sink, &job->rc,
+                                         &job->err, &job->matches,
+                                         &job->configured);
+    job->truncated = job->sink.truncated;
+    sem_post(&job->done);
+    return NULL;
+  }
+
+  /* Runs one bounded probe over `fd`. On the DONE path the channel is moved
+   * into *data_out (released by irk_blkid_probe_free) and the job is
+   * released. On the UNRESOLVED path nothing is read, nothing is freed and
+   * *job_out names the job that is still running. */
+  static int irk_blkid_probe_bounded(int fd, long long timeout_ms,
+                                     char **data_out, unsigned int *len_out,
+                                     int *rc_out, int *err_out,
+                                     int *boundary_out, int *configured_out,
+                                     int *truncated_out,
+                                     unsigned int *matches_out,
+                                     int *status_out,
+                                     unsigned long long *job_out) {
+    irk_probe_job *job = (irk_probe_job *)calloc(1, sizeof(irk_probe_job));
+    struct timespec deadline;
+    pthread_t thread;
+    int waited = 0;
+    int e;
+
+    *data_out = NULL; *len_out = 0u;
+    *rc_out = 0; *err_out = 0; *boundary_out = IRK_BLKID_OK;
+    *configured_out = 0; *truncated_out = 0; *matches_out = 0u;
+    *job_out = 0ull; *status_out = IRK_BLKID_JOB_FAILED;
+    if (!job) return IRK_BLKID_NO_MEMORY;
+
+    job->fd = fd;
+    irk_sink_init(&job->sink);
+    if (sem_init(&job->done, 0, 0) != 0) {
+      e = errno; free(job); *err_out = e; return IRK_BLKID_NO_MEMORY;
+    }
+    if (pthread_create(&thread, NULL, irk_probe_worker, job) != 0) {
+      e = errno; sem_destroy(&job->done); free(job);
+      *err_out = e; *status_out = IRK_BLKID_JOB_FAILED;
+      return IRK_BLKID_THREAD_FAILED;
+    }
+
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += (time_t)(timeout_ms / 1000);
+    deadline.tv_nsec += (long)((timeout_ms % 1000) * 1000000LL);
+    if (deadline.tv_nsec >= 1000000000L) {
+      deadline.tv_sec += 1;
+      deadline.tv_nsec -= 1000000000L;
+    }
+    for (;;) {
+      if (sem_timedwait(&job->done, &deadline) == 0) break;
+      e = errno;
+      if (e == EINTR) continue;
+      waited = e;
+      break;
+    }
+
+    if (waited == ETIMEDOUT) {
+      /* The worker is still inside libblkid. It is left joinable and alive:
+       * this boundary neither detaches it nor destroys the semaphore it
+       * posts, and it frees nothing the worker may still write. The
+       * descriptor it reads stays open and passes into process custody
+       * until the worker finishes or the process exits. */
+      *status_out = IRK_BLKID_JOB_UNRESOLVED;
+      *job_out = (unsigned long long)(uintptr_t)job;
+      return IRK_BLKID_OK;
+    }
+    if (waited) {
+      /* A wait that failed for any reason other than the deadline is a
+       * boundary failure. The worker is joinable, so it is joined before
+       * anything it might still touch is released. */
+      pthread_join(thread, NULL);
+      free(job->sink.data);
+      sem_destroy(&job->done);
+      free(job);
+      *boundary_out = waited;
+      *err_out = waited;
+      *status_out = IRK_BLKID_JOB_FAILED;
+      return IRK_BLKID_NO_MEMORY;
+    }
+
+    pthread_join(thread, NULL);
+    *status_out = IRK_BLKID_JOB_DONE;
+    *rc_out = job->rc;
+    *err_out = job->err;
+    *boundary_out = job->boundary;
+    *configured_out = job->configured;
+    *truncated_out = job->truncated;
+    *matches_out = job->matches;
+    *data_out = job->sink.data;
+    *len_out = (unsigned int)job->sink.len;
+    sem_destroy(&job->done);
+    free(job);
+    return IRK_BLKID_OK;
+  }
+
+  static void irk_blkid_probe_free(void *data) { free(data); }
+
+
+
+
+
+  """.}
+## ---------------------------------------------------------------------------
+## The Nim contract of the boundary.
+## ---------------------------------------------------------------------------
+
+type
+  BlkidOutcomeKind* = enum
+    bkUnavailable
+      ## The backend is not linked into this build. Never a signature
+      ## observation, and never a negative one.
+    bkCompleted
+      ## One usable recognised result (BLKID_PROBE_OK).
+    bkNegative
+      ## The probing chain completed and recognised nothing **inside the
+      ## qualified detector set**. It says nothing about data, proprietary
+      ## metadata or residual ownership outside that set.
+    bkAmbiguous
+      ## More than one result was recognised; the library itself refuses to
+      ## choose. The individual candidates are reported, not one winner.
+    bkLibraryError
+      ## The library answered with an error; `errorCode` carries its `errno`.
+    bkBoundaryError
+      ## The boundary could not run the probe at all (no probe object, the
+      ## device could not be bound to the descriptor, the configuration was
+      ## refused, the channel overflowed).
+    bkUnresolved
+      ## The execution bound expired while the worker was still inside the
+      ## library. Nothing is known about the medium, the worker is still
+      ## alive and the descriptor it reads is in process custody.
+    bkIncomplete
+      ## A resource bound cut the observation short. Whatever was already
+      ## recognised is preserved; the probe says nothing about what the
+      ## truncated chain never reached.
+
+  BlkidValue* = object
+    ## One NAME=value pair the library produced for one candidate.
+    name*: string
+    text*: string
+
+  BlkidRecord* = object
+    ## One recognised candidate: the tag set the library produced for it.
+    values*: seq[BlkidValue]
+
+  BlkidProbeCustody* = object
+    ## One probe whose worker is still inside the library. The process owns
+    ## the job, whatever that worker may still write into its channel, and
+    ## the descriptor the worker reads - which must not be closed under it.
+    jobToken*: uint64
+    descriptor*: cint
+
+  BlkidProbeOutcome* = object
+    ## Everything one libblkid probe said about one descriptor.
+    performed*: bool
+      ## True when the probe reached the descriptor.
+    outcome*: BlkidOutcomeKind
+    records*: seq[BlkidRecord]
+      ## The recognised candidates, in the order the library produced them.
+    matches*: int
+      ## How many candidates the library recognised.
+    configured*: bool
+      ## True when the qualified probing configuration was accepted.
+    truncated*: bool
+      ## True when a resource bound cut the observation short. The result is
+      ## then incomplete, never complete and never negative.
+    errorCode*: cint
+      ## The `errno` of the failed library or boundary call, zero otherwise.
+    boundaryStatus*: int
+      ## The status code of the boundary itself, as the boundary reported it.
+    jobToken*: uint64
+      ## The identity of an unresolved job, when the outcome is unresolved.
+    channelBytes*: int
+      ## The size of the observation channel that was parsed.
+    reason*: string
+      ## Why the outcome is what it is, in the boundary's own words.
+
+  BlkidConfiguration* = object
+    ## The probing configuration this boundary is qualified for, as the
+    ## target library and header actually report it.
+    available*: bool
+    superblockFlags*: int
+    partitionFlags*: int
+    libraryVersion*: string
+    libraryDate*: string
+    reason*: string
+
+const
+  UnavailableBlkidReason* =
+    "this build does not link libblkid, so the residual signature backend is " &
+    "unavailable; this is not a signature observation"
+
+proc qualifiedConfiguration*(config: var BlkidConfiguration)
+  ## Report the qualified probing configuration of this build.
+
+proc probeDescriptor*(fd: cint,
+                      timeoutMilliseconds: int = BlkidProbeTimeoutMilliseconds):
+    BlkidProbeOutcome
+  ## Run one qualified probe over an already opened, already verified
+  ## read-only descriptor. The caller owns the descriptor.
+
+when BlkidBoundaryCompiled:
+  proc c_superblock_flags(): cint {.importc: "irk_blkid_superblock_flags", nodecl.}
+  proc c_partition_flags(): cint {.importc: "irk_blkid_partition_flags", nodecl.}
+  proc c_rc_ok(): cint {.importc: "irk_blkid_rc_ok", nodecl.}
+  proc c_rc_none(): cint {.importc: "irk_blkid_rc_none", nodecl.}
+  proc c_rc_error(): cint {.importc: "irk_blkid_rc_error", nodecl.}
+  proc c_rc_ambiguous(): cint {.importc: "irk_blkid_rc_ambiguous", nodecl.}
+  proc c_st_ok(): cint {.importc: "irk_blkid_st_ok", nodecl.}
+  proc c_st_no_probe(): cint {.importc: "irk_blkid_st_no_probe", nodecl.}
+  proc c_st_set_device(): cint {.importc: "irk_blkid_st_set_device", nodecl.}
+  proc c_st_configure(): cint {.importc: "irk_blkid_st_configure", nodecl.}
+  proc c_st_no_memory(): cint {.importc: "irk_blkid_st_no_memory", nodecl.}
+  proc c_st_channel_full(): cint {.importc: "irk_blkid_st_channel_full", nodecl.}
+  proc c_st_thread_failed(): cint {.importc: "irk_blkid_st_thread_failed", nodecl.}
+  proc c_job_done(): cint {.importc: "irk_blkid_job_done", nodecl.}
+  proc c_job_unresolved(): cint {.importc: "irk_blkid_job_unresolved", nodecl.}
+  proc c_job_failed(): cint {.importc: "irk_blkid_job_failed", nodecl.}
+  proc c_library_version(version, date: ptr cchar, versionCap, dateCap: cint): cint
+    {.importc: "irk_blkid_library_version", nodecl.}
+  proc c_probe_bounded(fd: cint, timeoutMilliseconds: clonglong,
+                       data: var cstring, length: var cuint, rc: var cint,
+                       err: var cint, boundary: var cint, configured: var cint,
+                       truncated: var cint, matches: var cuint,
+                       status: var cint, job: var culonglong): cint
+    {.importc: "irk_blkid_probe_bounded", nodecl.}
+  proc c_probe_free(data: pointer) {.importc: "irk_blkid_probe_free", nodecl.}
+
+  # -----------------------------------------------------------------------
+  # Custody of an unresolved probe (W3D).
+  # -----------------------------------------------------------------------
+
+  var unresolvedCustody: seq[BlkidProbeCustody] = @[]
+
+  proc unresolvedProbeCount*(): int =
+    ## How many probes this process started and could not reclaim. A probe is
+    ## unresolved when its execution bound expired while the worker was still
+    ## inside the library; the worker is neither cancelled nor detached, so
+    ## the process keeps the job and the descriptor it reads.
+    unresolvedCustody.len
+
+  proc unresolvedProbes*(): seq[BlkidProbeCustody] =
+    ## The custody records of the probes that are still running.
+    unresolvedCustody
+
+  proc boundaryReason(status, err: cint): string =
+    ## The boundary's own words for a boundary status. Each status names a
+    ## different thing that went wrong, and none of them is "nothing found".
+    if status == c_st_no_probe():
+      "libblkid could not allocate a probe object"
+    elif status == c_st_set_device():
+      "libblkid refused to bind the probe to the opened descriptor"
+    elif status == c_st_configure():
+      "libblkid refused the qualified probing configuration"
+    elif status == c_st_no_memory():
+      "the probe observation channel could not be allocated"
+    elif status == c_st_channel_full():
+      "the probe observation channel exceeded its bound"
+    elif status == c_st_thread_failed():
+      "the invocation-owned probe worker could not be started"
+    else:
+      "the libblkid boundary failed with status " & $status & " and errno " & $err
+
+  proc parseChannel(data: cstring, length: int): seq[BlkidRecord] =
+    ## Rebuild the candidates of the observation channel. The framing is this
+    ## boundary's own: the line "R" opens one candidate, the line
+    ## "V<NAME>=<TEXT>" is one tag of the candidate in progress. NUL cannot
+    ## occur inside a line, so the framing needs no escaping.
+    result = @[]
+    if data.isNil or length <= 0:
+      return
+    var current = BlkidRecord(values: @[])
+    var opened = false
+    var line = ""
+    var at = 0
+    while at < length:
+      if data[at] != '\0':
+        line.add data[at]
+        inc at
+        continue
+      if line.len > 0:
+        if line[0] == 'R':
+          if opened: result.add current
+          current = BlkidRecord(values: @[])
+          opened = true
+        elif line[0] == 'V':
+          let body = line[1 ..< line.len]
+          if body.len > 0:
+            var split = -1
+            for index in 0 ..< body.len:
+              if body[index] == '=':
+                split = index
+                break
+            if split < 0:
+              current.values.add BlkidValue(name: body, text: "")
+            elif split > 0:
+              current.values.add BlkidValue(name: body[0 ..< split],
+                                            text: body[split + 1 ..< body.len])
+      line.setLen(0)
+      inc at
+    if opened: result.add current
+
+  proc qualifiedConfiguration*(config: var BlkidConfiguration) =
+    ## Report the probing configuration this build is qualified for, as the
+    ## linked library and the target header actually report it.
+    config.available = true
+    config.superblockFlags = int(c_superblock_flags())
+    config.partitionFlags = int(c_partition_flags())
+    var version = newString(64)
+    var date = newString(64)
+    if c_library_version(addr version[0], addr date[0], cint version.len,
+                         cint date.len) == 0:
+      config.libraryVersion = version
+      config.libraryDate = date
+    else:
+      config.reason = "the linked library did not report its version"
+
+  proc probeDescriptor*(fd: cint,
+                        timeoutMilliseconds: int =
+                          BlkidProbeTimeoutMilliseconds): BlkidProbeOutcome =
+    ## Run one qualified libblkid probe over `fd`.
+    ##
+    ## `fd` must already be open read-only and already verified to name the
+    ## device the caller resolved: this boundary never resolves a pathname,
+    ## never reopens a device and never closes one. It also never calls a
+    ## metadata-writing interface.
+    result = BlkidProbeOutcome(outcome: bkUnavailable, records: @[])
+    var data: cstring = nil
+    var length: cuint = 0
+    var rc: cint = 0
+    var err: cint = 0
+    var boundary: cint = 0
+    var configured: cint = 0
+    var truncated: cint = 0
+    var matches: cuint = 0
+    var status: cint = 0
+    var job: culonglong = 0
+    let started = c_probe_bounded(fd, clonglong(timeoutMilliseconds), data,
+                                  length, rc, err, boundary, configured,
+                                  truncated, matches, status, job)
+    result.configured = configured != 0
+    result.boundaryStatus = int(boundary)
+    result.errorCode = err
+    result.matches = int(matches)
+    result.channelBytes = int(length)
+    result.jobToken = uint64(job)
+
+    if started != c_st_ok():
+      result.outcome = bkBoundaryError
+      result.reason = boundaryReason(started, err)
+      return
+
+    if status == c_job_unresolved():
+      # The worker is still inside the library. Nothing is known about the
+      # medium, and the descriptor it reads is now in process custody: it
+      # must not be closed underneath that worker.
+      unresolvedCustody.add BlkidProbeCustody(jobToken: uint64(job),
+                                              descriptor: fd)
+      result.outcome = bkUnresolved
+      result.performed = true
+      result.truncated = true
+      result.reason = "the probe was still running when its execution bound " &
+                      "expired; the worker was neither cancelled nor detached " &
+                      "and the descriptor remains in process custody"
+      return
+
+    if status != c_job_done():
+      result.outcome = bkBoundaryError
+      result.reason = "the invocation-owned probe worker produced no result: " &
+                      boundaryReason(boundary, err)
+      return
+
+    result.records = parseChannel(data, int(length))
+    if not data.isNil:
+      c_probe_free(cast[pointer](data))
+    result.truncated = truncated != 0
+    result.performed = true
+
+    if result.truncated:
+      result.outcome = bkIncomplete
+      result.reason = "the probe observation channel exceeded its bound; the " &
+                      "recognised signatures are preserved and the probe is " &
+                      "incomplete"
+    elif rc == c_rc_ok():
+      result.outcome = bkCompleted
+    elif rc == c_rc_none():
+      result.outcome = bkNegative
+      result.reason = "nothing was recognised by the qualified detector set of " &
+                      "this library version; this establishes nothing about " &
+                      "data, proprietary metadata or residual ownership " &
+                      "outside that set"
+    elif rc == c_rc_ambiguous():
+      result.outcome = bkAmbiguous
+      result.reason = "more than one signature was recognised; libblkid itself " &
+                      "declares that automatic use of this device is unsafe"
+    elif rc == c_rc_error():
+      result.outcome = bkLibraryError
+      result.reason = "the probing chain failed with errno " & $err
+    else:
+      result.outcome = bkBoundaryError
+      result.reason = "libblkid returned the unrecognised probing code " & $rc
+
+else:
+  # This build does not link libblkid. The backend is **unavailable**: it is
+  # never reported as a negative signature observation, and there is no
+  # hand-written fallback recogniser - the obligation is simply unmet.
+  proc qualifiedConfiguration*(config: var BlkidConfiguration) =
+    config.available = false
+    config.reason = UnavailableBlkidReason
+
+  proc probeDescriptor*(fd: cint,
+                        timeoutMilliseconds: int =
+                          BlkidProbeTimeoutMilliseconds): BlkidProbeOutcome =
+    BlkidProbeOutcome(outcome: bkUnavailable, performed: false, records: @[],
+                      reason: UnavailableBlkidReason)
+
+  proc unresolvedProbeCount*(): int = 0
+
+  proc unresolvedProbes*(): seq[BlkidProbeCustody] = @[]
+
+
+
+

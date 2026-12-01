@@ -38,18 +38,32 @@ task build, "Build the ironkeeper executable (release mode, ORC memory manager)"
 # where `nimble develop` places a developed dependency.
 const DepPath = getEnv("IRK_DEPS_PATH", "$HOME/.nimble/pkgs2/jschema-0.1.0/src")
 
+# The residual-signature backend is a thin boundary over the low-level probe of
+# the system's util-linux libblkid (see `src/ironkeeper/storage/safety/blkidapi.nim`).
+# It is compiled only into a build that declares the dependency and links it:
+# `IRK_BLKID=1` on a Linux host that has `libblkid-dev` installed. A build
+# without it is still a valid build, and it reports the backend **unavailable**
+# - which the ownership subsystem never renders as a negative signature
+# observation. The dependency is a runtime shared library of the host, not an
+# external service: the application remains one executable.
+const BlkidFlags =
+  if getEnv("IRK_BLKID", "0") == "1":
+    " --define:ironkeeperBlkid --passL:-lblkid --passL:-lpthread"
+  else:
+    ""
+
 task check, "Type-check every module without producing a binary":
-  exec "nim check --mm:orc --path:src --path:" & DepPath & " src/ironkeeper.nim"
-  exec "nim check --mm:orc --path:src --path:tests/unit --path:" & DepPath & " tests/unit/all_unit_tests.nim"
-  exec "nim check --mm:orc --path:src --path:tests/unit --path:tests/contract --path:" & DepPath & " tests/contract/all_contract_tests.nim"
-  exec "nim check --mm:orc --path:src --path:tests/unit --path:tests/integration --path:" & DepPath & " tests/integration/all_integration_tests.nim"
+  exec "nim check --mm:orc --path:src --path:" & DepPath & BlkidFlags & " src/ironkeeper.nim"
+  exec "nim check --mm:orc --path:src --path:tests/unit --path:" & DepPath & BlkidFlags & " tests/unit/all_unit_tests.nim"
+  exec "nim check --mm:orc --path:src --path:tests/unit --path:tests/contract --path:" & DepPath & BlkidFlags & " tests/contract/all_contract_tests.nim"
+  exec "nim check --mm:orc --path:src --path:tests/unit --path:tests/integration --path:" & DepPath & BlkidFlags & " tests/integration/all_integration_tests.nim"
 
 task test, "Run the unit and contract test suites":
-  exec "nim c -r --mm:orc --hints:off --path:src --path:tests/unit --path:" & DepPath & " -o:build/unit_tests tests/unit/all_unit_tests.nim"
-  exec "nim c -r --mm:orc --hints:off --path:src --path:tests/unit --path:tests/contract --path:" & DepPath & " -o:build/contract_tests tests/contract/all_contract_tests.nim"
+  exec "nim c -r --mm:orc --hints:off --path:src --path:tests/unit --path:" & DepPath & BlkidFlags & " -o:build/unit_tests tests/unit/all_unit_tests.nim"
+  exec "nim c -r --mm:orc --hints:off --path:src --path:tests/unit --path:tests/contract --path:" & DepPath & BlkidFlags & " -o:build/contract_tests tests/contract/all_contract_tests.nim"
 
 task integrationTest, "Run the integration test suite against the built binary":
-  exec "nim c -r --mm:orc --hints:off --path:src --path:tests/unit --path:tests/integration --path:" & DepPath & " -o:build/integration_tests tests/integration/all_integration_tests.nim"
+  exec "nim c -r --mm:orc --hints:off --path:src --path:tests/unit --path:tests/integration --path:" & DepPath & BlkidFlags & " -o:build/integration_tests tests/integration/all_integration_tests.nim"
 
 task schemas, "Regenerate the embedded schema module from schemas/v1":
   exec "nim r --hints:off tools/embed_schemas.nim"

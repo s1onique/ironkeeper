@@ -25,25 +25,32 @@
 ##
 ## ## What a completed probe does not establish
 ##
-## A recognised signature is a **blocker**. A probe that failed is incomplete
-## coverage, never an absence. A probe that completed is not an absence either:
-## the recogniser of this build is not a qualified residual-signature provider,
-## so the obligation stays **unsupported** until one replaces it.
+## A recognised signature is a **blocker**. A probe that failed, was cut
+## short or was never run is incomplete coverage, never an absence. A probe
+## that completed is an absence **only inside the qualified detector set of
+## the linked libblkid version**: it says nothing about data, proprietary
+## metadata or residual ownership that no detector in that set recognises,
+## and it never says that a recognised signature's subsystem is active.
 
 import std/[posix, strutils]
 
 from ironkeeper/storage/types import DeviceRecord
 from ironkeeper/storage/ownership.types import OwnershipEvidence,
   ecFilesystemSignature, ecPartitionTable, ecLvmPv, ecMdMember, ecZfsLabel,
-  ecSwap, esPresent, esConflicting
+  ecSwap, ecUnsupportedStorageRelationship, EvidenceCategory,
+  esPresent, esConflicting
 from ironkeeper/storage/ownership.providers import ProviderResult,
-  pvResidualSignature, poPartial, poUnavailable, poUnsupported
-from ironkeeper/storage/ownership.reconcile import SourceCoverage, covPartial
-from ironkeeper/storage/ownership/signatures import SignatureProbe, SignatureKind,
-  skPartitionTable, skLvmPhysicalVolume, skMdMember, skZfsMember, skSwap
-import ironkeeper/storage/ownership/signatures as signatures
+  pvResidualSignature, ProviderOutcome, poComplete, poPartial, poUnavailable
+from ironkeeper/storage/ownership.reconcile import SourceCoverage,
+  CoverageStatus, covComplete, covPartial, covUnavailable
 from ironkeeper/storage/safety/devicehandle import acquireReadOnly, close,
   verifyHandle, GeometryExpectation
+import ironkeeper/storage/safety/blkidapi as blkid
+# The one residual-signature backend of this project: a thin boundary over
+# libblkid's low-level probe, bound to the descriptor this probe already
+# opened and verified. It is compiled only where the library is linked, and
+# where it is not, it reports the backend unavailable rather than answering
+# the question it cannot answer.
 
 type
   ProbeRequest* = object
@@ -88,65 +95,143 @@ proc canonicalPath*(path: string): string =
   else:
     $resolved
 
-proc addSignatureEvidence*(contribution: var ProbeContribution,
-                           subjectKey: string, probe: SignatureProbe,
-                           collectedAt: string, registration: string) =
-  ## Add the residual-metadata evidence of one probe to the contribution.
+func tagOf(record: blkid.BlkidRecord, name: string): string =
+  ## The value of one tag of one recognised candidate, or the empty text when
+  ## the library did not publish it. Absence is never rendered as a value.
+  for value in record.values:
+    if value.name == name:
+      return value.text
+  ""
+
+type ProbeCandidate* = object
+  ## What one recognised candidate of the qualified probe means in the
+  ## ownership vocabulary.
+  category*: EvidenceCategory
+    ## The ownership category the recognised metadata belongs to.
+  name*: string
+    ## The name libblkid gave the recognised format.
+  detail*: string
+    ## The tags that support the categorisation, as published by the library.
+
+func classifyCandidate*(record: blkid.BlkidRecord): ProbeCandidate =
+  ## Map one recognised candidate onto the closed ownership vocabulary.
   ##
-  ## A recognised signature is a **blocker**: under the initial conservative
-  ## policy, residual ownership metadata prevents a future qualification. A
-  ## probe that failed is an incomplete coverage, never an absence.
-  if not probe.performed:
-    return
-  if not probe.ok:
-    contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-      reason: probe.reason)
-    contribution.providers.add ProviderResult(provider: pvResidualSignature,
-      outcome: poPartial, reason: probe.reason, source: "metadata_probe")
-    contribution.findings.add "the metadata probe did not complete: " & probe.reason
-    return
-  contribution.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-    reason: "the residual signature provider of this build is not qualified")
-  # The **positive** findings are evidence: a recognised signature is a
-  # blocker, and a blocker survives every other failure.
-  for f in probe.findings:
-    var category = ecFilesystemSignature
-    if f.kind == skPartitionTable:
-      category = ecPartitionTable
-    elif f.kind == skLvmPhysicalVolume:
-      category = ecLvmPv
-    elif f.kind == skMdMember:
-      category = ecMdMember
-    elif f.kind == skZfsMember:
-      category = ecZfsLabel
-    elif f.kind == skSwap:
-      category = ecSwap
+  ## The mapping goes through the tags libblkid itself publishes - TYPE,
+  ## USAGE and the partition-table tags - and never through a guess about the
+  ## device. A recognised signature is **residual metadata**: it records that
+  ## the medium carries that metadata, and it is not evidence that the
+  ## corresponding subsystem is active.
+  let kind = tagOf(record, "TYPE")
+  let usage = tagOf(record, "USAGE")
+  var scheme = tagOf(record, "PART_ENTRY_SCHEME")
+  if scheme.len == 0:
+    scheme = tagOf(record, "PTTYPE")
+  var detail = ""
+  for value in record.values:
+    if detail.len > 0: detail.add ","
+    detail.add value.name
+    detail.add "="
+    detail.add value.text
+  if kind.len == 0 and scheme.len > 0:
+    return ProbeCandidate(category: ecPartitionTable,
+                          name: "partition-table:" & scheme, detail: detail)
+  case kind
+  of "zfs_member":
+    return ProbeCandidate(category: ecZfsLabel, name: kind, detail: detail)
+  of "LVM2_member", "LVM1":
+    return ProbeCandidate(category: ecLvmPv, name: kind, detail: detail)
+  of "linux_raid_member":
+    return ProbeCandidate(category: ecMdMember, name: kind, detail: detail)
+  of "swap":
+    return ProbeCandidate(category: ecSwap, name: kind, detail: detail)
+  else:
+    if usage == "filesystem":
+      return ProbeCandidate(category: ecFilesystemSignature,
+                            name: (if kind.len > 0: kind else: "filesystem"),
+                            detail: detail)
+    # A recognised format with no category in this vocabulary is recorded as
+    # an uninterpreted ownership relationship: the positive finding is kept
+    # and the vocabulary gap is stated instead of being papered over.
+    return ProbeCandidate(
+      category: ecUnsupportedStorageRelationship,
+      name: (if kind.len > 0: kind
+             else: (if usage.len > 0: usage else: "unattributed")),
+      detail: detail)
+
+func providerOutcomeOf*(outcome: blkid.BlkidOutcomeKind): ProviderOutcome =
+  ## The completeness of the residual-signature obligation for one probe
+  ## outcome. A backend that is absent, failed or cut short is never
+  ## completeness - and never an absence of ownership either.
+  case outcome
+  of bkCompleted, bkNegative, bkAmbiguous: poComplete
+  of bkIncomplete, bkLibraryError, bkUnresolved: poPartial
+  of bkBoundaryError, bkUnavailable: poUnavailable
+
+func coverageStatusOf*(outcome: blkid.BlkidOutcomeKind): CoverageStatus =
+  ## The coverage of the `signatures` source for one probe outcome.
+  case outcome
+  of bkCompleted, bkNegative, bkAmbiguous: covComplete
+  of bkIncomplete, bkLibraryError, bkUnresolved: covPartial
+  of bkBoundaryError, bkUnavailable: covUnavailable
+
+proc addProbeEvidence*(contribution: var ProbeContribution,
+                       subjectKey: string, probe: blkid.BlkidProbeOutcome,
+                       configuration: blkid.BlkidConfiguration,
+                       collectedAt: string, registration: string) =
+  ## Add what one libblkid probe observed to the contribution of the pass.
+  ##
+  ## Every recognised candidate is evidence, and a recognised candidate is a
+  ## **blocker**: it is published whatever else went wrong afterwards, so a
+  ## positive finding survives a later failure of the probing chain and an
+  ## unresolved execution boundary. A completed negative probe is complete
+  ## coverage **of the qualified detector set of that library version**, and
+  ## the version is published with the result so that the claim cannot
+  ## outlive the detector set it was made against.
+  let version = configuration.libraryVersion
+  let conflicting = probe.outcome == bkAmbiguous
+  for index, record in probe.records:
+    let candidate = classifyCandidate(record)
     var status = esPresent
     var reason = ""
-    if f.ambiguous:
+    if conflicting:
       status = esConflicting
-      reason = "the probed region carries more than one recognised signature"
-    let claim = "the metadata probe found the signature " & f.name &
-      " at offset " & f.offset
+      reason = "libblkid recognised more than one signature and declared that " &
+               "automatic use of this device is unsafe"
+    let claim = "libblkid " & (if version.len > 0: version else: "unversioned") &
+      " recognised " & candidate.name & " on the probed object"
     contribution.evidence.add OwnershipEvidence(
-      evidenceId: "signature:" & f.name & ":" & f.offset,
+      evidenceId: "signature:" & candidate.name & ":" & $index,
       subject: subjectKey, registration: registration,
-      source: "metadata_probe", sourceVersion: "", scope: "signatures",
-      collectedAt: collectedAt, category: category, status: status,
+      source: "metadata_probe", sourceVersion: version, scope: "signatures",
+      collectedAt: collectedAt, category: candidate.category, status: status,
       claim: claim, relationships: @[], reason: reason)
     contribution.blockers.add claim
-  # The **negative** observation is not an absence of residual ownership
-  # metadata: the recogniser of this build is not a qualified residual
-  # signature provider, so a completed probe leaves the obligation
-  # **unsupported** rather than complete. An intrusive operation therefore
-  # stays unavailable until a qualified provider (a narrow libblkid
-  # low-level probe) replaces it.
+  if probe.records.len == 0 and conflicting:
+    # The library refused to choose and handed over no attributable candidate.
+    # That is a blocker, never an absence.
+    contribution.blockers.add "libblkid reported an ambivalent result on the " &
+      "probed object without attributing a single recognised signature"
+  if probe.outcome == bkUnresolved:
+    contribution.blockers.add "the metadata probe did not finish within its " &
+      "execution bound and its descriptor is in process custody, so no " &
+      "residual-signature conclusion may be drawn for this device"
+  contribution.coverage.add SourceCoverage(name: "signatures",
+    status: coverageStatusOf(probe.outcome), reason: probe.reason)
   contribution.providers.add ProviderResult(provider: pvResidualSignature,
-    outcome: poUnsupported,
-    reason: "the residual signature provider of this build is not qualified; " &
-            "a completed probe establishes no absence of residual ownership " &
-            "metadata",
-    source: "metadata_probe")
+    outcome: providerOutcomeOf(probe.outcome), reason: probe.reason,
+    source: "metadata_probe", sourceVersion: version)
+  if probe.outcome == bkNegative:
+    contribution.findings.add "the qualified detector set of libblkid " &
+      (if version.len > 0: version else: "an unversioned library") &
+      " recognised no signature; this establishes no absence of data, of " &
+      "proprietary metadata or of residual ownership outside that set"
+  elif probe.outcome == bkUnresolved:
+    contribution.findings.add "the metadata probe is unresolved: " &
+      $blkid.unresolvedProbeCount() & " probe(s) of this process are still " &
+      "inside the library and keep the descriptor they read open"
+  elif probe.reason.len > 0:
+    contribution.findings.add "the metadata probe: " & probe.reason
+
 
 when defined(ironkeeperTestSeams):
   var probeInvocations = 0
@@ -243,8 +328,27 @@ proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
     result.findings.add "the metadata probe refused the opened descriptor: " &
       verified.reason
     return
-  let probe = signatures.probe(handle.fd)
-  close(handle)
+  # The residual-signature backend is the qualified libblkid low-level probe,
+  # run over the descriptor that was just verified. It is bound to that
+  # descriptor: it never resolves a pathname, never reopens the device through
+  # an alias and never invokes a metadata-writing interface. The execution
+  # boundary that owns the probe's lifetime is the boundary's own (W3D).
+  var configuration = blkid.BlkidConfiguration()
+  blkid.qualifiedConfiguration(configuration)
+  let probe = blkid.probeDescriptor(handle.fd)
+  if probe.outcome == bkUnresolved:
+    # The libblkid worker is still reading this descriptor. The handle is not
+    # closed underneath it: custody of the descriptor passes to the unresolved
+    # probe, which this process owns and can neither cancel nor join. The
+    # obligation is reported incomplete, and no intrusive authority follows
+    # from a probe that never answered.
+    result.findings.add "the metadata probe kept its descriptor open: " &
+      $blkid.unresolvedProbeCount() & " unresolved probe(s) held by this process"
+  else:
+    close(handle)
   result.performed = probe.performed
-  result.ok = probe.ok
-  addSignatureEvidence(result, subjectKey, probe, collectedAt, registration)
+  result.ok = probe.outcome == bkCompleted or probe.outcome == bkNegative or
+    probe.outcome == bkAmbiguous
+  addProbeEvidence(result, subjectKey, probe, configuration, collectedAt,
+    registration)
+

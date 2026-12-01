@@ -84,8 +84,14 @@ when defined(ironkeeperTestSeams):
 from ironkeeper/storage/safety.devicehandle import GeometryExpectation
 from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIdentity,
   isOpen, verifyHandle, verifyRegistration
-from ironkeeper/storage.ownership.signatures import MaxProbeBytes
-import ironkeeper/storage/ownership.signatures as signatures
+from ironkeeper/storage/safety/blkidapi import BlkidBoundaryCompiled,
+  BlkidProbeOutcome, BlkidRecord, BlkidValue, BlkidConfiguration, BlkidOutcomeKind,
+  bkUnavailable, bkCompleted, bkNegative, bkAmbiguous, bkIncomplete, bkLibraryError,
+  bkUnresolved, bkBoundaryError, probeDescriptor, qualifiedConfiguration
+from ironkeeper/storage/ownership.metadataprobe import classifyCandidate,
+  providerOutcomeOf, coverageStatusOf, addProbeEvidence
+from ironkeeper/storage/ownership.reconcile import covComplete, covPartial,
+  covUnavailable
 import ironkeeper/storage/ownership.metadataprobe as metadataprobe
 
 proc writeFixture(path: string, content: string) =
@@ -1954,50 +1960,140 @@ proc runSuite*(): int =
     t.check("the unreadable swap inventory witness needs an unprivileged process",
             true)
 
-  # ---- the bounded metadata probe ------------------------------------------
+  # ---- the residual-signature backend --------------------------------------
   #
-  # The probe is exercised on a temporary regular file: the production
-  # path reads the regions of an opened descriptor with `pread`, and a
-  # regular file exercises exactly that path.
-  #
-  # The image is large enough to hold **both** probed regions: the first
-  # region at offset 0 and the backup partition-table header at 1 MiB. A
-  # short image is a short read, and a short read is a failed probe.
-  let probeFixture = temp / "probe.img"
-  var image = newString(1048576 + 512)
-  image[0] = 'L'
-  image[1] = 'U'
-  image[2] = 'K'
-  image[3] = 'S'
-  image[4] = '\xBA'
-  image[5] = '\xBE'
-  writeFixture(probeFixture, image)
-  let probeFd = posix.open(probeFixture.cstring, O_RDONLY)
-  t.check("the probe fixture is open", probeFd >= 0)
-  if probeFd >= 0:
-    let probeResult = signatures.probe(probeFd)
-    discard posix.close(probeFd)
-    t.check("the probe was performed", probeResult.performed)
-    t.check("the probe completed", probeResult.ok)
-    var sawLuks = false
-    for f in probeResult.findings:
-      if f.name == "luks":
-        sawLuks = true
-    t.check("the probe recognises the LUKS header", sawLuks)
-    t.check("the probe read a bounded number of bytes",
-            parseBiggestInt(probeResult.bytesRead) <= MaxProbeBytes)
+  # The handcrafted magic-byte recogniser is retired: the residual-signature
+  # obligation is covered only by the descriptor-bound libblkid boundary of
+  # `storage/safety/blkidapi.nim`. What is witnessed on every platform is
+  # (a) that a build which does not link the library reports the backend
+  # **absent** and never negative, and (b) that the production mapping from a
+  # library answer to ownership evidence, coverage and blockers is the mapping
+  # the guard actually consumes. Probing real producer-created fixtures is
+  # native-only and is witnessed by `tools/blkid_qualification.sh` on a Linux
+  # runner; it is never simulated here.
+  var probeConfiguration = BlkidConfiguration()
+  qualifiedConfiguration(probeConfiguration)
+  if not BlkidBoundaryCompiled:
+    # A build without the library must refuse the obligation, not answer it.
+    let absent = probeDescriptor(-1)
+    t.check("a build without libblkid reports the backend unavailable",
+            absent.outcome == bkUnavailable)
+    t.check("an absent backend is never a negative signature observation",
+            absent.outcome != bkNegative and absent.outcome != bkCompleted)
+    t.check("an absent backend recognised nothing only because it never ran",
+            absent.records.len == 0 and not absent.performed)
+    t.check("an absent backend publishes its configuration as unavailable",
+            not probeConfiguration.available)
+    var absentContribution = ProbeContribution()
+    addProbeEvidence(absentContribution, "8:16", absent, probeConfiguration,
+                     "2026-01-01T00:00:00Z", "reg-absent")
+    t.check("an absent backend leaves the provider unavailable",
+            absentContribution.providers.len == 1 and
+            absentContribution.providers[0].outcome == poUnavailable and
+            absentContribution.providers[0].provider == pvResidualSignature)
+    t.check("an absent backend leaves the source coverage unavailable",
+            absentContribution.coverage.len == 1 and
+            absentContribution.coverage[0].status == covUnavailable)
+    t.check("an absent backend fabricates no signature evidence",
+            absentContribution.evidence.len == 0)
+  else:
+    # A build that links the library reports what it linked, so that a
+    # negative answer can be bound to the detector set that produced it.
+    t.check("a build with libblkid reports its configuration available",
+            probeConfiguration.available and
+            probeConfiguration.libraryVersion.len > 0)
 
-  # A **short** read is a failed probe: the backup region could not be
-  # read completely, so the probe never reports a successful completion.
-  let shortFixture = temp / "short.img"
-  writeFixture(shortFixture, newString(4096))
-  let shortFd = posix.open(shortFixture.cstring, O_RDONLY)
-  t.check("the short fixture is open", shortFd >= 0)
-  if shortFd >= 0:
-    let shortResult = signatures.probe(shortFd)
-    discard posix.close(shortFd)
-    t.check("a short read is not a successful probe", not shortResult.ok)
-    t.check("the short read carries a reason", shortResult.reason.len > 0)
+  # The mapping of one recognised candidate onto the ownership vocabulary. The
+  # input is the tag set the library publishes; the mapping is the production
+  # one, and a recognised signature is never read as an active subsystem.
+  proc candidate(pairs: varargs[(string, string)]): BlkidRecord =
+    result = BlkidRecord(values: @[])
+    for pair in pairs:
+      result.values.add BlkidValue(name: pair[0], text: pair[1])
+  let recognised = [
+    (candidate(("PART_ENTRY_SCHEME", "gpt")), ecPartitionTable,
+     "partition-table:gpt"),
+    (candidate(("PTTYPE", "dos")), ecPartitionTable, "partition-table:dos"),
+    (candidate(("TYPE", "ext4"), ("USAGE", "filesystem")),
+     ecFilesystemSignature, "ext4"),
+    (candidate(("TYPE", "zfs_member"), ("USAGE", "other")), ecZfsLabel,
+     "zfs_member"),
+    (candidate(("TYPE", "LVM2_member"), ("USAGE", "raid")), ecLvmPv,
+     "LVM2_member"),
+    (candidate(("TYPE", "linux_raid_member"), ("USAGE", "raid")), ecMdMember,
+     "linux_raid_member"),
+    (candidate(("TYPE", "swap"), ("USAGE", "other")), ecSwap, "swap"),
+    (candidate(("TYPE", "crypto_LUKS"), ("USAGE", "crypto")),
+     ecUnsupportedStorageRelationship, "crypto_LUKS")
+  ]
+  for entry in recognised:
+    let classified = classifyCandidate(entry[0])
+    t.check("the candidate " & entry[2] & " maps to its evidence category",
+            classified.category == entry[1])
+    t.check("the candidate " & entry[2] & " keeps the library's own name",
+            classified.name == entry[2])
+  let unattributed = classifyCandidate(candidate(("X", "y")))
+  t.check("an untagged candidate is reported as uninterpreted, not dropped",
+          unattributed.category == ecUnsupportedStorageRelationship)
+
+  # The obligation of the provider, per outcome: an outcome that did not
+  # complete is never completeness, and completeness never means that no
+  # residual ownership exists at all - only that the qualified detector set
+  # of that library version recognised nothing.
+  t.check("a completed probe covers the obligation",
+          providerOutcomeOf(bkCompleted) == poComplete and
+          providerOutcomeOf(bkNegative) == poComplete and
+          providerOutcomeOf(bkAmbiguous) == poComplete)
+  t.check("an unfinished probe never covers the obligation",
+          providerOutcomeOf(bkIncomplete) == poPartial and
+          providerOutcomeOf(bkLibraryError) == poPartial and
+          providerOutcomeOf(bkUnresolved) == poPartial and
+          providerOutcomeOf(bkBoundaryError) == poUnavailable and
+          providerOutcomeOf(bkUnavailable) == poUnavailable)
+  t.check("the source coverage agrees with the provider outcome",
+          coverageStatusOf(bkNegative) == covComplete and
+          coverageStatusOf(bkUnresolved) == covPartial and
+          coverageStatusOf(bkUnavailable) == covUnavailable)
+
+  # A positive finding survives a later failure of the probing chain: the cut
+  # short probe keeps its recognised candidate as evidence and as a blocker,
+  # while its provider stays partial rather than complete.
+  var truncatedOutcome = BlkidProbeOutcome(outcome: bkIncomplete,
+    performed: true, truncated: true, matches: 2, configured: true,
+    records: @[candidate(("TYPE", "zfs_member"), ("USAGE", "other"))],
+    reason: "the probe observation channel exceeded its bound")
+  var truncatedConfiguration = BlkidConfiguration(available: true,
+    libraryVersion: "2.39.3")
+  var preservedContribution = ProbeContribution()
+  addProbeEvidence(preservedContribution, "8:16", truncatedOutcome,
+                   truncatedConfiguration, "2026-01-01T00:00:00Z", "reg-1")
+  t.check("a cut short probe preserves its positive finding",
+          preservedContribution.evidence.len == 1 and
+          preservedContribution.evidence[0].category == ecZfsLabel)
+  t.check("the preserved positive finding is a blocker",
+          preservedContribution.blockers.len == 1)
+  t.check("a cut short probe is partial, never complete",
+          preservedContribution.providers[0].outcome == poPartial)
+  t.check("the published evidence names the library version that answered",
+          preservedContribution.evidence[0].sourceVersion == "2.39.3")
+
+  # An ambivalent probe is never resolved by picking one candidate: every
+  # recognised candidate is published, marked contradictory, and blocks.
+  var ambiguousOutcome = BlkidProbeOutcome(outcome: bkAmbiguous,
+    performed: true, configured: true, matches: 2,
+    records: @[candidate(("TYPE", "ext4"), ("USAGE", "filesystem")),
+               candidate(("TYPE", "swap"), ("USAGE", "other"))],
+    reason: "more than one signature was recognised")
+  var ambiguousContribution = ProbeContribution()
+  addProbeEvidence(ambiguousContribution, "8:16", ambiguousOutcome,
+                   truncatedConfiguration, "2026-01-01T00:00:00Z", "reg-1")
+  t.check("an ambivalent probe publishes every recognised candidate",
+          ambiguousContribution.evidence.len == 2)
+  t.check("an ambivalent probe marks its evidence contradictory",
+          ambiguousContribution.evidence[0].status == esConflicting and
+          ambiguousContribution.evidence[1].status == esConflicting)
+  t.check("an ambivalent probe blocks instead of choosing",
+          ambiguousContribution.blockers.len == 2)
 
   removeDir(temp)
   t.finish()
