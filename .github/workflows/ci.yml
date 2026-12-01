@@ -523,7 +523,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libblkid-dev e2fsprogs util-linux lvm2 pkg-config
+            libblkid-dev e2fsprogs util-linux lvm2 mdadm pkg-config
           pkg-config --modversion blkid | tee blkid-pkg-config-version.txt
 
       - name: Record the native contract after the build dependency
@@ -621,21 +621,112 @@ jobs:
           cat linkage-identity.txt
           test "${writing}" = "0"
 
-      # The witnesses are run in mandatory mode: an unexecuted native witness
-      # fails the job rather than reporting itself as not applicable, and the log
-      # carries the library version and the flag values that a negative answer is
-      # bounded by. The hand-written magic bytes of the retired recognizer are not
-      # used anywhere here; the fixtures come from mkfs.ext4, mkswap, sfdisk and,
-      # where the runner has it, pvcreate.
+      # The member-format rows of the witness (LVM physical volume, MD member)
+      # cannot be produced from an image file: `pvcreate` and `mdadm` insist on a
+      # block device. So this allocates one association owned by this invocation —
+      # a free loop device bound to an image this job created — verifies its
+      # identity before anything writes to it, and hands its path to the witness
+      # together with the opt-in that says the association is invocation-owned. The
+      # witness refuses a device without that opt-in, and refuses a handed-in path
+      # that is not a block device, so a mis-wired environment cannot end up
+      # writing member metadata into somebody's file.
+      #
+      # The ZFS label row has no honest producer on these runners: writing a ZFS
+      # label needs ZFS, and the authorised runners carry no ZFS kernel module. It
+      # is therefore **declared** as a gap, which is the only way an unrun row can
+      # pass a mandatory qualification — and the declaration then appears in the log
+      # instead of being a line somebody has to notice by accident.
+      - name: Allocate the invocation-owned device for the member-format rows
+        run: |
+          set -euo pipefail
+          member_image="$RUNNER_TEMP/ironkeeper-blkid-member.img"
+          truncate -s 256M "$member_image"
+          member_device=$(sudo losetup --find --show "$member_image")
+          backing=$(sudo losetup "$member_device" --noheadings --output BACK-FILE)
+          test "${backing}" = "${member_image}"
+          {
+            echo "blkid_member_device=${member_device}"
+            echo "blkid_member_image=${member_image}"
+          } >> "$GITHUB_ENV"
+          printf 'member_device: %s\nmember_backing: %s\nmember_size: %s\nkernel: %s\n' \
+            "${member_device}" "${backing}" \
+            "$(stat -c %s "$member_image")" "$(uname -srm)" \
+            | tee member-allocation.txt
+
+      # The witnesses run in mandatory mode: an unexecuted native witness fails the
+      # job rather than reporting itself as not applicable, and the log carries the
+      # library version and the flag values that a negative answer is bounded by.
+      # The fixtures come from `mkfs.ext4`, `mkswap`, `sfdisk`, `pvcreate` and
+      # `mdadm` — never from hand-written magic bytes — and every probe is bound to
+      # a descriptor, whether of an image file or of the owned device. The suite
+      # runs as root here because its producers write member metadata; what it may
+      # write to is this invocation's own loop association and its own scratch
+      # images, and nothing else.
       - name: Run the native libblkid witnesses
         run: |
           set -euo pipefail
-          IRONKEEPER_BLKID_QUALIFICATION=mandatory \
+          sudo env \
+            IRONKEEPER_BLKID_QUALIFICATION=mandatory \
+            IRONKEEPER_BLKID_BLOCK_DEVICE="${blkid_member_device}" \
+            IRONKEEPER_BLKID_FIXTURE_DEVICE=invocation-owned \
+            IRONKEEPER_BLKID_DECLARED_GAPS=zfs-label \
             ./build/unit_tests_blkid > blkid-witness.log 2>&1
           status=$?
           grep -E '^(blkid-|ok  |FAIL )' blkid-witness.log || true
           test "${status}" -eq 0
           grep -q '^ok   storage-blkid-native' blkid-witness.log
+          # A member-format row that silently did not run would otherwise read as
+          # coverage, so each row has to have answered, and the declared gap has to
+          # be visible rather than implied.
+          grep -q '^blkid-fixture lvm-pv: outcome=' blkid-witness.log
+          grep -q '^blkid-fixture md-member: outcome=' blkid-witness.log
+          grep -q '^blkid-gap declared zfs-label:' blkid-witness.log
+
+      # The association is released by the same qualified oracle as the kernel job:
+      # the object owned is the **association**, confirmed by two independent reads
+      # inside a bounded interval. A persistent `/dev/loopN` node is not a leak and
+      # is not treated as one. The MD array the witness started carries this
+      # invocation's own name and is stopped here too, because a started array that
+      # outlives the job is a leaked effect.
+      - name: Release the invocation-owned device
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${blkid_member_device:-}" ]; then
+            echo "no member-format association was allocated by this invocation"
+            exit 0
+          fi
+          backing=$(sudo losetup "${blkid_member_device}" \
+            --noheadings --output BACK-FILE)
+          if [ "${backing}" != "${blkid_member_image}" ]; then
+            echo "refusing to detach ${blkid_member_device}: its backing file is not this invocation's image" >&2
+            exit 1
+          fi
+          sudo losetup --detach "${blkid_member_device}"
+          deadline_seconds=10
+          elapsed=0
+          while :; do
+            if ! losetup --list --noheadings --output DEVICE |
+                 grep -Fxq -- "${blkid_member_device}"; then
+              echo "member association released after ${elapsed}s"
+              break
+            fi
+            if [ "${elapsed}" -ge "${deadline_seconds}" ]; then
+              echo "the member-format association is still present after ${elapsed}s" >&2
+              exit 1
+            fi
+            sleep 1
+            elapsed=$((elapsed + 1))
+          done
+          if sudo losetup "${blkid_member_device}" --noheadings \
+               --output BACK-FILE 2>/dev/null; then
+            echo "${blkid_member_device} still reports a backing file" >&2
+            exit 1
+          fi
+          if [ -e /dev/md/irk-blkid-witness ]; then
+            sudo mdadm --stop /dev/md/irk-blkid-witness
+          fi
+          sudo rm -f "${blkid_member_image}"
 
       # The witness's own refusal, executed against a build that does **not** link
       # the library: demanding a native libblkid qualification from such a build
@@ -692,6 +783,7 @@ jobs:
             native-contract-after.txt
             native-contract-symbols.txt
             blkid-pkg-config-version.txt
+            member-allocation.txt
             linked-libraries.txt
             linkage-identity.txt
             check-without-blkid.log
