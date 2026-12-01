@@ -1,0 +1,3 @@
+embed_schemas: OK (12 schemas, no drift)
+gate: ok   schema-drift
+gate: PASS schema-drift
