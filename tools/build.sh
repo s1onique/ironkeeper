@@ -59,12 +59,32 @@ build_one() {
 #     *production* code path can be exercised against fixtures; it is
 #     never shipped and never used for hardware qualification.
 #
+# ## Why the test-enabled build also carries the isolated test seam
+#
+# `build/ironkeeper-testing` is compiled with `ironkeeperTestSeams` too.
+# The observation-environment substitution of ADR-0017 - the only way a
+# compiled-CLI witness can place a collection pass at a **named fixture
+# environment** - exists behind that definition (see
+# `CollectionRequest.roots` in `storage/ownership/collect.nim` and
+# `OwnershipOptions.ownershipRoots` in `cli/ownership.nim`). Without it
+# the compiled-CLI ownership witnesses would run their pass against the
+# real roots of the machine that happens to execute the gate, so the
+# collector's own fresh discovery would withhold the fixture subject and
+# the witness would measure the machine instead of the implementation.
+# This is a substitution of *where a test build looks*, never a relaxation
+# of what a pass may conclude: a substituted pass publishes fixture scope
+# and cannot mint host execution authority, and the witnesses of that
+# boundary (`storage_strict_host_authority` and the refusal witnesses in
+# `tests/integration/storage_cli_tests.nim`) run against this binary. The
+# **production** artefact carries neither definition, which is what the
+# seam-isolation witness and the production artefact scan check.
+#
 # The two binaries are never interchangeable: each one reports its own
 # variant through `ironkeeper version --json`, and the evidence manifest
 # records it.
 build_one src/ironkeeper.nim build/ironkeeper "-d:release --opt:speed"
 build_one src/ironkeeper.nim build/ironkeeper-testing \
-  "-d:release --opt:speed -d:ironkeeperTesting"
+  "-d:release --opt:speed -d:ironkeeperTesting -d:ironkeeperTestSeams"
 # The unit tests exercise the **fault-injection controls** of the
 # bounded execution boundary. Those controls exist only in a
 # test-enabled compilation unit, so the unit tests are compiled with
