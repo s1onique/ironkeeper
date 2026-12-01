@@ -22,7 +22,8 @@
 import std/[json, os]
 
 from ironkeeper/storage/types import DeviceRecord, Inventory,
-  confidenceName, icAuthoritative, icAmbiguous, icUnresolved
+  confidenceName, icAuthoritative, icAmbiguous, icUnresolved,
+  identifierKindName, ikSerial, inLogicalUnit
 from ironkeeper/storage/sysfs import discover, DiscoveryRoots
 from ironkeeper/storage/identity import reconcile, selectDevice, Selector
 from ironkeeper/storage/ownership.types import Decision, decisionName,
@@ -182,6 +183,21 @@ proc collectCliOwnership*(device: DeviceRecord,
   var request = CollectionRequest(subjectKey: key, undertaken: undertaken,
     probe: ProbeRequest(requested: options.probeMetadata,
                         wakeAuthorized: options.allowWake))
+  # The selection this command was handed was made against the record this
+  # process resolved moments ago, so the request carries what that selection
+  # **expected**: the registration generation the device was registered under
+  # and the persistent identifier the operator authorized the operation on.
+  # These are constraints and nothing more - the pass publishes what it
+  # observed - but the collector reconciles its own fresh observation against
+  # them **before any active backend of the pass runs**, so a device that took
+  # over the number of the authorized one is refused instead of read.
+  request.expectedRegistration = device.diskSequence
+  for identity in device.identity.identifiers:
+    if identity.value.len > 0 and identity.kind != ikSerial and
+        identity.namespace == inLogicalUnit:
+      request.expectedIdentityKind = identifierKindName(identity.kind)
+      request.expectedIdentityValue = identity.value
+      break
   when defined(ironkeeperTestSeams):
     # Only a build compiled with the isolated test seam of ADR-0011 can place a
     # pass at a named fixture environment, and the pass then publishes fixture

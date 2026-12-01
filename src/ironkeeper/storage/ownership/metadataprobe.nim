@@ -148,6 +148,28 @@ proc addSignatureEvidence*(contribution: var ProbeContribution,
             "metadata",
     source: "metadata_probe")
 
+when defined(ironkeeperTestSeams):
+  var probeInvocations = 0
+    ## How many times the **active** metadata backend was entered since the
+    ## last reset.
+    ##
+    ## This counter is a witness instrument and nothing else. It carries no
+    ## authority, it is never published with the evidence of a pass, and it
+    ## does not exist in a production build at all. It exists because a
+    ## refusal that happened **before** the collector read the medium is a
+    ## different safety claim from a refusal that happened after, and the only
+    ## honest way to tell them apart is to count the entries into the backend
+    ## that reads.
+
+  proc probeInvocationCount*(): int =
+    ## How many probe entries the passes since the last reset performed.
+    probeInvocations
+
+  proc clearProbeInvocationCount*() =
+    ## Reset the witness counter so that one witness observes only the passes
+    ## it ran itself.
+    probeInvocations = 0
+
 proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
                        subjectKey: string, registration: string,
                        collectedAt: string): ProbeContribution =
@@ -169,6 +191,14 @@ proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
       source: "metadata_probe")
     result.findings.add "the metadata probe was not authorised"
     return
+  when defined(ironkeeperTestSeams):
+    # The witness counter counts an authorised entry into the backend that
+    # reads the medium: a probe that was not requested or not woken never
+    # reaches this point, and neither does a pass that refused its subject
+    # before the observation began. A refusal in front of the reader and a
+    # refusal behind it are not the same safety outcome, and this is the
+    # instrument that tells them apart.
+    probeInvocations += 1
   let path = accessPathOf(device)
   if path.len == 0:
     result.coverage.add SourceCoverage(name: "signatures", status: covPartial,

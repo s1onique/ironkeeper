@@ -76,6 +76,7 @@ from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIde
   isOpen, verifyHandle, verifyRegistration
 from ironkeeper/storage.ownership.signatures import MaxProbeBytes
 import ironkeeper/storage/ownership.signatures as signatures
+import ironkeeper/storage/ownership.metadataprobe as metadataprobe
 
 proc writeFixture(path: string, content: string) =
   ## Write a fixture file.
@@ -1033,6 +1034,119 @@ proc runSuite*(): int =
                   "was not observed")
   t.check("no collection pass is minted for an unobservable subject",
           identityOf(unobservedEvidence).ordinal <= 0)
+
+  # ---- the operator's expectation is reconciled before any active effect -----
+  #
+  # The counterexample the review made mandatory. The CLI selected the device at
+  # 8:16 and the operator authorised the bounded metadata read **of that device**;
+  # that device then disappeared and another one inherited its number. What the
+  # host publishes for 8:16 - both when the subject is resolved for the pass and
+  # when it is re-observed inside the interval of the pass - is consistently the
+  # device that is there now: its registration generation and its persistent
+  # identifier. The request still carries what the authorized selection
+  # **expected**, which is a constraint the pass reconciles its own fresh
+  # observation against. The pass refuses, and the counter of the active
+  # metadata backend says the backend was never entered: a refusal that happened
+  # after the medium had been read would not be this witness.
+  let publishedSubject = CollectionRequest(
+    subjectKey: "8:16", kernelName: "sdd", registration: "77",
+    identityConfidence: "authoritative", identityKind: "scsi_wwn",
+    identityValue: "5000c50000d0bbee",
+    roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
+                          devRoot: temp / "dev",
+                          udevDataRoot: temp / "run/udev/data"),
+    pathToKey: initTable[string, string](), undertaken: @[])
+  const authorizedRegistration = "42"
+  const authorizedIdentity = "5000c50000d0a2b1"
+
+  proc expectationCase(published: CollectionRequest, expectedRegistration,
+                       expectedIdentity: string): CollectedOwnership =
+    ## One pass over the subject the host publishes, carrying the expectation of
+    ## the selection the operator authorized, with the probe requested and woken:
+    ## the shape in which an active backend **would** run if the pass proceeded.
+    var request = published
+    request.probe = metadataprobe.ProbeRequest(requested: true,
+                                               wakeAuthorized: true)
+    request.expectedRegistration = expectedRegistration
+    request.expectedIdentityKind = "scsi_wwn"
+    request.expectedIdentityValue = expectedIdentity
+    when defined(ironkeeperTestSeams):
+      metadataprobe.clearProbeInvocationCount()
+    collectSubjectOwnership(request)
+
+  let inheritedNumber = expectationCase(publishedSubject, authorizedRegistration,
+                                        authorizedIdentity)
+  t.check("a subject that took over the number of the authorized device is refused",
+          verifyCollected(inheritedNumber, "8:16", authorizedRegistration).len > 0)
+  t.checkContains("and the refusal names the registration the pass observed",
+                  verifyCollected(inheritedNumber, "8:16", authorizedRegistration),
+                  "77")
+  t.checkContains("and the refusal says the device at that number is not the " &
+                  "device the operator authorized",
+                  verifyCollected(inheritedNumber, "8:16", authorizedRegistration),
+                  "not the device the operator authorized")
+  t.check("no collection pass is minted for the substituted subject",
+          identityOf(inheritedNumber).ordinal <= 0)
+  t.check("no digest of a collection pass is published for it",
+          identityOf(inheritedNumber).digest.len == 0)
+  t.checkEq("and no sealed ownership report is published for it",
+            reportOf(inheritedNumber).subjectKey, "")
+  when defined(ironkeeperTestSeams):
+    t.checkEq("the metadata backend was never entered for the substituted subject",
+              metadataprobe.probeInvocationCount(), 0)
+
+  # The stronger form of the same counterexample: the device that inherited the
+  # number inherited the registration generation as well, so reconciling the
+  # registration alone would have let the pass proceed. The persistent identifier
+  # the operator's authorization was made against is what separates the two
+  # devices, and it is what refuses the pass.
+  let inheritedIdentity = expectationCase(publishedSubject,
+    publishedSubject.registration, authorizedIdentity)
+  t.check("a subject that inherited the registration as well is still refused",
+          verifyCollected(inheritedIdentity, "8:16",
+                          publishedSubject.registration).len > 0)
+  t.checkContains("and the refusal names the identifier the pass observed",
+                  verifyCollected(inheritedIdentity, "8:16",
+                                  publishedSubject.registration),
+                  publishedSubject.identityValue)
+  t.checkContains("and the refusal names the identifier the selection expected",
+                  verifyCollected(inheritedIdentity, "8:16",
+                                  publishedSubject.registration), authorizedIdentity)
+  when defined(ironkeeperTestSeams):
+    t.checkEq("and the metadata backend was never entered for it either",
+              metadataprobe.probeInvocationCount(), 0)
+
+  # The positive control: when the expectation describes the device the host
+  # publishes for that number, the pass is finalised and the authorised probe of
+  # that pass does enter the metadata backend. Without this control the zero
+  # counts above would prove only that a counter had never been read.
+  let authorizedSubject = expectationCase(publishedSubject,
+    publishedSubject.registration, publishedSubject.identityValue)
+  t.checkEq("the pass whose expectation matches the fresh observation finalises",
+            verifyCollected(authorizedSubject, "8:16",
+                            publishedSubject.registration), "")
+  when defined(ironkeeperTestSeams):
+    t.checkEq("and the positive control entered the metadata backend exactly once",
+              metadataprobe.probeInvocationCount(), 1)
+
+  # An expectation the observation cannot confirm refuses the pass instead of
+  # completing it: a subject for which no persistent identifier was observed is
+  # not the device the authorization named, and the absence of an identifier is
+  # never evidence that the selection was right.
+  let unidentifiable = CollectionRequest(subjectKey: "8:16", kernelName: "sdd",
+    registration: "77", identityConfidence: "unresolved",
+    roots: publishedSubject.roots, pathToKey: publishedSubject.pathToKey,
+    undertaken: @[])
+  let unconfirmedIdentity = expectationCase(unidentifiable, "77", authorizedIdentity)
+  t.check("a subject whose persistent identity was not observed is refused",
+          verifyCollected(unconfirmedIdentity, "8:16", "77").len > 0)
+  t.checkContains("and the refusal says the authorized identity could not be " &
+                  "confirmed", verifyCollected(unconfirmedIdentity, "8:16", "77"),
+                  "could not be confirmed")
+  when defined(ironkeeperTestSeams):
+    t.checkEq("and the metadata backend was never entered for it",
+              metadataprobe.probeInvocationCount(), 0)
+
 
   # ---- the pass performs the ZFS membership observation itself -------------
   #

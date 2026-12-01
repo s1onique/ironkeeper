@@ -35,7 +35,9 @@ from ironkeeper/storage/ownership/environment import ObservationEnvironment,
 import ironkeeper/storage/sysfs as discovery
 import ironkeeper/storage/identity as persistentidentity
 from ironkeeper/storage/types import DeviceRecord, Inventory, IdentityConfidence,
-  icAuthoritative, icProbable, icAmbiguous, icUnresolved, confidenceName
+  icAuthoritative, icProbable, icAmbiguous, icUnresolved, confidenceName,
+  identifierKindName, Identifier, IdentifierKind, ikScsiWwn, ikAtaWwn, ikNguid,
+  ikEui64, ikNvmeUuid, ikSerial, ikDiskSeq, inLogicalUnit
 
 
 from ironkeeper/storage/documents import nowUtc
@@ -100,6 +102,24 @@ type
       ## expectation refuses instead of completing. An empty expectation means
       ## the caller expressed none, which is not the same as an expectation of
       ## no registration.
+    expectedIdentityKind*: string
+      ## The kind of persistent identifier the operator's authorized selection
+      ## was made against, as the stable wire name of the accepted identity
+      ## vocabulary (`scsi_wwn`, `serial`, ...). Like the registration
+      ## expectation this is a **constraint** and never an assertion: it states
+      ## what the collector has to confirm about the device behind the number it
+      ## resolved for itself, and the identity the pass publishes stays the one
+      ## the accepted reconciliation observed. An empty kind with a non-empty
+      ## value names an identifier without naming its kind, which the pass then
+      ## confirms by value.
+    expectedIdentityValue*: string
+      ## The canonical value of the persistent identifier the authorized
+      ## selection was made against. The pass reconciles its own fresh identity
+      ## observation against it **before any active backend of the pass runs**,
+      ## so a device that inherited the number of the device the operator
+      ## authorized is refused instead of read. An empty value means the caller
+      ## expressed no identity expectation, which is not an expectation of no
+      ## identifier.
     when defined(ironkeeperTestSeams):
       roots*: OwnershipRoots
         ## The roots of one **named fixture environment**, substituted for the
@@ -132,6 +152,12 @@ type
         ## stage of the invocation established it. A production pass performs
         ## that observation itself; the seam only lets a fixture state what the
         ## host it imitates publishes.
+      identityKind*: string
+        ## The kind of persistent identifier the fixture host publishes for the
+        ## subject, as the wire name of the accepted identity vocabulary. A
+        ## production pass resolves the identifier itself.
+      identityValue*: string
+        ## The canonical value of the identifier the fixture host publishes.
       pathToKey*: Table[string, string]
         ## The mapping of a kernel path to a device key, as the fixture
         ## inventory publishes it.
@@ -632,8 +658,39 @@ type
         ## from the duplicates and conflicts it found across the inventory.
       conflicts*: seq[string]
         ## The contradictory identity observations the reconciliation reported.
+      identifiers*: seq[Identifier]
+        ## The persistent identifiers the accepted reconciliation resolved for
+        ## the subject, in the canonical form it produced them. Empty when the
+        ## observation resolved none - absence, never a substitute value.
 
 when defined(ironkeeperTestSeams):
+  proc identifierKindOfName(name: string): IdentifierKind =
+    ## The accepted identifier vocabulary read back from its wire name. Only a
+    ## build compiled with the isolated test seam reads a kind name from an
+    ## input: a production pass receives identifiers from the reconciliation of
+    ## its own observation sources. A name the vocabulary does not recognise is
+    ## published as a SCSI world-wide name, which a witness expecting another
+    ## kind does not confirm.
+    case name
+    of "scsi_wwn": ikScsiWwn
+    of "ata_wwn": ikAtaWwn
+    of "nguid": ikNguid
+    of "eui64": ikEui64
+    of "nvme_uuid": ikNvmeUuid
+    of "serial": ikSerial
+    of "disk_sequence_number": ikDiskSeq
+    else: ikScsiWwn
+
+  proc fixtureIdentifiers(request: CollectionRequest): seq[Identifier] =
+    ## The persistent identifiers the fixture host publishes for the subject, in
+    ## the accepted `Identifier` shape. A production pass resolves them from the
+    ## observation sources of its own environment.
+    if request.identityValue.len == 0:
+      return @[]
+    @[Identifier(kind: identifierKindOfName(request.identityKind),
+                 namespace: inLogicalUnit, value: request.identityValue,
+                 original: request.identityValue, source: "<test seam>")]
+
   proc fixtureAuthority(request: CollectionRequest): SubjectAuthority =
       ## The authority of a **test fixture**: what the host the fixture imitates
       ## publishes for the subject. Only a build compiled with the isolated test
@@ -643,6 +700,7 @@ when defined(ironkeeperTestSeams):
                        registration: request.registration,
                        registrationSource: "<test seam>",
                        confidence: confidenceOfLabel(request.identityConfidence),
+                       identifiers: fixtureIdentifiers(request),
                        conflicts: @["the identity of this subject was published " &
                                     "by a test fixture and was not observed from " &
                                     "a host"])
@@ -668,7 +726,55 @@ proc inventoryAuthority(inventory: Inventory, subjectKey: string):
                              "sysfs:diskseq of " & device.sysfsPath
                            else: ""),
       confidence: device.identity.confidence,
+      identifiers: device.identity.identifiers,
       conflicts: device.identity.conflicts)
+
+proc selectionConflict(request: CollectionRequest, authority: SubjectAuthority,
+                       observedFrom: string): string =
+  ## Reconcile the operator's authorized selection against what this pass
+  ## observed, and name the conflict when the two disagree. An empty result
+  ## means the fresh observation confirms the selection.
+  ##
+  ## The two sides are kept apart deliberately. The request states what the
+  ## selection **expected** - a registration generation and the persistent
+  ## identifier the authorization was made against - and the authority states
+  ## what the pass observed for the device it resolved behind the requested
+  ## number. An empty expectation means no expectation was expressed, never an
+  ## expectation of nothing. A subject this pass did not observe is refused by
+  ## the caller's own path, which says so in its own words.
+  if not authority.observed:
+    return ""
+  if request.expectedRegistration.len > 0 and authority.registration.len > 0 and
+      authority.registration != request.expectedRegistration:
+    return "the subject " & request.subjectKey & " is registered as " &
+      authority.registration & " " & observedFrom & ", while the authorized " &
+      "selection expected the registration " & request.expectedRegistration &
+      ", so the device at that number is not the device the operator authorized"
+  if request.expectedIdentityValue.len > 0:
+    if authority.identifiers.len == 0:
+      return "the pass observed no persistent identifier for " &
+        request.subjectKey & " " & observedFrom & ", so the persistent identity " &
+        "the authorized selection was made against (" &
+        request.expectedIdentityValue & ") could not be confirmed"
+    var observed = ""
+    var confirmed = false
+    for id in authority.identifiers:
+      if observed.len > 0:
+        observed.add ", "
+      observed.add identifierKindName(id.kind) & " " & id.value
+      if id.value == request.expectedIdentityValue and
+          (request.expectedIdentityKind.len == 0 or
+           identifierKindName(id.kind) == request.expectedIdentityKind):
+        confirmed = true
+    if not confirmed:
+      return "the subject " & request.subjectKey & " carries the persistent " &
+        "identifier " & observed & " " & observedFrom & ", while the authorized " &
+        "selection was made against " &
+        (if request.expectedIdentityKind.len > 0:
+           request.expectedIdentityKind & " "
+         else: "") & request.expectedIdentityValue & ", so the device at that " &
+        "number is not the device the operator authorized"
+  return ""
 
 proc authorityOf(request: CollectionRequest, inventory: Inventory):
                    SubjectAuthority =
@@ -902,17 +1008,10 @@ proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
   # here, before the pass begins and therefore before any active backend of the
   # pass can run: a device that inherited the number of a device the operator
   # never authorized is refused at this point rather than read.
-  if request.expectedRegistration.len > 0 and preliminary.observed and
-      preliminary.registration.len > 0 and
-      preliminary.registration != request.expectedRegistration:
-    return CollectedOwnership(finalised: false,
-                              failure: "the subject " & request.subjectKey &
-                                " is registered as " & preliminary.registration &
-                                " inside the interval of this pass, while the " &
-                                "authorized selection expected the registration " &
-                                request.expectedRegistration & ", so the device " &
-                                "at that number is not the device the operator " &
-                                "authorized")
+  let preliminaryConflict = selectionConflict(request, preliminary,
+    "when the subject was resolved for this pass")
+  if preliminaryConflict.len > 0:
+    return CollectedOwnership(finalised: false, failure: preliminaryConflict)
   when defined(ironkeeperTestSeams):
     if preliminary.registration.len == 0:
       # Even behind the seam the refusal says **why** nothing could be bound:
@@ -965,6 +1064,16 @@ proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
                                 "and its re-observation inside the interval of " &
                                 "the pass, so the pass would not be about the " &
                                 "device the invocation resolved")
+  # The operator's expectation is reconciled a second time against the
+  # observation **inside** the interval, because the pass is bound to what it
+  # observed there and not to the observation that only decided which pass to
+  # run. A device that took over the number between those two observations is
+  # therefore refused here as well, and still before any active backend of the
+  # pass - the metadata probe in particular - has been entered.
+  let intervalConflict = selectionConflict(request, authority,
+    "inside the interval of this pass")
+  if intervalConflict.len > 0:
+    return CollectedOwnership(finalised: false, failure: intervalConflict)
   let device = resolveSubjectRecord(inventory, request.subjectKey)
   let report = observePass(request, collectedAt, roots, environment, authority,
                            inventory, device)
