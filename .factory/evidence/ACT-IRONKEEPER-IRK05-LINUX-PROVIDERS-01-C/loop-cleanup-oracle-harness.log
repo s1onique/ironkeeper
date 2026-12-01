@@ -1,0 +1,26 @@
+
+=== A correct teardown, corrected oracle (cleanup_new, ok, normal) ===
+exit=0
+detached /tmp/irkloop/work/dev/loop0; observing the owned association for at most 10s
+cleanup qualified: the owned association is gone after 0s
+note: /tmp/irkloop/work/dev/loop0 remains as a device node; a persistent loop node is not a leaked association
+
+=== A correct teardown, PREVIOUS oracle (cleanup_old, ok, normal) ===
+exit=1
+detached /tmp/irkloop/work/dev/loop0
+cleanup qualification failed: /tmp/irkloop/work/dev/loop0 is still present after the detach
+
+=== Teardown never completes, corrected (cleanup_new, stuck, normal) ===
+exit=1
+detached /tmp/irkloop/work/dev/loop0; observing the owned association for at most 10s
+cleanup qualification failed: /tmp/irkloop/work/dev/loop0 still reports an association after 10s
+
+=== Listing stale but association present (cleanup_new, stale, normal) ===
+exit=1
+detached /tmp/irkloop/work/dev/loop0; observing the owned association for at most 10s
+cleanup qualified: the owned association is gone after 0s
+cleanup qualification failed: /tmp/irkloop/work/dev/loop0 still reports backing file /tmp/irkloop/fixture.img
+
+=== Backing file is another owner's (cleanup_new, ok, foreign) ===
+exit=1
+cleanup qualification failed: the backing file of /tmp/irkloop/work/dev/loop0 is not the allocation of this invocation, so its ownership is unresolved and detaching it is refused
