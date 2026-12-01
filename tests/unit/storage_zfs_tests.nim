@@ -373,6 +373,50 @@ proc runSuite*(): int =
   t.checkEq("the leaves of the pool that did read stay leaves",
             emptySecond.leafCount, 2)
 
+  # ---- 2b. descendant-membership accounting ---------------------------------
+  # A published root is not a member. The coverage of a pool is accounted by
+  # walking the subtree the document actually stated, so a childless root, a
+  # leaf type that publishes nodes below it, an empty recognised allocation
+  # class and a pool that published classes without any data topology are each
+  # a hole that lowers the coverage of the whole capture - while every member
+  # positively read in an unrelated branch or pool is conserved.
+  let childlessRoot = fixtureDoc("childless-root-second-pool.json")
+  t.checkEq("both pools of the childless-root capture are enumerated",
+            childlessRoot.pools.len, 2)
+  t.check("a childless root is reported against its own pool",
+          childlessRoot.issues.join("; ").contains("tank") and
+          childlessRoot.issues.join("; ").contains("reaches no member"))
+  t.check("a published root with nothing under it is never completeness",
+          not completeCoverage(childlessRoot))
+  t.checkEq("the members of the populated pool survive it",
+            childlessRoot.leafCount, 2)
+
+  let leafChildren = fixtureDoc("leaf-publishing-children.json")
+  t.check("a disk that publishes vdev nodes below it names its contradiction",
+          leafChildren.issues.join("; ").contains("contradictory") and
+          leafChildren.issues.join("; ").contains("ata-DISK-A-part1"))
+  t.check("a contradictory leaf and structural shape is never completeness",
+          not completeCoverage(leafChildren))
+  t.checkEq("the members actually read below it are conserved",
+            leafChildren.leafCount, 2)
+
+  let classesOnly = fixtureDoc("classes-without-data-topology.json")
+  t.check("a pool with allocation classes and no data topology names the gap",
+          classesOnly.issues.join("; ").contains("ironkeeper") and
+          classesOnly.issues.join("; ").contains("data topology"))
+  t.check("a pool whose data topology was never stated is not completeness",
+          not completeCoverage(classesOnly))
+  t.checkEq("the class members that were stated stay members",
+            classesOnly.leafCount, 2)
+
+  let emptyClass = fixtureDoc("empty-allocation-class.json")
+  t.check("an empty recognised allocation-class container names itself",
+          emptyClass.issues.join("; ").contains("empty spare container"))
+  t.check("an empty allocation class is never completeness",
+          not completeCoverage(emptyClass))
+  t.checkEq("the data topology that read completely stays counted",
+            emptyClass.leafCount, 2)
+
   # ---- 3. documents this build must refuse --------------------------------
   # An unqualified version is an interface question, not a parse failure: the
   # backend is real, it speaks, and it does not speak this contract.

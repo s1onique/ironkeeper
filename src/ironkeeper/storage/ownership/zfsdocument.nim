@@ -278,6 +278,14 @@ proc decodeNode(state: var DecodeState, pool: string, container: string,
         $children.kind & "; the qualified contract publishes them as an object " &
         "keyed by name, so that shape is not supported"
     elif children.len > 0:
+      if isLeafType(decoded.vdevType):
+        # A leaf type names a member, not a container. Nodes below it are a
+        # contradiction in the document, never additional coverage: reading them
+        # as coverage would let a malformed node stand for a topology the
+        # utility never stated.
+        state.note "pool " & pool & " vdev " & key & " is a " &
+          decoded.vdevType & " yet publishes vdev nodes below it, so the shape " &
+          "of that node is contradictory"
       var next = parents
       next.add(if decoded.name.len > 0: decoded.name else: key)
       for childKey, child in children.pairs:
@@ -314,6 +322,35 @@ func leavesOf*(pool: ZfsPoolTopology): seq[ZfsVdevNode] =
   for nodes in pool.classes.values:
     for root in nodes:
       collectLeaves(root, result)
+
+func hasMemberBelow(node: ZfsVdevNode): bool =
+  ## Whether at least one leaf member is reachable below one node. This walks
+  ## the decoded subtree, so it answers what the pool actually holds rather than
+  ## how many nodes a container happened to publish: a published root with
+  ## nothing under it is not a member.
+  var leaves: seq[ZfsVdevNode] = @[]
+  collectLeaves(node, leaves)
+  leaves.len > 0
+
+func isStructuralNode(node: ZfsVdevNode): bool =
+  ## Whether this node must be read as a container of members. The root node of
+  ## a pool may state no class of its own, which the qualified contract permits
+  ## at depth one, and it is still the container the data topology hangs from.
+  isStructuralType(node.vdevType) or
+    (node.vdevType.len == 0 and node.depth == 1)
+
+proc accountSubtree(state: var DecodeState, pool: ZfsPoolTopology,
+                    node: ZfsVdevNode) =
+  ## Account one structural node by what its subtree reaches. A node that
+  ## reaches no member is a hole in that pool's topology, however completely the
+  ## rest of the document read, so it is reported against that pool and the
+  ## coverage of the whole capture drops with it.
+  if isStructuralNode(node) and not hasMemberBelow(node):
+    state.note "pool " & pool.name & " vdev " & node.key & " is a " &
+      (if node.vdevType.len > 0: node.vdevType else: "unstated root") &
+      " whose subtree reaches no member, so what it holds was not established"
+  for child in node.children:
+    accountSubtree(state, pool, child)
 
 proc decodeContainer(state: var DecodeState, pool: var ZfsPoolTopology,
                      key: string, container: JsonNode) =
@@ -401,6 +438,23 @@ proc decodePool(state: var DecodeState, key: string,
     state.note "pool " & pool.name & " published the " & ZfsPoolContainerKey &
       " container with no vdev in it, so the membership of that pool was not " &
       "established"
+  # Descendant-membership accounting, replacing the published-root count. What a
+  # pool holds is the set of members reachable below the nodes it published, so
+  # every structural node of every container it read is accounted by what its
+  # subtree actually reaches. One childless root standing inside an otherwise
+  # populated document is a gap, not coverage.
+  for root in pool.roots:
+    accountSubtree(state, pool, root)
+  for nodes in pool.classes.values:
+    for root in nodes:
+      accountSubtree(state, pool, root)
+  for class in AllocationClasses:
+    if class in pool.containers and not pool.classes.hasKey(class):
+      state.note "pool " & pool.name & " published an empty " & class &
+        " container, so the members of that class were not established"
+  if pool.containers.len > 0 and ZfsPoolContainerKey notin pool.containers:
+    state.note "pool " & pool.name & " published no " & ZfsPoolContainerKey &
+      " container, so the data topology of that pool was never stated"
   if pool.containers.len == 0:
     state.note "pool " & pool.name & " publishes no vdev container at all, so " &
       "what it holds was not established"
