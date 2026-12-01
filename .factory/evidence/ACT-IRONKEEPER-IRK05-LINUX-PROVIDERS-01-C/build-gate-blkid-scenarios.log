@@ -1,0 +1,30 @@
+
+=== scenario 1: default build, no IRK_BLKID ===
+exit=0
+invocations=5 blkid_flag_lines=0
+
+=== scenario 2: IRK_BLKID=1 on this non-Linux host ===
+exit=1
+IRK_BLKID=1 was requested, but the libblkid boundary is Linux-only.
+Unset IRK_BLKID to build without the residual-signature backend.
+invocations=0
+
+=== scenario 3: IRK_BLKID=1 on a Linux-like host (stub uname/pkg-config/ldd/nm) ===
+exit=0
+invocations=5 blkid_flag_lines=5
+5
+==> libblkid backend requested: header -I/usr/include/blkid, library -lblkid
+==> build/ironkeeper links libblkid.so.1 => and references no libblkid writing interface
+==> build/ironkeeper-testing links libblkid.so.1 => and references no libblkid writing interface
+
+=== scenario 4: NEGATIVE CONTROL - artefact does not link libblkid ===
+exit=1
+build/ironkeeper does not resolve libblkid.so.1 although IRK_BLKID=1 was requested
+
+=== scenario 5: NEGATIVE CONTROL - artefact references blkid_do_wipe ===
+exit=1
+build/ironkeeper references a libblkid metadata-writing interface:
+                 U blkid_do_wipe
+
+=== cleanup of stub artefacts ===
+ M tools/build.sh
