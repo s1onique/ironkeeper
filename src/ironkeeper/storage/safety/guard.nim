@@ -167,10 +167,159 @@ proc isAuthorized*(capability: GuardCapability): bool =
   ## True when the capability is an authorised, unrevoked capability.
   capability != nil and not capability.revoked and isOpen(capability.handle)
 
+type
+  EligibilityBoundary* = enum
+    ## Where the eligibility of a proposed operation is evaluated.
+    ebInitialEvaluation,
+      ## Before anything is acquired.
+    ebPostAcquisitionRevalidation,
+      ## After the exclusive claim on the subject was acquired.
+    ebConsumerEntry
+      ## Immediately before the consumer of a capability is entered.
+
+  EligibilityAssessment* = object
+    ## What **one** eligibility evaluation established about one operation on
+    ## one fresh sealed collection.
+    failures*: seq[string]
+      ## Why the evidence does not make the operation eligible.
+    blockers*: seq[string]
+      ## The **positive** ownership blockers the evidence established.
+    denies*: bool
+      ## True when the refusal is a positive conflict rather than an absence
+      ## of evidence.
+
+proc isEligible*(assessment: EligibilityAssessment): bool =
+  ## True when the evidence makes the operation eligible at all.
+  assessment.failures.len == 0 and assessment.blockers.len == 0
+
+proc boundaryPhrase(boundary: EligibilityBoundary): string =
+  ## How the evidence of one boundary is named in a refusal, so that a reason
+  ## always says *which* observation it rests on.
+  case boundary
+  of ebInitialEvaluation: "the collection"
+  of ebPostAcquisitionRevalidation: "the revalidated collection"
+  of ebConsumerEntry: "the collection at the consumer boundary"
+
+proc assessEligibility*(report: OwnershipReport, intent: OperationIntent,
+                        subject: string, registration: string,
+                        boundary: EligibilityBoundary): EligibilityAssessment =
+  ## The **one** eligibility evaluator of the guard.
+  ##
+  ## The guard calls this single procedure at its initial evaluation, at the
+  ## post-acquisition revalidation and immediately before it enters the
+  ## consumer of a capability. It is **operation specific**: the provider
+  ## obligations it requires follow the operation named by the intent, so an
+  ## intrusive operation is judged against the prerequisite set that a passive
+  ## operation is never required to cover.
+  ##
+  ## Every input is what the sealed collection of **this** boundary observed:
+  ## the policy the intent names, the subject and registration that evidence
+  ## is about, the observed execution scope, the identity confidence, the
+  ## residual-metadata obligation, the three completenesses and the blockers.
+  ## A field of a stale CLI record, a caller-supplied boolean and a report
+  ## published by an earlier boundary are not inputs here. Geometry and the
+  ## registration of the **descriptor** are established by `verifyHandle` at
+  ## the same three boundaries, because only the kernel can state them; what
+  ## this evaluator establishes is whether the ownership obligations the
+  ## operation rests on still hold over the device in front of the guard.
+  result.failures = @[]
+  result.blockers = @[]
+  result.denies = false
+  let phrase = boundaryPhrase(boundary)
+
+  # ---- the policy the intent was issued under --------------------------------
+  #
+  # The policy version is checked against what this build enforces at **every**
+  # boundary. An operation that was eligible under one policy is not eligible
+  # under another: a capability does not carry an old policy forward into an
+  # operation the current policy would refuse.
+  if intent.policyVersion != PolicyVersion:
+    result.failures.add "the intent names the policy " & intent.policyVersion &
+      " and not the policy " & PolicyVersion & " the guard enforces"
+
+  # ---- what the evidence is about -------------------------------------------
+  if report.subjectKey != subject:
+    result.failures.add phrase & " observed " &
+      (if report.subjectKey.len == 0: "no device at all"
+       else: "the device " & report.subjectKey) &
+      " and not the selected device " & subject
+  if report.registration != registration:
+    result.failures.add phrase & " was collected for the registration " &
+      (if report.registration.len == 0: "no registration"
+       else: report.registration) &
+      " and not the selected registration " & registration
+
+  # ---- the observed execution scope -----------------------------------------
+  #
+  # A pass that read the environment of the host but could not see all of it
+  # has not established the coverage its own environment claims. It authorises
+  # nothing on that host, however completely it covered what it could see.
+  if report.observationEnvironment == "host" and not report.hostWideCoverage:
+    result.failures.add phrase & " read the environment of the host while its " &
+      "view of the host was restricted, so it establishes no host-wide " &
+      "coverage and no authority to act on the host"
+
+  # ---- the persistent identity ----------------------------------------------
+  if report.identityConfidence != "authoritative":
+    result.failures.add phrase & " reported the identity confidence " &
+      (if report.identityConfidence.len == 0: "nothing"
+       else: report.identityConfidence) &
+      ", so the guard has no authoritative persistent identity"
+
+  # ---- the residual-metadata obligation --------------------------------------
+  #
+  # A probe that was never run leaves the obligation open; a probe that ended
+  # partially or invalidly leaves a **worse** state, because an active read
+  # already touched the medium without completing its obligation. Neither is
+  # repaired by asking again: the active operation that would follow it is
+  # refused.
+  let signature = resultFor(report.providers, pvResidualSignature)
+  if signature.outcome == poUnavailable:
+    result.failures.add "the residual metadata of the device has not been " &
+      "probed: " & signature.reason
+  elif signature.outcome == poInvalid or signature.outcome == poPartial:
+    result.failures.add "a previous metadata probe left the obligation " &
+      outcomeName(signature.outcome) & ", so no further active operation may " &
+      "follow it: " & signature.reason
+
+  # ---- the three completenesses ----------------------------------------------
+  #
+  # What the pass undertook, what the ownership assessment needs and what an
+  # intrusive operation needs as a prerequisite are three different sets. The
+  # set that applies is derived from the operation in this intent and never
+  # from a flag a caller sets, and an obligation nobody observed is never
+  # satisfied by not looking.
+  let required = requiredProviders(isIntrusive(intent.operation))
+  let completeness = evaluateCompleteness(report.providers, required)
+  if not completeness.complete:
+    result.failures.add phrase & " leaves the mandatory ownership evidence " &
+      "incomplete: " & $completeness.missing.len & " missing provider(s), " &
+      $completeness.unresolved.len & " unresolved provider(s) and " &
+      $completeness.contradictions.len & " contradictory provider(s)"
+  if not report.assessmentComplete:
+    result.failures.add phrase & " leaves the ownership assessment incomplete, " &
+      "so no current owner of the device has been established or excluded"
+  if isIntrusive(intent.operation) and not report.prerequisitesComplete:
+    # The prerequisite set is the obligation of an **intrusive** operation. A
+    # passive operation is never refused for a coverage it was never required
+    # to establish, and an intrusive one is never excused because a caller
+    # chose not to look.
+    result.failures.add phrase & " leaves the prerequisites of an intrusive " &
+      "operation uncovered, so the operation has no residual-ownership " &
+      "evidence to act on"
+
+  # ---- the positive blockers --------------------------------------------------
+  #
+  # A blocker the pass established positively is a conflict, not an absence of
+  # evidence, and it is reported as one.
+  for blocker in report.blockers:
+    result.blockers.add blocker
+  result.denies = result.blockers.len > 0
+
 proc revalidationReason*(initial: CollectionIdentity, acquisitionPoint: int,
                          refreshed: CollectedOwnership, subject: string,
                          registration: string,
-                         required: seq[ProviderId]): string =
+                         intent: OperationIntent): string =
   ## Why a refreshed collection does **not** revalidate the initial one, or
   ## the empty text when it does.
   ##
@@ -210,22 +359,21 @@ proc revalidationReason*(initial: CollectionIdentity, acquisitionPoint: int,
     return "the revalidated ownership evidence is not a newer collection than " &
       "the evidence the guard started from, so a replay of an earlier pass " &
       "cannot serve as revalidation"
-  let report = reportOf(refreshed)
-  let completeness = evaluateCompleteness(report.providers, required)
-  if not completeness.complete:
-    return "the revalidated ownership evidence is incomplete: " &
-      $completeness.missing.len & " missing provider(s), " &
-      $completeness.unresolved.len & " unresolved provider(s) and " &
-      $completeness.contradictions.len & " contradictory provider(s)"
-  if not report.assessmentComplete:
-    return "the revalidated collection leaves the ownership assessment " &
-      "incomplete, so the guard has no complete current ownership answer"
-  if not report.prerequisitesComplete:
-    return "the revalidated collection leaves the prerequisites of an " &
-      "intrusive operation uncovered, so the guard does not act on it"
-  if report.blockers.len > 0:
+  # The **same** evaluator that ran at the initial evaluation runs again here,
+  # on the refreshed sealed collection and against the operation the guard was
+  # asked to authorise. A pass can be perfectly well sealed, newer than the
+  # acquisition and still fail to revalidate the operation, because what
+  # changed is an obligation the operation rests on: the identity, the
+  # registration, the observed scope, the coverage, a prerequisite or a
+  # positive blocker.
+  let assessment = assessEligibility(reportOf(refreshed), intent, subject,
+                                     registration,
+                                     ebPostAcquisitionRevalidation)
+  if assessment.failures.len > 0:
+    return assessment.failures.join("; ")
+  if assessment.denies:
     return "the ownership changed after the acquisition: " &
-      report.blockers.join(" and ")
+      assessment.blockers.join(" and ")
   ""
 
 proc evidenceOf*(capability: GuardCapability): OwnershipReport =
@@ -391,62 +539,32 @@ proc acquireGuard*(context: GuardContext): GuardResult =
     return
   let initial = identityOf(initialEvidence)
   let report = reportOf(initialEvidence)
-  if report.identityConfidence != "authoritative":
-    result.reasons.add "the collection reported the identity confidence " &
-      (if report.identityConfidence.len == 0: "nothing"
-       else: report.identityConfidence) &
-      ", so the guard has no authoritative persistent identity"
-    result.decision = dIndeterminate
-    return
-  let signature = resultFor(report.providers, pvResidualSignature)
-  if signature.outcome == poUnavailable:
-    result.reasons.add "the residual metadata of the device has not been " &
-      "probed: " & signature.reason
-    result.decision = dIndeterminate
-    return
-  if signature.outcome == poInvalid or signature.outcome == poPartial:
-    result.reasons.add "a previous metadata probe left the obligation " &
-      outcomeName(signature.outcome) & ", so no further active operation may " &
-      "follow it: " & signature.reason
-    result.decision = dIndeterminate
-    return
-
-  # ---- 8. the ownership obligations the operation rests on -------------------
+  # ---- 8. the eligibility of the operation on this evidence -------------------
   #
-  # Three completenesses are distinguished. The obligations the pass
-  # **undertook** say the pass did what it said; the **assessment** set says
-  # whether the current ownership of the device is established at all; the
-  # **prerequisite** set says whether an operation that may change the device
-  # rests on residual-ownership evidence. The guard requires all three, and
-  # an obligation nobody observed is never satisfied by not looking.
-  let required = requiredProviders(true)
-  let completeness = evaluateCompleteness(report.providers, required)
-  if not completeness.complete:
-    result.reasons.add "the mandatory ownership evidence is incomplete: " &
-      $completeness.missing.len & " missing provider(s) and " &
-      $completeness.unresolved.len & " unresolved provider(s)"
+  # This is the **initial evaluation** boundary of the one eligibility
+  # evaluator. The same procedure runs again after the exclusive acquisition
+  # and again immediately before the consumer of a capability is entered: the
+  # rule cannot differ between the boundaries because there is only one rule,
+  # and it is operation specific - the obligations it requires follow the
+  # operation the intent names. Everything it reads was observed by the sealed
+  # pass this guard ran for this subject at this registration; it reads no
+  # field of a DeviceRecord the CLI produced and no boolean a caller set.
+  let assessment = assessEligibility(report, context.intent, context.subject,
+                                     context.registration, ebInitialEvaluation)
+  if assessment.failures.len > 0:
+    for failure in assessment.failures:
+      result.reasons.add failure
     result.decision = dIndeterminate
     return
-  if not report.assessmentComplete:
-    result.reasons.add "the ownership assessment of the subject is not " &
-      "complete, so no current owner of the device has been established or " &
-      "excluded"
-    result.decision = dIndeterminate
-    return
-  if not report.prerequisitesComplete:
-    result.reasons.add "the prerequisites of an intrusive operation are not " &
-      "covered, so the operation has no residual-ownership evidence to act on"
-    result.decision = dIndeterminate
-    return
-
 
   # ---- 9. the positive blockers ---------------------------------------------
   #
-  # A positive blocker survives unrelated incompleteness: the guard has
-  # already refused an incomplete collection above, so reaching here means
-  # the blocker was established by a collection that covered its obligations.
-  if report.blockers.len > 0:
-    for blocker in report.blockers:
+  # A positive blocker survives unrelated incompleteness: the evaluator has
+  # already refused a collection that left an obligation open, so reaching
+  # here means the blocker was established by a collection that covered its
+  # obligations.
+  if assessment.denies:
+    for blocker in assessment.blockers:
       result.reasons.add blocker
     result.decision = dDenied
     return
@@ -492,7 +610,7 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   let refreshedEvidence = collectSubjectOwnership(context.request)
   let refusal = revalidationReason(initial, acquisitionPoint, refreshedEvidence,
                                    context.subject, context.registration,
-                                   required)
+                                   context.intent)
   if refusal.len > 0:
     close(handle)
     result.reasons.add refusal
@@ -620,13 +738,28 @@ proc runGuarded*(guard: var GuardResult, operation: OperationType,
       "finalised product of a collection this process ran: " & entryUnsealed)
     return false
   let entryReport = reportOf(entryEvidence)
-  if entryReport.blockers.len > 0:
-    revoke(guard, "the ownership of the device changed before the consumer " &
-      "was entered: " & entryReport.blockers.join(" and "))
+  # ---- the eligibility evaluator, at the consumer-entry boundary -----------
+  #
+  # The same procedure ran at the initial evaluation and at the
+  # post-acquisition revalidation; it runs again here, immediately before
+  # anything touches the device. Holding a capability is not evidence that the
+  # operation is eligible: eligibility is a property of the evidence at the
+  # boundary where the operation would actually run, so the policy version, the
+  # identity confidence, the registration, the observed execution scope, the
+  # coverage of every mandatory obligation, the prerequisites of an intrusive
+  # operation and the blockers are measured again on the evidence this boundary
+  # collected. There is no entry path that skips this evaluation.
+  let entryAssessment = assessEligibility(entryReport, guard.capability.intent,
+                                          guard.capability.subject,
+                                          guard.capability.registration,
+                                          ebConsumerEntry)
+  if entryAssessment.failures.len > 0:
+    revoke(guard, "the operation is not eligible on the evidence of the " &
+      "consumer boundary: " & entryAssessment.failures.join("; "))
     return false
-  if not entryReport.assessmentComplete:
-    revoke(guard, "the ownership assessment at the consumer boundary is " &
-      "incomplete, so the guard does not enter the consumer on it")
+  if entryAssessment.denies:
+    revoke(guard, "the ownership of the device changed before the consumer " &
+      "was entered: " & entryAssessment.blockers.join(" and "))
     return false
   guard.capability.evidence = entryEvidence
   guard.capability.consumed = true

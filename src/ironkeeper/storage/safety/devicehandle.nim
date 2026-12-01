@@ -48,7 +48,7 @@
 ## for the open flags. A hardcoded numeric ioctl constant would be wrong on
 ## at least one of the supported architectures.
 
-import std/[posix, os]
+import std/[posix, os, tables]
 
 from ironkeeper/storage/fsauth import OCloseOnExec, ONoFollow, OExclusive
 from ironkeeper/storage/safety/devapi import NativeAbiObservation,
@@ -189,6 +189,124 @@ proc identityFromAbi*(observation: NativeAbiObservation): DeviceHandleIdentity =
   result.errorCode = observation.firstErrorCode
   result.errorField = observation.firstErrorField
 
+# ---- the isolated answer of a fixture descriptor ---------------------------
+#
+# A witness of the **granted** guard path needs a descriptor that the kernel
+# says is a block device with a particular device number, registration and
+# geometry. A build host that owns no such device grants nothing, so the
+# consumer-entry boundary of the guard would be unwitnessable and the custody
+# of one descriptor over its whole lifetime unmeasurable. This seam supplies
+# the **kernel's own ABI answer** for a registered fixture descriptor, and the
+# answer is projected by the production projection `identityFromAbi`: what the
+# guard verifies is an ordinary identity produced the ordinary way, against the
+# ordinary expectations. The seam supplies no ownership conclusion, no report,
+# no capability and no verdict. It is compiled only into a build with
+# `-d:ironkeeperTestSeams`, and the fixture descriptor is an ordinary open
+# file, so the acquisition, the closing and the destructor are real.
+when defined(ironkeeperTestSeams):
+  type
+    SeamDescriptorFixture = object
+      observation: NativeAbiObservation
+      opens: int
+        ## How many times a descriptor of the fixture was acquired.
+      closes: int
+        ## How many of those descriptors an owner released.
+      live: int
+        ## How many of them are open right now.
+  var seamFixtures = initTable[string, SeamDescriptorFixture]()
+  var seamFixturesByFd = initTable[cint, string]()
+
+  proc installSeamDescriptor*(path: string,
+                              observation: NativeAbiObservation) =
+    ## Register the answer one fixture descriptor gives.
+    ##
+    ## The answer may be replaced while a descriptor of it is open, which is
+    ## what lets a witness observe the **same** descriptor reporting another
+    ## registration: the verification then refuses it, exactly as it refuses a
+    ## real device that was swapped underneath the acquisition.
+    if seamFixtures.hasKey(path):
+      seamFixtures[path].observation = observation
+    else:
+      seamFixtures[path] = SeamDescriptorFixture(observation: observation,
+                                                 opens: 0, closes: 0, live: 0)
+
+  proc clearSeamDescriptors*() =
+    ## Forget every fixture descriptor.
+    seamFixtures.clear()
+    seamFixturesByFd.clear()
+
+  proc seamDescriptorOpens*(path: string): int =
+    ## How many descriptors of the fixture were acquired, or `-1` when no
+    ## fixture is registered for the path.
+    if seamFixtures.hasKey(path): seamFixtures[path].opens else: -1
+
+  proc seamDescriptorCloses*(path: string): int =
+    ## How many descriptors of the fixture an owner released.
+    if seamFixtures.hasKey(path): seamFixtures[path].closes else: -1
+
+  proc seamDescriptorLive*(path: string): int =
+    ## How many descriptors of the fixture are open right now. A leak is a
+    ## positive number; a descriptor that was never acquired is zero.
+    if seamFixtures.hasKey(path): seamFixtures[path].live else: -1
+
+proc seamAnswerFor(fd: cint): tuple[found: bool,
+                                    observation: NativeAbiObservation] {.raises: [].} =
+  ## The registered answer of one open descriptor, or nothing at all.
+  ##
+  ## The lookup is total because it is reached from the release path of every
+  ## descriptor, including the destructor of a handle: a witness instrument
+  ## must never be the thing that raises while an owner is letting go of a
+  ## device.
+  when defined(ironkeeperTestSeams):
+    var path = ""
+    for key, value in seamFixturesByFd.pairs:
+      if key == fd:
+        path = value
+        break
+    var answer = (found: false, observation: NativeAbiObservation())
+    withValue(seamFixtures, path, fixture):
+      answer = (found: true, observation: fixture.observation)
+    answer
+  else:
+    # A production build registers nothing, so a descriptor is always asked
+    # the kernel itself. The absence of the seam is verified by the production
+    # artifact scan, not claimed here.
+    (found: false, observation: NativeAbiObservation())
+
+proc seamNoteOpen(fd: cint, path: string) {.raises: [].} =
+  ## Record that an acquisition of `path` owns `fd`, when `path` is a
+  ## registered fixture descriptor and nothing otherwise.
+  when defined(ironkeeperTestSeams):
+    var registered = false
+    withValue(seamFixtures, path, fixture):
+      fixture.opens += 1
+      fixture.live += 1
+      registered = true
+    if registered:
+      seamFixturesByFd[fd] = path
+  else:
+    discard fd
+    discard path
+
+proc seamNoteClose(fd: cint) {.raises: [].} =
+  ## Record that the owner of `fd` released it.
+  when defined(ironkeeperTestSeams):
+    var path = ""
+    var found = false
+    for key, value in seamFixturesByFd.pairs:
+      if key == fd:
+        path = value
+        found = true
+        break
+    if found:
+      seamFixturesByFd.del(fd)
+      withValue(seamFixtures, path, fixture):
+        fixture.closes += 1
+        fixture.live -= 1
+  else:
+    discard fd
+
+
 proc close*(handle: DeviceHandle) =
   ## Release the descriptor of a handle.
   ##
@@ -196,12 +314,14 @@ proc close*(handle: DeviceHandle) =
   ## owns none afterwards, so that a second call does not close a
   ## descriptor that another owner has since acquired.
   if handle != nil and handle.fd >= 0:
+    seamNoteClose(handle.fd)
     discard posix.close(handle.fd)
     handle.fd = -1
 
 proc `=destroy`(state: var DeviceHandleState) =
   ## Close the descriptor when the last owner of the handle goes out of scope.
   if state.fd >= 0:
+    seamNoteClose(state.fd)
     discard posix.close(state.fd)
     state.fd = -1
 
@@ -219,6 +339,12 @@ proc identityOfDescriptor*(fd: cint): DeviceHandleIdentity =
   ## suppresses another, and a failed observation never yields a value. The
   ## `errno` of the first failure is preserved together with the name of
   ## the field that failed.
+  let seam = seamAnswerFor(fd)
+  if seam.found:
+    # The registered answer of a fixture descriptor in an isolated build. It
+    # goes through the same projection as a kernel answer, so the guard sees
+    # an identity of the same shape and verifies it the same way.
+    return identityFromAbi(seam.observation)
   identityFromAbi(observeNativeAbi(fd))
 
 proc observeHandle*(handle: DeviceHandle): tuple[ok: bool,
@@ -257,6 +383,7 @@ proc acquireReadOnly*(path: string): tuple[ok: bool, handle: DeviceHandle,
       osErrorMsg(osLastError())
     return
   result.handle = DeviceHandle(fd: fd, path: path)
+  seamNoteOpen(fd, path)
   (ok: true, handle: result.handle, reason: "")
 
 proc acquireExclusive*(path: string): tuple[ok: bool, handle: DeviceHandle,
@@ -295,6 +422,7 @@ proc acquireExclusive*(path: string): tuple[ok: bool, handle: DeviceHandle,
           path
     return
   result.handle = DeviceHandle(fd: fd, path: path)
+  seamNoteOpen(fd, path)
   (ok: true, handle: result.handle, reason: "", conflicting: false)
 
 proc widthContractOk*(identity: DeviceHandleIdentity): tuple[ok: bool,

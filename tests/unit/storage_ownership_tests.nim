@@ -71,6 +71,11 @@ when defined(ironkeeperTestSeams):
   from ironkeeper/storage/ownership/collect import SeamObservations,
     installSeamObservations, clearSeamObservations, tamperCollectedOwnership,
     rebindCollectedIdentity
+  from ironkeeper/storage/safety/devicehandle import installSeamDescriptor,
+    clearSeamDescriptors, seamDescriptorOpens, seamDescriptorCloses,
+    seamDescriptorLive
+  from ironkeeper/storage/safety/devapi import NativeAbiObservation,
+    NativeValue
 from ironkeeper/storage/safety.devicehandle import GeometryExpectation
 from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIdentity,
   isOpen, verifyHandle, verifyRegistration
@@ -949,9 +954,10 @@ proc runSuite*(): int =
                  minor: string, registration: string,
                  geometry: GeometryExpectation, intent: OperationIntent,
                  deployment: DeploymentSource,
-                 maintenance: MaintenanceSource): GuardContext =
+                 maintenance: MaintenanceSource,
+                 path: string = missingDevice): GuardContext =
     GuardContext(intent: intent, major: major, minor: minor,
-      registration: registration, path: missingDevice, subject: subject,
+      registration: registration, path: path, subject: subject,
       request: request, geometry: geometry, deploymentSource: deployment,
       maintenanceSource: maintenance)
 
@@ -1541,16 +1547,20 @@ proc runSuite*(): int =
   # mutable report used to be able to do; the refusals themselves are produced
   # by the production verification path.
   let requiredIntrusive = requiredProviders(true)
+  # The revalidation boundary is evaluated for **one operation**, so it is handed
+  # the intent rather than a provider set: which obligations apply follows the
+  # operation, never a flag a caller picked.
+  let intrusiveIntent = intentOf(opSurfaceRead, true, "8:99", PolicyVersion)
   let actedEvidence = collectSubjectOwnership(cleanRequest)
   let acted = identityOf(actedEvidence)
   let acquisitionPoint = acted.ordinal
   let freshEvidence = collectSubjectOwnership(cleanRequest)
   t.checkEq("a newer finalised collection revalidates the evidence",
             revalidationReason(acted, acquisitionPoint, freshEvidence, "8:99",
-                               "42", requiredIntrusive), "")
+                               "42", intrusiveIntent), "")
   t.checkContains("a pass that ran before the exclusive acquisition revalidates " &
                   "nothing", revalidationReason(acted, identityOf(freshEvidence).ordinal,
-                  freshEvidence, "8:99", "42", requiredIntrusive),
+                  freshEvidence, "8:99", "42", intrusiveIntent),
                   "before the exclusive acquisition")
   # A refreshed pass that is newer than the acquisition but **older** than the
   # pass the guard acted on is a replay of an earlier observation: the interval
@@ -1561,14 +1571,14 @@ proc runSuite*(): int =
   let laterPass = collectSubjectOwnership(cleanRequest)
   t.checkContains("a pass older than the pass the guard acted on revalidates " &
                   "nothing", revalidationReason(identityOf(laterPass), replayPoint,
-                  earlierPass, "8:99", "42", requiredIntrusive),
+                  earlierPass, "8:99", "42", intrusiveIntent),
                   "replay of an earlier pass")
   t.checkContains("a refresh about another subject is refused",
                   revalidationReason(acted, acquisitionPoint, freshEvidence,
-                    "8:16", "42", requiredIntrusive), "not the selected device")
+                    "8:16", "42", intrusiveIntent), "not the selected device")
   t.checkContains("a refresh for another registration is refused",
                   revalidationReason(acted, acquisitionPoint, freshEvidence,
-                    "8:99", "99", requiredIntrusive), "registration")
+                    "8:99", "99", intrusiveIntent), "registration")
 
   # An older report carrying a newly issued collection identity: the content
   # keeps the instant at which it was actually observed, so it lies outside
@@ -1587,7 +1597,7 @@ proc runSuite*(): int =
   rebindCollectedIdentity(reboundEvidence, acted)
   t.checkContains("an identity of another pass stamped onto this evidence is " &
                   "refused", revalidationReason(acted, acquisitionPoint,
-                  reboundEvidence, "8:99", "42", requiredIntrusive),
+                  reboundEvidence, "8:99", "42", intrusiveIntent),
                   "no longer matches")
   # An identifier that was never the product of a collection pass seals
   # nothing, however carefully it is stamped onto a report.
@@ -1609,7 +1619,7 @@ proc runSuite*(): int =
   tamperCollectedOwnership(actedEvidence, replacedContent)
   t.checkContains("provider results replaced after the pass finished are refused",
                   revalidationReason(acted, acquisitionPoint, actedEvidence,
-                    "8:99", "42", requiredIntrusive), "replaced after")
+                    "8:99", "42", intrusiveIntent), "replaced after")
 
   # An ownership change that appeared while the claim was held denies.
   let heldEvidence = collectSubjectOwnership(requestFor("8:16", "42"))
@@ -1624,21 +1634,201 @@ proc runSuite*(): int =
           reportOf(blockingRefresh).blockers.len > 0)
   t.checkContains("an ownership change after the acquisition is refused",
                   revalidationReason(heldIdentity, heldPoint, blockingRefresh,
-                    "8:16", "42", requiredIntrusive), "ownership changed")
+                    "8:16", "42", intrusiveIntent), "ownership changed")
 
+  # The evaluator is **operation specific**, and it is the same procedure at
+  # this boundary: one sealed pass that covered the passive obligations
+  # revalidates a passive operation and refuses an intrusive operation whose
+  # prerequisite obligations were never covered. Which obligations apply
+  # follows the operation the intent names, never a flag a caller picked.
+  let passiveIntent = intentOf(opMetadataProbe, true, "8:99", PolicyVersion)
+  let residualUncovered = collectSubjectOwnership(requestFor("8:99", "42",
+    undertaken = passiveUndertaking(), extra = @[]))
+  t.check("the passive collection is a well-sealed pass",
+          verifyCollected(residualUncovered, "8:99", "42").len == 0)
+  t.checkEq("the same sealed pass revalidates the passive operation it covers",
+            revalidationReason(acted, acquisitionPoint, residualUncovered,
+              "8:99", "42", passiveIntent), "")
+  t.checkContains("the same pass revalidates nothing for an intrusive operation " &
+                  "whose prerequisites are open",
+                  revalidationReason(acted, acquisitionPoint, residualUncovered,
+                    "8:99", "42", intrusiveIntent), "prerequisites")
+  # The identity of the subject became ambiguous after the guard selected it.
+  let ambiguousRefresh = collectSubjectOwnership(requestFor("8:99", "42",
+    confidence = "inferred"))
+  t.checkContains("a refresh that lost the authoritative identity revalidates " &
+                  "nothing", revalidationReason(acted, acquisitionPoint,
+                    ambiguousRefresh, "8:99", "42", intrusiveIntent),
+                  "no authoritative persistent identity")
+  # A mandatory prerequisite of the operation became unavailable: the residual
+  # metadata of the subject was never probed by the refreshing pass.
+  let unprobedRefresh = collectSubjectOwnership(requestFor("8:99", "42",
+    extra = probeExtras(poUnavailable,
+      "the probe of the second pass was never authorised")))
+  t.checkContains("a refresh that left the residual metadata unprobed " &
+                  "revalidates nothing", revalidationReason(acted,
+                    acquisitionPoint, unprobedRefresh, "8:99", "42",
+                    intrusiveIntent), "residual metadata")
+  # The policy the intent was issued under changed. A capability does not carry
+  # an older policy into an operation the current policy would refuse.
+  let stalePolicyIntent = intentOf(opSurfaceRead, true, "8:99",
+                                   "ironkeeper-ownership/v0")
+  t.checkContains("an intent that names another policy revalidates nothing",
+                  revalidationReason(acted, acquisitionPoint, freshEvidence,
+                    "8:99", "42", stalePolicyIntent), "policy")
   # A refresh that left the obligations open revalidates nothing, and a pass
   # that was never finalised is not evidence at all.
   let incompleteRefresh = collectSubjectOwnership(requestFor("8:99", "42",
     undertaken = passiveUndertaking(), extra = @[]))
   t.checkContains("an incomplete refresh revalidates nothing",
                   revalidationReason(acted, acquisitionPoint, incompleteRefresh,
-                    "8:99", "42", requiredIntrusive), "incomplete")
+                    "8:99", "42", intrusiveIntent), "incomplete")
   let unsealed = collectSubjectOwnership(CollectionRequest(subjectKey: "8:99",
     registration: ""))
   t.checkContains("a pass that could not be finalised yields no evidence",
                   verifyCollected(unsealed, "8:99", ""), "no registration")
   t.check("the boundary ran its own collections",
           issuedCount() - passesBefore >= 5)
+
+  # ---- the guard that is actually granted, and consumer entry -----------------
+  #
+  # Every guard witness above refuses **before** the descriptor, because the
+  # fixture path names no object this host can open. Consumer entry can only be
+  # witnessed on a guard that was **granted**, so the isolated build registers
+  # the answer the kernel would give about one fixture descriptor: an ordinary
+  # open file whose ABI answer is projected by the production projection and
+  # verified by the production verification against the ordinary expectations.
+  # The seam supplies that answer, and it counts the descriptors of the fixture
+  # that were opened and closed. It supplies no ownership conclusion, no report,
+  # no capability and no verdict, and a production build compiles none of it.
+  let fixtureDescriptor = temp / "fixture-block-descriptor"
+  writeFixture(fixtureDescriptor, "the backing of a synthetic block descriptor\n")
+  installSeamDescriptor(fixtureDescriptor, NativeAbiObservation(
+    isBlockDevice: true, major: "8", minor: "99",
+    capacity: NativeValue(observed: true,
+      value: fixtureGeometry.capacityBytes, widthBytes: 8),
+    diskSequence: NativeValue(observed: true, value: "42", widthBytes: 8),
+    logicalSectorSize: NativeValue(observed: true,
+      value: fixtureGeometry.logicalSectorSizeBytes, widthBytes: 4),
+    physicalSectorSize: NativeValue(observed: true,
+      value: fixtureGeometry.physicalSectorSizeBytes, widthBytes: 4)))
+  var consumerEntries = 0
+  proc countingConsumer(handle: DeviceHandle): bool =
+    consumerEntries += 1
+    true
+  proc raisingConsumer(handle: DeviceHandle): bool =
+    raise newException(IOError, "the consumer failed after it claimed the device")
+  let seamIntent = intentOf(opSurfaceRead, true, "8:99", PolicyVersion)
+
+  # The positive control: the guard grants, the consumer runs exactly once and
+  # the descriptor of the capability has exactly one owner that releases it.
+  let controlOpens = seamDescriptorOpens(fixtureDescriptor)
+  var control = acquireGuard(contextOf(cleanRequest, "8:99", "8", "99", "42",
+    fixtureGeometry, seamIntent, supportedHost, coveredWindow,
+    fixtureDescriptor))
+  t.check("the guard grants a capability over a verified descriptor",
+          control.granted)
+  t.checkEq("the granted guard opened exactly one more descriptor",
+            seamDescriptorOpens(fixtureDescriptor), controlOpens + 1)
+  t.check("the consumer of a granted capability is entered",
+          runGuarded(control, opSurfaceRead, "8:99", countingConsumer))
+  t.checkEq("the consumer ran exactly once", consumerEntries, 1)
+  t.checkEq("the descriptor of the ended capability was closed exactly once",
+            seamDescriptorCloses(fixtureDescriptor),
+            seamDescriptorOpens(fixtureDescriptor))
+  t.checkEq("no descriptor of the fixture is left open", seamDescriptorLive(fixtureDescriptor), 0)
+  t.check("a capability that has been entered is not reusable",
+          not runGuarded(control, opSurfaceRead, "8:99", countingConsumer))
+  t.checkEq("the refused second entry ran no consumer", consumerEntries, 1)
+
+  # Consumer entry **cannot be bypassed** by holding the capability. A blocker
+  # that appeared after the acquisition is measured at the boundary where the
+  # consumer would run; it is not quoted from the pass the capability was
+  # granted from.
+  var blockedOpens = seamDescriptorOpens(fixtureDescriptor)
+  var blockedEntry = acquireGuard(contextOf(cleanRequest, "8:99", "8", "99",
+    "42", fixtureGeometry, seamIntent, supportedHost, coveredWindow,
+    fixtureDescriptor))
+  t.check("the guard grants a capability while the subject carries no blocker",
+          blockedEntry.granted)
+  var foreignMount = mountRecords
+  foreignMount.add MountRecord(mountId: "41", parentId: "40", major: "8",
+    minor: "99", mountRoot: "/", mountPoint: "/mnt/foreign-holder",
+    options: "rw,relatime", optionalFields: "", fsType: "ext4",
+    source: "/dev/sda9", superOptions: "", readOnly: false,
+    namespaceId: "ns1")
+  installSeamObservations(SeamObservations(graph: graph, mounts: foreignMount,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+    zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+  t.check("the consumer is refused when a positive blocker appeared after the " &
+          "acquisition",
+          not runGuarded(blockedEntry, opSurfaceRead, "8:99", countingConsumer))
+  t.checkEq("that refusal ran no consumer", consumerEntries, 1)
+  t.checkContains("the refusal names the ownership that appeared at the " &
+                  "consumer boundary", blockedEntry.reasons.join(" "),
+                  "changed before the consumer was entered")
+  t.check("the capability refused at entry is revoked",
+          not isAuthorized(blockedEntry.capability))
+  t.checkEq("the capability refused at entry released its descriptor",
+            seamDescriptorCloses(fixtureDescriptor),
+            seamDescriptorOpens(fixtureDescriptor))
+  t.checkEq("no descriptor of the fixture survived the refusal",
+            seamDescriptorLive(fixtureDescriptor), 0)
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+    zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+
+  # The held capability does not make an obligation that became unavailable
+  # into a covered one: the entry evaluation measures the coverage of the
+  # boundary, not the coverage the grant happened to have.
+  var partialOpens = seamDescriptorOpens(fixtureDescriptor)
+  var partialEntry = acquireGuard(contextOf(cleanRequest, "8:99", "8", "99",
+    "42", fixtureGeometry, seamIntent, supportedHost, coveredWindow,
+    fixtureDescriptor))
+  t.check("the guard grants a capability while every obligation is observed",
+          partialEntry.granted)
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: ProviderResult(provider: pvSwap, outcome: poUnavailable,
+      reason: "the swap inventory disappeared between the passes",
+      source: "fixture"), zfsProcRoot: zfsAbsentRoot / "proc",
+    zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+  t.check("the consumer is refused when a mandatory obligation became " &
+          "unavailable after the acquisition",
+          not runGuarded(partialEntry, opSurfaceRead, "8:99", countingConsumer))
+  t.checkEq("that refusal ran no consumer either", consumerEntries, 1)
+  t.checkContains("the refusal names the obligation that is no longer covered",
+                  partialEntry.reasons.join(" "), "incomplete")
+  t.checkEq("the capability whose entry was refused released its descriptor",
+            seamDescriptorCloses(fixtureDescriptor),
+            seamDescriptorOpens(fixtureDescriptor))
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+    zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+
+  # Custody is not conditional on the consumer behaving: a consumer that
+  # raised leaves no descriptor behind either, because the revocation is in
+  # the boundary and not in the consumer.
+  var raisingEntry = acquireGuard(contextOf(cleanRequest, "8:99", "8", "99",
+    "42", fixtureGeometry, seamIntent, supportedHost, coveredWindow,
+    fixtureDescriptor))
+  t.check("the guard grants a capability for the exceptional-path witness",
+          raisingEntry.granted)
+  var caught = false
+  try:
+    discard runGuarded(raisingEntry, opSurfaceRead, "8:99", raisingConsumer)
+  except IOError:
+    caught = true
+  t.check("the exception of the consumer reaches its caller", caught)
+  t.checkEq("the descriptor of the failed consumer was closed exactly once",
+            seamDescriptorCloses(fixtureDescriptor),
+            seamDescriptorOpens(fixtureDescriptor))
+  t.checkEq("no descriptor of the fixture survived the exception",
+            seamDescriptorLive(fixtureDescriptor), 0)
+  clearSeamDescriptors()
   clearSeamObservations()
 
   # ---- the consumer boundary ------------------------------------------------
