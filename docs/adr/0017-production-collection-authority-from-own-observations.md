@@ -21,11 +21,32 @@ would have made identifier normalisation and uniqueness a duplicated authority.
 
 ## Decision
 
-* `CollectionRequest` carries **selection and operation parameters only**: the
-  subject to observe, the providers the operation undertakes, the roots to
-  observe them at, and the operator's authorisation of the bounded active probe.
-  It carries no identity, no registration, no confidence, no path map and no
-  evidence of any kind.
+* `CollectionRequest` carries **selection, operation parameters and operator
+  expectations only**: the subject to observe, the providers the operation
+  undertakes, the registration the operator's selection was authorised against,
+  and the operator's authorisation of the bounded active probe. It carries no
+  observed identity, no observed registration, no confidence, no path map and no
+  evidence of any kind - and it carries **no observation roots**. The
+  environment a pass reads is not an input of the request.
+* The pass **derives its observation environment from the trusted execution
+  context** in `storage/ownership/environment.nim`. In a build without
+  `ironkeeperTestSeams` that environment is the one this process runs on, and the
+  collector owns every backend that reads it. Alternative roots exist only in a
+  seam build, and there a substituted environment replaces the observation
+  environment **as one value**: a substitution that covers some roots while
+  leaving the rest at the host is refused, and a substitution that names the
+  roots of the actual host is refused as no substitution at all. Mixing a
+  synthetic sysfs inventory with real-host udev, procfs or `zpool` results is
+  therefore not expressible in the type.
+* An observation environment answers two independent questions: is it the
+  environment of this host (`hostScope`), and did the pass enumerate it
+  completely (`visibilityScope`)? A substituted environment stands in for a host
+  only for the pass that reads it, so it establishes no coverage of the host the
+  process runs on; and a host environment whose namespaces, backends or device
+  classes are incompletely enumerated establishes no host-wide coverage either.
+  Both facts are published as coverage obligations (`observation_environment`,
+  `host_visibility`), and the host-wide claim is part of the canonical digest of
+  the pass, so a consumer cannot re-scope a sealed collection after the fact.
 * The pass **establishes its own selected identity**. It discovers the inventory
   at the roots it reads, reconciles it with `storage/identity.nim`, and publishes
   the kernel name, the registration and the confidence of that observation. The
@@ -62,10 +83,20 @@ would have made identifier normalisation and uniqueness a duplicated authority.
 
 * A witness changes what a host states - a fixture sysfs tree, a `zpool`
   executable, a synthetic node - and never what a pass concludes. A test that
-  wants a different conclusion has to change the host.
-* The absence of caller authority in production is witnessed by the compiler: the
+  wants a different conclusion has to change the host, and a test that changes
+  the host changes the *whole* observation environment, which is then published
+  as a test-fixture environment rather than as the host.
+* The absence of caller authority in production is witnessed by the compiler: a
   production type-check (`nim check` and `tools/build.sh` without the seam
-  definition) compiles a request of exactly four fields.
+  definition) compiles a request that carries a subject key, the operation
+  identity, the policy identity, the provider set, the expected registration and
+  the wake authorisation, and no environment, path or evidence field at all. A
+  caller that tries to hand the collector observation roots does not type-check,
+  and the production artefact contains no code path that could honour one.
+* Because host-wide coverage is a claim about visibility and not merely about
+  origin, a pass at a restricted host - unread namespaces, an unavailable
+  backend, an incomplete device class - is sealed with `hostWideCoverage` false
+  and a `host_visibility` obligation that is explicitly partial.
 * The native device-number ABI must be qualified on native Linux `amd64` and
   `arm64`; a non-Linux host cannot state a Linux kernel `dev_t` honestly, so the
   extended fixture set for majors and minors, including minor 4096 and above, is

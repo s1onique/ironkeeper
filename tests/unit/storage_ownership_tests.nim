@@ -48,7 +48,7 @@ from ironkeeper/storage/ownership/collection import issueCollection,
   isIssued, isAfter, issuedCount, CollectionIdentity
 from ironkeeper/storage/ownership/collect import CollectionRequest,
   CollectedOwnership, collectSubjectOwnership, verifyCollected, reportOf,
-  identityOf, outsideInterval, evidenceDigest
+  identityOf, outsideInterval, evidenceDigest, canonicalReport
 from ironkeeper/storage/documents import nowUtc
 from ironkeeper/storage/sysfs import discover, DiscoveryRoots
 from ironkeeper/storage/identity import reconcile
@@ -939,7 +939,8 @@ proc runSuite*(): int =
     CollectionRequest(subjectKey: subject, kernelName: "sd" & subject[2 .. ^1],
       registration: registration, identityConfidence: confidence,
       roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
-                            devRoot: temp / "dev"),
+                            devRoot: temp / "dev",
+                            udevDataRoot: temp / "run/udev/data"),
       pathToKey: initTable[string, string](), undertaken: undertaken,
       extraProviders: extra)
 
@@ -987,7 +988,8 @@ proc runSuite*(): int =
   let observedOnlyRequest = CollectionRequest(
     subjectKey: "8:16",
     roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
-                          devRoot: temp / "dev"),
+                          devRoot: temp / "dev",
+                          udevDataRoot: temp / "run/udev/data"),
     undertaken: @[])
   let observedOnlyEvidence = collectSubjectOwnership(observedOnlyRequest)
   t.checkEq("a pass about a subject its caller did not describe still verifies",
@@ -1020,7 +1022,8 @@ proc runSuite*(): int =
   let unobservedRequest = CollectionRequest(
     subjectKey: "8:77",
     roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
-                          devRoot: temp / "dev"),
+                          devRoot: temp / "dev",
+                          udevDataRoot: temp / "run/udev/data"),
     undertaken: @[])
   let unobservedEvidence = collectSubjectOwnership(unobservedRequest)
   t.check("a subject the pass cannot observe yields no sealed evidence",
@@ -1054,7 +1057,8 @@ proc runSuite*(): int =
   let holdingRequest = CollectionRequest(subjectKey: "8:16", kernelName: "sdb",
     registration: "42", identityConfidence: "authoritative",
     roots: OwnershipRoots(sysfsRoot: sysRoot, procRoot: procRoot,
-                          devRoot: temp / "dev"),
+                          devRoot: temp / "dev",
+                          udevDataRoot: temp / "run/udev/data"),
     pathToKey: initTable[string, string](),
     undertaken: requiredProviders(true), extraProviders: completeExtras())
   installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
@@ -1136,6 +1140,101 @@ proc runSuite*(): int =
     coverage: namespaceCoverage, swaps: swapRead.entries,
     swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
     zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+  # ---- the observation environment of the pass ------------------------------
+  #
+  # A pass reads **one** environment, and which environment it read is part of
+  # what the pass established rather than something its caller asserts. A
+  # substitution that names only part of the environment would read part of the
+  # evidence of a pass from a fixture and part of it from the host this process
+  # runs on - a synthetic block graph joined with the real udev identity of a
+  # disk - so the pass refuses instead of completing the missing root from the
+  # host. A restricted view of the environment never becomes a host-wide claim.
+  when defined(ironkeeperTestSeams):
+    let scopeReport = reportOf(collectSubjectOwnership(holdingRequest))
+    t.check("a pass at substituted roots publishes the environment it read",
+            scopeReport.observationEnvironment.len > 0 and
+              scopeReport.observationEnvironment != "host")
+    t.check("a pass at a fixture environment establishes no host-wide coverage",
+            not scopeReport.hostWideCoverage)
+    t.check("the pass states the environment it read as an uncovered obligation",
+            scopeReport.coverage.anyIt(it.name == "observation_environment" and
+              coverageName(it.status) == "partial"))
+    t.check("the pass states the completeness of its view separately",
+            scopeReport.coverage.anyIt(it.name == "host_visibility"))
+    var downgradedScope = scopeReport
+    downgradedScope.hostWideCoverage = not downgradedScope.hostWideCoverage
+    t.check("the scope of the pass is bound into the digest of its content",
+            evidenceDigest(downgradedScope) != evidenceDigest(scopeReport))
+    var partialSubstitution = holdingRequest
+    partialSubstitution.roots.udevDataRoot = ""
+    t.checkContains("a substitution that names only part of the environment is refused",
+                    verifyCollected(collectSubjectOwnership(partialSubstitution),
+                                    "8:16", "42"), "udev data root")
+    var hostNamedSubstitution = holdingRequest
+    hostNamedSubstitution.roots.sysfsRoot = "/sys"
+    hostNamedSubstitution.roots.procRoot = "/proc"
+    hostNamedSubstitution.roots.devRoot = "/dev"
+    hostNamedSubstitution.roots.udevDataRoot = "/run/udev/data"
+    t.checkContains("a substitution that names the roots of this host is refused",
+                    verifyCollected(collectSubjectOwnership(hostNamedSubstitution),
+                                    "8:16", "42"), "no substitution at all")
+    var restrictedCoverage = namespaceCoverage
+    restrictedCoverage.complete = false
+    installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+      coverage: restrictedCoverage, swaps: swapRead.entries,
+      swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+      zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+    let restrictedReport = reportOf(collectSubjectOwnership(holdingRequest))
+    t.check("a pass whose view of the host was restricted publishes no host-wide view",
+            not restrictedReport.hostWideCoverage)
+    t.check("the restricted view is published as a partial obligation",
+            restrictedReport.coverage.anyIt(it.name == "host_visibility" and
+              coverageName(it.status) == "partial"))
+    installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+      coverage: namespaceCoverage, swaps: swapRead.entries,
+      swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+      zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+
+
+  # The scope of the pass is bound into the canonical content, and the two
+  # obligations - which environment was read, and how completely it was seen -
+  # are measured separately. A pass whose view of the host was restricted
+  # establishes no host-wide coverage even when it read the environment it was
+  # pointed at to the end.
+  t.checkEq("the published origin of a fixture pass is the fixture",
+            scopeReport.observationEnvironment, "test-fixture")
+  # The refusal of an incoherent substitution names what was missing, and the
+  # canonical rendering of the content carries the scope of the pass, so a
+  # digest cannot be moved from a fixture claim to a host claim.
+  t.checkEq("the published origin of a fixture pass is the fixture",
+            scopeReport.observationEnvironment, "test-fixture")
+  t.check("the canonical rendering binds the environment and the visibility",
+          canonicalReport(scopeReport).contains("observation_environment") and
+            canonicalReport(scopeReport).contains("host_wide_coverage"))
+  var restrictedRequest = holdingRequest
+  restrictedRequest.rootsHostScope = true
+  let hostScopedReport = reportOf(collectSubjectOwnership(restrictedRequest))
+  t.check("a host-scoped witness pass with a complete view establishes visibility",
+          hostScopedReport.coverage.anyIt(it.name == "host_visibility" and
+            coverageName(it.status) == "complete"))
+  var restrictedHostScoped = restrictedRequest
+  var restrictedNamespaceCoverage = namespaceCoverage
+  restrictedNamespaceCoverage.complete = false
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: restrictedNamespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+    zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+  let restrictedHostReport = reportOf(collectSubjectOwnership(restrictedHostScoped))
+  t.check("a host-scoped pass with a restricted view establishes no host-wide coverage",
+          not restrictedHostReport.hostWideCoverage)
+  t.check("and the restricted view is published as the reason",
+          restrictedHostReport.coverage.anyIt(it.name == "host_visibility" and
+            coverageName(it.status) == "partial"))
+  installSeamObservations(SeamObservations(graph: graph, mounts: mountRecords,
+    coverage: namespaceCoverage, swaps: swapRead.entries,
+    swapProvider: swapRead.provider, zfsProcRoot: zfsAbsentRoot / "proc",
+    zfsSysfsRoot: zfsAbsentRoot / "sysfs"))
+
 
 
   # The baseline establishes every authority the guard can read without a

@@ -21,13 +21,17 @@ from ironkeeper/storage/ownership/reconcile import OwnershipReport, collectOwner
 from ironkeeper/storage/ownership/collection import CollectionIdentity,
   issueCollection
 from ironkeeper/storage/ownership.reconcile import SourceCoverage, CoverageStatus,
-  coverageName, reportUndertaking
+  covComplete, coverageName, reportUndertaking
 from ironkeeper/storage/ownership.collection import beginCollection,
   finalizeCollection, isIssued, isPending, collectorIdentitySource
 from ironkeeper/util/sha256 import sha256
 import ironkeeper/storage/ownership/zfsstatus as zfsstatus
 import ironkeeper/storage/ownership/zfsmembership as zfsmembership
 import ironkeeper/storage/ownership/metadataprobe as metadataprobe
+from ironkeeper/storage/ownership/environment import ObservationEnvironment,
+  hostEnvironment, fixtureEnvironment, substitutionReason,
+  establishesHostCoverage, HostSysfsRoot, HostProcRoot, HostDevRoot,
+  HostUdevDataRoot
 import ironkeeper/storage/sysfs as discovery
 import ironkeeper/storage/identity as persistentidentity
 from ironkeeper/storage/types import DeviceRecord, Inventory, IdentityConfidence,
@@ -38,18 +42,25 @@ from ironkeeper/storage/documents import nowUtc
 
 type
   OwnershipRoots* = object
-    ## The roots the passive ownership collection reads.
+    ## Where one pass reads: the four roots of **one** observation environment.
+    ##
+    ## This is an internal view of an environment, never an input of a
+    ## production request. A caller that could name these roots could place a
+    ## synthetic sysfs inventory next to the real-host udev records and call the
+    ## join evidence; `ownership/environment.nim` decides which environment a
+    ## pass is allowed to read, and only a build compiled with the isolated test
+    ## seam of ADR-0011 can substitute one.
     sysfsRoot*: string
-      ## The sysfs root. Defaults to `/sys`.
+      ## The sysfs root. Always named by the environment of the pass.
     procRoot*: string
-      ## The procfs root. Defaults to `/proc`.
+      ## The procfs root. Always named by the environment of the pass.
     devRoot*: string
-      ## The device root, used to resolve a swap source. Defaults to `/dev`.
+      ## The device root, used to resolve a swap source. Always named.
     udevDataRoot*: string
       ## The udev data directory the accepted discovery consults for the
-      ## persistent identity of a device. Empty means `/run/udev/data`: the
-      ## root of a real host, which is what a passive pass reads unless a
-      ## fixture names another one.
+      ## persistent identity of a device. Always named: leaving it unnamed
+      ## would read the identity of a fixture subject from the real host, which
+      ## is exactly the mixed environment this type must never describe.
   CollectionRequest* = object
     ## What a collection pass is **asked** to observe.
     ##
@@ -76,15 +87,40 @@ type
       ## The obligations the pass declares it covers. Narrowing this never
       ## removes an obligation from the assessment or from the prerequisite
       ## completeness a consumer computes for itself.
-    roots*: OwnershipRoots
-      ## Where this invocation looks. Roots say where the pass reads, never
-      ## what was found: the pass performs every read behind them itself, and
-      ## an empty root means the roots of the host it runs on.
     probe*: metadataprobe.ProbeRequest
       ## The operator's authorisation for the bounded metadata probe. This is
       ## an **operation** parameter: the pass performs the probe itself, inside
       ## its own interval, and never accepts a probe result from its caller.
+    expectedRegistration*: string
+      ## The registration the operator's authorized selection **expects** the
+      ## subject to have. It is a constraint the pass reconciles its own fresh
+      ## observation against, never an assertion of what was observed: the
+      ## registration the pass publishes is the one the kernel states inside the
+      ## interval of the pass, and a pass whose observation conflicts with this
+      ## expectation refuses instead of completing. An empty expectation means
+      ## the caller expressed none, which is not the same as an expectation of
+      ## no registration.
     when defined(ironkeeperTestSeams):
+      roots*: OwnershipRoots
+        ## The roots of one **named fixture environment**, substituted for the
+        ## environment of the host this process runs on. All four roots have to
+        ## be named: a substitution that named only some of them would read part
+        ## of the evidence of one pass from a fixture and part of it from the
+        ## host, which is a statement about neither, so such a request is
+        ## refused instead of completed from the host. A pass that substitutes
+        ## an environment publishes the scope it observed from, and a scope that
+        ## is not the host establishes no host-wide coverage and no execution
+        ## authority over the host.
+      rootsHostScope*: bool
+        ## A witness-only declaration that the substituted roots **stand for the
+        ## host** of the pass, so that a witness can measure the rule about
+        ## visibility - whether the pass enumerated the block graph, its
+        ## dependencies and the mount namespaces of the host to the end -
+        ## instead of the rule about which environment was read. The declaration
+        ## is compiled out of a production build, where the environment of a
+        ## pass is the host and nothing can be substituted for it. It never
+        ## makes a fixture into a host: the published origin of the evidence
+        ## stays `test-fixture` either way.
       kernelName*: string
         ## The kernel name the fixture host publishes for the subject. A
         ## production pass observes it.
@@ -138,8 +174,12 @@ type
     ## mutating that copy changes nothing about what the pass observed.
 
 proc defaultOwnershipRoots*(): OwnershipRoots =
-  ## The roots of a real Linux host.
-  OwnershipRoots(sysfsRoot: "/sys", procRoot: "/proc", devRoot: "/dev")
+  ## The roots of the host this process runs on, as one complete environment.
+  ## They are the roots `ownership/environment.nim` names, and no root is left
+  ## unnamed: a pass that read part of its evidence from somewhere else is not
+  ## reading this host.
+  OwnershipRoots(sysfsRoot: HostSysfsRoot, procRoot: HostProcRoot,
+                 devRoot: HostDevRoot, udevDataRoot: HostUdevDataRoot)
 
 proc readSwaps*(roots: OwnershipRoots,
                 pathToKey: Table[string, string]): tuple[ok: bool,
@@ -236,6 +276,11 @@ func canonicalReport*(report: OwnershipReport): string =
                              canonicalField(report.identityConfidence)])
   lines.add canonicalRecord([canonicalField("registration"),
                              canonicalField(report.registration)])
+  lines.add canonicalRecord([canonicalField("observation_environment"),
+                             canonicalField(report.observationEnvironment)])
+  lines.add canonicalRecord([canonicalField("host_wide_coverage"),
+                             canonicalField(if report.hostWideCoverage: "yes"
+                                            else: "no")])
   lines.add canonicalRecord([canonicalField("collected_at"),
                              canonicalField(report.collectedAt)])
   var providerLines: seq[string] = @[]
@@ -476,25 +521,49 @@ when defined(ironkeeperTestSeams):
       evidence.report.collectionIdentity = identity.marker & ':' &
         $identity.ordinal
 
+proc environmentOf*(request: CollectionRequest): ObservationEnvironment =
+  ## The **observation environment** this pass reads.
+  ##
+  ## A production pass reads the environment of the host this process runs on:
+  ## the evidence of that pass is the authority for an operation on that host,
+  ## so which environment was read is decided by the trusted execution context
+  ## and never by the caller. A build compiled with the isolated test seam may
+  ## substitute one named fixture environment, and that substitution is
+  ## published as fixture scope: it can never mint host execution authority.
+  when defined(ironkeeperTestSeams):
+    if request.roots.sysfsRoot.len > 0 or request.roots.procRoot.len > 0 or
+        request.roots.devRoot.len > 0 or request.roots.udevDataRoot.len > 0:
+      fixtureEnvironment(request.roots.sysfsRoot, request.roots.procRoot,
+                         request.roots.devRoot, request.roots.udevDataRoot,
+                         request.rootsHostScope)
+    else:
+      hostEnvironment()
+  else:
+    hostEnvironment()
+
+proc rootsOf*(environment: ObservationEnvironment): OwnershipRoots =
+  ## The roots of one environment as the providers and the accepted discovery
+  ## consume them. Every root is named by the environment, so no provider ever
+  ## decides for itself where a root the pass did not name is to be found.
+  OwnershipRoots(sysfsRoot: environment.sysfsRoot,
+                 procRoot: environment.procRoot, devRoot: environment.devRoot,
+                 udevDataRoot: environment.udevDataRoot)
+
 proc requestRoots*(request: CollectionRequest): OwnershipRoots =
-  ## The roots this invocation reads.
+  ## The roots this pass reads, from the environment the pass is allowed to
+  ## read.
   ##
   ## The roots say **where** the pass looks; they say nothing about what was
-  ## found there, and the pass performs every read itself. A production
-  ## invocation reads the roots of the host it runs on unless the operator
-  ## named other roots for this invocation - a container, a name space, or the
-  ## fixture tree of a test-enabled build. What was observed is never an input.
-  if request.roots.sysfsRoot.len > 0 or request.roots.procRoot.len > 0 or
-      request.roots.devRoot.len > 0:
-    request.roots
-  else:
-    defaultOwnershipRoots()
+  ## found there, and the pass performs every read itself. A production request
+  ## contributes no roots at all: the environment is the host. Only a
+  ## test-enabled build substitutes a fixture environment, and only a coherent
+  ## one - see `substitutionReason` in `ownership/environment.nim`.
+  rootsOf(environmentOf(request))
 
 proc discoveryRootsOf(roots: OwnershipRoots): discovery.DiscoveryRoots =
   ## The roots of the accepted discovery, from the roots of this pass.
   discovery.DiscoveryRoots(sysfsRoot: roots.sysfsRoot, devRoot: roots.devRoot,
-    udevDataDir: (if roots.udevDataRoot.len > 0: roots.udevDataRoot
-                  else: "/run/udev/data"))
+    udevDataDir: roots.udevDataRoot)
 
 proc devicePathMap*(inventory: Inventory): Table[string, string] =
   ## The mapping of an access path, an alias or a kernel name to the device
@@ -620,8 +689,25 @@ proc discoverInventory(roots: OwnershipRoots): Inventory =
     persistentidentity.reconcile(inventory)
     inventory
 
+proc hasRestrictedVisibility(coverage: seq[SourceCoverage]): bool =
+  ## True when a source whose completeness is what makes a view **host-wide**
+  ## was not covered to the end.
+  ##
+  ## The block graph, its dependency edges and the mount namespaces of the host
+  ## are the sources that decide whether an observer saw the whole host or only
+  ## the part of it that was reachable. A pass that read the roots of the host
+  ## but could not enumerate them to the end saw a restricted part of it, and a
+  ## claim about the whole host cannot rest on that view however completely the
+  ## providers that did answer answered.
+  for record in coverage:
+    if record.name in ["block_graph", "block_dependencies", "mount_namespaces"] and
+        record.status != covComplete:
+      return true
+  false
+
 proc observePass(request: CollectionRequest, collectedAt: string,
-                 roots: OwnershipRoots, authority: SubjectAuthority,
+                 roots: OwnershipRoots, environment: ObservationEnvironment,
+                 authority: SubjectAuthority,
                  inventory: Inventory, device: DeviceRecord): OwnershipReport =
   ## Run the observation of one pass and reconcile it.
   ##
@@ -750,6 +836,35 @@ proc observePass(request: CollectionRequest, collectedAt: string,
       result.blockers.add blocker
     for finding in request.extraFindings:
       result.findings.add finding
+  # The environment the pass read is part of what the pass established. It is
+  # published with the evidence and bound into the digest of the content, so
+  # that a reader sees whether a claim was made about the host this process runs
+  # on or about a fixture, and so that a restricted view can never be mistaken
+  # for host-wide coverage.
+  result.observationEnvironment = environment.origin
+  result.hostWideCoverage = establishesHostCoverage(environment) and
+    not hasRestrictedVisibility(result.coverage)
+  # Which environment the pass read, and how completely it could see the host
+  # behind those roots, are two different obligations and are published as two
+  # coverage records. A reader of the evidence can then see which of the two a
+  # claim rests on: a pass at a fixture environment has complete visibility of
+  # the tree it was given and no host-wide coverage at all, while a pass at the
+  # roots of the host can have host scope and still have seen only part of it.
+  result.coverage.add SourceCoverage(
+    name: "observation_environment",
+    status: (if establishesHostCoverage(environment): covComplete
+             else: covPartial),
+    reason: (if establishesHostCoverage(environment): ""
+             else: "the pass read a substituted test environment, so it " &
+               "establishes no coverage of the host this process runs on"))
+  result.coverage.add SourceCoverage(
+    name: "host_visibility",
+    status: (if not hasRestrictedVisibility(result.coverage): covComplete
+             else: covPartial),
+    reason: (if not hasRestrictedVisibility(result.coverage): ""
+             else: "a source that decides whether the view was host-wide - the " &
+               "block graph, its dependencies or the mount namespaces - was not " &
+               "covered to the end, so the pass saw a restricted part of the host"))
 
 proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
   ## Run one ownership collection pass and **finalise** its evidence.
@@ -765,13 +880,39 @@ proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
     return CollectedOwnership(finalised: false,
                               failure: "the collection request names no " &
                                 "subject, so no pass can be run")
-  let roots = requestRoots(request)
+  let environment = environmentOf(request)
+  let incoherent = substitutionReason(environment)
+  if incoherent.len > 0:
+    # A substitution that names only part of the environment a pass reads is not
+    # a fixture at all: it is a synthetic inventory joined with the records of
+    # the host this process runs on, and the evidence it would produce is about
+    # neither. The pass refuses rather than completing the missing roots from the
+    # host, because completing them is how a fixture becomes host authority.
+    return CollectedOwnership(finalised: false, failure: incoherent)
+  let roots = rootsOf(environment)
   # The subject is resolved **before** the pass begins, because the pass is
   # named by the registration it observed and not by a registration its caller
   # asserted. That first resolution only says which pass to begin: the identity
   # the pass publishes is the one it observed **inside** its own interval.
   let preliminaryInventory = discoverInventory(roots)
   let preliminary = authorityOf(request, preliminaryInventory)
+  # The operator's authorized selection may **constrain** the registration the
+  # subject is expected to carry; it may not assert what the collector observes.
+  # The expectation is reconciled against the collector's own fresh observation
+  # here, before the pass begins and therefore before any active backend of the
+  # pass can run: a device that inherited the number of a device the operator
+  # never authorized is refused at this point rather than read.
+  if request.expectedRegistration.len > 0 and preliminary.observed and
+      preliminary.registration.len > 0 and
+      preliminary.registration != request.expectedRegistration:
+    return CollectedOwnership(finalised: false,
+                              failure: "the subject " & request.subjectKey &
+                                " is registered as " & preliminary.registration &
+                                " inside the interval of this pass, while the " &
+                                "authorized selection expected the registration " &
+                                request.expectedRegistration & ", so the device " &
+                                "at that number is not the device the operator " &
+                                "authorized")
   when defined(ironkeeperTestSeams):
     if preliminary.registration.len == 0:
       # Even behind the seam the refusal says **why** nothing could be bound:
@@ -825,21 +966,43 @@ proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
                                 "the pass, so the pass would not be about the " &
                                 "device the invocation resolved")
   let device = resolveSubjectRecord(inventory, request.subjectKey)
-  let report = observePass(request, collectedAt, roots, authority, inventory,
-                           device)
+  let report = observePass(request, collectedAt, roots, environment, authority,
+                           inventory, device)
   sealOwnership(report, started)
 
 proc collectPassiveOwnership*(deviceKey: string,
                               undertaken: seq[ProviderId] = @[],
                               probe: metadataprobe.ProbeRequest =
-                                metadataprobe.ProbeRequest(),
-                              roots: OwnershipRoots = OwnershipRoots()):
-                              OwnershipReport =
+                                metadataprobe.ProbeRequest()):
+                                OwnershipReport =
   ## Collect the ownership evidence of one device and publish it.
   ##
   ## The pass is run and finalised inside the collection boundary; what is
   ## returned is the **published copy** of that evidence. Mutating the copy
   ## changes nothing about what the pass observed, and the copy is not an
   ## authority a guard accepts.
+  ##
+  ## This entry point reads the environment of the host this process runs on and
+  ## takes no roots at all: an advisory publication that could name roots would
+  ## be an authority-injection seam with a different name. A test-enabled build
+  ## publishes the evidence of a fixture pass through
+  ## `fixturePassiveOwnership` below, which is compiled out of a production
+  ## binary.
   collectSubjectOwnership(CollectionRequest(subjectKey: deviceKey,
-    undertaken: undertaken, roots: roots, probe: probe)).report
+    undertaken: undertaken, probe: probe)).report
+
+when defined(ironkeeperTestSeams):
+  proc fixturePassiveOwnership*(deviceKey: string, roots: OwnershipRoots,
+                                undertaken: seq[ProviderId] = @[],
+                                probe: metadataprobe.ProbeRequest =
+                                  metadataprobe.ProbeRequest()):
+                                  OwnershipReport =
+    ## The **test-enabled** publication path of a fixture pass.
+    ##
+    ## A coherent fixture environment names every root it reads; an
+    ## incomplete one is refused by the collection boundary itself, and the
+    ## evidence of a pass that read a fixture publishes fixture scope, so no
+    ## consumer can read it as host-wide coverage or hand it to a guard as
+    ## authority over the host.
+    collectSubjectOwnership(CollectionRequest(subjectKey: deviceKey,
+      undertaken: undertaken, roots: roots, probe: probe)).report

@@ -318,9 +318,14 @@ proc acquireGuard*(context: GuardContext): GuardResult =
       context.request.subjectKey & " and not the selected device " &
       context.subject
     return
-  if context.request.registration != context.registration:
-    result.reasons.add "the collection request is issued for the registration " &
-      context.request.registration & " and not the selected registration " &
+  if context.request.expectedRegistration.len > 0 and
+      context.request.expectedRegistration != context.registration:
+    # The request carries an **expectation** the operator's authorized selection
+    # set, never an observed registration: the registration the pass publishes
+    # is the one the kernel stated inside its own interval, and this comparison
+    # is where a stale selection stops being usable.
+    result.reasons.add "the collection request expects the registration " &
+      context.request.expectedRegistration & " and not the selected registration " &
       context.registration
     return
 

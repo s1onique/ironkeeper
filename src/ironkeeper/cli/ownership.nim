@@ -118,21 +118,27 @@ proc selectedDevice*(options: OwnershipOptions): DeviceRecord =
   selection.device
 
 proc requireOwnershipRoots*(roots: DiscoveryRoots): OwnershipRoots =
-  ## The ownership roots of this invocation.
+  ## The **advisory** observation roots of this invocation.
   ##
-  ## The defaults are the real roots of a Linux host. A **test-enabled**
-  ## build overrides the procfs root through the documented environment
-  ## variable, so that the production code path can be exercised against
-  ## fixtures. A production build does not read that variable at all.
+  ## The roots tell the *selection* stage where to look so that the operator can
+  ## be shown what a candidate tree contains. They are never the authority of a
+  ## collection pass: a pass that produces execution authority reads the
+  ## observation environment of the host this process runs on, because its
+  ## evidence becomes the authority for an operation on that host. Only a build
+  ## compiled with the isolated test seam of ADR-0011 can place a pass at a
+  ## fixture environment, and such a pass publishes fixture scope.
+  ##
+  ## A production build therefore ignores nothing and substitutes nothing: the
+  ## roots below are the roots of the host.
   let defaults = defaultOwnershipRoots()
-  when TestingBuild:
+  when defined(ironkeeperTestSeams):
     let procRoot = getEnv(ProcRootEnv)
     OwnershipRoots(sysfsRoot: roots.sysfsRoot,
                    procRoot: (if procRoot.len > 0: procRoot else: defaults.procRoot),
-                   devRoot: roots.devRoot)
+                   devRoot: roots.devRoot,
+                   udevDataRoot: defaults.udevDataRoot)
   else:
-    OwnershipRoots(sysfsRoot: roots.sysfsRoot, procRoot: defaults.procRoot,
-                   devRoot: roots.devRoot)
+    defaults
 
 proc publishedIdentity*(evidence: CollectedOwnership): string =
   ## The published identity of the pass that produced `evidence`.
@@ -173,10 +179,16 @@ proc collectCliOwnership*(device: DeviceRecord,
   var undertaken = passiveUndertaking()
   if options.probeMetadata:
     undertaken.add pvResidualSignature
-  let evidence = collectSubjectOwnership(CollectionRequest(
-    subjectKey: key, undertaken: undertaken, roots: options.ownershipRoots,
+  var request = CollectionRequest(subjectKey: key, undertaken: undertaken,
     probe: ProbeRequest(requested: options.probeMetadata,
-                        wakeAuthorized: options.allowWake)))
+                        wakeAuthorized: options.allowWake))
+  when defined(ironkeeperTestSeams):
+    # Only a build compiled with the isolated test seam of ADR-0011 can place a
+    # pass at a named fixture environment, and the pass then publishes fixture
+    # scope: it is not authority over the host this process runs on. A
+    # production command has no such field to set - the pass reads the host.
+    request.roots = options.ownershipRoots
+  let evidence = collectSubjectOwnership(request)
   let refusal = verifyCollected(evidence, key, device.diskSequence)
   if refusal.len > 0:
     raise newIrkError(EInvalidInvocation,

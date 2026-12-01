@@ -112,6 +112,19 @@ type
     collectionIdentity*: string
       ## The published identity of the pass, as `marker:ordinal`. It is a
       ## label for the evidence; the verification uses the fields above.
+    observationEnvironment*: string
+      ## Which environment the pass read: `host` for the host this process runs
+      ## on, `test-fixture` for the substituted environment of a test-enabled
+      ## build. The value is set inside the collection boundary from the
+      ## environment the pass was allowed to read, it is bound into the digest
+      ## of the content, and a caller never states it.
+    hostWideCoverage*: bool
+      ## True when the environment of the pass can establish **host-wide**
+      ## coverage: that every namespace was enumerated, that the inventory of
+      ## imported pools is the host's, that the block graph is the host's.
+      ## False means the view was restricted - a fixture, or a host whose roots
+      ## the pass could not read completely - and no completeness claim of this
+      ## report may then be read as a statement about the whole host.
     undertaken*: seq[ProviderId]
       ## The obligations this pass **declared** itself to cover. It is set
       ## inside the collection boundary from the closed vocabulary and it is
