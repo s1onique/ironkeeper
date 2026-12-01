@@ -68,6 +68,46 @@ proc producerOf(name: string): string =
       return directory & name
   ""
 
+proc isBlockDevice(path: string): bool =
+  ## True only for a real block device.
+  ##
+  ## The member-metadata producers write whatever they are handed, so the witness
+  ## checks the object before offering it: a regular file named by a mis-wired
+  ## harness must never receive an LVM label or an MD superblock. The decision is
+  ## made with the same predicate the production device handle uses — `S_ISBLK` of
+  ## the `stat` mode — so this suite does not run its own idea of what a device is.
+  var info: Stat
+  if posix.stat(path.cstring, info) != 0:
+    return false
+  posix.S_ISBLK(info.st_mode)
+
+const mdArrayName = "irk-blkid-witness"
+  ## The name of the MD array this witness starts on the device it was given, and
+  ## stops again. It is a name this witness chose, never one it went looking for.
+
+proc gapCheck(t: TestSuite, name, reason: string) =
+  ## A member-format row that no honest producer could run here.
+  ##
+  ## Outside mandatory mode the row is only recorded, because a row that did not
+  ## run is neither coverage nor an absence. Under mandatory mode it is permitted
+  ## **only** when the caller has declared it by naming the row in
+  ## `IRONKEEPER_BLKID_DECLARED_GAPS`, so the gap exists somewhere auditable rather
+  ## than being a line somebody would have to notice by accident. An undeclared
+  ## unrun row fails a mandatory qualification: otherwise "mandatory" would mean no
+  ## more than "the rows that happened to run all passed".
+  var declared: seq[string] = @[]
+  for item in getEnv("IRONKEEPER_BLKID_DECLARED_GAPS").split(','):
+    let name = item.strip.toLowerAscii
+    if name.len > 0:
+      declared.add(name)
+  if not mandatoryQualification():
+    return
+  if name in declared:
+    echo "blkid-gap declared ", name, ": ", reason
+  else:
+    t.check("a mandatory libblkid qualification has to declare the unrun row " &
+            name & " (reason: " & reason & ")", false)
+
 proc tagValue(record: BlkidRecord, name: string): string =
   ## The value of one published tag of one candidate, or the empty text when the
   ## library did not publish it.
@@ -265,16 +305,51 @@ proc requiredFixtures(t: TestSuite, dir: string) =
               probe.matches >= 2 and probe.records.len >= 2)
 
   # ---- the recognised member formats -------------------------------------------
-  # LVM, MD and ZFS member metadata are produced by their own producers. Where a
-  # producer cannot run in this environment the case is reported as not executed
-  # in the log: it is never reported as covered, and never reported as a negative.
-  let lvm = dir / "lvm.img"
-  let pvcreate = producerOf("pvcreate")
-  if pvcreate.len > 0:
-    if runProducer(t, lvm, newImage & " && " & pvcreate &
-        " --yes --dataalignment 128k --metadatatype 2 --labelsector 0 " &
-        "--setphysicalvolumesize 64m $IMAGE"):
-      let probe = probeFixture(t, lvm)
+  # LVM physical-volume metadata and MD member metadata describe a **device**, and
+  # their own producers insist on one: `pvcreate` refuses a regular file, and
+  # `mdadm` will not sign an image it cannot see as a block device. So these rows
+  # cannot be produced from a sparse file, and pretending otherwise would either
+  # fail the gate for an environmental reason or quietly record a fixture that was
+  # never created. They run against an invocation-owned block device handed in by
+  # the harness that allocated it, which is also the shape the production provider
+  # meets: the probe stays bound to a descriptor of that device.
+  #
+  # Three things are refused rather than assumed:
+  #
+  #   * a handed-in path that is not a block device — a harness that mis-wired its
+  #     environment must not end up writing member metadata into a file;
+  #   * a block device with no explicit statement from the harness that the
+  #     association is invocation-owned. Writing member metadata to a device of
+  #     unknown ownership is the exact harm this project exists to prevent, so the
+  #     opt-in is required even though the path was handed in;
+  #   * a producer that reports failure, which is a failed row and never a negative.
+  #
+  # A row whose honest producer is unavailable is named as not executed: never
+  # covered, never an absence. Under mandatory mode it additionally has to have
+  # been **declared** in the environment, so an unrun member-format row cannot pass
+  # a mandatory qualification silently.
+  let devicePath = getEnv("IRONKEEPER_BLKID_BLOCK_DEVICE")
+  if devicePath.len == 0:
+    for name in ["lvm-pv", "md-member"]:
+      echo "blkid-fixture ", name, ": not-executed (no invocation-owned block " &
+           "device was handed in; its producer needs a device, not an image file)"
+      gapCheck(t, name, "no invocation-owned fixture device")
+  elif getEnv("IRONKEEPER_BLKID_FIXTURE_DEVICE") != "invocation-owned":
+    t.check("a fixture device needs the harness opt-in naming it invocation-owned: " &
+            devicePath, false)
+  elif not isBlockDevice(devicePath):
+    t.check("the handed-in fixture device is a block device: " & devicePath, false)
+  else:
+    # LVM first: `pvcreate` writes its label to the device, and the probe reads it
+    # back through a descriptor of that same device. The label is written at the
+    # LVM default offset, so no geometry is invented by this witness.
+    let pvcreate = producerOf("pvcreate")
+    if pvcreate.len == 0:
+      echo "blkid-fixture lvm-pv: not-executed (pvcreate is not installed)"
+      gapCheck(t, "lvm-pv", "pvcreate is not installed")
+    elif runProducer(t, devicePath, pvcreate & " --yes --force --labelsector 0 " &
+        "--metadatatype 2 $IMAGE"):
+      let probe = probeFixture(t, devicePath)
       echo "blkid-fixture lvm-pv: ", describe(probe)
       if probe.records.len > 0:
         t.checkEq("an LVM physical volume maps to the lvm-pv category",
@@ -283,12 +358,40 @@ proc requiredFixtures(t: TestSuite, dir: string) =
       else:
         echo "blkid-fixture lvm-pv: this library version published no " &
              "candidate for pvcreate output"
-  else:
-    echo "blkid-fixture lvm-pv: not-executed (pvcreate is not installed)"
-  for name in ["md-member", "zfs-label"]:
-    echo "blkid-fixture ", name, ": not-executed here (its producer needs an " &
-         "invocation-owned block device, which the kernel qualification job " &
-         "owns, and that job does not link libblkid)"
+    # MD metadata: `mdadm` must be told to run the array immediately, and the
+    # effect it starts is owned here, so it is stopped again before this witness
+    # moves on. The array name is one this witness chose, never one it found.
+    let mdadm = producerOf("mdadm")
+    if mdadm.len == 0:
+      echo "blkid-fixture md-member: not-executed (mdadm is not installed)"
+      gapCheck(t, "md-member", "mdadm is not installed")
+    else:
+      let array = "/dev/md/" & mdArrayName
+      if runProducer(t, devicePath, mdadm & " --create --run --force " &
+          "--metadata=1.2 --homehost=none --level=linear --raid-devices=1 " &
+          array & " $IMAGE < /dev/null"):
+        let probe = probeFixture(t, devicePath)
+        # The array this step started is stopped before any assertion can
+        # short-circuit the witness, because a started array is an effect of this
+        # invocation and outliving it would be a leak.
+        let stopped = runProducer(t, array, mdadm & " --stop $IMAGE")
+        echo "blkid-fixture md-member: ", describe(probe),
+             " array_stopped=", (if stopped: "yes" else: "no")
+        t.checkEq("an MD member maps to the md-member category",
+                  categoryText(classifyCandidate(probe.records[0]).category),
+                  "md-member")
+        if probe.records.len > 0:
+          t.check("MD member metadata is a completed or ambivalent answer",
+                  probe.outcome == bkCompleted or probe.outcome == bkAmbiguous)
+  # A ZFS label is written by ZFS itself. No authorised runner here carries the
+  # ZFS kernel module, and a hand-written or replayed label would prove only that
+  # this file agrees with itself about a byte pattern — which is the failure mode
+  # this whole suite exists to avoid. The row is therefore named as a gap rather
+  # than faked: the honest producers of a ZFS label are a ZFS-capable runner or a
+  # captured label from a real pool, and neither is available to this job.
+  echo "blkid-fixture zfs-label: not-executed (no authorised runner carries the " &
+       "ZFS kernel module, and a hand-written label would prove nothing)"
+  gapCheck(t, "zfs-label", "no ZFS-capable authorised runner")
 
   # ---- a descriptor that is not the resolved device ----------------------------
   # The probe is bound to a descriptor that has already been verified against the
