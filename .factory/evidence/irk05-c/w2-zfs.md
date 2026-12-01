@@ -129,3 +129,119 @@ above and no check was removed.
   the lowered coverage is witnessed only through `completeCoverage`.
 * No membership-attribution, registration or subsystem-semantics correction was
   attempted here: those are W2B, W2C and W2D and are not claimed.
+
+---
+
+## W2B — persistent membership attribution (source correction)
+
+Implementation commit: `1e28dca`. Witness suite:
+`tests/unit/storage_zfs_tests.nim`, section `7b`.
+
+### What the qualified interface actually is
+
+The one ZFS backend this build invokes is `zpool status --json`:
+
+* `StatusArguments = @["status", "--json"]` — no `-P`, and no property
+  interface. The candidate `zpool get -j -p guid,devid POOL all-vdevs` is **not
+  integrated**, so there is no second document and no cross-document join on
+  pool GUID and vdev GUID in this build. Nothing in this section claims the
+  property interface is qualified.
+* the utility is taken only from the canonical locations, never from `PATH`;
+* one invocation is bounded by `StatusMaxStdoutBytes` and `StatusDeadlineMs`;
+* exit semantics are already distinguished: subsystem absent → complete
+  negative, utility missing/unexecutable/bound-exceeded → unavailable, no
+  machine-readable status → unsupported, undecodable or unqualified
+  `output_version` → invalid/unsupported (witnessed in sections 2-4 above).
+* the qualified document version is `output_version` 0.1; a newer version is
+  `unsupported` even though the backend answered.
+
+A published vdev persistent identifier (`devid`) is therefore read from the
+status document only when a producer puts it there, which the qualified 0.1
+contract does not promise. It is preserved as exact text
+(`ZfsVdevNode.persistentIdentity`); a `devid` stated in a non-text shape is
+named as a decoding issue rather than coerced, and a document carrying it is
+never counted as coverage.
+
+### The attribution vocabulary, and why the top state is unreachable
+
+`ZfsAttribution` in `zfsmembership.nim` now states the four outcomes the ACT
+requires, and they stay distinct:
+
+| Outcome | When it holds | Published as membership? |
+| --- | --- | --- |
+| unresolved member | published, but the path resolves nowhere, is not a block object, has no graph node, no registration, conflicting identity or no record of this pass | no; carried by the provider outcome |
+| path association | the published path resolved to a block object of this pass, reconciled with the graph, the fresh `dev/block/<maj>:<min>` filing and the discovery of the same pass | yes, with `attribution:path association` named in the record |
+| reconciled membership | requires a published identifier **whose mapping into the accepted persistent-identity vocabulary has been qualified** | never produced by this build |
+| contradictory association | the vdev published an identifier that no accepted identity source of the device the path resolved to reports | no; blocker and partial coverage instead |
+
+`maReconciled` exists so the missing claim stays visibly missing. It is
+unreachable because the mapping from the ZFS identifier vocabulary to this
+project's accepted identity vocabulary (`wwn`, `serial`, `diskseq`) has never
+been qualified against a producer. Agreement with an accepted source is
+therefore recorded and reported but **never promoted**: the witness asserts
+`attribution == "path association"` for a `devid` equal to the whole disk's own
+`diskseq`, and asserts that no observation of this build yields a reconciled
+binding.
+
+A contradictory association keeps `bound = true`, so `blockedBy` still blocks
+the device it resolved to and its parents, while `evidenceOf` publishes no
+membership record for it and the provider outcome becomes `poPartial` naming the
+identifier. That is what makes the evidence category, the claim, the coverage
+and the policy effect agree.
+
+### Witnesses added (212 → 234 checks, none removed)
+
+* Mandatory substitution: `/dev/disk/by-id/ata-IRON-B-part1` is re-pointed at a
+  second internally consistent device (`disk/by-vdev/…` → `sdc1`, which has its
+  own graph node, `dev/block/8:33` filing and parent `diskseq 77`). The member
+  binds to `8:33` with registration `77` read from that disk, stays a path
+  association, blocks `8:32` (three members) and blocks nothing on `8:16`.
+  Every published record names `attribution:path association`.
+* Contradiction: the same document states `"devid": "6000c50000d0cafe"`. The
+  document still decodes with complete topology coverage; the binding preserves
+  the published text exactly, is labelled `contradictory association`, stays
+  bound, names the identifier in `failures`, makes the outcome `partial`, keeps
+  the three blockers on `8:32`, and contributes zero membership records.
+* Agreement: `"devid": "77"` on the whole-disk member stays
+  `path association`, its reason contains `unqualified`, and no binding in that
+  observation is reconciled.
+* Shape: `"devid": 6000000000` produces an issue naming `devid` and `JInt`, and
+  `completeCoverage` is false.
+
+### Selected-phase mutations (not the full gate)
+
+| Mutation | Result |
+| --- | --- |
+| M1 — `persistentIdentity = statedText(node, "devid")` replaced with `""` | `FAIL storage-zfs-real-interface (6 of 234 checks failed)` |
+| M2 — agreement branch promoted to `maReconciled` | `FAIL storage-zfs-real-interface (2 of 234 checks failed)` |
+| M3 — the `maContradictory` skip removed from `evidenceOf` | `FAIL storage-zfs-real-interface (1 of 234 checks failed)` |
+
+The tree was restored by the same script and re-verified:
+`ok storage-zfs-real-interface (234 checks, 1673 ms)`, build exit 0.
+
+### Gates on this tree
+
+`HOME=/tmp IRK_DEPS_PATH=/tmp/ci-jschema/src tools/build.sh` → exit 0;
+`ok unit-suites` (including `ok storage-zfs-real-interface (234 checks)`,
+`ok storage-ownership`), `ok contract-suites` (`ok contracts (90 checks)`,
+`ok version-contract (6 checks)`), `ok integration-suites`
+(`ok storage-integration (179 checks)`, `ok storage-profiles (101 checks)`).
+The new relationship string `attribution:<label>` is inside the existing
+`relationships: seq[string]` field, so no public contract shape changed and the
+contract and schema gates were re-run unchanged.
+
+### What W2B does not claim
+
+* The property interface is not integrated and its argv, producer document
+  shape, version, exit semantics, bounds and join are **not** qualified here;
+  `w2b-producer` carries that obligation and is blocked on a real producer
+  capture (operator host or native CI), which this session's task scope
+  contradicts.
+* The substitution witness re-points a fixture alias; it is not a real
+  time-of-check race on a host, and no kernel `diskseq` or ZFS label read was
+  involved. No active label read happens inside the passive provider.
+* Whether a real OpenZFS release publishes `devid` in `status --json` output at
+  version 0.1 is unqualified; the code tolerates its absence and treats any
+  present value as unqualified text.
+* Native qualification of the decoder against real `zpool` output remains a W4
+  obligation.
