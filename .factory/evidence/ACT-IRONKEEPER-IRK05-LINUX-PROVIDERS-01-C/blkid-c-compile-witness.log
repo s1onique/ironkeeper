@@ -1,0 +1,31 @@
+the emitted C block, compiled as its own translation unit
+Tue Dec  1 19:42:27 UTC 2026
+subject: 0ab0a34c3e10189cea49d44173991df509362415
+
+extracted exactly as the Nim module emits it:
+0151596378be9a884014213bce77a85ba57e8bf595d3b8f0af803723a4f69191  emit_now.c
+0151596378be9a884014213bce77a85ba57e8bf595d3b8f0af803723a4f69191  emit.c
+
+=== why this witness exists ===
+zsh:1: command not found: .emit.
+nim check never looks inside a  block, so a C defect in the
+boundary is invisible to every Nim check and only appears when a Linux
+libblkid build is attempted. It was found by compiling the block here.
+
+=== the pre-fix ordering, reconstructed from the committed fix ===
+exit=1
+5
+emit_pre.c:67:56: error: use of undeclared identifier 'IRK_BLKID_THREAD_FAILED'
+emit_pre.c:68:48: error: use of undeclared identifier 'IRK_BLKID_JOB_DONE'
+emit_pre.c:69:54: error: use of undeclared identifier 'IRK_BLKID_JOB_UNRESOLVED'
+emit_pre.c:70:50: error: use of undeclared identifier 'IRK_BLKID_JOB_FAILED'
+
+=== the committed ordering ===
+exit=0
+
+=== the qualifier fix, same method ===
+199:      if (blkid_probe_get_value(pr, i, &name, &value, &len) != 0 || !name) {
+200-        sink->truncated = 1;
+201-        continue;
+202-      }
+196:      char *name = NULL;

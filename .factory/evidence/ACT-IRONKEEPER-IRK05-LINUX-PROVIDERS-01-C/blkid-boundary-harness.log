@@ -1,0 +1,78 @@
+BOUNDARY HARNESS - not native libblkid qualification
+Tue Dec  1 19:24:39 UTC 2026
+
+Subject under test: the C block emitted by
+  src/ironkeeper/storage/safety/blkidapi.nim
+captured verbatim (this is exactly what a Linux libblkid build compiles):
+0151596378be9a884014213bce77a85ba57e8bf595d3b8f0af803723a4f69191  -
+
+What the harness is:
+  * the emitted C boundary, compiled as written, with its own worker,
+    channel bounds and result contract;
+  * a stand-in libblkid whose functions answer per scenario, and a
+    stand-in <semaphore.h> (macOS implements no sem_init: it fails with
+    ENOSYS, which is an environment fact about this workstation, not about
+    the boundary);
+  * so this witnesses the BOUNDARY's own logic. It is not qualification of
+    the real library, and it is not native execution.
+
+=== compile ===
+In file included from harness.c:5:
+In file included from ./emit.c:5:
+stub/semaphore.h:27:12: warning: unused function 'sem_trywait' [-Wunused-function]
+static int sem_trywait(sem_t *s) {
+           ^
+In file included from harness.c:5:
+./emit.c:65:14: warning: unused function 'irk_blkid_st_ok' [-Wunused-function]
+  static int irk_blkid_st_ok(void) { return IRK_BLKID_OK; }
+             ^
+./emit.c:66:14: warning: unused function 'irk_blkid_st_no_probe' [-Wunused-function]
+  static int irk_blkid_st_no_probe(void) { return IRK_BLKID_NO_PROBE; }
+             ^
+./emit.c:67:14: warning: unused function 'irk_blkid_st_set_device' [-Wunused-function]
+  static int irk_blkid_st_set_device(void) { return IRK_BLKID_SET_DEVICE_FAILED; }
+             ^
+./emit.c:68:14: warning: unused function 'irk_blkid_st_configure' [-Wunused-function]
+  static int irk_blkid_st_configure(void) { return IRK_BLKID_CONFIGURE_FAILED; }
+             ^
+./emit.c:69:14: warning: unused function 'irk_blkid_st_no_memory' [-Wunused-function]
+  static int irk_blkid_st_no_memory(void) { return IRK_BLKID_NO_MEMORY; }
+             ^
+./emit.c:70:14: warning: unused function 'irk_blkid_st_channel_full' [-Wunused-function]
+  static int irk_blkid_st_channel_full(void) { return IRK_BLKID_CHANNEL_FULL; }
+             ^
+./emit.c:71:14: warning: unused function 'irk_blkid_st_thread_failed' [-Wunused-function]
+  static int irk_blkid_st_thread_failed(void) { return IRK_BLKID_THREAD_FAILED; }
+             ^
+8 warnings generated.
+compile exit: 0
+
+=== run (assertions active) ===
+tokens: done=0 unresolved=1 failed=2 | rc: ok=0 none=1 error=-1 ambiguous=-2 | macro JOB_DONE=0
+  returned=0
+one recognised         status=0 rc=0 boundary=0 configured=1 truncated=0 matches=1 bytes=31 token=0
+  channel:R|VTYPE=ext4|VUSAGE=filesystem|
+  returned=0
+completed negative     status=0 rc=1 boundary=0 configured=1 truncated=0 matches=0 bytes=0 token=0
+  returned=0
+ambivalent, 3 found    status=0 rc=-2 boundary=0 configured=1 truncated=0 matches=3 bytes=52 token=0
+  channel:R|VTYPE=ext4|R|VTYPE=swap|R|VTYPE=linux_raid_member|
+  returned=0
+ambivalent, capped     status=0 rc=-2 boundary=0 configured=1 truncated=1 matches=24 bytes=240 token=0
+  channel:R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|R|VTYPE=x|
+  returned=0
+library error          status=0 rc=-1 boundary=0 configured=1 truncated=0 matches=0 bytes=0 token=0
+  returned=0
+value over bound       status=0 rc=0 boundary=0 configured=1 truncated=1 matches=1 bytes=2 token=0
+  channel:R|
+  returned=0
+no probe object        status=0 rc=0 boundary=1 configured=0 truncated=0 matches=0 bytes=0 token=0
+  returned=0
+set_device refused     status=0 rc=0 boundary=2 configured=0 truncated=0 matches=0 bytes=0 token=0
+  returned=0
+configure refused      status=0 rc=0 boundary=3 configured=0 truncated=0 matches=0 bytes=0 token=0
+  returned=0
+execution bound hit    status=1 rc=0 boundary=0 configured=0 truncated=0 matches=0 bytes=0 token=105553148952768
+library version as the linked library reports it: 2.41 (2024-12-01)
+ALL_BOUNDARY_SCENARIOS_OK
+run exit: 0

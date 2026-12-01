@@ -1,0 +1,36 @@
+=== uname ===
+Linux <operator-host> 7.0.2-6-pve #1 SMP PREEMPT_DYNAMIC PMX 7.0.2-6 (2026-05-20T08:55Z) x86_64 GNU/Linux
+=== os-release ===
+Debian GNU/Linux 13 (trixie) 13
+=== packages ===
+libblkid1:amd64 2.41-5
+util-linux 2.41-5
+=== header ===
+ls: cannot access '/usr/include/blkid/blkid.h': No such file or directory
+grep: /usr/include/blkid/blkid.h: No such file or directory
+=== runtime ===
+	libblkid.so.1 (libc6,x86-64) => /lib/x86_64-linux-gnu/libblkid.so.1
+=== cli ===
+/usr/sbin/blkid
+blkid from util-linux 2.41  (libblkid 2.41.0, 18-Mar-2025)
+=== zfs ===
+/usr/sbin/zpool
+/usr/sbin/zfs
+zfs-2.4.2-pve1
+zfs-kmod-2.4.2-pve1
+libzfs7linux:amd64 2.4.2-pve1
+zfs-initramfs 2.4.2-pve1
+zfs-zed 2.4.2-pve1
+zfsutils-linux 2.4.2-pve1
+=== pools ===
+NAME    SIZE  ALLOC   FREE  CKPOINT  EXPANDSZ   FRAG    CAP  DEDUP    HEALTH  ALTROOT
+pool-A  78.5G  4.39G  74.1G        -         -    19%     5%  1.00x    ONLINE  -
+pool-B   4.36T   422G  3.95T        -         -    14%     9%  1.00x    ONLINE  -
+=== tools for fixtures ===
+mkfs.ext4: /usr/sbin/mkfs.ext4
+mkswap: /usr/sbin/mkswap
+wipefs: /usr/sbin/wipefs
+losetup: /usr/sbin/losetup
+sgdisk: /usr/sbin/sgdisk
+fdisk: /usr/sbin/fdisk
+partprobe: absent
