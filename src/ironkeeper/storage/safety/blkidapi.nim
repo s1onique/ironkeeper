@@ -127,6 +127,15 @@ when BlkidBoundaryCompiled:
   #define IRK_BLKID_NO_MEMORY 4
   #define IRK_BLKID_CHANNEL_FULL 5
 
+  /* Statuses of the invocation-owned execution boundary (W3D). They are
+   * defined here, above every accessor that reads them: a C translation unit
+   * cannot see a macro before it is defined, and these accessors are declared
+   * before the worker that uses them. */
+  #define IRK_BLKID_JOB_DONE 0
+  #define IRK_BLKID_JOB_UNRESOLVED 1
+  #define IRK_BLKID_JOB_FAILED 2
+  #define IRK_BLKID_THREAD_FAILED 6
+
   /* ------------------------------------------------------------------ *
    * The qualified probing configuration, read back from the header.     *
    *                                                                     *
@@ -273,8 +282,14 @@ when BlkidBoundaryCompiled:
       count = (int)IRK_BLKID_MAX_VALUES;
     }
     for (int i = 0; i < count; i++) {
-      const char *name = NULL;
-      const char *value = NULL;
+      /* The target header declares these out-parameters as `char **`, not
+       * `const char **` (util-linux `blkid.h`, blkid_probe_get_value), so the
+       * locals are `char *`: matching the header is what lets this compile
+       * without a qualifier warning on the target. The copy into `text` below
+       * is what makes the bytes ours, because the library owns the storage
+       * only until the probe is released. */
+      char *name = NULL;
+      char *value = NULL;
       size_t len = 0u;
       if (blkid_probe_get_value(pr, i, &name, &value, &len) != 0 || !name) {
         sink->truncated = 1;
@@ -400,11 +415,6 @@ when BlkidBoundaryCompiled:
    * The worker inherits the already verified descriptor. It never       *
    * resolves a pathname and never opens a device of its own.            *
    * ------------------------------------------------------------------ */
-  #define IRK_BLKID_JOB_DONE 0
-  #define IRK_BLKID_JOB_UNRESOLVED 1
-  #define IRK_BLKID_JOB_FAILED 2
-  #define IRK_BLKID_THREAD_FAILED 6
-
   typedef struct {
     int fd;
     int rc;
