@@ -86,16 +86,23 @@ roots of the host it runs on"), so an arbitrary observation environment was a
 production input of the collector. That field is gone; only the seam declares
 roots.
 
+The same probe was type-checked against the entry subject in a detached worktree
+of `981b5c7` and reported no errors, while `grep` in that worktree showed
+`roots*: OwnershipRoots` in the production part of `collect.nim`. The
+counterexample therefore reproduced before the correction: at the entry subject a
+caller could hand the production collector an arbitrary observation environment,
+and at the corrected subject it cannot.
+
 At the same subject the ownership guard read a seam-only request field:
 `git show 981b5c7:src/ironkeeper/storage/safety/guard.nim` line 321 evaluates
 `context.request.registration`, while `registration*` is declared under
 `when defined(ironkeeperTestSeams)` in `collect.nim`. A `nim check` of that
-subject without the seam reported
-`guard.nim(321,42) Error: undeclared field: 'registration'`, so the production
-ownership path did not compile at the entry subject — independent confirmation
-that the predecessor's W1 closure claim did not hold. This continuation replaced
-that read with the production expectation `expectedRegistration`; the production
-type-check of `collect.nim`, `environment.nim`, `reconcile.nim`,
+subject in a detached worktree, without the seam, reported
+`guard.nim(321,21) Error: undeclared field: 'registration' for type
+collect.CollectionRequest` and the same error at line 323, so the ownership guard
+did not compile as a production module at the entry subject. This continuation
+replaced that read with the production expectation `expectedRegistration`; the
+production type-check of `collect.nim`, `environment.nim`, `reconcile.nim`,
 `cli/ownership.nim` and `guard.nim` now reports no errors.
 
 ### Limits of the W1A witnesses
@@ -131,14 +138,19 @@ descriptor-bound verification witness.
 
 ## W1C — one eligibility evaluator — NOT CLOSED
 
-Not started in this session. At the entry subject the guard has three evaluation
-sites — initial evaluation, post-acquisition revalidation and consumer entry —
-that do not share one operation-specific eligibility evaluator, and no witness
-exercises the consumer-entry boundary. The mandatory discriminators (identity
-becomes ambiguous after selection, registration changes, provider completeness
-becomes incomplete, a mandatory prerequisite becomes unavailable, a positive
-blocker appears after acquisition, the policy version changes, consumer entry
-cannot be bypassed) are unrun.
+Not started in this session. A source-confirmed prerequisite: nothing under `src/`
+imports `storage/safety/guard.nim`; the only consumer of `acquireGuard`,
+`GuardContext` and `runGuarded` in the tree is
+`tests/unit/storage_ownership_tests.nim`. The guard is therefore not yet part of
+the production executable, so "exercise the real guard consumer boundary" first
+means putting a production consumer behind it. At the entry subject the guard has
+three evaluation sites — initial evaluation, post-acquisition revalidation and
+consumer entry — that do not share one operation-specific eligibility evaluator,
+and no witness exercises the consumer-entry boundary. The mandatory
+discriminators (identity becomes ambiguous after selection, registration changes,
+provider completeness becomes incomplete, a mandatory prerequisite becomes
+unavailable, a positive blocker appears after acquisition, the policy version
+changes, consumer entry cannot be bypassed) are unrun.
 
 ## W1D — collection and descriptor lifecycle — NOT CLOSED
 

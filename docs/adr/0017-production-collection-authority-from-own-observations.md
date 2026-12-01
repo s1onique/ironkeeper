@@ -2,6 +2,10 @@
 
 **Status:** accepted
 **Date:** 2026-11-30
+**Amended:** 2026-12-01, IRK-05 continuation C. The observation environment is
+derived by the pass from its execution context; a substituted environment exists
+only behind the test seam, replaces the environment as one value, and states host
+membership and visibility separately.
 **Epic:** IRK-05
 **ACT:** ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01
 

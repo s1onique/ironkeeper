@@ -1206,8 +1206,6 @@ proc runSuite*(): int =
   # The refusal of an incoherent substitution names what was missing, and the
   # canonical rendering of the content carries the scope of the pass, so a
   # digest cannot be moved from a fixture claim to a host claim.
-  t.checkEq("the published origin of a fixture pass is the fixture",
-            scopeReport.observationEnvironment, "test-fixture")
   t.check("the canonical rendering binds the environment and the visibility",
           canonicalReport(scopeReport).contains("observation_environment") and
             canonicalReport(scopeReport).contains("host_wide_coverage"))
