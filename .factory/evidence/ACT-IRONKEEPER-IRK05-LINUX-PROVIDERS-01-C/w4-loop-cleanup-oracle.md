@@ -62,3 +62,13 @@ prove real loop-device behaviour — kernel allocation, node persistence and det
 latency — which needs the Linux runners. `kernel-qualification.yml` is configured
 for `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm` (arm64), and it has never run:
 branch publication has been unavailable, so no run id exists.
+
+## Superseded by the published run
+
+`kernel-qualification.yml` has since run on both architectures at every commit: `46614039997`
+(`main`), `46835339410`, `46836980256`, `46838309901` — all failure. Device allocation, allocation-
+identity verification and the independent fixture expectations succeed; the device-handle witness step
+fails and the owned-cleanup step then reports failure. The corrected teardown oracle has therefore
+never been observed passing natively, and the reason for the witness failure needs an authenticated
+log read. Facts in `w4-native-ci-published-run.md`.
+

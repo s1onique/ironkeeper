@@ -43,3 +43,13 @@ git push -u origin act/ironkeeper-device-ownership-safety-01
 
 Nothing was merged, `main` was not advanced, and no local VM, emulator or
 operator-host loop device was used as a substitute for that evidence.
+
+## Superseded by the published run
+
+This file records the state while publication was unavailable. Publication later succeeded with an
+operator-provided agent socket, and native CI ran: run ids `46835339330`, `46836980191`,
+`46838309916` (`ci`) and `46614039997`, `46835339410`, `46836980256`, `46838309901`
+(`kernel-qualification`). The `libblkid-qualification` job has run on both architectures: its
+contract, header-compile and linkage steps pass, its witness steps fail. The executed facts are in
+`w4-native-ci-published-run.md`; the sentences above are kept as the point-in-time record.
+

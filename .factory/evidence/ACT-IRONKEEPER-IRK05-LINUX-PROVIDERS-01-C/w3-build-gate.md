@@ -41,3 +41,12 @@ compile. A real `clang` invocation against a real `<blkid/blkid.h>`, and a real
 has been added to `.github/workflows/ci.yml` but has never run: branch
 publication has been unavailable. No native libblkid fixture has been executed and
 no run id exists.
+
+## Superseded by the published run
+
+The job has since run on `ubuntu-24.04` and `ubuntu-24.04-arm`. The `ldd`/`nm` read-back of the real
+artefact now passes on both architectures (run `46838309916`, jobs `143312155418` / `143312155619`):
+`libblkid.so.1` present, zero references to the metadata-writing interfaces. The producer-created
+fixture witnesses still fail, so no native fixture row has passed. Facts in
+`w4-native-ci-published-run.md`; the paragraph above is the point-in-time record.
+

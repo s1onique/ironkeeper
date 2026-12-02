@@ -247,3 +247,26 @@ The branch fixed the native `build and test` failure that ENTRY_HEAD had (`820c7
 which is present at `main`. Both native gaps remain open, and `W3`/`W3-native` stay open until the
 libblkid witness rows and the device-handle witness rows pass on the authorized runners.
 
+
+## The evidence-only push `0a203e2` — the same failures, which is itself information
+
+Pushing the evidence commit `0a203e2` (documentation only — no source, test or gate file changed)
+started `ci` run **`46841873350`** and `kernel-qualification` run **`46841873358`**. Reading their
+job pages gives step conclusions identical to `519cb65`:
+
+* `ci` `46841873350`, libblkid matrix jobs `143324279371` and `143324279958` — steps 1–12 success,
+  step 13 `Run the native libblkid witnesses` **failure**, step 14 `Release the invocation-owned
+  device` **failure**, step 15 skipped. The other job pages read from this run
+  (`143324279716`, `143324279821`) reported no failing step.
+* `kernel-qualification` `46841873358`, jobs `143324278538` and `143324279485` — step 9
+  `Run the native device-handle witnesses` **failure**, step 10 skipped, step 11 owned-device cleanup
+  **failure**, all other steps success.
+
+Because the subject difference between `519cb65` and `0a203e2` is documentation only, the two
+identical failures are a **reproducibility** observation rather than a new one: the witness-step
+failures are stable across pushes and do not depend on the source edit that was in flight. At the
+moment this run was read, the `ci` run page still reported `currently running` for the
+`build and test` matrix nodes, so the *run-level* conclusion of `46841873350` was not yet terminal;
+the job-level libblkid conclusions above are terminal, and the run-level conclusion is recorded as
+in progress rather than inferred.
+

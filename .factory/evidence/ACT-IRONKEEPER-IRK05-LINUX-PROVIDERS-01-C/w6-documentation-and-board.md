@@ -81,3 +81,12 @@ One bounded preflight was performed and recorded in `publication-preflight-block
 this session cannot read the SSH key, so no branch can be published and therefore
 no CI run exists. The operator command is in that file. No credential
 reconnaissance was attempted, `main` was not advanced, and nothing was merged.
+
+## Superseded by the published run
+
+Publication did happen afterwards with an operator-provided agent socket (`10db553`, `6297e7d`,
+`519cb65`, `0a203e2`), `main` was never advanced, and native CI ran on both architectures. The rows
+above that say "nothing native has executed" and "no CI run exists" are the point-in-time record; the
+executed verdicts, including the two CI oracle defects that were found and fixed, are in
+`w4-native-ci-published-run.md` and in the terminalised rows of `exit-receipt-C.md`.
+

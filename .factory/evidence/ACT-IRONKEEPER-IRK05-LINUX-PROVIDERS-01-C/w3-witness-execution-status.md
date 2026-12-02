@@ -46,3 +46,12 @@ new suite. `unit-suite-w3-subject.log` therefore predates this suite and must no
 be read as covering it. The failure was a sandbox restriction on the default
 nimcache location, fixed by passing `--nimcache:` into scratch space, and the rows
 above are from runs whose build was confirmed to have succeeded.
+
+## Superseded by the published run
+
+The job has run, and its run ids are recorded in `w4-native-ci-published-run.md`: `46835339330`,
+`46836980191`, `46838309916`. It is no longer merely a prepared gate — it is an executed gate that
+passes its dependency/contract/linkage steps and **fails** its native witness steps on both
+architectures. The witness-status table in this file therefore describes the pre-publication state;
+read the published-run record for the current one.
+
