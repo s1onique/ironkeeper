@@ -86,3 +86,36 @@ One watcher process polled the API every 30 s for these two runs and stopped at 
 no workflow was re-run, cancelled or re-attempted; no job log was fabricated. Raw watcher output:
 session file `/tmp/irk05c_ci_watch.log`. API responses for the differentials: session files
 `/tmp/irk05c_kernel_jobs.json`, `/tmp/irk05c_checkruns.json`.
+
+
+## Job-level detail read while the quota allowed, and the second push
+
+Job-level conclusions read from run `46835339330` (ci #122, at `10db553…`), recorded as of the
+reading rather than as a final verdict for that run:
+
+| Job | Runner | State |
+|---|---|---|
+| validator qualification | `ubuntu-24.04` | **completed / success** |
+| secret scan | `ubuntu-24.04` | **completed / success** — the Linux scan the local run could not stand in for |
+| build and test (amd64) | `ubuntu-24.04` | **completed / success** |
+| build and test (arm64) | `ubuntu-24.04-arm` | in progress at this reading |
+| libblkid provider (amd64) | `ubuntu-24.04` | **completed / failure** — see `w3a-native-symbol-contract-and-oracle-fix.md` |
+| libblkid provider (arm64) | `ubuntu-24.04-arm` | **completed / failure** — same step |
+
+That build-and-test result is the discriminator described above: the same job failed at
+`main`/`ENTRY_HEAD` (`981b5c7…`, run `46614039458`) and succeeds here, so the branch's build-contract
+work repaired a native failure that predated it.
+
+The libblkid diagnosis produced a gate correction (`6297e7d`), which was pushed and started:
+
+| Workflow | Run | Run id | Conclusion |
+|---|---|---|---|
+| `kernel-qualification` | #6 at `6297e7d` | `46836980256` | **completed / failure** (pre-existing, same two steps) |
+| `ci` | #123 at `6297e7d` | `46836980191` | in progress at last reading; verdict below |
+
+Quota note, because it constrains what could be read: the unauthenticated REST core allowance is
+60 requests per hour per source address and was exhausted while watching the first run
+(`HTTP Error 403: rate limit exceeded`, `/rate_limit` reporting `remaining 0`). The watcher was
+allowed to stop on its own rather than retried in a loop, and the remaining reads were deferred to
+the quota reset. No credential was sought for the API: the operator-supplied SSH agent authenticates
+`git`, not REST, and credential reconnaissance is out of scope.
