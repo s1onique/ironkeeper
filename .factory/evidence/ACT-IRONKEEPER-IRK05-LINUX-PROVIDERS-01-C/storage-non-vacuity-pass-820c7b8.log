@@ -1,0 +1,87 @@
+=== non-vacuity: identity conflict refusal ===
+gate: ok   identity-conflict (the witness failed as expected)
+=== non-vacuity: exact counter precision ===
+gate: ok   exact-precision (the witness failed as expected)
+=== non-vacuity: a missing counter is never a zero ===
+gate: ok   missing-counter (the witness failed as expected)
+=== non-vacuity: the backend deadline is enforced ===
+gate: ok   backend-timeout (the witness failed as expected)
+=== non-vacuity: the SMART exit bitmask is decoded ===
+gate: ok   smart-bitmask (the witness failed as expected)
+=== non-vacuity: the SCSI protection mapping ===
+gate: ok   scsi-protection (the witness failed as expected)
+=== non-vacuity: the health status is not an acquisition failure ===
+gate: ok   health-acquisition (the witness failed as expected)
+=== non-vacuity: the ATA world-wide name is reconstructed ===
+gate: ok   ata-reconstruction (the witness failed as expected)
+=== non-vacuity: the unit serial is protocol specific ===
+gate: ok   unit-serial (the witness failed as expected)
+=== non-vacuity: the trust policy of the parent is enforced ===
+gate: ok   parent-trust (the witness failed as expected)
+=== non-vacuity: the manifest is never overwritten ===
+gate: ok   manifest-no-overwrite (the witness failed as expected)
+=== non-vacuity: the directory-only open refuses a regular file ===
+gate: ok   native-flags (the witness failed as expected)
+=== non-vacuity: the extended scopes are separately bounded ===
+gate: ok   acquisition-separation (the witness failed as expected)
+=== non-vacuity: a scope that obtained no quantity is not complete ===
+gate: ok   scope-coverage (the witness failed as expected)
+=== non-vacuity: the pending defect count is never fabricated ===
+gate: ok   pending-defect-count (the witness failed as expected)
+=== non-vacuity: the production binary has no test seams ===
+gate: ok   production-seam (the witness failed as expected)
+=== non-vacuity: the pipe stream identity is preserved ===
+gate: ok   pipe-stream-identity (the witness failed as expected)
+=== non-vacuity: the trailing zero of a capacity is conserved ===
+gate: ok   capacity-trailing-zero (the witness failed as expected)
+=== non-vacuity: a missing protection field is never Type 0 ===
+gate: ok   missing-protection (the witness failed as expected)
+=== non-vacuity: the SMART exit bitmask of a combination is decoded ===
+gate: ok   smart-bitmask-2 (the witness failed as expected)
+=== non-vacuity: the transitive ownership propagation ===
+gate: ok   transitive-ownership (the witness failed as expected)
+=== non-vacuity: a missing provider is never an absence ===
+gate: ok   missing-provider (the witness failed as expected)
+=== non-vacuity: a missing required provider is never complete ===
+gate: ok   missing-required-provider (the witness failed as expected)
+=== non-vacuity: the policy version is the exact one ===
+gate: ok   exact-policy-version (the witness failed as expected)
+=== non-vacuity: the disk sequence mismatch is refused ===
+gate: ok   disk-sequence (the witness failed as expected)
+=== non-vacuity: the descriptor lifecycle of the traversal ===
+gate: ok   descriptor-lifecycle (the witness failed as expected)
+=== non-vacuity: the width of a native answer is mandatory ===
+gate: ok   native-width (the witness failed as expected)
+=== non-vacuity: the geometry the operation requires is mandatory ===
+gate: ok   mandatory-geometry (the witness failed as expected)
+=== non-vacuity: an absent maintenance declaration fails closed ===
+gate: ok   maintenance-scope-fail-closed (the witness failed as expected)
+=== non-vacuity: a replayed collection does not revalidate ===
+gate: ok   replay-refusal (the witness failed as expected)
+=== non-vacuity: an unissued collection identity is not evidence ===
+gate: ok   unissued-identity (the witness failed as expected)
+=== non-vacuity: the maintenance authority is matched to the subject ===
+gate: ok   maintenance-subject-match (the witness failed as expected)
+=== non-vacuity: the guard refuses a subject its maintenance authority does not cover ===
+gate: ok   maintenance-before-acquisition (the witness failed as expected)
+=== non-vacuity: sealed evidence is bound to its own content digest ===
+gate: ok   evidence-digest (the witness failed as expected)
+=== non-vacuity: the identity is bound to the observation interval ===
+gate: ok   observation-interval (the witness failed as expected)
+=== non-vacuity: an additional provider never replaces an observation ===
+gate: ok   extra-provider-merge (the witness failed as expected)
+=== non-vacuity: the pass performs the ZFS membership observation ===
+gate: ok   zfs-membership-observation (the witness failed as expected)
+=== non-vacuity: a ZFS member name is never authority for a binding ===
+gate: ok   zfs-basename-fallback (the witness failed as expected)
+=== non-vacuity: a recognised allocation class is accounted in any shape ===
+gate: ok   zfs-allocation-class-shape (the witness failed as expected)
+=== non-vacuity: completeness is accounted per imported pool ===
+gate: ok   zfs-per-pool-completeness (the witness failed as expected)
+=== non-vacuity: a member's registration comes from its own device ===
+gate: ok   zfs-member-registration (the witness failed as expected)
+=== the shipped binaries are the restored ones ===
+gate: ok   restored-binaries (the shipped binaries are the restored ones)
+=== the restored implementation is green ===
+gate: ok   restored-implementation (the suite is green)
+gate: PASS storage-non-vacuity
