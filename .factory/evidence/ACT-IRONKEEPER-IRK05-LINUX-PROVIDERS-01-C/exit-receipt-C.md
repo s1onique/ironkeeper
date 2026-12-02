@@ -172,9 +172,16 @@ left unread, and no verdict was inferred from a wrapper exit code.
 
 `OPEN_FINDINGS`:
 1. **Permissive proxy completeness** at `reconcile.nim:421-432` — `lvm_active`,
-   `md_active` and `multipath` reported complete on the graph's completeness. Highest
-   priority, because it can move intrusive eligibility from indeterminate toward
-   eligible. Unwitnessed in either direction.
+   `md_active` and `multipath` reported complete on the graph's completeness. These three
+   are mandatory obligations for **every** operation (`providers.nim:204-205` via
+   `requiredProviders`, consumed by the guard at `guard.nim:292-295`), so the defect is
+   **live for the passive ownership assessment today**: a complete sysfs graph alone is
+   reported as a complete active-holder assessment. Intrusive operations are still refused,
+   but only because of a *different* incompleteness — the four residual obligations that
+   have no construction site — which makes the safety accidental and the ordering fragile:
+   adding those residual providers without first fixing these three rows would silently make
+   intrusive eligibility rest on an unobserved completeness claim. Unwitnessed in either
+   direction. Reachability detail in `w7-parent-obligations.md`.
 2. Four obligations with no construction site (`zfs_residual_label`, `lvm_residual`,
    `md_residual`, `raw_consumers`) — correctly conservative, still unfulfilled.
 3. **Native qualification unexecuted**: libblkid linkage, header/SONAME read-back, the

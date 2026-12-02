@@ -130,3 +130,34 @@ environment for this subject exists. The finding that the three rows are derived
 rather than observed is therefore a **source** finding, and what a real host would
 make of them stays open — a question the recommended witness answers by construction,
 not one this segment may answer by argument.
+
+## Reachability of the proxy-completeness defect (established after the finding was written)
+
+The finding said the defect *could* move eligibility toward eligible. Whether it is actually
+on a live path is a separate question, and it was answered from the production call chain
+rather than assumed:
+
+| Link | Observed |
+|---|---|
+| Where the three rows are set | `src/ironkeeper/storage/ownership/reconcile.nim:421-432` — `poComplete` for `pvLvmActive`, `pvMdActive`, `pvMultipath` whenever `graph.complete` |
+| Who consumes them | `src/ironkeeper/storage/safety/guard.nim:292-295` — `required = requiredProviders(isIntrusive(intent.operation))`, then `evaluateCompleteness(report.providers, required)`; an incomplete set is a refusal |
+| Whether they are in the mandatory set | `src/ironkeeper/storage/ownership/providers.nim:204-205` — `activeProviders()` returns `pvBlockGraph, pvBlockDependencies, pvMountNamespaces, pvSwap, pvLvmActive, pvMdActive, pvMultipath, pvZfsActiveMembership`, and `requiredProviders` at `248-258` is `activeProviders()` for a passive operation and `activeProviders() & prerequisiteProviders()` for an intrusive one |
+
+So the three borrowed rows are mandatory obligations for **every** operation, passive and
+intrusive alike. The consequence separates by operation class, and the separation matters:
+
+* **Passive/advisory ownership assessment — live today.** With `graph.complete`, the whole
+  active-holder assessment is reported complete on sysfs topology alone: the conclusion
+  \"no one currently holds this device\" is reached without any provider having observed
+  LVM, MD or multipath state. That claim is already being made.
+* **Intrusive eligibility — currently still refused, but by an unrelated gap.** The
+  residual obligations `pvZfsResidualLabel`, `pvLvmResidual`, `pvMdResidual`,
+  `pvRawConsumers` (`providers.nim:215-216`) have no production construction site, so they
+  stay `poNotReported`, `evaluateCompleteness` reports them missing, and the guard refuses.
+  The safety here is a side effect of a *different* incompleteness.
+
+That second point is why the defect is fragile rather than merely untidy: whoever later adds
+the residual providers will, in the same change, silently make intrusive eligibility depend
+on a completeness claim that no provider observed. The fix and the residual providers must
+not be sequenced in the wrong order, and the next ACT should therefore take the three rows
+first.
