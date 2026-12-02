@@ -69,7 +69,12 @@ Terminal disposition: **PARTIAL_OWNERSHIP_SAFETY**
   source `default`) on the NVMe-leaf pool's vdevs, and where it does answer it is a
   partition-scoped kernel-name token (`ata-DEV-n-part1` in the anonymised copy), so the
   pool-GUID + vdev-GUID + `devid` join is conditional per vdev and nothing observed binds
-  that token to a world-wide identifier.
+  that token to a world-wide identifier. A second bounded
+  read-only observation identified what the token is: it is exactly a **udev by-id basename**
+  (38 of 47 by-id entries are partition-level), and the naming form is transport-dependent —
+  `ata-<model>_<serial>`, `nvme-eui.<EUI>`, `scsi-3<WWN>`. So it is a naming alias, not a
+  device-authored world-wide identity; the SAS WWN-shaped form was **not observed on any pool
+  member**, so that route to qualification stays unproven rather than assumed.
   The four outcomes remain
   distinct — unresolved member, current path association, reconciled membership,
   contradictory association; `vdev_ashift` was refused as a persistent identifier;
