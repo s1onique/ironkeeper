@@ -793,8 +793,60 @@ constrain future work are recorded in
 | `jschema` | 0.1.0 | MIT | Only qualified Draft 2020-12 validator for Nim | Runtime schema validation |
 | Nim standard library | 2.4.2 | MIT | Everything else | JSON, CLI, filesystem, process |
 | `libpcre3` (shared library) | 3.x | BSD-3-Clause | PCRE runtime for `std/re`, which the validator uses for `pattern` | Regex evaluation in schema validation |
+| `libblkid` (util-linux) | 2.41-5 on the storage host; on the `ubuntu-24.04` / `ubuntu-24.04-arm` qualification runners the version is recorded by that job and **has never been observed**, because the job has never run | LGPL-2.1+ | Recognising residual filesystem, partition-table and member signatures with the distribution's own qualified probing code rather than a hand-maintained magic-byte table | Residual-signature recognition in the intrusive build only, over a verified descriptor (Linux-only, opt-in) |
 
-There are no other dependencies.
+There are no other dependencies. `libblkid` is not linked by the passive
+artifact and is not linked unless the build asks for it; where it is linked it
+is a runtime library dependency of the single executable, documented below and
+asserted by CI rather than discovered at run time.
+
+### The libblkid runtime dependency
+
+The intrusive build recognises residual filesystem, partition-table and member
+signatures through **libblkid**, the probing library of util-linux, over the
+descriptor the guard has already verified. It is Linux-only and opt-in:
+`tools/build.sh` with `IRK_BLKID=1` defines `ironkeeperBlkid`, links `-lblkid`
+and refuses outright on a host that cannot satisfy the request, because a
+half-fulfilled request is exactly the ambiguity that would turn a missing
+backend into a false negative. The passive artifact never mentions it, and the
+same script and CI drive one and the same native contract.
+
+The contract was read from the target rather than assumed (recorded in
+`.factory/evidence/ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-C/w3-libblkid-boundary.md`):
+
+| Fact | Observation on the storage host (Debian 13, trixie) |
+|---|---|
+| Installed runtime | `libblkid1:amd64 2.41-5`, `util-linux 2.41-5` |
+| SONAME → file | `libblkid.so.1` → `/usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0` |
+| Development header | absent — `libblkid-dev` is not installed there |
+| Build-dependency candidate | `libblkid-dev 2.41.5-0+deb13u1` |
+| Licence, read from the package's own copyright file | `Files: libblkid/* → License: LGPL-2.1+` |
+| Entry points with their ABI tags | `blkid_new_probe@@BLKID_2.15`, `blkid_probe_set_device@@BLKID_2.15`, `blkid_probe_enable_superblocks@@BLKID_2.17`, `blkid_do_safeprobe@@BLKID_2.15`, `blkid_do_probe@@BLKID_2.15`, `blkid_reset_probe@@BLKID_2.15`, `blkid_probe_numof_values@@BLKID_2.15`, `blkid_probe_get_value@@BLKID_2.15`, `blkid_free_probe@@BLKID_2.15`, `blkid_get_library_version@@BLKID_1.0` |
+| Writing interfaces | present in the library (`blkid_do_wipe`, `blkid_wipe_all`) and **never imported** |
+
+The distribution model is unchanged: still one executable, now carrying one
+documented native runtime library dependency, resolved by the system dynamic
+loader exactly like `libpcre3` — no daemon, no external service, no helper
+binary. The intrusive artifact is expected to record `DT_NEEDED libblkid.so.1`;
+CI is to record that read-back next to the runtime package version, and that
+read-back **has not been executed**, so the linkage claim is a contract, not a
+result.
+
+Three properties of this dependency are contractual rather than incidental:
+
+* the provider probes **only** through the descriptor the guard verified.
+  `blkid_new_probe_from_filename`, the `blkid` command line and any reopen
+  through an alias are refused by contract, because each of them would let the
+  filesystem namespace choose the subject after the guard had already chosen
+  it;
+* an absent or incompatible library is reported as *unavailable*
+  (`blkidUnavailable`) with a stated reason, never as a completed negative: a
+  probe that could not run is not evidence of an unlabelled medium, and a
+  qualified negative establishes only the absence of the recognised formats in
+  the detector set of that library version;
+* no libblkid interface that writes or erases metadata is imported at all, and
+  CI is to read the artifact back to prove the point rather than trust the
+  source to be read carefully.
 
 ### The PCRE runtime dependency
 

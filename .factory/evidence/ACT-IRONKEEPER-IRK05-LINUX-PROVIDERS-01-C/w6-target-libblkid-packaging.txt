@@ -1,0 +1,20 @@
+dpkg-query: no packages found matching libblkid-dev
+  
+  
+--- copyright head:
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: util-linux
+Upstream-Contact: util-linux@vger.kernel.org
+Source: https://www.kernel.org/pub/linux/utils/util-linux/
+
+Files: *
+Copyright: Michal Luscon <mluscon@redhat.com>
+           1986 Gary S. Brown
+           1990 Gordon Irlam (gordoni@cs.ua.oz.au)
+           1991, 1992 Linus Torvalds
+           1991-2004 Miquel van Smoorenburg
+           1992  A. V. Le Blanc (LeBlanc@mcc.ac.uk)
+--- so realpath:
+/usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0
+--- os:
+Debian GNU/Linux 13 (trixie) 13

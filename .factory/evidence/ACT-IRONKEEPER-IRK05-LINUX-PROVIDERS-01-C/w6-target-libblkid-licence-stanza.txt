@@ -1,0 +1,2 @@
+Files: libblkid/* -> License: LGPL-2.1+
+Files: misc-utils/blkid.c -> License: LGPL

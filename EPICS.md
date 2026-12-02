@@ -380,10 +380,12 @@ storage device.
   the digest of the content it binds. Publishing that identity is not
   authority - the preserved preflight still reads `denied` with
   `execution_authority: not_granted`.
-* **Open:** the amendment's mandatory ownership providers (ZFS residual
-  labels, residual LVM and MD metadata, the multipath and raw-consumer
-  exclusion model) are **absent**, and an
-  absent required provider is an incomplete obligation, so the intrusive
+* **Open:** the amendment's mandatory multipath and raw-consumer exclusion model
+  is **absent**, and the provider that answers the residual LVM, MD and ZFS-label
+  obligations - a narrow libblkid low-level probe over the descriptor the guard
+  verified, integrated in continuation C - has never executed on a Linux host, so
+  none of those obligations has a native outcome to read. An
+  absent or unexecuted required provider is an incomplete obligation, so the intrusive
   eligibility is **indeterminate** and not available. The **active** ZFS
   membership is no longer absent: `storage/ownership/zfsstatus.nim` invokes the
   qualified `zpool status --json` interface (a document whose `output_version`
@@ -398,9 +400,11 @@ storage device.
   answered undecodable output leaves the obligation open instead of reporting an
   absent pool. The kernel kstat tree is no longer consulted: a host with
   imported pools can publish no relevant kstat row, so a false complete negative
-  was the easiest failure that provider could reach. The qualified
-  residual-signature provider (a narrow libblkid low-level probe) is
-  absent. The only exclusion this build establishes is the kernel's exclusive
+  was the easiest failure that provider could reach. The residual-signature
+  provider is no longer absent in source: continuation C retires the handcrafted
+  recogniser and probes through libblkid over the descriptor the guard verified,
+  but no Linux build of it has ever executed, so it stands implemented and
+  unqualified. The only exclusion this build establishes is the kernel's exclusive
   claim (`kernel-exclusive-claim`) on a descriptor it holds; a scope file alone
   never excludes competing consumers and no broader admission mechanism
   exists, so intrusive execution remains
@@ -417,6 +421,44 @@ storage device.
   evidence. The
   operator live acceptance on the storage host
   (`LAB-IRK-OWNERSHIP-SAFETY-01`) has not been executed.
+* **Delivered by ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01 (continuations A–C):**
+  the production observation environment is derived from the trusted execution
+  context — an incoming document cannot name an observation root, arbitrary root
+  substitution lives only behind a compilation boundary the production artifact
+  does not honour, and host visibility short of the required roots reports
+  incomplete coverage instead of minting authority
+  ([ADR-0017](../docs/adr/0017-collection-authority-and-observation-environment.md),
+  amended); selection authority is a constraint the operator states plus a fresh
+  observation the collector makes, reconciled **before** any active backend, so a
+  major:minor reused by another device is refused with the probe invocation count
+  at zero; one eligibility evaluator owns the initial evaluation, the
+  post-acquisition revalidation and consumer entry, deriving its decision from the
+  sealed collection rather than caller-supplied fields; the observation interval is
+  reconciled at its end and an unsuccessful pass leaves no reusable pending
+  authority. The ZFS provider now accounts topology by the members it reaches
+  rather than by a root count, keeps path association distinct from persistent
+  membership (with the `vdev_ashift`-as-persistent-identity counterexample refused
+  and the substitution witness refusing to fabricate definitive membership),
+  reconciles fresh registration with validated partition ancestry, and no longer
+  infers subsystem absence from an incomplete procfs enumeration. Residual
+  signatures are now recognised by **libblkid probed over the descriptor the guard
+  verified**: the handcrafted recogniser is retired, the absence of the library is
+  reported as unavailable rather than as a completed negative, and no interface
+  that writes metadata is imported. The loop teardown oracle was corrected from
+  "the device node is gone" to "the association this invocation created is gone".
+* **Qualified (continuation C):** the repository gates that can reach a verdict on
+  this workstation pass on the final subject — build/type-check/unit/contract/
+  integration with test isolation, the production-authority gate in both
+  directions, schema drift and remote schema integrity, fault injection (21/0), and
+  the full mutation inventory at 41 phases, 43 `gate: ok`, zero `gate: FAIL`, ending
+  in its restore proofs. The independent schema validator and the pinned secret
+  scanner run and pass with the versions CI pins, each after an explicit
+  fail-closed refusal while the tool was absent. **Nothing native has executed**:
+  no CI run exists for any commit on this branch, so libblkid linkage, the
+  producer-created LVM/MD fixtures and the amd64/arm64 kernel rows are unexecuted,
+  and the ZFS label row is a declared gap. Board status remains
+  **PARTIAL_OWNERSHIP_SAFETY**.
+
 * **Qualified:** the mandatory mutation inventory is 38 cases, each with its
   exact source anchor and named witness, written down before any further edit
   (`recovery/mutation-inventory.md`); every anchor was counted in the committed
