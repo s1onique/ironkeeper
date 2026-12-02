@@ -72,3 +72,54 @@ substitute for them (tier 4 cannot answer tier 2 or tier 3 questions). The raw c
 outside the repository at `/tmp/w2b-raw-capture.txt` (33 lines) and is deliberately not
 committed, because committing real serials, EUIs and topology is not authorized. Nothing in
 the original was edited: the anonymisation above is a copy, produced for the record.
+
+## Addendum — what that `devid` token actually is (second bounded read-only observation)
+
+The open question raised above was whether the token can be bound to a world-wide identity.
+One further bounded read-only observation answers what the token *is*, and it changes the
+shape of the remaining gap. Exit status **0**. Same host, same custody rules: no import or
+export, no label write, no scan or wipe, no installation, no storage mutation.
+
+```sh
+ls -l /dev/disk/by-id
+ls -l /dev/disk/by-wwn
+lsblk -p -o NAME,TYPE,TRAN,WWN,SERIAL,MODEL
+cat /dev/<dev>/device/wwid          # this probe FAILED for argv reasons — see below
+```
+
+### Observed
+
+* The by-id namespace exists with **47 entries**, of which 38 are partition-level
+  (`-partN`): 15 `ata-…`, 24 `nvme-…`, 8 `scsi-…`.
+* **The naming form is transport-dependent**: `ata-<model>_<serial>`, `nvme-eui.<EUI>`, and
+  `scsi-3<WWN>` — the last being the NAA/WWN form for the **8 SAS** disks. The host also has
+  5 SATA disks and 2 NVMe namespaces.
+* **The `devid` token from the first capture is exactly a by-id basename.** Every leaf
+  `devid` in `POOL-B` matched an existing partition symlink of the same name, and the pool's
+  vdev names matched the whole-disk symlinks. So the recorded `devid` is a **udev naming
+  alias**, not a world-wide identifier authored by the device.
+* The members do have world-wide identifiers — `lsblk` reports a WWN and a serial for each
+  SATA and SAS disk — but **no ZFS property carries them**, and `/dev/disk/by-wwn` does not
+  exist on this host.
+* One probe in that argv was wrong and is recorded as such: `cat /dev/sdX/device/wwid`
+  returned `Not a directory`, because the sysfs attribute lives under `/sys/block/…`, not
+  under `/dev`. That is an argv error in this observation, not evidence that the attribute is
+  absent, and it was not re-run: one authoritative observation per question.
+
+### What follows, and what still may not be claimed
+
+* For the SATA vdevs the alias is derived from **model plus serial**, so parsing it yields a
+  serial, not the WWN that the same disk also publishes.
+* For SAS members the alias form is `scsi-3<WWN>`, i.e. WWN-shaped — so a `devid` for a SAS
+  vdev could in principle be bound to a WWN. **But no SAS device appeared as a vdev member in
+  either imported pool**, so this route was **not observed** and stays a hypothesis for the
+  next ACT rather than a qualification. Producing such an observation would require adding a
+  pool or writing a label, which is not authorized.
+* Therefore definitive persistent membership remains unestablished, now with the reason stated
+  precisely: the only persistent-looking ZFS identity field is a transport-dependent naming
+  alias, it is absent on one whole vdev class, and the world-wide identifiers that do exist
+  live in a different producer that the provider never joins to it.
+* Identifiers here are anonymised in the same scheme as above (`ATA-DEV-n`, `EUI-n`, `<WWN>`,
+  `SAS-SER-n`); the raw captures remain outside the repository at `/tmp/w2b-raw-capture.txt`
+  and `/tmp/w2b2-raw.txt`, unmodified and uncommitted.
+
