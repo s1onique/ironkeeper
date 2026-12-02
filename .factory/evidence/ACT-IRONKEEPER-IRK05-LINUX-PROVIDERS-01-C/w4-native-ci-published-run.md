@@ -270,3 +270,28 @@ moment this run was read, the `ci` run page still reported `currently running` f
 the job-level libblkid conclusions above are terminal, and the run-level conclusion is recorded as
 in progress rather than inferred.
 
+
+## Terminal conclusion of `46841873350` and the fourth repetition at `3159e42`
+
+`ci` run `46841873350` reached a terminal conclusion on the later reading: the run page reports
+`completed successfully` for the non-libblkid jobs and `failed` overall, matching the job-level
+reading above. No conclusion was carried forward from the earlier in-progress snapshot.
+
+Pushing `3159e42` (again documentation only) started `ci` run **`46843896673`** and
+`kernel-qualification` run **`46843896812`**, read at job level:
+
+* `46843896673`: libblkid jobs `143331160991` (amd64) and `143331161537` (arm64) fail identically —
+  steps 1–12 success, step 13 `Run the native libblkid witnesses` failure, step 14 release failure,
+  step 15 skipped; jobs `143331161405` and `143331161548` reported no failing step. The run page still
+  showed `currently running` for remaining nodes at reading time, so its run-level conclusion is not
+  claimed here.
+* `46843896812`: terminal, both jobs (`143331161292`, `143331161741`) failing at step 9 with step 10
+  skipped and step 11 cleanup failing — the same shape as at `981b5c7`, `10db553`, `6297e7d` and
+  `519cb65`.
+
+Four pushes, two architectures, identical failures. The libblkid witness failure and the kernel
+device-handle witness failure are therefore stable and reproducible, and neither is an artifact of the
+source edits: the last two subjects changed only `.github/workflows/ci.yml` and documentation. What
+remains unknown is the *cause*, which needs the step bodies — that is the single blocking prerequisite
+for the next ACT, and it needs a credential this session did not have.
+
