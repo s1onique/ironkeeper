@@ -62,7 +62,15 @@ Terminal disposition: **PARTIAL_OWNERSHIP_SAFETY**
   all-vdevs` interfaces were qualified as to argv, producer output, document version
   and cross-document join, but **the recorded `devid` was never qualified into the
   accepted M1 persistent-identity and alias vocabulary**, so definitive persistent
-  membership is **not established** and stays that way. The four outcomes remain
+  membership is **not established** and stays that way. A bounded read-only operator-host
+  capture at tier 4 (`w2b-operator-devid-capture.md`, exit status 0, producer
+  `zfs-2.4.2-pve1` / `zfs-kmod-2.4.2-pve1`, two imported pools, identifiers anonymised) now
+  supports that with observed facts rather than precaution: `devid` is **absent** (`-`,
+  source `default`) on the NVMe-leaf pool's vdevs, and where it does answer it is a
+  partition-scoped kernel-name token (`ata-DEV-n-part1` in the anonymised copy), so the
+  pool-GUID + vdev-GUID + `devid` join is conditional per vdev and nothing observed binds
+  that token to a world-wide identifier.
+  The four outcomes remain
   distinct — unresolved member, current path association, reconciled membership,
   contradictory association; `vdev_ashift` was refused as a persistent identifier;
   and the substitution witness, where a published path resolves to a different
@@ -160,9 +168,10 @@ nothing on the board claims native completion.
 `HARDWARE_OPERATIONS`: **none**. No physical device was opened, written or wiped; no
 loop device was created on any host; no pool was imported, exported or modified; no
 label was written. Operator-host access was limited to read-only observation (libblkid
-symbol read-back, packaging metadata, the licence stanza). No sanitisation was applied
-to any original capture, and hashes are treated as integrity checks rather than
-provenance.
+symbol read-back, packaging metadata, the licence stanza, and the
+read-only ZFS vdev-property capture recorded in `w2b-operator-devid-capture.md`). No original capture was sanitised in place: where
+identifiers had to be removed a redacted copy was produced and the original left untouched,
+and hashes are treated as integrity checks rather than proof of provenance.
 
 `HELD_OBSERVATIONS`: every asynchronous observation this segment started was consumed.
 The full-inventory launcher, the abandoned `nv2` launcher which self-reported
@@ -191,7 +200,9 @@ left unread, and no verdict was inferred from a wrapper exit code.
 4. The `zfs-label` libblkid row is a declared gap, not coverage.
 5. W2B persistent membership: the recorded `devid` was never qualified into the M1
    persistent-identity vocabulary, so path association remains the strongest
-   defensible claim.
+   defensible claim — and the operator-host capture shows the property is **absent entirely**
+   on one real vdev class (NVMe leaves report `-` with source `default`), so a design that
+   assumes `devid` answers would be wrong on real hosts.
 6. No invocation-owned admission lock exists; the only honoured exclusion mechanism is
    the kernel's exclusive claim on a descriptor it holds (`maintenance.nim:45`).
 7. Module-size deviations recorded with their cost in `w6-documentation-and-board.md`
