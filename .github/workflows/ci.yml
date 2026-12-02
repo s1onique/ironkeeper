@@ -543,9 +543,20 @@ jobs:
           # are listed here because their absence from the produced executable is
           # asserted later: the library offering them is not a reason to call
           # them.
-          nm -D --defined-only "${runtime}" |
-            grep -E 'blkid_(new_probe|probe_set_device|probe_enable_superblocks|probe_set_superblocks_flags|probe_enable_partitions|probe_set_partitions_flags|do_safeprobe|do_probe|reset_probe|probe_numof_values|probe_get_value|free_probe|get_library_version|do_wipe|wipe_all)$' |
-            sed 's/  */ /g' | sort | tee native-contract-symbols.txt
+          #
+          # `nm -D` prints a shared-library symbol **with its version tag**
+          # (`blkid_new_probe@@BLKID_1.0`), so the name is not at end of line: a
+          # pattern anchored with `$` against the raw line matches nothing and
+          # `grep` exits 1, which under `pipefail` fails the step while the
+          # library is in fact offering the entry points. The version tag is
+          # therefore stripped before the name is matched, and the tagged form is
+          # recorded as part of the contract rather than discarded.
+          nm -D --defined-only "${runtime}" | grep -m1 'blkid_new_probe' \
+            | tee native-contract-symbol-form.txt
+          nm -D --defined-only "${runtime}" | awk '{print $NF}' | sed 's/@.*//' |
+            grep -E '^blkid_(new_probe|probe_set_device|probe_enable_superblocks|probe_set_superblocks_flags|probe_enable_partitions|probe_set_partitions_flags|do_safeprobe|do_probe|reset_probe|probe_numof_values|probe_get_value|free_probe|get_library_version|do_wipe|wipe_all)$' |
+            sort | tee native-contract-symbols.txt
+          echo "named_entry_points_offered: $(wc -l < native-contract-symbols.txt) of 15"
           cat native-contract-after.txt
           cat native-contract-symbols.txt
 
