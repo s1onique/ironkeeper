@@ -87,5 +87,9 @@ CI-pinned jschema checkout supplied through `IRK_DEPS_PATH=/tmp/irk05c-jschema/s
   type-checks, the build, and the unit, contract and integration suites with test isolation all
   pass. The contract and integration results matter here, because the change adds reason text
   to published provider rows; neither the document-level checks nor schema drift objected.
-* `tools/gate_storage_non_vacuity.sh` → verdict recorded below once it reached its conclusion.
+* `tools/gate_storage_non_vacuity.sh` → **`gate: PASS storage-non-vacuity`**, `INVENTORY_EXIT=0`:
+  43 phases, 45 `gate: ok` lines (the 43 plus the two restore proofs), zero `gate: FAIL`. Both
+  new phases are witnessed and failed as expected — `md-attribution` and
+  `stack-unattributed-subsystem` — and none of the 41 existing phases regressed. Full log:
+  `w7-full-inventory-01a5ccd.log`.
 

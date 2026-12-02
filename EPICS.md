@@ -458,7 +458,7 @@ storage device.
   this workstation pass on the final subject — build/type-check/unit/contract/
   integration with test isolation, the production-authority gate in both
   directions, schema drift and remote schema integrity, fault injection (21/0), and
-  the full mutation inventory at 41 phases, 43 `gate: ok`, zero `gate: FAIL`, ending
+  the full mutation inventory at 43 phases, 45 `gate: ok`, zero `gate: FAIL`, ending
   in its restore proofs. The independent schema validator and the pinned secret
   scanner run and pass with the versions CI pins, each after an explicit
   fail-closed refusal while the tool was absent. **Nothing native has executed**:
