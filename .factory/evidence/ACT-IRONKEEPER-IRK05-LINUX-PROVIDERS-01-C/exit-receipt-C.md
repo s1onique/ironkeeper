@@ -11,7 +11,7 @@ Terminal disposition: **PARTIAL_OWNERSHIP_SAFETY**
 | `BRANCH` | `act/ironkeeper-device-ownership-safety-01` — no new branch, `main` never advanced |
 | Tested source identity | production and test sources as of `01a5ccd6fda120aff2060b73bc3be53b89558f61`, the active-stack attribution fix. Every gate cited as passing was re-run at that commit in an isolated `git worktree`, so the sources the build/unit/contract/integration gates exercised are byte-identical to the ones the full mutation inventory mutated (`w7-buildtest-01a5ccd.log`, `w7-full-inventory-01a5ccd.log`) |
 | `IMPLEMENTATION_HEAD` | `01a5ccd6fda120aff2060b73bc3be53b89558f61` — the latest source subject: MD attribution, qualified active-stack reasons and the fail-closed unidentified-subsystem rule in `reconcile.nim`, with witnesses and two new gate phases. Earlier source subjects retained: `07989e4`, `820c7b8` (gate-tooling), `c23913a` (build contract), `9127991` (CI oracle) |
-| `FINAL_HEAD` | `01a5ccd6fda120aff2060b73bc3be53b89558f61` is the last **source** subject this receipt describes and the subject every executed gate verdict belongs to. Commits after it on this branch are evidence-only, so the branch tip is not what the verdicts adjudicate; no claim here depends on the tip. |
+| `FINAL_HEAD` | `01a5ccd6fda120aff2060b73bc3be53b89558f61` is the last **source** subject this receipt describes and the subject every executed gate verdict belongs to. Commits after it on this branch are evidence-only (`b4f51b5`) or **CI-tooling-only** (`6297e7d`, `519cb65`, which change nothing but `.github/workflows/ci.yml`), so the branch tip is not what the gate verdicts adjudicate; the published branch tip is `519cb65c0b3cb759fcbb0cf4a32dc30965f7ea8b` and every native CI row below names the commit its run belongs to. No claim here depends on the tip. |
 | `WORKTREE_STATUS` | clean — `git status --porcelain --untracked-files=all` returns nothing once this receipt's evidence commits are in; no source, test or tool file is left modified outside a commit. |
 
 ## W1 — production authority boundary: closed, witnessed
@@ -120,10 +120,10 @@ Terminal disposition: **PARTIAL_OWNERSHIP_SAFETY**
 | Field | Result |
 |---|---|
 | `LIBBLKID_VERSION` | Read from the target, not recalled: `libblkid1:amd64 2.41-5`, `util-linux 2.41-5` on Debian 13 (trixie); the library itself reports `libblkid 2.41.0, 18-Mar-2025`. Development header absent there; build-dependency candidate `libblkid-dev 2.41.5-0+deb13u1`. The version on the CI runners is **unobserved**, because the job that would record it has never run. Licence `LGPL-2.1+` for `libblkid/*`, read from the package's own copyright file. |
-| `LIBBLKID_LINKAGE` | Dynamic only: `tools/build.sh` under `IRK_BLKID=1` adds `--define:ironkeeperBlkid --passL:-lblkid` (plus `-pthread`) and refuses outright off Linux or without `<blkid/blkid.h>`. **No artifact on this subject has ever linked libblkid**; the `DT_NEEDED` read-back is a CI assertion that remains unexecuted, so linkage is a stated contract, not an observed fact. |
+| `LIBBLKID_LINKAGE` | Dynamic only: `tools/build.sh` under `IRK_BLKID=1` adds `--define:ironkeeperBlkid --passL:-lblkid` (plus `-pthread`) and refuses outright off Linux or without `<blkid/blkid.h>`. **This is now an observed native fact on both architectures.** At `519cb65` (run `46838309916`) the steps `Type-check the build without the library`, `Compile the boundary against the target header` and `Verify the linkage of the produced artefact` each concluded **success** on `ubuntu-24.04` (job `143312155418`) and on `ubuntu-24.04-arm` (job `143312155619`) — that is the `nim check` absence path, the compile against the target's real header, and the `DT_NEEDED`/writing-interface read-back on the linked artefact. What is *not* observed is the body of those step logs: reading them needs an authenticated `gh`/API call, and this session had no valid credential (`gh auth token` invalid, unauthenticated API allowance exhausted to 0 with `reset_in_s 2218` measured). The step conclusions are the observation; the log text is not claimed. |
 | `LIBBLKID_DESCRIPTOR_AUTHORITY` | The probe runs over the descriptor the guard already opened and verified: `probeDescriptor(fd, …)`. `blkid_new_probe_from_filename` is not imported, the pathname-based `blkid` command line is never the provider, the selected device is never reopened through an alias, and no libblkid writing interface (`blkid_do_wipe`, `blkid_wipe_all`) is imported even though both exist in the library. A build that links **no** library still witnesses descriptor substitution refusal — commit `e230ce1`, harness `blkid-boundary-harness.log`. |
 | `LIBBLKID_COVERAGE_MATRIX` | Answer-to-meaning mapping, uninterpreted: `BLKID_PROBE_OK` → one recognised candidate with the library's own tags (complete); `BLKID_PROBE_NONE` → negative **within the qualified detector set of that library version** (complete); `BLKID_PROBE_AMBIGUOUS` → every candidate enumerated plus a conflicting-signature blocker; `BLKID_PROBE_ERROR` with errno kept → partial; record or channel bound reached → incomplete with recognised candidates preserved; no probe object, refused `set_device`, refused configuration or thread failure → unavailable; bound expired with the worker still inside the library → unresolved with a live job token; build without the library → unavailable with a stated reason. Partition tables, filesystem signatures, swap, `LVM2_member`, `linux_raid_member` and `zfs_member` are separate categories, and each of the last three carries an explicit blocker because residual metadata is never evidence that the subsystem is active. The mapping itself is mutation-witnessed: changing the LVM mapping to a filesystem signature fails the named category check. **Every native fixture row in the matrix is unexecuted.** |
-| `LIBBLKID_NATIVE_QUALIFICATION` | **Prepared, not executed.** The `libblkid-qualification` job exists for `ubuntu-24.04` and `ubuntu-24.04-arm` and asserts headers present, runtime SONAME read-back, artifact linkage, absence of the writing interfaces, owned loop association, producer-created `pvcreate`/`mdadm` fixtures and the declared-gap rule — and it has never run. Locally, only the non-linked behaviour is witnessed: ordinary runs publish provider absence, and mandatory mode exits non-zero naming the missing library. |
+| `LIBBLKID_NATIVE_QUALIFICATION` | **Executed on both architectures and FAILING.** The `libblkid-qualification` job ran on `ubuntu-24.04` and `ubuntu-24.04-arm` at every push of this branch. Step-level conclusions at `519cb65` (run `46838309916`, jobs `143312155418` / `143312155619`, identical on both arches): steps 1–12 **success** — toolchain, header presence, runtime SONAME read-back, the symbol contract recorded before and after the build dependency, `nim check` without the library, compile against the target header, artefact linkage, and allocation of the invocation-owned loop association; step 13 `Run the native libblkid witnesses` **failure** (`Process completed with exit code 1`); step 14 `Release the invocation-owned device` **failure**; step 15 `Prove that mandatory mode refuses a build without the library` **skipped**; steps 16–17 (summary, artefact upload) success. So the provider's native build/link path is qualified and its **fixture witness rows are not**: no producer-created GPT/MBR/ext4/swap/`LVM2_member`/`linux_raid_member`/`zfs_member` row has passed natively, and the reason for step 13's exit 1 is not readable in this session (logs and artefacts need an authenticated read). This is recorded as a native qualification failure, **not** by weakening the job: the same 15 named entry points, the same zero-count assertions on `blkid_do_wipe`/`blkid_wipe_all`, and the same declared-gap rule remain in force. Locally, only the non-linked behaviour stays witnessed: ordinary runs publish provider absence, and mandatory mode exits non-zero naming the missing library. |
 | `EXECUTION_BOUND_AND_CUSTODY` | The bound lives inside the emitted C boundary (`irk_blkid_probe_bounded`, worker thread plus semaphore completion), not in a clock read around a synchronous call, and the module does not claim a hard deadline it cannot deliver: blocking kernel I/O is not interruptible from user space. The result channel is bounded and NUL-separated; exceeding a bound sets `truncated`, which is sticky and can never be reported as complete. Probes that end unresolved keep a live custody record (`unresolvedProbeCount`, `unresolvedProbes`, `BlkidProbeCustody`) and further intrusive authority is refused while one exists. No detached unowned worker, no blind retry, no pathname rediscovery inside the worker — it inherits the verified descriptor. Durable recovery across process restart is IRK-06 and is not claimed. |
 
 ## W4 — native qualification workflow
@@ -136,10 +136,10 @@ nodes are no longer treated as a cleanup failure. Commit `9127991`, harness
 
 | Field | Result |
 |---|---|
-| `NATIVE_DEVICE_ABI_QUALIFICATION` | Prepared and **mandatory** with independent kernel-produced expectations (`kernel-qualification.yml`, the `storage-devicehandle` witness) and a qualifying cleanup; **not executed for this subject**. |
-| `NATIVE_AMD64_CI` | **Not executed.** No CI run exists for any commit on this branch. |
-| `NATIVE_ARM64_CI` | **Not executed.** The `ubuntu-24.04-arm` leg is defined in `ci.yml` and has never run. |
-| `KERNEL_QUALIFICATION_RUN_IDS` | **None.** No run id is claimed. `gate_ci_bootstrap.sh` and `gate_requalification_decision.sh` exit 0 locally, which is workflow preparation, not a CI run. |
+| `NATIVE_DEVICE_ABI_QUALIFICATION` | **Executed on both architectures and FAILING, and failing before this branch existed.** At `519cb65` (run `46838309901`, jobs `143312155250` / `143312155720`, identical step shape on both arches): `Allocate the invocation-owned block device`, `Verify the allocation identity` and `Record the independent expectations of the fixture` **success**; `Run the native device-handle witnesses` **failure**; `Prove that the mandatory qualification refuses an absent fixture` **skipped**; `Clean up the invocation-owned block device` **failure**; `Collect diagnostics` success. The same shape was observed at `main`/ENTRY_HEAD `981b5c7` (run `46614039997`), so this is a pre-existing unmet mandatory gate, not a regression introduced here. |
+| `NATIVE_AMD64_CI` | **Executed.** `ci` runs on `ubuntu-24.04`: #122 `46835339330` at `10db553` (libblkid job failed at step 7 — the symbol-contract oracle), #123 `46836980191` at `6297e7d` (libblkid job failed at step 9 — the type-check seam oracle; steps 1–8 success), #124 `46838309916` at `519cb65` (four jobs clean including `build and test`, `secret scan` and `validator qualification`; the libblkid job fails at step 13). Overall run conclusion **failure** at all three, because of the libblkid job. |
+| `NATIVE_ARM64_CI` | **Executed.** The `ubuntu-24.04-arm` legs of the same three `ci` runs mirror amd64 step-for-step (libblkid jobs `143307747991` at `6297e7d`, `143312155619` at `519cb65`). `build and test (ubuntu-24.04-arm)` succeeded at #123 and #124, which is the arm64 leg that had never run before this branch. |
+| `KERNEL_QUALIFICATION_RUN_IDS` | `46614039997` (#4, `main`/`981b5c7`), `46835339410` (#5, `10db553`), `46836980256` (#6, `6297e7d`), `46838309901` (#7, `519cb65`) — **all failure, both architectures, at every commit.** `gate_ci_bootstrap.sh` and `gate_requalification_decision.sh` exit 0 locally, which is workflow preparation, not a CI run. |
 
 The five qualification tiers are recorded in `native-qualification-tiers.md` —
 synthetic document qualification, real producer-generated fixtures, native kernel
@@ -201,11 +201,18 @@ read-only ZFS vdev-property capture recorded in `w2b-operator-devid-capture.md`)
 identifiers had to be removed a redacted copy was produced and the original left untouched,
 and hashes are treated as integrity checks rather than proof of provenance.
 
-`HELD_OBSERVATIONS`: every asynchronous observation this segment started was consumed.
+`HELD_OBSERVATIONS`: every asynchronous observation this session started was consumed.
 The full-inventory launcher, the abandoned `nv2` launcher which self-reported
 `containment_failed` (its log is kept and labelled non-citable), and the final waiter
-that printed the terminal verdict were each read to a conclusion. No background job was
-left unread, and no verdict was inferred from a wrapper exit code.
+that printed the terminal verdict were each read to a conclusion. In the final segment the
+runtime held 29 job ids and one `command_status` read was issued for each: 26 returned a
+terminal receipt (`exited`, `cancelled` with `SIGTERM`, or `containment_failed`), two were
+already reaped from the registry and returned `unknown_job` (`cmd_mx59ftswxfl5m1nd`,
+`cmd_mx5rwzhce2qnba0s`), and one waiter still running at the sweep was then read to its
+conclusion (`exited`, exit 0) — that waiter is the one that produced the branch run list
+containing run ids `46838309901` and `46838309916`. The CI pollers that reported
+`poll_error HTTP Error 403: rate limit exceeded` are recorded as environment failures, not as
+CI conclusions, and no verdict was inferred from a wrapper exit code.
 
 `OPEN_FINDINGS`:
 1. **Permissive proxy completeness** at `reconcile.nim:421-432` — `lvm_active`,
@@ -254,10 +261,17 @@ left unread, and no verdict was inferred from a wrapper exit code.
    broke fourteen custody witnesses. Detail in `w7-stack-attribution-fix.md`.
 2. Four obligations with no construction site (`zfs_residual_label`, `lvm_residual`,
    `md_residual`, `raw_consumers`) — correctly conservative, still unfulfilled.
-3. **Native qualification unexecuted**: libblkid linkage, header/SONAME read-back, the
-   producer-created fixture rows and the amd64/arm64 kernel rows all wait on
-   publication of this branch. Local evidence covers only the non-linked and
-   mandatory-refusal paths.
+3. **Native qualification executed and failing on both architectures.** The branch was published,
+   so the CI evidence now exists and it is not green: the libblkid job's build/link/contract steps
+   pass natively (steps 1–12 at `519cb65`, both arches) but `Run the native libblkid witnesses`
+   fails at step 13 and the owned-device release reports failure at step 14, so no
+   producer-created fixture row has passed; the kernel device-handle witnesses fail at step 9 with
+   allocation, identity verification and independent expectations all succeeding. Two of the three
+   observed libblkid failures were **CI oracle defects** and were fixed with measured
+   differentials (`6297e7d`, `519cb65`); the remaining failures are witness-execution failures whose
+   cause cannot be attributed in this session because the step logs and the uploaded artefacts
+   require an authenticated read that was unavailable. Local evidence covers the non-linked and
+   mandatory-refusal paths only.
 4. The `zfs-label` libblkid row is a declared gap, not coverage.
 5. W2B persistent membership: the recorded `devid` was never qualified into the M1
    persistent-identity vocabulary, so path association remains the strongest
@@ -277,36 +291,59 @@ left unread, and no verdict was inferred from a wrapper exit code.
    (`blkidapi.nim` 855, `collect.nim` 845→1191, `guard.nim` 638→776).
 
 `OPERATOR_ACCEPTANCE_STATUS`: **not executed**. `LAB-IRK-OWNERSHIP-SAFETY-01` is open.
-Publication is an operator action and this session cannot perform it:
+Publication **was performed in this session** with an operator-provided SSH agent socket
+(`SSH_AUTH_SOCK` pointing at the launchd listener, supplied by the operator, not discovered by
+the agent): three pushes landed `10db553`, `6297e7d` and `519cb65` on
+`refs/heads/act/ironkeeper-device-ownership-safety-01`, verified by `git ls-remote`.
+`refs/heads/main` was **not** advanced and remains
+`981b5c77a6438b8846ab3ac91471a9abb591a42a`; no merge, release or deployment occurred.
+The command used, for the operator's record and for any later push:
 
 ```sh
 git push -u origin act/ironkeeper-device-ownership-safety-01
 ```
 
 `FINAL_VERDICT`: **PARTIAL_OWNERSHIP_SAFETY**. W1 is closed and witnessed; W2 is closed
-in source with native rows explicitly separate; W3 is implemented and integrated but
-natively unqualified; W4's oracle is corrected and its runners prepared but unrun; W5
-reached a full local verdict; W6 and W7 are recorded. No mandatory production obligation
-that requires native execution or operator acceptance has been satisfied, so no
-implementation-ready disposition is claimed, and IRK-06 remains blocked.
+in source with native rows explicitly separate; W3 is implemented, integrated, and now
+**natively build- and link-qualified on both architectures**, but its fixture witnesses fail
+natively and its mandatory-mode refusal row is skipped; W4's oracle is corrected, its runners
+executed, and the kernel device-handle witnesses fail on both architectures — a condition that
+predates this branch; W5 reached a full local verdict (45 phases, 0 failures) and a native
+`build and test` pass on both architectures; W6 and W7 are recorded. No mandatory production
+obligation that requires native witness execution or operator acceptance has been satisfied, so
+no implementation-ready disposition is claimed, and IRK-06 remains blocked.
 
-`NEXT_RECOMMENDED_ACT`: two things in order. First, the operator publishes the branch —
-the exact jobs and the exact log rows that constitute the missing native evidence are
-named in `native-qualification-next-steps.md` — and the native jobs are read to their
-terminal conclusions: the libblkid linkage and
-fixture rows, the kernel ABI witnesses on both architectures, and the Linux-side secret
-scan and mutation inventory. Second, a **provider-completeness ACT** continuing where
-`01a5ccd` stopped. Done there: the sysfs attribution audit (which relationship kinds the
-collector really classifies), MD attribution, per-row observation bases, and the fail-closed
-rule for an unidentified device-mapper subsystem — the fix `reconcile.nim:421-432` needed, in
-the order this session's measurement established rather than the order this receipt originally
-proposed. Remaining: the **identity** dimension the collector still does not observe (MD member
-UUIDs and level semantics from a real array, the multipath world-wide-id to path binding across
-paths), native qualification of the active LVM/MD/multipath families on authorized runners, raw
-consumers, maintenance scope and exclusion, the invocation-owned admission lock, and the guarded
-native capability lifecycle. The measurement that shaped this ordering — the blanket
-`poPartial` candidate that broke fourteen descriptor-custody and consumer-entry witnesses — is
-preserved in this directory.
+`NEXT_RECOMMENDED_ACT`: three things in order, and the first is not a coding task.
+
+1. **Read the two failing native witness logs with a valid credential.** This session could not:
+   `gh auth token` returned an invalid token and the unauthenticated API allowance measured
+   `remaining 0` (`reset_in_s 2218`), so only the public job/run pages were readable, which expose
+   step *conclusions* and the one-line annotation `Process completed with exit code 1` but not the
+   step body. Two of the three libblkid failures were oracle defects found exactly this way and
+   fixed with measured differentials, so the next failure may again be inspectable cheaply — but it
+   needs the log. The exact objects to read: run `46838309916` jobs `143312155418` (amd64) and
+   `143312155619` (arm64) step 13, and run `46838309901` jobs `143312155250` / `143312155720`
+   step 9, plus the uploaded `libblkid-qualification-*` artefacts
+   (`sha256:2f172a9a…` amd64, `sha256:6a12b5ae…` arm64 — integrity records of uploaded bytes, not
+   provenance). A useful gate change in the same visit is to have the witness runner emit one
+   status line per fixture row into `$GITHUB_STEP_SUMMARY`, so the next cycle is readable from the
+   run page without a token. Kernel-qualification must be treated as its own unmet mandatory gate:
+   it has never been green at `main` (`46614039997`) or at this branch (`46835339410`,
+   `46836980256`, `46838309901`).
+2. **Fix what the witnesses expose, not the witnesses.** If the step-13 and step-9 failures turn
+   out to be provider or harness defects, repair them on this branch. Do not narrow the fixture
+   matrix, drop the declared-gap rule, or convert a witness failure into a skip.
+3. Then a **provider-completeness ACT** continuing where `01a5ccd` stopped. Done there: the sysfs
+   attribution audit (which relationship kinds the collector really classifies), MD attribution,
+   per-row observation bases, and the fail-closed rule for an unidentified device-mapper subsystem —
+   the fix `reconcile.nim:421-432` needed, in the order this session's measurement established
+   rather than the order this receipt originally proposed. Remaining: the **identity** dimension the
+   collector still does not observe (MD member UUIDs and level semantics from a real array, the
+   multipath world-wide-id to path binding across paths), native qualification of the active
+   LVM/MD/multipath families on authorized runners, raw consumers, maintenance scope and exclusion,
+   the invocation-owned admission lock, and the guarded native capability lifecycle. The measurement
+   that shaped this ordering — the blanket `poPartial` candidate that broke fourteen
+   descriptor-custody and consumer-entry witnesses — is preserved in this directory.
 IRK-06 stays blocked until that provider set is honest.
 
 ## Ledger disposition — recorded as terminal for this session

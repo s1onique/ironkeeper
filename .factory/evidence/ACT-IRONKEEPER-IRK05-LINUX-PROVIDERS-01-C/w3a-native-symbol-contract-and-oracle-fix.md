@@ -75,3 +75,27 @@ after the edit.
 This correction makes the native witnesses *reachable*; it does not make them pass. The verdict for
 the corrected run is recorded in `w4-native-ci-published-run.md` only from the terminal conclusion
 of that run, and until then the W3E rows remain unexecuted.
+
+## Terminal outcome at `519cb65`
+
+The corrected symbol-contract step (step 7) and the corrected library-absent type-check (step 9) both
+conclude **success** on `ubuntu-24.04` and `ubuntu-24.04-arm` in run `46838309916` (jobs
+`143312155418`, `143312155619`), followed by success at step 10 (compile against the runner's real
+`<blkid/blkid.h>`) and step 11 (linkage read-back on the produced artefact). That closes the
+dependency-and-contract obligation of this workstream natively: the header exists on the runners, the
+boundary compiles against it, the linked artefact passes the read-back, and the loop association the
+witnesses need is allocated.
+
+The next step, step 13 `Run the native libblkid witnesses`, fails with exit 1 on both architectures,
+step 14 (release of the owned device) reports failure, and step 15 (mandatory-mode refusal of a build
+without the library) is skipped. So **W3E stays open**: no producer-created fixture row has passed
+natively. Full step tables, the artefact digests and the differential across `10db553` / `6297e7d` /
+`519cb65` are in `w4-native-ci-published-run.md`. Nothing in this file claims W3 or W3E closure.
+
+The second correction was itself justified by a local measurement rather than by inference, and the
+measurement belongs with this record: `nim check tests/unit/all_unit_tests.nim` with no define exits 1
+with 81 `Error:` lines naming seam-only identifiers such as `simulateCaptureFailure`; the same command
+with `-d:ironkeeperTestSeams` and still no `-d:ironkeeperBlkid` exits 0 with zero `Error:` lines. The
+step is about the absence of the **library**, and the flag set is now printed into its log so the path
+under qualification is auditable.
+

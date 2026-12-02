@@ -466,10 +466,22 @@ storage device.
   the full mutation inventory at 43 phases, 45 `gate: ok`, zero `gate: FAIL`, ending
   in its restore proofs. The independent schema validator and the pinned secret
   scanner run and pass with the versions CI pins, each after an explicit
-  fail-closed refusal while the tool was absent. **Nothing native has executed**:
-  no CI run exists for any commit on this branch, so libblkid linkage, the
-  producer-created LVM/MD fixtures and the amd64/arm64 kernel rows are unexecuted,
-  and the ZFS label row is a declared gap. Board status remains
+  fail-closed refusal while the tool was absent. **Native CI has now executed, and it is not
+  green**: the branch was published (`10db553`, `6297e7d`, `519cb65`) and read to terminal
+  conclusions. Two `libblkid-qualification` failures turned out to be **CI oracle defects** and were
+  fixed with measured differentials — `nm -D` names shared-library symbols with their version tag, so
+  the anchored symbol pattern matched nothing; and the library-absent type-check omitted
+  `-d:ironkeeperTestSeams`, without which the unit suite cannot compile at all (81 `Error:` lines
+  without, 0 with). After both corrections the libblkid job passes, on `ubuntu-24.04` **and**
+  `ubuntu-24.04-arm`, the header compile, the artefact linkage read-back and the owned loop-device
+  allocation — so the dependency contract and the linkage are now observed natively — while
+  `Run the native libblkid witnesses` fails on both architectures, its mandatory-mode refusal row is
+  skipped, and the `kernel-qualification` device-handle witnesses fail on both architectures at every
+  commit including `main` (`46614039997`, `46835339410`, `46836980256`, `46838309901`). The step
+  bodies were not readable in this session (no valid credential; unauthenticated API allowance
+  exhausted), so those failures are recorded as native qualification failures rather than
+  attributed, and no gate was weakened to move them. Producer-created LVM/MD/ZFS-label fixture rows
+  remain unpassed natively and the ZFS label row stays a declared gap. Board status remains
   **PARTIAL_OWNERSHIP_SAFETY**.
 
 * **Qualified:** the mandatory mutation inventory is 38 cases, each with its
