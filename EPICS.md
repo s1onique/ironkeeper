@@ -477,12 +477,20 @@ storage device.
   allocation — so the dependency contract and the linkage are now observed natively — while
   `Run the native libblkid witnesses` fails on both architectures, its mandatory-mode refusal row is
   skipped, and the `kernel-qualification` device-handle witnesses fail on both architectures at every
-  commit including `main` (`46614039997`, `46835339410`, `46836980256`, `46838309901`). The step
-  bodies were not readable in this session (no valid credential; unauthenticated API allowance
-  exhausted), so those failures are recorded as native qualification failures rather than
-  attributed, and no gate was weakened to move them. Producer-created LVM/MD/ZFS-label fixture rows
-  remain unpassed natively and the ZFS label row stays a declared gap. Board status remains
-  **PARTIAL_OWNERSHIP_SAFETY**.
+  commit including `main` (`46614039997`, `46835339410`, `46836980256`, `46838309901`, `46841873358`,
+  `46843896812`, `46845859272`, `46847970951`). Both failures are now **attributed**, not merely
+  recorded: the native jobs never installed `libpcre3`, which `docs/architecture/overview.md` already
+  documents as a runtime dependency because the pinned schema validator imports `std/re` and Nim's PCRE
+  binding **dlopens** `libpcre.so(.3|.1|)` at module init. Ubuntu 24.04 images (amd64 and arm64) carry
+  PCRE2 only, so both witness binaries exited during initialisation with `could not load:
+  libpcre.so(.3|.1|)` after printing nothing — which `ldd` could never show, since link closure is not
+  dynamic-load closure. The step bodies became readable without a credential by emitting the witness
+  status and log tail as job **annotations** (`/check-runs/{id}/annotations` answers unauthenticated
+  where `/jobs/{id}/logs` answers 403); that change also removed a dead `status=$?` under
+  `set -euo pipefail` and a `tee` that masked the witness exit status. The PCRE install plus a
+  fail-closed `ldconfig` check is published for both native jobs; no native witness row has passed yet,
+  so producer-created LVM/MD/ZFS-label fixture rows remain unpassed and the ZFS label row stays a
+  declared gap. No gate was weakened. Board status remains **PARTIAL_OWNERSHIP_SAFETY**.
 
 * **Qualified:** the mandatory mutation inventory is 38 cases, each with its
   exact source anchor and named witness, written down before any further edit
