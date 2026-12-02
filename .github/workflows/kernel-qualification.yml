@@ -90,7 +90,19 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends util-linux
+          sudo apt-get install -y --no-install-recommends util-linux libpcre3
+          # PCRE1 is not a link dependency and no `ldd` read-back can see it: the
+          # witness binary imports the production modules, which reach the pinned
+          # schema validator, which imports `std/re`, whose PCRE wrapper **dlopens**
+          # `libpcre.so(.3|.1|)` at module init. Ubuntu 24.04 runner images carry
+          # PCRE2 only, which is why this job's witness died at startup — printing
+          # nothing at all — at every observed commit including `main`. The check
+          # fails closed and says so, instead of letting four kernel-interface steps
+          # pass and then losing the reason in a step that reports only an exit code.
+          if ! ldconfig -p | grep -F 'libpcre.so.3'; then
+            printf '::error::no PCRE1 runtime (libpcre.so.3) on this runner; the witness binary dlopens it at startup via std/re through the pinned schema validator — see docs/architecture/overview.md\n'
+            exit 1
+          fi
           image="$RUNNER_TEMP/ironkeeper-kernel-fixture.img"
           truncate -s 64M "$image"
           # `--find` allocates a **free** loop device; it never reuses an
@@ -167,10 +179,41 @@ jobs:
           # The qualification of this job is **mandatory**: the witness
           # refuses to report a pass when the fixture of the invocation is
           # absent, and the exit status of the witness decides the job.
+          #
+          # The status is captured rather than piped away, and a failing witness
+          # names its own reason. `tee` in a pipeline hides the exit status of the
+          # witness behind the status of `tee`, and a step that ends with a bare
+          # `grep -q` reports only "Process completed with exit code 1" — which is
+          # how this job failed six times across five subjects without ever saying
+          # what the kernel witness actually printed. Job annotations are readable
+          # without a credential (`/check-runs/{id}/annotations`), job logs are not.
+          status=0
           IRONKEEPER_TEST_BLOCK_DEVICE="${device}" \
           IRONKEEPER_TEST_BLOCK_NAME="${block_name}" \
-            ./build/devicehandle_tests 2>&1 | tee devicehandle-witness.log
-          grep -q '^ok   storage-devicehandle' devicehandle-witness.log
+            ./build/devicehandle_tests > devicehandle-witness.log 2>&1 || status=$?
+          cat devicehandle-witness.log
+          suite_row=$(grep -c '^ok   storage-devicehandle' devicehandle-witness.log || true)
+          if [ "${status}" -ne 0 ] || [ "${suite_row}" -eq 0 ]; then
+            {
+              echo "witness_exit_status: ${status}"
+              echo "suite_success_row_present: ${suite_row}"
+              echo "witness_log_lines: $(wc -l < devicehandle-witness.log)"
+              echo "last_witness_log_lines:"
+              tail -20 devicehandle-witness.log | cut -c1-240
+            } > witness-failure.txt
+            cat witness-failure.txt
+            printf '::error::device-handle witnesses failed exit=%s suite_row_present=%s log_lines=%s\n' \
+              "${status}" "${suite_row}" "$(wc -l < devicehandle-witness.log)"
+            tail -8 devicehandle-witness.log | while IFS= read -r line; do
+              printf '::error::witness log: %s\n' "$(printf '%s' "${line}" | cut -c1-200)"
+            done
+            {
+              echo '```'
+              cat witness-failure.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       # The negative control of the mandatory mode: without the fixture of
       # the invocation the same binary must **fail**. A witness that silently
@@ -276,4 +319,6 @@ jobs:
             cat loop-state-after.txt 2>/dev/null || true
             echo "witness_log:"
             cat devicehandle-witness.log 2>/dev/null || true
+            echo "witness_failure:"
+            cat witness-failure.txt 2>/dev/null || true
           } | tee kernel-diagnostics.txt || true

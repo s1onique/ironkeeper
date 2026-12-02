@@ -523,7 +523,19 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libblkid-dev e2fsprogs util-linux lvm2 mdadm pkg-config
+            libblkid-dev e2fsprogs util-linux lvm2 mdadm pkg-config libpcre3
+          # `ldd` cannot see this one, and step 11 therefore could not: the pinned
+          # schema validator imports `std/re`, whose PCRE wrapper **dlopens** PCRE1 at
+          # module init. The link closure of the artefact is not its dynamic-load
+          # closure. Ubuntu 24.04 images carry PCRE2 only, so the produced binary died
+          # at startup — before printing a single witness row — at runs 46838309916,
+          # 46841873350, 46843896673 and 46847971042, and no link-level read-back
+          # showed why. The check is here rather than a comment because an unavailable
+          # runtime must fail closed, visibly, before four minutes of build.
+          if ! ldconfig -p | grep -F 'libpcre.so.3'; then
+            printf '::error::no PCRE1 runtime (libpcre.so.3) on this runner; the artefact dlopens it at startup via std/re through the pinned schema validator — see docs/architecture/overview.md\n'
+            exit 1
+          fi
           pkg-config --modversion blkid | tee blkid-pkg-config-version.txt
 
       - name: Record the native contract after the build dependency
