@@ -688,22 +688,55 @@ jobs:
       - name: Run the native libblkid witnesses
         run: |
           set -euo pipefail
+          # The exit status is captured, not assumed: under `set -euo pipefail` a
+          # bare failing command ends the step, so the `status=$?` that follows it is
+          # dead code and the reason for the failure never reaches the record. The
+          # witnesses still have to fail the job — they do, below — but they have to
+          # say why, and the reason has to be readable without a credential. Job
+          # **annotations** are: `GET /repos/{owner}/{repo}/check-runs/{id}/annotations`
+          # answers without authentication on a public repository, while job logs
+          # answer 403. So the witness outcome is emitted as an annotation, not only
+          # as a log line.
+          status=0
           sudo env \
             IRONKEEPER_BLKID_QUALIFICATION=mandatory \
             IRONKEEPER_BLKID_BLOCK_DEVICE="${blkid_member_device}" \
             IRONKEEPER_BLKID_FIXTURE_DEVICE=invocation-owned \
             IRONKEEPER_BLKID_DECLARED_GAPS=zfs-label \
-            ./build/unit_tests_blkid > blkid-witness.log 2>&1
-          status=$?
+            ./build/unit_tests_blkid > blkid-witness.log 2>&1 || status=$?
           grep -E '^(blkid-|ok  |FAIL )' blkid-witness.log || true
-          test "${status}" -eq 0
-          grep -q '^ok   storage-blkid-native' blkid-witness.log
-          # A member-format row that silently did not run would otherwise read as
-          # coverage, so each row has to have answered, and the declared gap has to
-          # be visible rather than implied.
-          grep -q '^blkid-fixture lvm-pv: outcome=' blkid-witness.log
-          grep -q '^blkid-fixture md-member: outcome=' blkid-witness.log
-          grep -q '^blkid-gap declared zfs-label:' blkid-witness.log
+          # Every row the mandatory qualification promises is checked for having
+          # answered, whether or not the binary exited cleanly, and a row that did not
+          # answer is named rather than silently missing.
+          missing=""
+          for pattern in '^ok   storage-blkid-native' '^blkid-fixture lvm-pv: outcome=' \
+                         '^blkid-fixture md-member: outcome=' '^blkid-gap declared zfs-label:'; do
+            grep -q "${pattern}" blkid-witness.log || missing="${missing}${pattern} "
+          done
+          if [ "${status}" -ne 0 ] || [ -n "${missing}" ]; then
+            {
+              echo "witness_exit_status: ${status}"
+              echo "rows_that_did_not_answer: ${missing:-none}"
+              echo "witness_log_lines: $(wc -l < blkid-witness.log)"
+              echo "last_witness_log_lines:"
+              tail -20 blkid-witness.log | cut -c1-240
+            } > witness-failure.txt
+            cat witness-failure.txt
+            printf '::error::libblkid witnesses failed exit=%s missing=[%s] log_lines=%s\n' \
+              "${status}" "${missing:-none}" "$(wc -l < blkid-witness.log)"
+            tail -8 blkid-witness.log | while IFS= read -r line; do
+              printf '::error::witness log: %s\n' "$(printf '%s' "${line}" | cut -c1-200)"
+            done
+            {
+              echo '```'
+              cat witness-failure.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          # A witness that ran and answered everything still has to have run the
+          # mandatory rows: an unexecuted row is not coverage.
+          echo "libblkid witness rows answered: blank, partition tables, ext4, swap, lvm-pv, md-member; declared gap visible"
 
       # The association is released by the same qualified oracle as the kernel job:
       # the object owned is the **association**, confirmed by two independent reads
@@ -718,6 +751,22 @@ jobs:
           if [ -z "${blkid_member_device:-}" ]; then
             echo "no member-format association was allocated by this invocation"
             exit 0
+          fi
+          # The MD array is this invocation's own effect: the witness chose the name
+          # `irk-blkid-witness`, so stopping it here is owning an effect, not going
+          # looking for somebody's array. A started array holds its backing device
+          # busy, and without this the detach below fails with EBUSY and reports a
+          # cleanup problem while the real defect is an effect the witness leaked —
+          # which is exactly the confusion observed at runs 46838309916, 46841873350
+          # and 46843896673, where step 13 and step 14 fail together. The stop is
+          # reported rather than hidden: a leaked effect stays visible as a fact.
+          md_array_path="/dev/md/irk-blkid-witness"
+          if [ -e "${md_array_path}" ]; then
+            printf '::error::the witness left its MD array running: %s\n' "${md_array_path}"
+            sudo mdadm --stop "${md_array_path}" ||
+              printf 'mdadm --stop reported a failure for %s\n' "${md_array_path}"
+          else
+            echo "no invocation-owned MD array present at ${md_array_path}"
           fi
           backing=$(sudo losetup "${blkid_member_device}" \
             --noheadings --output BACK-FILE)
@@ -778,7 +827,7 @@ jobs:
             echo '```'
             for f in native-contract-before.txt native-contract-after.txt \
                      native-contract-symbols.txt blkid-pkg-config-version.txt \
-                     linked-libraries.txt linkage-identity.txt; do
+                     linked-libraries.txt linkage-identity.txt witness-failure.txt; do
               [ -e "$f" ] || continue
               echo "--- $f ---"
               cat "$f"
@@ -812,6 +861,7 @@ jobs:
             check-without-blkid.log
             compile-with-blkid.log
             blkid-witness.log
+            witness-failure.txt
             mandatory-without-library.log
           retention-days: 7
           if-no-files-found: error

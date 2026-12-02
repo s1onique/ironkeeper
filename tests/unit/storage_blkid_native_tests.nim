@@ -377,12 +377,24 @@ proc requiredFixtures(t: TestSuite, dir: string) =
         let stopped = runProducer(t, array, mdadm & " --stop $IMAGE")
         echo "blkid-fixture md-member: ", describe(probe),
              " array_stopped=", (if stopped: "yes" else: "no")
-        t.checkEq("an MD member maps to the md-member category",
-                  categoryText(classifyCandidate(probe.records[0]).category),
-                  "md-member")
+        # An array that outlives the witness is a leaked effect and a busy device,
+        # so it is an honest failure of this row, not a note in the log.
+        t.check("the MD array this witness started is stopped again", stopped)
         if probe.records.len > 0:
+          t.checkEq("an MD member maps to the md-member category",
+                    categoryText(classifyCandidate(probe.records[0]).category),
+                    "md-member")
           t.check("MD member metadata is a completed or ambivalent answer",
                   probe.outcome == bkCompleted or probe.outcome == bkAmbiguous)
+        else:
+          # Reaching for records[0] here would abort the whole binary with an
+          # IndexDefect, which is not an assessment: it would end the witness run,
+          # leave the array this row started running, and make the owned-device
+          # teardown fail for a reason the record never names. The row says what the
+          # library answered and fails the row, which is a verdict rather than a crash.
+          echo "blkid-fixture md-member: this library version published no " &
+               "candidate for mdadm output"
+          t.check("the linked library publishes a candidate for mdadm output", false)
   # A ZFS label is written by ZFS itself. No authorised runner here carries the
   # ZFS kernel module, and a hand-written or replayed label would prove only that
   # this file agrees with itself about a byte pattern — which is the failure mode
