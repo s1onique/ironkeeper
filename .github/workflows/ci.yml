@@ -584,10 +584,22 @@ jobs:
       # unavailable rather than answering the question it cannot answer. The
       # absence path is qualified independently of the presence path, so the
       # check without the define runs first and on its own.
+      #
+      # What is being withheld here is the **library**, not the test seams. The
+      # unit suite references seam-only identifiers (`simulateCaptureFailure` and
+      # friends), which exist only under `-d:ironkeeperTestSeams`; a check without
+      # that define is not the library-absent build of anything, it is a suite that
+      # cannot compile at all. Measured on the workstation: without the seams define
+      # `nim check tests/unit/all_unit_tests.nim` exits 1 with 81 `Error:` lines
+      # ("undeclared identifier: 'simulateCaptureFailure'"); with it and still no
+      # `ironkeeperBlkid`, the same command exits 0 with zero `Error:` lines. The
+      # define set is therefore recorded in the log so the path being qualified is
+      # auditable rather than implied.
       - name: Type-check the build without the library
         run: |
           set -euo pipefail
-          nim check --mm:orc --path:src --path:tests/unit \
+          echo "typecheck_defines: ironkeeperTestSeams (deliberately no ironkeeperBlkid)"
+          nim check --mm:orc -d:ironkeeperTestSeams --path:src --path:tests/unit \
             --path:"$IRK_DEPS_PATH" tests/unit/all_unit_tests.nim \
             > check-without-blkid.log 2>&1
           grep -qE 'Error:' check-without-blkid.log && exit 1
