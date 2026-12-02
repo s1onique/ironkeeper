@@ -204,8 +204,10 @@ reached a full local verdict; W6 and W7 are recorded. No mandatory production ob
 that requires native execution or operator acceptance has been satisfied, so no
 implementation-ready disposition is claimed, and IRK-06 remains blocked.
 
-`NEXT_RECOMMENDED_ACT`: two things in order. First, the operator publishes the branch
-and the native jobs are read to their terminal conclusions — the libblkid linkage and
+`NEXT_RECOMMENDED_ACT`: two things in order. First, the operator publishes the branch —
+the exact jobs and the exact log rows that constitute the missing native evidence are
+named in `native-qualification-next-steps.md` — and the native jobs are read to their
+terminal conclusions — the libblkid linkage and
 fixture rows, the kernel ABI witnesses on both architectures, and the Linux-side secret
 scan and mutation inventory. Second, a **provider-completeness ACT** whose first task is
 `reconcile.nim:421-432`: give those three obligations their own observations, report the
