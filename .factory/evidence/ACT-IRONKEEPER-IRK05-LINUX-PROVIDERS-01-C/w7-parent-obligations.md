@@ -161,3 +161,34 @@ the residual providers will, in the same change, silently make intrusive eligibi
 on a completeness claim that no provider observed. The fix and the residual providers must
 not be sequenced in the wrong order, and the next ACT should therefore take the three rows
 first.
+
+## The fix was attempted here, measured, and reverted (executed, not argued)
+
+The paragraph above said the next ACT should take the three rows first. This session then
+tried exactly that, ran it against the real unit gate, and reverted it. The whole
+measurement — the candidate patch, the local-gate environment facts, the A/B counts, the
+failing witness list and the correction below — is in
+`w7-stack-completeness-experiment.md`, with the run log preserved as
+`w7-stack-fix-unit-run.log` and the change as `w7-stack-completeness-candidate.patch`.
+
+Two results change the shape of the next ACT, and both are observations rather than
+inference:
+
+* the borrowed completeness is **load-bearing**: with the three rows made honest, the unit
+  gate reported `FAIL storage-ownership (19 of 389 checks failed)` and
+`FAIL storage-provider-merge (1 of 17)`, and fourteen of those failures are the
+  descriptor-custody and consumer-entry witnesses, which reach their subject only through an
+  eligible fixture path that the borrowed rows helped mint;
+* this document's own premise was **too strong**. The collector already reads `dm_uuid` — the
+  same fixture pass emits `ecLvmLv` evidence for `dm-0`, and `reconcile.nim` tests
+  `dm_uuid.startswith("mpath-")` — so the sysfs pass does observe part of the relationship
+  kind. The defect is the **unqualified scope** of that observation plus the missing
+  persistent-identity part (MD level and member set, multipath world-wide-id to path
+  binding), not three rows credited to nothing at all.
+
+The ordering for the next ACT therefore becomes: audit what kind evidence the graph already
+classifies, narrow the three rows to the part that really has no observation, and give the
+fixture paths that need eligibility a real kind observation — in that order. Applying a
+blanket `poPartial` first, as this session did, removes authority where an observation exists
+and damages witnesses unrelated to the defect.
+

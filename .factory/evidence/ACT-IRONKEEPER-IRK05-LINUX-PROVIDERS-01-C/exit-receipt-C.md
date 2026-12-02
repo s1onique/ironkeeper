@@ -136,7 +136,7 @@ the substitutions between them that must be refused. None was substituted here.
 | Field | Result |
 |---|---|
 | `TARGETED_MUTATION_RESULTS` | Against the real production boundaries, each in a scratch worktree with its anchor verified first: neutralising the descriptor-verification guard (`if not verified.ok:` → `if false:`) left the suite green **before** the witness existed and now fails 2 of 14 provider checks; making the unlinked-build branch report a completed negative (`bkUnavailable` → `bkNegative`) fails 5 named checks across two suites; mapping `LVM2_member` to the filesystem-signature category fails the named category check. Two probes whose anchors had drifted are recorded as **non-witnesses**, one kept as an unmodified-subject control. Logs: `mutation-survives-descriptor-guard.log`, `mutation-caught-descriptor-guard.log`, `targeted-mutation-absent-backend-negative.log`, `targeted-mutation-lvm-category-map.log`, `control-unmodified-subject-run.log`. |
-| `FULL_MUTATION_RESULT` | **PASS on the final tested subject.** `tools/gate_storage_non_vacuity.sh` ran to its own verdict at `820c7b8` in a throw-away worktree: `gate: PASS storage-non-vacuity`, 41 mutation phases plus its two restore proofs, 43 `gate: ok`, zero `gate: FAIL`, and that worktree clean afterwards (`storage-non-vacuity-pass-820c7b8.log`). Three phases had previously failed on the wrong witness; the cause was reproduced on an **unmodified** subject — building the test variant with `-d:ironkeeperTesting` alone aborts the compiled-CLI suite at `tests/integration/storage_cli_tests.nim:205` — and the **gate** was corrected (`820c7b8`) rather than the expected witness, with the differential pair `gate-build-integration-stale-variant-aborts.log` / `gate-build-integration-patched-variant-green.log`. An earlier run that was killed mid-flight is kept as `storage-non-vacuity-partial-abandoned.log` and is explicitly not citable as a verdict. |
+| `FULL_MUTATION_RESULT` | **PASS on the final tested subject.** `tools/gate_storage_non_vacuity.sh` ran to its own verdict at `820c7b8` in a throw-away worktree: `gate: PASS storage-non-vacuity`, 41 mutation phases plus its two restore proofs, 43 `gate: ok`, zero `gate: FAIL`, and that worktree clean afterwards (`storage-non-vacuity-pass-820c7b8.log`). Three phases had previously failed on the wrong witness; the cause was reproduced on an **unmodified** subject — building the test variant with `-d:ironkeeperTesting` alone aborts the compiled-CLI suite at `tests/integration/storage_cli_tests.nim:205` — and the **gate** was corrected (`820c7b8`) rather than the expected witness, with the differential pair `gate-build-integration-stale-variant-aborts.log` / `gate-build-integration-patched-variant-green.log`. An earlier run that was killed mid-flight is kept as `storage-non-vacuity-partial-abandoned.log` and is explicitly not citable as a verdict. No `src/`, `tests/` or `tools/` commit exists between `820c7b8` and `FINAL_HEAD` — `git log --oneline 820c7b8..HEAD -- src tests tools` is empty — so that inventory still belongs to the current production subject. The local gates are reproducible on this workstation only with `IRK_DEPS_PATH` pointing at a checkout of jschema at `a936862556f24fde475059c560c1a13f00291457`, verified by `git archive HEAD | shasum -a 256` equal to the CI-pinned tree digest `323f47f85dba93a0f96bd3ffd6ec964abe2663e260c988596d7a49a0d68573a8` (`.github/workflows/ci.yml:42-44`), and with `--nimcache` under `/tmp`, because `$HOME` is not writable here. While this was being established a build failed with `cannot open file: jschema` while a **stale** `build/unit_tests` still reported green (382 checks, exit 0); that run was discarded rather than counted, and the suite was rebuilt and re-run afterwards. |
 | `SCHEMA_AND_VALIDATOR_RESULTS` | `gate_schema_drift.sh` PASS, `gate_remote_schema_integrity.sh` exit 0, `gate_independent_check.sh` PASS with the CI-pinned `check-jsonschema 0.31.2` (33 `gate: ok`), after an explicit fail-closed refusal while the validator was absent (`independent-validator-fails-closed-missing-tool.log`). This continuation changed **no public contract or schema document** — `git diff --name-only ENTRY_HEAD HEAD` lists only ZFS test fixtures among JSON paths — so the whole-repo validator run is belt-and-braces, not adjudication of a changed contract. |
 | `SECRET_SCAN_STATUS` | PASS locally with the CI-pinned `gitleaks 8.30.1`: `scanner exit status = 0`, `no findings`, empty report (`secret-scan-pass.log`, `gitleaks-report-empty.json`). It also refused fail-closed before the tool existed (`secret-scan-gate-fails-closed-missing-tool.log`). Platform difference stated: the local run used the `darwin_arm64` build, CI pins `linux_x64` of the same version, so the Linux scan still owes its own verdict. The archive digest was checked against the release's own checksums file — an integrity check on fetched bytes, **not** a provenance record. |
 
@@ -195,7 +195,25 @@ left unread, and no verdict was inferred from a wrapper exit code.
    have no construction site — which makes the safety accidental and the ordering fragile:
    adding those residual providers without first fixing these three rows would silently make
    intrusive eligibility rest on an unobserved completeness claim. Unwitnessed in either
-   direction. Reachability detail in `w7-parent-obligations.md`.
+   direction. Reachability detail in `w7-parent-obligations.md`. **The fix was then attempted,
+   measured and reverted in this session**, which produced new executed evidence: the
+   candidate — the three rows reporting `poPartial` with a reason naming the missing
+   relationship kind, seven new checks driving the real `collectOwnership` and
+   `evaluateCompleteness`, and a `stack-proxy-completeness` mutation phase — made the unit
+   gate report `FAIL storage-ownership (19 of 389 checks failed)` and
+   `FAIL storage-provider-merge (1 of 17 checks failed)`, while the same build after the
+   revert reports `ok storage-ownership (382 checks)` and `ok unit-suites` with exit 0. Fourteen
+   of those failures are descriptor-custody and consumer-entry witnesses that reach an
+   eligible fixture path partly through these rows, so the borrowed completeness is
+   **load-bearing** and the fix cannot land alone. That measurement also corrected this
+   receipt's own framing: the collector already reads `dm_uuid` (the same pass emits
+   `ecLvmLv` evidence for `dm-0`, and `reconcile.nim` tests `dm_uuid.startswith("mpath-")`),
+   so the defect is the **unqualified scope** of that kind observation plus the missing
+   persistent-identity part (MD level and member set, multipath world-wide-id to path
+   binding) — not three rows credited to nothing at all. The candidate, the failing run log
+   and the A/B are preserved as `w7-stack-completeness-candidate.patch`,
+   `w7-stack-fix-unit-run.log` and `w7-stack-completeness-experiment.md`; `src/`, `tests/`
+   and `tools/` are reverted, so the subject of this receipt is unchanged.
 2. Four obligations with no construction site (`zfs_residual_label`, `lvm_residual`,
    `md_residual`, `raw_consumers`) — correctly conservative, still unfulfilled.
 3. **Native qualification unexecuted**: libblkid linkage, header/SONAME read-back, the
@@ -233,9 +251,15 @@ named in `native-qualification-next-steps.md` — and the native jobs are read t
 terminal conclusions — the libblkid linkage and
 fixture rows, the kernel ABI witnesses on both architectures, and the Linux-side secret
 scan and mutation inventory. Second, a **provider-completeness ACT** whose first task is
-`reconcile.nim:421-432`: give those three obligations their own observations, report the
-rest as partial with its reason, and add a witness that drives the real collector so a
-graph-complete collection cannot claim a kind-specific obligation it never observed.
+`reconcile.nim:421-432`, in the order this session's measurement established rather than the
+order this receipt originally proposed: (a) audit which relationship-kind evidence the sysfs
+collector already classifies — `dm_uuid` is read today, so a blanket `poPartial` removes
+authority that an observation supports; (b) narrow the three rows to the part that really has
+no observation, chiefly the persistent-identity dimension (MD level and member set, multipath
+world-wide-id to path binding); (c) give the fixture paths that need eligibility a real kind
+observation, because fourteen descriptor-custody and consumer-entry witnesses currently reach
+their subject through the borrowed completeness. The candidate patch, the failing run log and
+the A/B counts are preserved in this directory.
 IRK-06 stays blocked until that provider set is honest.
 
 ## Ledger disposition — recorded as terminal for this session

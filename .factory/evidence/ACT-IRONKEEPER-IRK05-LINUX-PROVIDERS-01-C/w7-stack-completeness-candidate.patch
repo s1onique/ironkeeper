@@ -1,0 +1,158 @@
+diff --git a/src/ironkeeper/storage/ownership/reconcile.nim b/src/ironkeeper/storage/ownership/reconcile.nim
+index 4e06050..ca7b80c 100644
+--- a/src/ironkeeper/storage/ownership/reconcile.nim
++++ b/src/ironkeeper/storage/ownership/reconcile.nim
+@@ -415,21 +415,33 @@ proc collectOwnership*(deviceKey: string, kernelName: string,
+ 
+   # ---- the active stack relationships ---------------------------------------
+   #
+-  # The active LVM, MD and multipath relationships are established
+-  # through the sysfs tree of the kernel, which is the graph collection
+-  # itself. They are therefore covered exactly as far as the graph is.
+-  if graph.complete:
+-    result.providers.add ProviderResult(provider: pvLvmActive, outcome: poComplete,
+-      source: "sysfs")
+-    result.providers.add ProviderResult(provider: pvMdActive, outcome: poComplete,
+-      source: "sysfs")
+-    result.providers.add ProviderResult(provider: pvMultipath, outcome: poComplete,
+-      source: "sysfs")
+-  else:
+-    for id in [pvLvmActive, pvMdActive, pvMultipath]:
+-      result.providers.add ProviderResult(provider: id, outcome: poPartial,
+-        reason: "the block-device graph could not be built completely",
+-        source: "sysfs")
++  # The sysfs tree carries the **topology** of stacked devices: holder and
++  # slave edges, and the shapes of device-mapper and MD nodes. That topology
++  # is what the block graph and the dependency walk above report.
++  #
++  # These three obligations ask an **identity** question that the topology
++  # does not answer. A device-mapper holder edge does not say whether the
++  # target is an LVM logical volume or a dm-crypt container; an MD holder
++  # edge does not say the array level or which members the array claims; a
++  # stacked pair of paths does not establish the world-wide-id to path
++  # binding of a multipath map. No provider of this collection observes
++  # those facts, so none of the three may be reported complete - not even
++  # when the graph was built completely, because the completeness of a
++  # different provider is not evidence for this obligation. Lowering these
++  # rows lowers derived completeness, which is the only direction a safety
++  # boundary may move in.
++  let stackReason =
++    if graph.complete:
++      "the sysfs graph was traversed completely and its topology is reported " &
++      "under block_graph; no provider observed the relationship kind (LVM " &
++      "logical volume, MD array membership, multipath world-wide-id to path)"
++    else:
++      "the block-device graph could not be built completely, and no provider " &
++      "observed the relationship kind (LVM logical volume, MD array " &
++      "membership, multipath world-wide-id to path)"
++  for id in [pvLvmActive, pvMdActive, pvMultipath]:
++    result.providers.add ProviderResult(provider: id, outcome: poPartial,
++      reason: stackReason, source: "sysfs")
+ 
+   # ---- the additional providers --------------------------------------------
+   #
+diff --git a/tests/unit/storage_ownership_tests.nim b/tests/unit/storage_ownership_tests.nim
+index 2f732e2..1ddacb4 100644
+--- a/tests/unit/storage_ownership_tests.nim
++++ b/tests/unit/storage_ownership_tests.nim
+@@ -343,6 +343,70 @@ proc runSuite*(): int =
+   t.check("the logical volume is an evidence record", sawVolume)
+   t.check("the mounted filesystem is an evidence record", sawMount)
+   t.check("the active swap area is an evidence record", sawSwap)
++  # ---- the active stack obligations are not credited to the graph ----------
++  #
++  # The pass above is graph-complete: it saw every holder and slave edge of
++  # the synthetic host. What it did not see is the **kind** of each stacked
++  # relationship - whether a device-mapper target is an LVM logical volume,
++  # which members an MD array claims, which paths a multipath map binds to a
++  # world-wide id. Those are exactly the three obligations below. A provider
++  # that made no such observation may not inherit completeness from the
++  # provider that built the topology, because the completeness of one
++  # obligation is not evidence for another, and an unobserved obligation may
++  # only ever move derived completeness toward incomplete.
++  var stackRows = 0
++  var stackPartialRows = 0
++  var stackKindReasons = 0
++  for p in ownership.providers:
++    if p.provider == pvLvmActive or p.provider == pvMdActive or
++       p.provider == pvMultipath:
++      inc stackRows
++      if p.outcome == poPartial:
++        inc stackPartialRows
++      if p.reason.contains("relationship kind"):
++        inc stackKindReasons
++  t.checkEq("the pass reports all three active stack obligations",
++            $stackRows, "3")
++  t.checkEq("none of the three inherits completeness from the graph",
++            $stackPartialRows, "3")
++  t.checkEq("each of the three names the observation it lacks",
++            $stackKindReasons, "3")
++  t.check("a graph-complete pass is not a complete active-holder assessment",
++          not ownership.complete)
++  # The consequence for eligibility is taken through the production
++  # evaluator, not restated here: these three are mandatory obligations of
++  # every passive assessment, and the evaluator faults them for this pass.
++  let passiveRequired = requiredProviders(false)
++  let stackEvaluation = evaluateCompleteness(ownership.providers, passiveRequired)
++  t.check("the pass is incomplete for a passive operation",
++          not stackEvaluation.complete)
++  var stackFaults = 0
++  for id in stackEvaluation.unresolved:
++    if id == pvLvmActive or id == pvMdActive or id == pvMultipath:
++      inc stackFaults
++  t.checkEq("the evaluator faults the three unobserved obligations",
++            $stackFaults, "3")
++  # Discriminator. The same evidence set with those three rows reported
++  # complete - which is what this pass used to publish - does not fault
++  # them. This is what makes the checks above a witness of the fix rather
++  # than of its own fixture: it fails if the permissive derivation returns.
++  var permissive: seq[ProviderResult] = @[]
++  for p in ownership.providers:
++    if p.provider == pvLvmActive or p.provider == pvMdActive or
++       p.provider == pvMultipath:
++      permissive.add ProviderResult(provider: p.provider, outcome: poComplete,
++                                    source: "sysfs")
++    else:
++      permissive.add p
++  let permissiveEvaluation = evaluateCompleteness(permissive, passiveRequired)
++  var permissiveFaults = 0
++  for id in permissiveEvaluation.unresolved:
++    if id == pvLvmActive or id == pvMdActive or id == pvMultipath:
++      inc permissiveFaults
++  t.checkEq("the three obligations stop being faults once they are credited",
++            $permissiveFaults, "0")
++
++
+ 
+   # ---- the policy -----------------------------------------------------------
+   #
+diff --git a/tools/gate_storage_non_vacuity.sh b/tools/gate_storage_non_vacuity.sh
+index 9bb46b9..561f74a 100755
+--- a/tools/gate_storage_non_vacuity.sh
++++ b/tools/gate_storage_non_vacuity.sh
+@@ -889,6 +889,25 @@ mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_extra_merge.
+ build_unit
+ expect_unit_failure extra-provider-merge "the additional result did not displace the established one"
+ restore
++echo "=== non-vacuity: an unobserved stack obligation is never credited to the graph ==="
++cat > "$WORK/mutate_stack_proxy.py" <<'PYSTACKPROXY'
++import sys
++path = sys.argv[1]
++text = open(path).read()
++old = """  for id in [pvLvmActive, pvMdActive, pvMultipath]:
++    result.providers.add ProviderResult(provider: id, outcome: poPartial,
++      reason: stackReason, source: "sysfs")"""
++new = """  for id in [pvLvmActive, pvMdActive, pvMultipath]:
++    result.providers.add ProviderResult(provider: id, outcome: poComplete,
++      reason: stackReason, source: "sysfs")"""
++assert old in text, "the stack proxy-completeness mutation anchor was not found"
++open(path, "w").write(text.replace(old, new, 1))
++PYSTACKPROXY
++mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_stack_proxy.py"
++build_unit
++expect_unit_failure stack-proxy-completeness "none of the three inherits completeness from the graph"
++restore
++
+ 
+ echo "=== non-vacuity: the pass performs the ZFS membership observation ==="
+ cat > "$WORK/mutate_zfs_membership.py" <<'PYZFSMEMBER'
