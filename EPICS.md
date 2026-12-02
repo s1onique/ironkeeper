@@ -438,7 +438,12 @@ storage device.
   authority. The ZFS provider now accounts topology by the members it reaches
   rather than by a root count, keeps path association distinct from persistent
   membership (with the `vdev_ashift`-as-persistent-identity counterexample refused
-  and the substitution witness refusing to fabricate definitive membership),
+  and the substitution witness refusing to fabricate definitive membership), where the
+  `devid` property has now been read on a real imported pool and qualified as a
+  transport-dependent udev by-id alias with partition scope — absent on NVMe-leaf vdevs, and
+  never the disk's world-wide identifier, which lives only as `0x…` in udev and `naa.…` in
+  sysfs — so it is treated as optional alias evidence and definitive persistent membership
+  stays unestablished,
   reconciles fresh registration with validated partition ancestry, and no longer
   infers subsystem absence from an incomplete procfs enumeration. Residual
   signatures are now recognised by **libblkid probed over the descriptor the guard

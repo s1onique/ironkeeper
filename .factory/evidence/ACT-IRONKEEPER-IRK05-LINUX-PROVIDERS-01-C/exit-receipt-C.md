@@ -74,7 +74,22 @@ Terminal disposition: **PARTIAL_OWNERSHIP_SAFETY**
   (38 of 47 by-id entries are partition-level), and the naming form is transport-dependent —
   `ata-<model>_<serial>`, `nvme-eui.<EUI>`, `scsi-3<WWN>`. So it is a naming alias, not a
   device-authored world-wide identity; the SAS WWN-shaped form was **not observed on any pool
-  member**, so that route to qualification stays unproven rather than assumed.
+  member**, so that route to qualification stays unproven rather than assumed. A **third** bounded
+  read-only observation then qualified the interface further: **argument position is part of the
+  contract** — `zpool get -H -p -o name,property,value guid,devid <pool> all-vdevs` exits `0`,
+  while placing `all-vdevs` in the pool slot exits `1` with `Cannot get properties of all-vdevs:
+  no such pool available.`, so that mistake is a backend failure and must never be read as a
+  missing property; `zpool status -P --json <pool>` **carries `devid` itself** (5 occurrences for
+  its 5 leaves, 3733 bytes), each beside a `/dev/disk/by-id/…-part1` `path` and a separate
+  `phys_path` connector address that is topology rather than identity; the pool `guid` and the
+  structural vdev `guid` are **numerically identical across the two documents**, so pool and vdev
+  identity are reconciled before any recorded device identity is used; and the world-wide
+  identifier is now read directly rather than inferred — for the leaf whose `devid` is
+  `ata-DEV-1-part1`, udev reports `ID_WWN=0x<WWN>` while `/sys/block/sda/device/wwid` reports
+  `naa.<WWN>`, the same NAA descriptor in two producer-specific vocabularies and in neither case
+  as the `devid` token, which also corrects the earlier probe that failed by reading under `/dev`
+  instead of `/sys/block`. The vdev transport census of both pools is 5 `ata-` leaves and 2 NVMe
+  namespaces with **no `scsi-` vdev anywhere**, so the SAS form stays unobserved.
   The four outcomes remain
   distinct — unresolved member, current path association, reconciled membership,
   contradictory association; `vdev_ashift` was refused as a persistent identifier;
@@ -246,9 +261,16 @@ left unread, and no verdict was inferred from a wrapper exit code.
 4. The `zfs-label` libblkid row is a declared gap, not coverage.
 5. W2B persistent membership: the recorded `devid` was never qualified into the M1
    persistent-identity vocabulary, so path association remains the strongest
-   defensible claim — and the operator-host capture shows the property is **absent entirely**
-   on one real vdev class (NVMe leaves report `-` with source `default`), so a design that
-   assumes `devid` answers would be wrong on real hosts.
+   defensible claim — and the operator-host captures now show why by observation rather than
+   by precaution: the property is **absent entirely** on one real vdev class (NVMe leaves
+   report `-` with source `default`), where it does answer it is a **partition-scoped udev
+   by-id alias** (`ata-DEV-n-part1`, i.e. transport plus model plus serial plus partition),
+   and the disk's world-wide identifier exists only in other producers' vocabularies
+   (`ID_WWN=0x<WWN>` in udev, `naa.<WWN>` in sysfs) rather than in the `devid` token. So
+   `devid` may be treated as optional transport-specific alias evidence and never as a
+   persistent identity; the SAS `scsi-3<WWN>` alias form is **still unobserved on any pool
+   member**, and observing it would require changing pool composition, which is not
+   authorized.
 6. No invocation-owned admission lock exists; the only honoured exclusion mechanism is
    the kernel's exclusive claim on a descriptor it holds (`maintenance.nim:45`).
 7. Module-size deviations recorded with their cost in `w6-documentation-and-board.md`
