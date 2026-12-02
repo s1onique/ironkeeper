@@ -231,3 +231,26 @@ Both obligations therefore stay **blocked with their prerequisites stated**, whi
 honest terminal state under the effective policy, and this receipt's disposition stays
 `PARTIAL_OWNERSHIP_SAFETY`. No gate was weakened to obtain a passing verdict.
 
+### Decomposition after that refusal
+
+The ledger would only let the parent be dispositioned once `W3` was, so `W3` was split into
+the two halves whose truth values genuinely differ, rather than dispositioned as one:
+
+* **`W3-source` — verified by the host.** The provider is a thin boundary over the
+  low-level probe bound to the already-opened, already-verified read-only descriptor; the
+  pathname entry point is absent from the tree; no metadata-writing interface is imported;
+  the handcrafted recogniser is retired; the answer-to-meaning contract keeps a negative
+  answer inside the qualified detector set of the published library version; the build
+  contract and the non-native behavior (ordinary run reporting provider absence, mandatory
+  mode failing by name, the switch defined on a non-Linux host fabricating nothing) are all
+  witnessed.
+* **`W3-native` — blocked, with its prerequisites stated on the item.** The executed
+  fixture rows, the resolved `libblkid.so.1` linkage and the zero writing-interface
+  reference count exist only as CI outputs of a job that cannot start without an
+  authenticated push, and no workstation, operator host, VM or emulated container is an
+  authorized substitute for them.
+
+That leaves the honest shape of the result on the record: the provider's source-side
+obligations are established and independently checked, and what is missing is precisely
+native execution, not design or code. The disposition stays `PARTIAL_OWNERSHIP_SAFETY`.
+
