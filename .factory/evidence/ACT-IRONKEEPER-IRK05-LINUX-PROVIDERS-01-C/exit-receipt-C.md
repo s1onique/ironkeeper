@@ -214,3 +214,20 @@ scan and mutation inventory. Second, a **provider-completeness ACT** whose first
 rest as partial with its reason, and add a witness that drives the real collector so a
 graph-complete collection cannot claim a kind-specific obligation it never observed.
 IRK-06 stays blocked until that provider set is honest.
+
+## Ledger disposition — recorded as terminal for this session
+
+A completion attestation for the parent obligation was **attempted and refused** by the
+task ledger with `unresolved_children: root`, `blockedBy: [W3]`: the parent's condition is
+only verifiable once W3 is dispositioned. W3 is **not** dispositioned as complete, because
+doing so would assert that its native witness set ran when it never has — the
+producer-created fixtures, the header and SONAME read-backs and the artifact linkage and
+writing-interface read-backs have no execution anywhere, and no authorized path to them
+exists inside this session (publication is an operator act, every CI runner label in this
+repository is GitHub-hosted, and the provider is compiled only under
+`defined(linux) and defined(ironkeeperBlkid)`, so the workstation cannot host it at all).
+
+Both obligations therefore stay **blocked with their prerequisites stated**, which is the
+honest terminal state under the effective policy, and this receipt's disposition stays
+`PARTIAL_OWNERSHIP_SAFETY`. No gate was weakened to obtain a passing verdict.
+
