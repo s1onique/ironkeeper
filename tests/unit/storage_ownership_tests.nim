@@ -13,7 +13,8 @@ import testkit
 
 from ironkeeper/storage/ownership.types import OwnershipEvidence, EvidenceCategory,
   EvidenceStatus, Decision, decisionName, statusName, categoryName,
-  ecMount, ecSwap, ecPartition, ecBlockDependency, ecLvmLv, ecMultipath, ecZfsLabel,
+  ecMount, ecSwap, ecPartition, ecBlockDependency, ecLvmLv, ecMultipath, ecMdArray,
+  ecZfsLabel,
   ecZfsActiveMember,
   esPresent
 from ironkeeper/storage/ownership.graph import buildGraph, dependentsOf,
@@ -343,6 +344,121 @@ proc runSuite*(): int =
   t.check("the logical volume is an evidence record", sawVolume)
   t.check("the mounted filesystem is an evidence record", sawMount)
   t.check("the active swap area is an evidence record", sawSwap)
+  # ---- the attribution of the active stack ---------------------------------
+  #
+  # What the three active-stack obligations may claim depends on what the
+  # consumers the pass walked can be **attributed** to, not on how many
+  # devices the pass saw. The host above has one device-mapper consumer with
+  # the `LVM-` uuid prefix, so the LVM row states that attribution and the
+  # MD and multipath rows state the negative observation they rest on.
+  proc stackRow(report: OwnershipReport, id: ProviderId): ProviderResult =
+    for p in report.providers:
+      if p.provider == id:
+        return p
+    ProviderResult(provider: id, outcome: poNotReported, source: "")
+
+  t.check("the LVM row names the attribution it observed",
+          stackRow(ownership, pvLvmActive).reason.contains("LVM") and
+          stackRow(ownership, pvLvmActive).reason.contains("1 device-mapper consumer"))
+  t.check("the MD row names the observation its negative rests on",
+          stackRow(ownership, pvMdActive).reason.contains("md/level"))
+  t.check("the multipath row names the observation its negative rests on",
+          stackRow(ownership, pvMultipath).reason.contains("mpath-"))
+
+  # A host whose consumer is an MD array. The graph already reads the
+  # `md/level` attribute, so the pass must record array membership with its
+  # level rather than an unattributed dependency, and must say so in the row.
+  let mdRoot = uniqueTempDir("ironkeeper-stack-md")
+  let mdDevices = mdRoot / "devices/pci0/block"
+  createDir(mdRoot / "class/block")
+  createDir(mdRoot / "dev/block")
+  createDir(mdDevices)
+  writeFixture(mdDevices / "sdc/dev", "8:32\n")
+  writeFixture(mdDevices / "sdc/diskseq", "7\n")
+  writeFixture(mdDevices / "md0/dev", "9:0\n")
+  writeFixture(mdDevices / "md0/md/level", "raid1\n")
+  createDir(mdDevices / "sdc/holders")
+  createDir(mdDevices / "md0/slaves")
+  createSymlink("../../../md0", mdDevices / "sdc/holders/md0")
+  createSymlink("../../sdc", mdDevices / "md0/slaves/sdc")
+  createSymlink("../../devices/pci0/block/sdc", mdRoot / "class/block/sdc")
+  createSymlink("../../devices/pci0/block/md0", mdRoot / "class/block/md0")
+  createSymlink("../../devices/pci0/block/sdc", mdRoot / "dev/block/8:32")
+  createSymlink("../../devices/pci0/block/md0", mdRoot / "dev/block/9:0")
+  let mdGraph = buildGraph(mdRoot, "2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z")
+  t.check("the MD host graph is complete", mdGraph.complete)
+  let mdReport = collectOwnership("8:32", "sdc", "authoritative", "7", mdGraph,
+    @[], NamespaceCoverage(), @[],
+    ProviderResult(provider: pvSwap, outcome: poUnavailable,
+      reason: "no swap inventory was read for this fixture", source: "procfs"),
+    @[], "2026-01-01T00:00:01Z")
+  var sawMdArrayEvidence = false
+  var sawUnattributedMd = false
+  for e in mdReport.evidence:
+    if e.category == ecMdArray and e.claim.contains("raid1") and
+       e.claim.contains("member"):
+      sawMdArrayEvidence = true
+    if e.category == ecBlockDependency and e.claim.contains("md0"):
+      sawUnattributedMd = true
+  t.check("the MD consumer is recorded as array membership with its level",
+          sawMdArrayEvidence)
+  t.check("the MD consumer is not left as an unattributed dependency",
+          not sawUnattributedMd)
+  t.check("the MD row states the array attribution",
+          stackRow(mdReport, pvMdActive).reason.contains("1 MD array"))
+  t.check("the array host still states the LVM and multipath negatives",
+          stackRow(mdReport, pvLvmActive).outcome == poComplete and
+          stackRow(mdReport, pvMultipath).outcome == poComplete)
+
+  # A host whose consumer is a device-mapper mapping that belongs to none of
+  # the attributed families - dm-crypt, dm-verity, a thin or cache target.
+  # Such a consumer is a stacked relationship whose subsystem was never
+  # identified, so the absence of an LVM, MD or multipath relationship is not
+  # established: all three obligations go partial and name the consumer.
+  let cryptRoot = uniqueTempDir("ironkeeper-stack-unattributed")
+  let cryptDevices = cryptRoot / "devices/pci0/block"
+  createDir(cryptRoot / "class/block")
+  createDir(cryptRoot / "dev/block")
+  createDir(cryptDevices)
+  writeFixture(cryptDevices / "sdd/dev", "8:48\n")
+  writeFixture(cryptDevices / "sdd/diskseq", "9\n")
+  writeFixture(cryptDevices / "dm-9/dev", "252:9\n")
+  writeFixture(cryptDevices / "dm-9/dm/uuid", "CRYPT-sysfscrypt-0a1b\n")
+  writeFixture(cryptDevices / "dm-9/dm/name", "cryptvol\n")
+  createDir(cryptDevices / "sdd/holders")
+  createDir(cryptDevices / "dm-9/slaves")
+  createSymlink("../../../dm-9", cryptDevices / "sdd/holders/dm-9")
+  createSymlink("../../sdd", cryptDevices / "dm-9/slaves/sdd")
+  createSymlink("../../devices/pci0/block/sdd", cryptRoot / "class/block/sdd")
+  createSymlink("../../devices/pci0/block/dm-9", cryptRoot / "class/block/dm-9")
+  createSymlink("../../devices/pci0/block/sdd", cryptRoot / "dev/block/8:48")
+  createSymlink("../../devices/pci0/block/dm-9", cryptRoot / "dev/block/252:9")
+  let cryptGraph = buildGraph(cryptRoot, "2026-01-01T00:00:00Z",
+                              "2026-01-01T00:00:01Z")
+  t.check("the dm-crypt host graph is complete", cryptGraph.complete)
+  let cryptReport = collectOwnership("8:48", "sdd", "authoritative", "9",
+    cryptGraph, @[], NamespaceCoverage(), @[],
+    ProviderResult(provider: pvSwap, outcome: poUnavailable,
+      reason: "no swap inventory was read for this fixture", source: "procfs"),
+    @[], "2026-01-01T00:00:01Z")
+  t.checkEq("all three stack obligations go partial on an unidentified subsystem",
+            outcomeName(stackRow(cryptReport, pvLvmActive).outcome) & "," &
+            outcomeName(stackRow(cryptReport, pvMdActive).outcome) & "," &
+            outcomeName(stackRow(cryptReport, pvMultipath).outcome),
+            "partial,partial,partial")
+  t.check("the refusal names the consumer whose subsystem is unidentified",
+          stackRow(cryptReport, pvMdActive).reason.contains("unattributed") and
+          stackRow(cryptReport, pvMdActive).reason.contains("dm-9"))
+  t.check("the pass records the unidentified subsystem as a finding",
+          cryptReport.findings.anyIt(it.contains("unattributed")))
+  t.check("the unidentified subsystem is preserved as a blocker",
+          cryptReport.blockers.anyIt(
+            it.contains("the device-mapper mapping dm-9 is backed by sdd")))
+  t.check("a pass with an unidentified stacked subsystem is not complete",
+          not cryptReport.complete)
+
+
+
 
   # ---- the policy -----------------------------------------------------------
   #

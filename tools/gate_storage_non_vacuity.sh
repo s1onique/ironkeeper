@@ -889,6 +889,40 @@ mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_extra_merge.
 build_unit
 expect_unit_failure extra-provider-merge "the additional result did not displace the established one"
 restore
+echo "=== non-vacuity: an MD consumer is attributed, not left unnamed ==="
+cat > "$WORK/mutate_md_attribution.py" <<'PYMDATTR'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """    if consumerNode.mdLevel.len > 0:
+      category = ecMdArray"""
+new = """    if false:
+      category = ecMdArray"""
+assert old in text, "the MD attribution mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYMDATTR
+mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_md_attribution.py"
+build_unit
+expect_unit_failure md-attribution "the MD consumer is recorded as array membership with its level"
+restore
+
+echo "=== non-vacuity: an unidentified stacked subsystem fails the stack obligations closed ==="
+cat > "$WORK/mutate_stack_unattributed.py" <<'PYSTACKUNATT'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if unattributedDm.len > 0:
+    let stackReason ="""
+new = """  if false:
+    let stackReason ="""
+assert old in text, "the unattributed-stack mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYSTACKUNATT
+mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_stack_unattributed.py"
+build_unit
+expect_unit_failure stack-unattributed-subsystem "all three stack obligations go partial on an unidentified subsystem"
+restore
+
 
 echo "=== non-vacuity: the pass performs the ZFS membership observation ==="
 cat > "$WORK/mutate_zfs_membership.py" <<'PYZFSMEMBER'

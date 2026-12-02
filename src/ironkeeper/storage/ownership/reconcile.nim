@@ -303,25 +303,37 @@ proc collectOwnership*(deviceKey: string, kernelName: string,
     result.providers.add ProviderResult(provider: pvBlockDependencies,
       outcome: poComplete, source: "sysfs")
 
+  var sawLvm = 0
+  var sawMd = 0
+  var sawMultipath = 0
+  var unattributedDm: seq[string] = @[]
   for consumer in dependents.keys:
     let consumerNode = nodeOf(graph, consumer)
     let kinds = edgeKinds(graph, consumer, deviceKey)
     var category = ecBlockDependency
     var claim = "the device " & consumerNode.kernelName &
       " is transitively backed by " & kernelName
-    if consumerNode.dmUuid.len > 0:
+    if consumerNode.mdLevel.len > 0:
+      category = ecMdArray
+      claim = "the MD array " & consumerNode.kernelName & " (level " &
+        consumerNode.mdLevel & ") has " & kernelName & " as one of its members"
+      inc sawMd
+    elif consumerNode.dmUuid.len > 0:
       if consumerNode.dmUuid.startsWith("mpath-"):
         category = ecMultipath
         claim = "the multipath aggregate " & consumerNode.kernelName &
           " has " & kernelName & " as one of its paths"
+        inc sawMultipath
       elif consumerNode.dmUuid.startsWith("LVM-"):
         category = ecLvmLv
         claim = "the logical volume " & consumerNode.kernelName &
           " is backed by " & kernelName
+        inc sawLvm
       else:
         category = ecDmMapping
         claim = "the device-mapper mapping " & consumerNode.kernelName &
           " is backed by " & kernelName
+        unattributedDm.add consumerNode.kernelName
     result.evidence.add newEvidence(
       "consumer:" & consumer, category, esPresent, claim, "block_graph",
       collectedAt, deviceKey, registration, "sysfs",
@@ -415,16 +427,55 @@ proc collectOwnership*(deviceKey: string, kernelName: string,
 
   # ---- the active stack relationships ---------------------------------------
   #
-  # The active LVM, MD and multipath relationships are established
-  # through the sysfs tree of the kernel, which is the graph collection
-  # itself. They are therefore covered exactly as far as the graph is.
-  if graph.complete:
-    result.providers.add ProviderResult(provider: pvLvmActive, outcome: poComplete,
-      source: "sysfs")
-    result.providers.add ProviderResult(provider: pvMdActive, outcome: poComplete,
-      source: "sysfs")
-    result.providers.add ProviderResult(provider: pvMultipath, outcome: poComplete,
-      source: "sysfs")
+  # The active LVM, MD and multipath relationships are answered by the
+  # consumer enumeration above, which is part of the graph collection. The
+  # claim is only as good as the **attribution** of the consumers it walked:
+  # a device-mapper uuid prefix (LVM-, mpath-) or an md/level attribute names
+  # the subsystem of a consumer. A device-mapper consumer whose uuid matches
+  # none of those - dm-crypt, dm-verity, a thin or cache target - is a stacked
+  # relationship whose subsystem was not identified, and while such a consumer
+  # exists the absence of an LVM, MD or multipath relationship is **not**
+  # established, so the three obligations are reported partial and the
+  # unmapped consumers are named. Each complete row states the observation it
+  # rests on, so the claim is auditable rather than borrowed.
+  if unattributedDm.len > 0:
+    let stackReason = "the consumer enumeration is complete, but " &
+      $(unattributedDm.len) & " device-mapper consumer(s) carry an unattributed " &
+      "uuid (" & join(unattributedDm, ", ") & "): their subsystem is not " &
+      "identified, so the absence of an LVM, MD or multipath relationship is " &
+      "not established"
+    result.findings.add stackReason
+    for id in [pvLvmActive, pvMdActive, pvMultipath]:
+      result.providers.add ProviderResult(provider: id, outcome: poPartial,
+        reason: stackReason, source: "sysfs")
+  elif graph.complete:
+    result.providers.add ProviderResult(provider: pvLvmActive,
+      outcome: poComplete, source: "sysfs",
+      reason:
+        if sawLvm > 0:
+          "the subject is backed by " & $sawLvm & " device-mapper consumer(s) " &
+          "attributed as LVM by the uuid prefix LVM-"
+        else:
+          "every consumer of the subject was enumerated and none carries a " &
+          "device-mapper uuid with the LVM- prefix")
+    result.providers.add ProviderResult(provider: pvMdActive,
+      outcome: poComplete, source: "sysfs",
+      reason:
+        if sawMd > 0:
+          "the subject is a member of " & $sawMd & " MD array(s) attributed by " &
+          "the md/level attribute"
+        else:
+          "every consumer of the subject was enumerated and none exposes an " &
+          "md/level attribute")
+    result.providers.add ProviderResult(provider: pvMultipath,
+      outcome: poComplete, source: "sysfs",
+      reason:
+        if sawMultipath > 0:
+          "the subject is a path of " & $sawMultipath & " multipath aggregate(s) " &
+          "attributed by the uuid prefix mpath-"
+        else:
+          "every consumer of the subject was enumerated and none carries a " &
+          "device-mapper uuid with the mpath- prefix")
   else:
     for id in [pvLvmActive, pvMdActive, pvMultipath]:
       result.providers.add ProviderResult(provider: id, outcome: poPartial,
