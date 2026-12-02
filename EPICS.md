@@ -446,6 +446,14 @@ storage device.
   reported as unavailable rather than as a completed negative, and no interface
   that writes metadata is imported. The loop teardown oracle was corrected from
   "the device node is gone" to "the association this invocation created is gone".
+  The three **active-stack** obligations (`lvm_active`, `md_active`, `multipath`) are now
+  reported from the enumeration of the subject's consumers with **per-consumer attribution**:
+  an MD consumer is attributed by its `md/level` attribute — the `md_array` evidence category
+  existed in the vocabulary but was produced by nothing — a device-mapper consumer by its uuid
+  family, and every complete row states the observation it rests on. A device-mapper consumer
+  outside the attributed families (dm-crypt, dm-verity, a thin or cache target) makes all three
+  obligations partial and names the consumer, because while such a relationship exists the
+  absence of an LVM, MD or multipath relationship is not established.
 * **Qualified (continuation C):** the repository gates that can reach a verdict on
   this workstation pass on the final subject — build/type-check/unit/contract/
   integration with test isolation, the production-authority gate in both

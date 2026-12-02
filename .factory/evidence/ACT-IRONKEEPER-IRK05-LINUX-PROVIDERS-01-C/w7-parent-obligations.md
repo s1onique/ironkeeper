@@ -81,10 +81,13 @@ collector, not just with changed rows.
 
 ## Status of each remaining workstream
 
-* **Active LVM / MD relationships** — the collector emits rows for both, derived from
-  the graph as above. The sysfs topology part is reachable locally; the
-  kind-and-identity part needs a Linux host with real arrays, i.e. the CI
-  qualification job rather than this workstation.
+* **Active LVM / MD relationships** — superseded by `w7-stack-attribution-fix.md`: the collector
+  now attributes an MD consumer by its `md/level` attribute and a device-mapper consumer by its
+  uuid family, states the observation behind each complete row, and reports all three
+  active-stack obligations partial when a device-mapper subsystem cannot be identified. What
+  remains open is the kind-and-identity observation on a real host — array membership and level
+  semantics, and the multipath world-wide-id to path binding — which needs the Linux host that
+  the CI qualification job provides, not this workstation.
 * **Multipath** — same derivation, and additionally no WWID-to-path observation
   anywhere in `src/ironkeeper`. A loop-device fixture cannot produce a real multipath
   map, so this is CI/host work.
