@@ -677,7 +677,17 @@ when BlkidBoundaryCompiled:
   proc c_job_done(): cint {.importc: "irk_blkid_job_done", nodecl.}
   proc c_job_unresolved(): cint {.importc: "irk_blkid_job_unresolved", nodecl.}
   proc c_job_failed(): cint {.importc: "irk_blkid_job_failed", nodecl.}
-  proc c_library_version(version, date: ptr cchar, versionCap, dateCap: cint): cint
+  # The parameter order is the C function's own: (version, version_cap, date,
+  # date_cap). An earlier revision declared it as (version, date, versionCap,
+  # dateCap), so the C side received the `date` pointer where it expected the
+  # version capacity and the integer capacity where it expected the `date`
+  # pointer - and then wrote the version string through address 64. That was
+  # unreachable while irk_blkid_library_version() returned -1 before touching
+  # either buffer; it became a SIGSEGV in qualifiedConfiguration() as soon as the
+  # version-code correction let the copy block run. The call site below passes
+  # the arguments in this same order.
+  proc c_library_version(version: ptr cchar, versionCap: cint,
+                         date: ptr cchar, dateCap: cint): cint
     {.importc: "irk_blkid_library_version", nodecl.}
   proc c_probe_bounded(fd: cint, timeoutMilliseconds: clonglong,
                        data: var cstring, length: var cuint, rc: var cint,
@@ -769,8 +779,8 @@ when BlkidBoundaryCompiled:
     config.partitionFlags = int(c_partition_flags())
     var version = newString(64)
     var date = newString(64)
-    if c_library_version(addr version[0], addr date[0], cint version.len,
-                         cint date.len) == 0:
+    if c_library_version(addr version[0], cint version.len,
+                         addr date[0], cint date.len) == 0:
       config.libraryVersion = version
       config.libraryDate = date
     else:
