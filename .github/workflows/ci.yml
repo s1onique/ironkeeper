@@ -736,6 +736,19 @@ jobs:
             cat witness-failure.txt
             printf '::error::libblkid witnesses failed exit=%s missing=[%s] log_lines=%s\n' \
               "${status}" "${missing:-none}" "$(wc -l < blkid-witness.log)"
+            # The tail of the log is only the suite summary; the reason lives in the
+            # rows of the failing suites themselves. Annotation limits are 50 per
+            # check run, so the emitted detail is bounded and prioritised:
+            # every failed suite row first (they name the suites), then the rows of
+            # the libblkid witness (they carry the library's typed answer and the
+            # producer's stderr when a fixture could not be built), then a bounded
+            # tail so that nothing else is invisible.
+            grep -E '^(FAIL |  - )' blkid-witness.log | head -18 | while IFS= read -r line; do
+              printf '::error::failing check: %s\n' "$(printf '%s' "${line}" | cut -c1-220)"
+            done
+            grep -E '^blkid-(producer|fixture|gap)' blkid-witness.log | head -18 | while IFS= read -r line; do
+              printf '::notice::libblkid row: %s\n' "$(printf '%s' "${line}" | cut -c1-220)"
+            done
             tail -8 blkid-witness.log | while IFS= read -r line; do
               printf '::error::witness log: %s\n' "$(printf '%s' "${line}" | cut -c1-200)"
             done
