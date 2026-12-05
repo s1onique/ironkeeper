@@ -743,15 +743,24 @@ jobs:
             # the libblkid witness (they carry the library's typed answer and the
             # producer's stderr when a fixture could not be built), then a bounded
             # tail so that nothing else is invisible.
+            # Each of these pipelines is guarded with `|| true`. Under
+            # `set -euo pipefail` a `grep` that matches nothing exits 1, pipefail
+            # propagates it, and `set -e` ends the step **before** the annotations
+            # below can run - which is why a crashing witness produced only the
+            # summary line and no crash context at all. A detail block that cannot
+            # fire must not be able to suppress the blocks after it.
             grep -E '^(FAIL |  - )' blkid-witness.log | head -18 | while IFS= read -r line; do
               printf '::error::failing check: %s\n' "$(printf '%s' "${line}" | cut -c1-220)"
-            done
+            done || true
             grep -E '^blkid-(producer|fixture|gap)' blkid-witness.log | head -18 | while IFS= read -r line; do
               printf '::notice::libblkid row: %s\n' "$(printf '%s' "${line}" | cut -c1-220)"
-            done
-            tail -8 blkid-witness.log | while IFS= read -r line; do
+            done || true
+            # The witness's own context, unconditionally: for a crash this is the
+            # only record of how far it got before the signal.
+            tail -12 blkid-witness.log | while IFS= read -r line; do
               printf '::error::witness log: %s\n' "$(printf '%s' "${line}" | cut -c1-200)"
-            done
+            done || true
+            echo "::error::witness exited with status ${status} after $(wc -l < blkid-witness.log) log lines"
             {
               echo '```'
               cat witness-failure.txt
