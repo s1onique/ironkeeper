@@ -755,19 +755,20 @@ jobs:
             grep -E '^blkid-(producer|fixture|gap)' blkid-witness.log | head -18 | while IFS= read -r line; do
               printf '::notice::libblkid row: %s\n' "$(printf '%s' "${line}" | cut -c1-220)"
             done || true
-            # The witness's own context, unconditionally: for a crash this is the
-            # only record of how far it got before the signal. The tail is wide
-            # enough to carry a Nim stack trace, whose frames name the file and
-            # line that raised - the one thing that can attribute a SIGSEGV.
-            tail -40 blkid-witness.log | while IFS= read -r line; do
-              printf '::error::witness log: %s\n' "$(printf '%s' "${line}" | cut -c1-200)"
+            # GitHub caps annotations **per step**, and the cap is reached by the
+            # summary plus the tail alone - which is why the traceback block that
+            # used to follow the tail never appeared in any run, and why the crash
+            # stayed unattributable through two rounds of widening. The order is
+            # therefore: the frames that can attribute the crash FIRST, then the
+            # suite rows, then as much tail as the remaining budget allows.
+            grep -nE '\.nim\([0-9]+\)|Traceback|at /' blkid-witness.log | head -8 | while IFS= read -r line; do
+              printf '::error::witness traceback: %s\n' "$(printf '%s' "${line}" | cut -c1-220)"
             done || true
             # Nim writes its stack trace to stderr, which interleaves with the
-            # buffered stdout of the passing suites. The frames are therefore
-            # extracted on their own so that buffering cannot hide them behind the
-            # "ok" lines.
-            grep -nE '\.nim\([0-9]+\)|Traceback|at /' blkid-witness.log | head -20 | while IFS= read -r line; do
-              printf '::error::witness traceback: %s\n' "$(printf '%s' "${line}" | cut -c1-220)"
+            # buffered stdout of the passing suites, so the frames are extracted
+            # on their own rather than read positionally from the tail.
+            tail -6 blkid-witness.log | while IFS= read -r line; do
+              printf '::error::witness log: %s\n' "$(printf '%s' "${line}" | cut -c1-200)"
             done || true
             echo "::error::witness exited with status ${status} after $(wc -l < blkid-witness.log) log lines"
             {
