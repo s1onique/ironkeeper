@@ -74,7 +74,21 @@ Terminal disposition: **PARTIAL_OWNERSHIP_SAFETY**
   (38 of 47 by-id entries are partition-level), and the naming form is transport-dependent —
   `ata-<model>_<serial>`, `nvme-eui.<EUI>`, `scsi-3<WWN>`. So it is a naming alias, not a
   device-authored world-wide identity; the SAS WWN-shaped form was **not observed on any pool
-  member**, so that route to qualification stays unproven rather than assumed. A **third** bounded
+  member**, so that route to qualification stays unproven rather than assumed. A **fourth**
+  bounded read-only observation (`w2b-sas-devid-capture.md`, exit status 0) then qualified the
+  **producer rule** itself and executed it against the host's real devices: the upstream source
+  of the host's own `zfs-2.4.2` (`lib/libzutil/os/linux/zutil_import_os.c`,
+  `zfs_device_get_devid`) derives `devid` as the basename of the device's own
+  `/dev/disk/by-id` symlink beginning with `<ID_BUS>-`, and the host's `libzfs.so.7` exports
+  that function, so the token was obtained by **calling the producer** rather than by inference:
+  a real SAS unit returns `scsi-3<SAS serial>`, a SATA partition `ata-<model>_<serial>-part1`,
+  an NVMe partition `nvme-<eui>-part3`. The SAS token **form** is therefore observed rather than
+  hypothesised, and the **world-wide identifier is a different token in a different vocabulary**
+  (`ID_WWN=0x5<…>` in udev, `naa.5<…>` in sysfs, against the alias's `scsi-3<…>`), so a `devid`
+  can never be read as a WWN by any transformation of the token. What remains unobserved is the
+  *pool-level* appearance of a SAS `devid`: no SAS device carries a ZFS label on this host
+  (`zpool import -d /dev/sd{f..m}`: "no pools available to import", read-only), and producing one
+  would require writing a label, which is not authorized. A **third** bounded
   read-only observation then qualified the interface further: **argument position is part of the
   contract** — `zpool get -H -p -o name,property,value guid,devid <pool> all-vdevs` exits `0`,
   while placing `all-vdevs` in the pool slot exits `1` with `Cannot get properties of all-vdevs:
@@ -89,7 +103,8 @@ Terminal disposition: **PARTIAL_OWNERSHIP_SAFETY**
   `naa.<WWN>`, the same NAA descriptor in two producer-specific vocabularies and in neither case
   as the `devid` token, which also corrects the earlier probe that failed by reading under `/dev`
   instead of `/sys/block`. The vdev transport census of both pools is 5 `ata-` leaves and 2 NVMe
-  namespaces with **no `scsi-` vdev anywhere**, so the SAS form stays unobserved.
+  namespaces with **no `scsi-` vdev anywhere**, so the pool-level appearance of the SAS form
+  stays unobserved even though its token form is now qualified.
   The four outcomes remain
   distinct — unresolved member, current path association, reconciled membership,
   contradictory association; `vdev_ashift` was refused as a persistent identifier;
@@ -289,9 +304,28 @@ same job-level failures, which is recorded as a reproducibility observation in
    and the disk's world-wide identifier exists only in other producers' vocabularies
    (`ID_WWN=0x<WWN>` in udev, `naa.<WWN>` in sysfs) rather than in the `devid` token. So
    `devid` may be treated as optional transport-specific alias evidence and never as a
-   persistent identity; the SAS `scsi-3<WWN>` alias form is **still unobserved on any pool
-   member**, and observing it would require changing pool composition, which is not
-   authorized.
+   persistent identity. A **fourth** bounded read-only observation
+   (`w2b-sas-devid-capture.md`) qualified the **producer rule** from the host's own OpenZFS
+   source and **executed** it on the host's real devices, so the SAS token form
+   (`scsi-<SCSI serial>`) is now observed rather than hypothesised, and the world-wide
+   identifier is confirmed to be a *different* token in a *different* vocabulary
+   (`0x5<…>`/`naa.5<…>` against the alias's `scsi-3<…>`), which rules out reading a `devid` as
+   a WWN by any transformation. What stays unobserved is only the *pool-level* appearance of a
+   SAS `devid`, because no SAS device on this host carries a ZFS label and producing one would
+   require writing a label, which is not authorized.
+5a. **The alias-form `devid` was misread by the provider, and is now corrected.** Since a real
+   `devid` is an alias basename (`ata-<model>_<serial>-part1`, `scsi-<serial>`,
+   `nvme-<eui>-partN`), the provider's comparison against only the **bare** identity terms
+   (`wwn`, `serial`, `diskseq`) classified **every correctly published member** as
+   `maContradictory`: positive membership withheld, coverage lowered, blocker kept on a member
+   that was in fact correct, and the substitution defence indistinguishable from normal
+   operation. `zfsmembership.nim` now recognises a published `devid` that names one of the
+   **resolved device's own** `/dev/disk/by-id` aliases, read from the accepted discovery of the
+   same pass; such a member is a **path association** (never `maReconciled`, because an alias
+   is a re-pointable name), while an identifier naming no alias of that device — including the
+   alias of another device — stays **contradictory**. Witnesses: 3 new checks, non-vacuity
+   shown by removing the branch and failing exactly those 3 checks, suite restored and green
+   (`storage-ownership` 396, `storage-zfs-real-interface` 255, exit 0).
 6. No invocation-owned admission lock exists; the only honoured exclusion mechanism is
    the kernel's exclusive claim on a descriptor it holds (`maintenance.nim:45`).
 7. Module-size deviations recorded with their cost in `w6-documentation-and-board.md`

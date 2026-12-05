@@ -954,6 +954,51 @@ proc runSuite*(): int =
   t.checkEq("no observation of this build reaches reconciled membership",
             definitive, 0)
 
+  # The producer of this interface states a `devid` as the **alias** the device
+  # publishes under `/dev/disk/by-id` - the bus-prefixed name of the unit with
+  # its partition scope - and not as a world-wide name. A member that publishes
+  # the alias of the device its own path resolves to is therefore exactly what a
+  # correctly published member looks like, and it must not be refused as a
+  # contradiction: reading it as a contradiction would discard the positive
+  # membership of every real member on every host. It still stops at a path
+  # association, because an alias is a name and not a persistent identity.
+  let aliasText = memberText.replace(
+    "\"path\": \"/dev/disk/by-id/ata-IRON-B-part1\"",
+    "\"devid\": \"ata-IRON-B-part1\", \"path\": " &
+    "\"/dev/disk/by-id/ata-IRON-B-part1\"")
+  let aliasDoc = decodeStatusDocument(aliasText)
+  let aliasObserved = observeZfsMembers(aliasDoc, graph, inv, devRoot, sysfsRoot)
+  let aliased = named(aliasObserved, "/dev/disk/by-id/ata-IRON-B-part1")
+  t.check("a member that publishes the alias of the device it resolves to is " &
+          "not a contradiction",
+          attributionLabel(aliased.attribution) == "path association")
+  t.check("and the reason says the identifier is the device's own alias",
+          aliased.attributionReason.contains("/dev/disk/by-id"))
+  t.check("and it never fabricates a definitive membership",
+          attributionLabel(aliased.attribution) != "reconciled membership")
+  var aliasClaims = 0
+  for record in evidenceOf(aliasObserved, aliasDoc, "2026-01-01T00:00:01Z"):
+    if record.rawReference == "/dev/disk/by-id/ata-IRON-B-part1":
+      inc aliasClaims
+  t.checkEq("the positive membership of such a member is still published",
+            aliasClaims, 1)
+  # The alias of **another** device is not this device's alias: the correction
+  # reads the aliases of the device the path resolved to, never the aliases of
+  # the subject or of any other member.
+  let foreignAliasText = memberText.replace(
+    "\"path\": \"/dev/disk/by-id/ata-IRON-B-part1\"",
+    "\"devid\": \"ata-IRON-C-part1\", \"path\": " &
+    "\"/dev/disk/by-id/ata-IRON-B-part1\"")
+  let foreignDoc = decodeStatusDocument(foreignAliasText)
+  let foreignObserved = observeZfsMembers(foreignDoc, graph, inv, devRoot,
+                                          sysfsRoot)
+  let foreign = named(foreignObserved, "/dev/disk/by-id/ata-IRON-B-part1")
+  t.check("the alias of another device contradicts this member",
+          attributionLabel(foreign.attribution) == "contradictory association")
+  t.check("and the member keeps its conservative blocker", foreign.bound)
+  t.checkEq("and the coverage is partial, never complete",
+            outcomeName(foreignObserved.outcome), "partial")
+
   let shapeDoc = decodeStatusDocument(fixtureText("classes-log-cache-spare.json").
     replace("\"path\": \"/dev/disk/by-id/ata-DISK-A-part1\"",
             "\"devid\": 6000000000, \"path\": " &

@@ -116,6 +116,14 @@ type
     persistentIdentity*: string
       ## The persistent identifier the backend published for this vdev, as exact
       ## text, empty when it published none. Never authority on its own.
+      ##
+      ## The producer of this interface states it as the **alias** the device
+      ## publishes under `/dev/disk/by-id` - the bus-prefixed name of the unit
+      ## with its partition scope - and not as a world-wide name: the same host
+      ## states the unit's world-wide identifier in a different vocabulary. It
+      ## can therefore corroborate that a path resolved to the device the pool
+      ## named, and it can contradict that, but it never attributes a member
+      ## definitively to a device.
     attribution*: ZfsAttribution
       ## How far this binding actually reaches.
     attributionReason*: string
@@ -298,6 +306,31 @@ proc resolveMemberPath*(devRoot, statedPath: string):
     return (false, "", false, "the published member path " & statedPath &
       " resolves to " & current & ", which is neither a block device nor a " &
       "file")
+
+func byIdAliasNames*(record: DeviceRecord): seq[string] =
+  ## The basenames of the persistent `by-id` aliases the device publishes.
+  ##
+  ## A ZFS `devid` is **not** a world-wide identifier: the producer of the
+  ## OpenZFS interface derives it from the device's own `/dev/disk/by-id`
+  ## symlink - the bus-prefixed alias of the unit, plus the partition scope -
+  ## and the same host states the unit's world-wide name in a different
+  ## vocabulary entirely. A published `devid` therefore names an **alias**, and
+  ## an alias is a name that can be re-pointed at another device, so agreeing
+  ## with one corroborates the path association and never establishes a
+  ## persistent membership.
+  ##
+  ## The aliases are the ones the accepted discovery of this pass published for
+  ## this very device; no alias is inferred from the member's own name.
+  for alias in record.aliases:
+    let parts = alias.split('/')
+    if parts.len < 2:
+      continue
+    if parts[^2] != "by-id":
+      continue
+    if parts[^1].len == 0:
+      continue
+    if parts[^1] notin result:
+      result.add parts[^1]
 
 func recordOfKey(inv: Inventory, key: string): DeviceRecord =
   ## The discovered record of one device number, from the pass that is already
@@ -486,6 +519,21 @@ proc observeZfsMembers*(document: ZfsStatusDocument, graph: BlockGraph,
           " in this project's own vocabulary; the mapping of a published ZFS " &
           "identifier into that vocabulary is unqualified, so the association " &
           "stays a path association"
+      elif binding.persistentIdentity in byIdAliasNames(record):
+        # The producer of this interface states a `devid` as the **alias** the
+        # device publishes under `/dev/disk/by-id`, so a published identifier
+        # that names one of this device's own aliases is exactly what a
+        # correctly published member looks like. Treating it as a contradiction
+        # would refuse the positive membership of every real member on every
+        # host, and treating it as a world-wide identity would fabricate a
+        # persistent membership an alias never carries. It corroborates the path
+        # association and stops there: an alias is a name, and a name can be
+        # re-pointed at another device.
+        binding.attribution = maPathAssociation
+        binding.attributionReason = "the vdev published the persistent identity " &
+          binding.persistentIdentity & ", which is the persistent alias this " &
+          "device publishes under /dev/disk/by-id; an alias is a name and not a " &
+          "world-wide identity, so the association stays a path association"
       else:
         binding.attribution = maContradictory
     binding.bound = true
