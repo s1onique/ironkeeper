@@ -492,6 +492,43 @@ storage device.
   so producer-created LVM/MD/ZFS-label fixture rows remain unpassed and the ZFS label row stays a
   declared gap. No gate was weakened. Board status remains **PARTIAL_OWNERSHIP_SAFETY**.
 
+* **Terminal state of continuation C (this session, subject `5c5ece1`):** the branch was
+  published and both native workflows were **read to a terminal conclusion** — `ci` run
+  `47554831413` and `kernel-qualification` run `47554831433`, both `completed`, both
+  **failure**. Three things moved, and one did not.
+  1. **The PCRE startup death is fixed.** The native witnesses no longer die during module
+     initialisation: the libblkid witness produced 12 log lines instead of 2, so it starts,
+     links `libblkid.so.1` and reaches the fixture work.
+  2. **The native device-handle ABI witnesses now pass.** `kernel-qualification` steps 9
+     (`Run the native device-handle witnesses`) and 10 (`Prove that the mandatory
+     qualification refuses an absent fixture`) **succeed on amd64 and arm64** — the first time
+     these witnesses have reached a conclusion at any commit of this branch. They previously
+     failed because the witness ran unprivileged against a root-owned `0600` loop node and
+     could not open its own fixture. That job now fails only at **step 11, teardown**, whose
+     reason is not observable because the step emits no `::error::` of its own.
+  3. **`build and test`, `validator qualification` and `secret scan` all pass** on both
+     architectures at this subject.
+  4. **The libblkid native witnesses still do not pass**: step 13 fails on both architectures
+     with `exit=139` — a **SIGSEGV** inside the run, not a missing runtime — and all four
+     promised rows are unanswered. The crash is **not attributed**.
+
+  Two production defects in the emitted boundary were corrected and validated locally
+  (`blkid_get_library_version()` returns a version code, not a status, so every linked build
+  previously reported no version and no negative was bound to its detector set; and the inner
+  boundary status was conflated with the library's probing code, so a boundary that failed
+  *before* probing read as "the library recognised something"). The first correction made a
+  previously **dead** code block live, and that block stores `version[0]` / `date[0]` **before**
+  the null guards that immediately follow them — a real ordering defect, recorded as the
+  leading hypothesis for the SIGSEGV and **not** as an attributed cause.
+
+  The four obligations `zfs_residual_label`, `lvm_residual`, `md_residual` and
+  `raw_consumers` remain **declared in the vocabulary with no construction site**
+  (`providers.nim:88-94` holds nothing but their names). No provider's silence is treated as
+  another provider's finding, so the passive assessment is not complete merely because the
+  residual-signature provider answered. The full mutation inventory has **not** been run
+  against this final subject. No gate was weakened, `main` was not advanced, and board status
+  remains **PARTIAL_OWNERSHIP_SAFETY**. IRK-06 stays blocked.
+
 * **Qualified:** the mandatory mutation inventory is 38 cases, each with its
   exact source anchor and named witness, written down before any further edit
   (`recovery/mutation-inventory.md`); every anchor was counted in the committed
