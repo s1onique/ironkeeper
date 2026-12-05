@@ -338,10 +338,24 @@ when BlkidBoundaryCompiled:
   static int irk_blkid_probe_into(int fd, irk_sink *sink, int *rc_out,
                                   int *err_out, unsigned int *matches_out,
                                   int *configured_out) {
-    blkid_probe pr = blkid_new_probe();
+    blkid_probe pr = NULL;
     unsigned int found = 0u;
     int rc, r, iter;
 
+    /* A descriptor this boundary did not receive as an open descriptor is
+     * refused here, before any library call. The contract of this boundary is
+     * that it probes "the already opened, already verified" descriptor the
+     * caller holds; a negative descriptor is not that, and handing it to
+     * blkid_probe_set_device() would ask a third-party library to reason about
+     * a handle that names nothing. The refusal is this boundary's own, so the
+     * outcome is a boundary error and never a recognised signature and never a
+     * negative probe. */
+    if (fd < 0) {
+      *err_out = EBADF;
+      return IRK_BLKID_SET_DEVICE_FAILED;
+    }
+
+    pr = blkid_new_probe();
     if (!pr) { *err_out = errno; return IRK_BLKID_NO_PROBE; }
     if (blkid_probe_set_device(pr, fd, 0, 0) != 0) {
       *err_out = errno;
