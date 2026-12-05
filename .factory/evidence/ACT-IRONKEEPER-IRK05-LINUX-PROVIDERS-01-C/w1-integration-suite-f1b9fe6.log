@@ -1,0 +1,7 @@
+# subject: f1b9fe68ce51a812a783c08f075729bce495552c
+# build/integration_tests at this subject
+ok   integration (102 checks, 1060 ms)
+ok   storage-integration (179 checks, 4216 ms)
+ok   storage-profiles (101 checks, 1732 ms)
+ok   integration-suites
+INT_EXIT=0

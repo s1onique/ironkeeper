@@ -253,8 +253,21 @@ proc requiredFixtures(t: TestSuite, dir: string) =
            "candidate, so partition-table coverage is not established here"
 
   # ---- a filesystem signature -------------------------------------------------
+  # The feature set of the fixture is stated **explicitly**, with `-O`. The
+  # producer's configuration alone does not decide it: `mke2fs` chooses a
+  # size-based profile for a small image (its own source selects the "small"
+  # profile below 512 MB) and that profile can carry the base feature set
+  # only. A filesystem without a journal and without a single ext4-only
+  # feature bit is, by the library's own definition, an ext2 filesystem - so
+  # the library would truthfully answer "ext2" for a medium the operator
+  # believes was made by `mkfs.ext4`. The fixture therefore names the
+  # features that make the medium genuinely ext4, so the assertion below
+  # witnesses the library's recognition of an ext4 filesystem rather than the
+  # producer's default configuration.
   let ext4 = dir / "ext4.img"
-  if runProducer(t, ext4, newImage & " && " & mkfs & " -q -F -b 4096 $IMAGE"):
+  if runProducer(t, ext4, newImage & " && " & mkfs & " -q -F -b 4096 " &
+      "-O has_journal,extent,64bit,huge_file,dir_nlink,extra_isize,flex_bg " &
+      "$IMAGE"):
     let probe = probeFixture(t, ext4)
     echo "blkid-fixture ext4: ", describe(probe)
     t.check("mkfs.ext4 output is a completed probe",
@@ -343,12 +356,12 @@ proc requiredFixtures(t: TestSuite, dir: string) =
     # LVM first: `pvcreate` writes its label to the device, and the probe reads it
     # back through a descriptor of that same device. The label is written at the
     # LVM default offset, so no geometry is invented by this witness.
-    let pvcreate = producerOf("pvcreate")
-    if pvcreate.len == 0:
-      echo "blkid-fixture lvm-pv: not-executed (pvcreate is not installed)"
-      gapCheck(t, "lvm-pv", "pvcreate is not installed")
-    elif runProducer(t, devicePath, pvcreate & " --yes --force --labelsector 0 " &
-        "--metadatatype 2 $IMAGE"):
+    let lvm = producerOf("lvm")
+    if lvm.len == 0:
+      echo "blkid-fixture lvm-pv: not-executed (lvm is not installed)"
+      gapCheck(t, "lvm-pv", "lvm is not installed")
+    elif runProducer(t, devicePath, lvm & " pvcreate --yes --force " &
+        "--labelsector 0 --metadatatype 2 $IMAGE"):
       let probe = probeFixture(t, devicePath)
       echo "blkid-fixture lvm-pv: ", describe(probe)
       if probe.records.len > 0:

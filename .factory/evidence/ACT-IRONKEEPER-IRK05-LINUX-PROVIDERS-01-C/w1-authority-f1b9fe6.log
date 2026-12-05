@@ -1,0 +1,6 @@
+# subject: f1b9fe68ce51a812a783c08f075729bce495552c
+# tools/gate_production_authority.sh at this subject
+gate: PASS production-authority: a production compilation refuses the authority-bearing observation roots
+gate: PASS production-authority: the test-enabled build still accepts the qualified synthetic environment (positive control)
+gate: PASS production-authority
+GATE_EXIT=0

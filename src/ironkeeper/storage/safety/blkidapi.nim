@@ -178,7 +178,15 @@ when BlkidBoundaryCompiled:
                                        char *date, int date_cap) {
     const char *v = NULL;
     const char *d = NULL;
-    if (blkid_get_library_version(&v, &d) != 0) return -1;
+    /* The return value of blkid_get_library_version() is the **parsed version
+     * code** of the library (2410 for 2.41.0), not a status: a successful
+     * call therefore answers with a non-zero number. Reading it as a status
+     * made every linked build report no version at all, and a negative answer
+     * was then not bound to the detector set that produced it. The call
+     * succeeded when it filled the two pointers; that is what is checked here.
+     */
+    if (blkid_get_library_version(&v, &d) < 0) return -1;
+    if (!v || !*v) return -1;
     if (version_cap > 0) {
       version[0] = '\0';
       if (version && v) { strncpy(version, v, (size_t)version_cap - 1);
@@ -807,6 +815,19 @@ when BlkidBoundaryCompiled:
       c_probe_free(cast[pointer](data))
     result.truncated = truncated != 0
     result.performed = true
+
+    # The **inner** boundary status is the outcome of the probe itself, and it
+    # is distinct from the library's probing code. The library reports "nothing
+    # recognised" as a positive code, so a boundary that failed before probing
+    # leaves the probing code at its zero value - which would otherwise be read
+    # as "the library recognised something". A failure to bind the descriptor to
+    # the probe, a refused configuration, an exhausted observation channel and a
+    # worker that could not be started are therefore reported as what they are:
+    # a boundary error, never a recognised signature and never a negative.
+    if boundary != c_st_ok():
+      result.outcome = bkBoundaryError
+      result.reason = boundaryReason(boundary, err)
+      return
 
     if result.truncated:
       result.outcome = bkIncomplete

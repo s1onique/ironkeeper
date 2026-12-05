@@ -188,9 +188,22 @@ jobs:
           # what the kernel witness actually printed. Job annotations are readable
           # without a credential (`/check-runs/{id}/annotations`), job logs are not.
           status=0
-          IRONKEEPER_TEST_BLOCK_DEVICE="${device}" \
-          IRONKEEPER_TEST_BLOCK_NAME="${block_name}" \
-            ./build/devicehandle_tests > devicehandle-witness.log 2>&1 || status=$?
+          # The witness runs with the privilege that owns the fixture. The
+          # loop node this invocation allocated is created by `sudo losetup`
+          # and is therefore owned by root with mode 0600, so an
+          # **unprivileged** process cannot open it at all: the acquisition
+          # fails with "Permission denied" and the witness reports that it
+          # could not obtain its fixture. That is an environment fact, not a
+          # property of the device handle, and it is the same reason the
+          # libblkid job runs its own witness under `sudo` - its producers
+          # write member metadata to the owned device. The witness itself
+          # states its own privilege where that matters: the permission
+          # refusal row requires an unprivileged runner and says so when it
+          # is not one.
+          sudo env \
+            IRONKEEPER_TEST_BLOCK_DEVICE="${device}" \
+            IRONKEEPER_TEST_BLOCK_NAME="${block_name}" \
+              ./build/devicehandle_tests > devicehandle-witness.log 2>&1 || status=$?
           cat devicehandle-witness.log
           suite_row=$(grep -c '^ok   storage-devicehandle' devicehandle-witness.log || true)
           if [ "${status}" -ne 0 ] || [ "${suite_row}" -eq 0 ]; then

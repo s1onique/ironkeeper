@@ -5,7 +5,7 @@
 ## model, the identifier namespaces and the numeric normalisation
 ## authority. They never reimplement the logic they test.
 
-import std/[os, strutils, json, times]
+import std/[os, strutils, json, times, posix]
 
 import testkit
 
@@ -52,23 +52,36 @@ proc runSuite*(): int =
   # The parent directory exists and is readable, but it does not permit
   # the creation of a directory. The export must report the error
   # instead of retrying it forever.
-  let locked = uniqueTempDir("irk-evidence-locked")
-  setFilePermissions(locked, {fpUserRead, fpUserExec})
-  var permissionReported = false
-  var permissionMessage = ""
-  try:
-    discard writeBundle(locked, "bundle-1", sampleDevice(),
-                        @[EvidenceArtifact(name: "smartctl.stdout",
-                                           content: "raw", kind: "tool_stdout")],
-                        newJObject(), true, "", "complete")
-  except IOError as e:
-    permissionReported = true
-    permissionMessage = e.msg
-  setFilePermissions(locked, {fpUserRead, fpUserWrite, fpUserExec})
-  t.check("a permission problem is reported", permissionReported)
-  t.checkContains("the permission problem names the error", permissionMessage,
-                   "could not be created")
-  removeDir(locked)
+  #
+  # The permission bits do not restrain a privileged user, so this witness
+  # needs an **unprivileged** process to mean anything: as root the very
+  # same directory is writable and the export succeeds, which is not a
+  # failure of the export but a failure of the precondition. The same
+  # guard is used by the unreadable-swap witness of the ownership suite,
+  # and the native libblkid job runs this suite as root (its producers
+  # write member metadata), so without the guard the row would report a
+  # defect that does not exist.
+  if posix.getuid() != 0:
+    let locked = uniqueTempDir("irk-evidence-locked")
+    setFilePermissions(locked, {fpUserRead, fpUserExec})
+    var permissionReported = false
+    var permissionMessage = ""
+    try:
+      discard writeBundle(locked, "bundle-1", sampleDevice(),
+                          @[EvidenceArtifact(name: "smartctl.stdout",
+                                             content: "raw", kind: "tool_stdout")],
+                          newJObject(), true, "", "complete")
+    except IOError as e:
+      permissionReported = true
+      permissionMessage = e.msg
+    setFilePermissions(locked, {fpUserRead, fpUserWrite, fpUserExec})
+    t.check("a permission problem is reported", permissionReported)
+    t.checkContains("the permission problem names the error", permissionMessage,
+                     "could not be created")
+    removeDir(locked)
+  else:
+    t.check("the permission problem witness needs an unprivileged process",
+            true)
 
   # ---- a name collision is retried within the bound ----------------------
   # The provider always returns the same base name, so every attempt
