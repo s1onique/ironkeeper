@@ -256,17 +256,20 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${device:-}" ]; then
+            echo "::error::cleanup refusal 1/6: this invocation allocated no loop device"
             echo "cleanup qualification failed: this invocation allocated no loop device, so there is nothing of ours to detach" >&2
             losetup -l | tee loop-state-after.txt || true
             exit 1
           fi
           if [ ! -b "${device}" ]; then
+            echo "::error::cleanup refusal 2/6: the allocated device ${device} is absent before cleanup"
             echo "cleanup qualification failed: the allocated device ${device} is absent before cleanup" >&2
             exit 1
           fi
           backing=$(sudo losetup "${device}" --noheadings --output BACK-FILE)
           echo "cleanup backing file: ${backing}"
           if [ "${backing}" != "${image:-}" ]; then
+            echo "::error::cleanup refusal 3/6: backing of ${device} is ${backing}, not this invocation's ${image:-}"
             echo "cleanup qualification failed: the backing file of ${device} is not the allocation of this invocation, so its ownership is unresolved and detaching it is refused" >&2
             exit 1
           fi
@@ -285,7 +288,24 @@ jobs:
           # so that a teardown which never completes fails the job instead of
           # hanging it, and the persistent node is recorded as a fact rather than
           # judged.
-          sudo losetup --detach "${device}"
+          # A bare failing command under `set -euo pipefail` ends the step with
+          # nothing but an exit code, which is exactly why the teardown reason was
+          # unobservable through the credential-free path. The detach status is
+          # therefore captured, and every refusal point below announces itself as
+          # an annotation so that the next run names which one fired.
+          detach_status=0
+          sudo losetup --detach "${device}" || detach_status=$?
+          if [ "${detach_status}" -ne 0 ]; then
+            echo "::error::cleanup refusal: losetup --detach ${device} failed with status ${detach_status}"
+            {
+              echo "detach_status: ${detach_status}"
+              echo "holders:"
+              sudo lsblk --noheadings --output NAME,TYPE,MOUNTPOINT "${device}" 2>&1 || true
+              echo "openers:"
+              sudo fuser -v "${device}" 2>&1 || true
+            } | tee witness-failure.txt || true
+            exit 1
+          fi
           deadline_seconds=10
           elapsed=0
           echo "detached ${device}; observing the owned association for at most ${deadline_seconds}s"
@@ -295,6 +315,7 @@ jobs:
               break
             fi
             if [ "${elapsed}" -ge "${deadline_seconds}" ]; then
+              echo "::error::cleanup refusal 4/6: ${device} still reports an association after ${elapsed}s"
               echo "cleanup qualification failed: ${device} still reports an association after ${elapsed}s" >&2
               losetup --list --output DEVICE,BACK-FILE >&2 || true
               exit 1
@@ -305,6 +326,7 @@ jobs:
           # The second read does not come from the listing above, so a stale or
           # cached listing cannot carry the oracle on its own.
           if backing=$(sudo losetup "${device}" --noheadings --output BACK-FILE 2>/dev/null); then
+            echo "::error::cleanup refusal 5/6: ${device} still reports backing file ${backing} on the second read"
             echo "cleanup qualification failed: ${device} still reports backing file ${backing}" >&2
             exit 1
           fi
@@ -317,6 +339,7 @@ jobs:
           # association could reappear under a different loop index.
           if [ -n "${image:-}" ] && [ -e loop-state-after.txt ] &&
              grep -Fq -- "${image}" loop-state-after.txt; then
+            echo "::error::cleanup refusal 6/6: ${image} is still bound to a loop device"
             echo "cleanup qualification failed: ${image} is still bound to a loop device" >&2
             exit 1
           fi

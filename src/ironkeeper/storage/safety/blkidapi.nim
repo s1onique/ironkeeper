@@ -187,15 +187,22 @@ when BlkidBoundaryCompiled:
      */
     if (blkid_get_library_version(&v, &d) < 0) return -1;
     if (!v || !*v) return -1;
-    if (version_cap > 0) {
+    /* The pointer is checked **before** the first store. An earlier revision
+     * wrote `version[0] = '\0'` and `date[0] = '\0'` first and only then tested
+     * the pointers, so the guards protected the `strncpy` and not the store in
+     * front of it: a NULL buffer with a positive capacity was a null dereference
+     * rather than a refused call. That ordering was unreachable while this
+     * function returned -1 on every successful call; it became live once the
+     * return value stopped being read as a status. */
+    if (version && version_cap > 0) {
       version[0] = '\0';
-      if (version && v) { strncpy(version, v, (size_t)version_cap - 1);
-                          version[version_cap - 1] = '\0'; }
+      if (v) { strncpy(version, v, (size_t)version_cap - 1);
+               version[version_cap - 1] = '\0'; }
     }
-    if (date_cap > 0) {
+    if (date && date_cap > 0) {
       date[0] = '\0';
-      if (date && d) { strncpy(date, d, (size_t)date_cap - 1);
-                       date[date_cap - 1] = '\0'; }
+      if (d) { strncpy(date, d, (size_t)date_cap - 1);
+               date[date_cap - 1] = '\0'; }
     }
     return 0;
   }

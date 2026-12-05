@@ -1008,3 +1008,22 @@ product or its tests.
 `src/ironkeeper/contracts/` holds the schemas, the validation adapter and
 the report model together, because they are one concern: the published
 contracts and the code that enforces them.
+
+### Module-size deviations in the OpenZFS provider
+
+`AGENTS.md` targets roughly 250 lines per production source file and requires
+a justification, naming the cohesion that made a split impossible, above 400.
+Three files of the OpenZFS decomposition exceed that threshold:
+
+| Module | Lines | Cohesion that resists a split |
+| --- | --- | --- |
+| `storage/ownership/zfsstatus.nim` | 445 | One producer contract: invoking `zpool status`, classifying the failure into `poUnavailable` / `poUnsupported` / `poInvalid`, and observing whether the subsystem is present. Splitting the invocation from its classification would let a caller read a classified outcome that no invocation produced, which is the exact confusion the W2D correction removed. |
+| `storage/ownership/zfsdocument.nim` | 605 | One document: decoding the producer's JSON and accounting the topology that document actually states. The descendant-membership accounting (W2A) is defined over the decoded tree, so the decoder and the accounting share a single notion of a node; a split would require two independent readings of the same tree and could disagree about completeness. |
+| `storage/ownership/zfsmembership.nim` | 640 | One attribution decision per member: resolve the published path, reconcile pool and vdev identity, and classify into exactly one of `maUnresolved` / `maPathAssociation` / `maReconciled` / `maContradictory`. The four outcomes exist to prevent a partial observation from being published as definitive membership, and that invariant is enforced by keeping the whole decision in one place. |
+
+These are recorded as accepted deviations rather than as pending work. The
+decomposition itself was established by an earlier correction and is retained:
+`zfsstatus.nim` acquires, `zfsdocument.nim` decodes and accounts topology, and
+`zfsmembership.nim` binds and attributes members. No second
+filesystem-resolution framework was introduced to reduce the line count, and no
+module here is a catch-all utility.

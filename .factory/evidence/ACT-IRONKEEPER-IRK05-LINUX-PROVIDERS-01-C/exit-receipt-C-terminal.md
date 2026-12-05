@@ -159,15 +159,26 @@ Verified by reading the source at `5c5ece1`:
 ## OPEN_FINDINGS
 
 1. The libblkid native witness segfaults (`exit=139`) on both architectures; **root cause
-   not attributed**. A real store-before-null-guard ordering defect in
-   `irk_blkid_library_version` is recorded as the leading hypothesis, not as the cause.
+   still not attributed**. The store-before-null-guard ordering defect in
+   `irk_blkid_library_version` has now been **corrected** — `version[0]` and `date[0]` are
+   no longer written before the pointer is tested, so a NULL buffer with a positive
+   capacity is a refused call rather than a null dereference. That was a real defect and
+   it was reachable in every build after the version-code correction, but **it is not
+   proven to be the crash**: the Nim caller passes a non-null buffer, and no native
+   observation of the fixed build exists yet. `LIBBLKID_NATIVE_QUALIFICATION` therefore
+   stays **not passed**.
 2. kernel-qualification step 11 teardown fails on both architectures after the witnesses
-   succeed; the step emits no `::error::`, so its refusal point is not observable through
-   the credential-free path.
+   succeed. The **unobservability is now corrected**: the detach status is captured instead
+   of being swallowed by `set -euo pipefail`, and all six refusal points emit a numbered
+   `::error::` annotation, so the next run names which one fired. The teardown itself is
+   **not fixed** — the underlying cause is still unknown — so the job stays red until a
+   run reads the new annotation.
 3. The full mutation inventory has not been run against the final subject, whose
    `blkidapi.nim` differs from the last subject it adjudicated.
-4. `zfsdocument.nim` (605) and `zfsmembership.nim` (640) exceed the 400-line module-size
-   guidance; the required cohesion justification is **owed**, not supplied.
+4. **Discharged.** The 400-line module-size justification for `zfsstatus.nim` (445),
+   `zfsdocument.nim` (605) and `zfsmembership.nim` (640) is now recorded under
+   *Deviations from the suggested layout* in `docs/architecture/overview.md`, naming the
+   cohesion that resists a split in each case. It is no longer an open finding.
 5. The `zfs-label` row stays a declared gap: the authorised runners carry no ZFS kernel
    module, so no honest producer exists there.
 6. The four obligations above have no construction site; IRK-06 stays blocked behind them.
