@@ -14,8 +14,8 @@ Terminal disposition: **PARTIAL_OWNERSHIP_SAFETY**
 | `ENTRY_HEAD` | `981b5c77a6438b8846ab3ac91471a9abb591a42a` — verified as local `main` and `origin/main`; `main` was never advanced and nothing was merged |
 | Predecessor implementation | `1f3b0b686d258ae9ac49acc08c62bf8d67dfaa17` — confirmed an ancestor of the final head by `git merge-base --is-ancestor`; all 66 continuation commits preserved, no history rewritten, no stash |
 | `BRANCH` | `act/ironkeeper-device-ownership-safety-01` — no new branch created |
-| `IMPLEMENTATION_HEAD` | `5c5ece1f947d81b161a7bc9d9746d2c4288c2ed2` — the commit this session created from the validated worktree; it carries the two libblkid boundary corrections and three witness corrections |
-| `FINAL_HEAD` | `5c5ece1f947d81b161a7bc9d9746d2c4288c2ed2` at the time the gates below ran, plus the evidence-only commits made after it. No production file differs from `5c5ece1` |
+| `IMPLEMENTATION_HEAD` | `3fbd128ad4a03434864e651a76d894764788e1ae` — the current source subject. It adds the version-buffer guard ordering correction, the kernel teardown annotations and the module-size justification. `5c5ece1f947d81b161a7bc9d9746d2c4288c2ed2` remains the subject the **native runs** adjudicated and the subject the receipt's native rows bind to; the changes after it have **no native observation** |
+| `FINAL_HEAD` | `3fbd128ad4a03434864e651a76d894764788e1ae`, with `9c8d5a8e06ad67928f30248330146116a7c26695` (evidence and board) and `5c5ece1f947d81b161a7bc9d9746d2c4288c2ed2` (the published, natively-read subject) retained behind it |
 | Tested source identity | `5c5ece1f947d81b161a7bc9d9746d2c4288c2ed2`. The unit suite, the integration suite and the production-authority gate were all **rebuilt against this tree** and re-run at it; the native CI runs `47554831413` and `47554831433` were triggered by this exact commit |
 | `WORKTREE_STATUS` | clean with respect to production, test and tool files; the only untracked paths at the time of the final gate run were this session's own evidence files |
 
