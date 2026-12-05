@@ -262,6 +262,69 @@ proc runSuite*(): int =
   t.check("the pool identity of the capture is the pool identity of the host",
           real.pools[0].name.len > 0 and real.pools[0].guid.len > 0)
 
+  # A second producer document, captured read-only on the operator's own host at
+  # tier 4 (`zpool status --json <pool>`, exit status 0 for both pools, OpenZFS
+  # 2.4.2 on a Linux 6.x/7.x kernel), with its identifiers anonymised under one
+  # consistent scheme and the raw capture kept outside the repository. It is a
+  # real host with two real imported pools: one mirror of two NVMe partitions and
+  # one raidz2 of five ATA partitions.
+  #
+  # Its value for W2B is a negative fact about the property interface that no
+  # manual page carries: **`devid` is not uniformly present**. The five ATA leaves
+  # publish it, the two NVMe leaves publish no such key at all, and a decoder
+  # that read the absence as an empty identity - or read the empty identity as a
+  # negative observation - would be wrong on this host. The witnesses below pin
+  # the preservation and the absence separately.
+  const pveName = "status-openzfs-2.4.2-pve-anonymised.json"
+  let pve = fixtureDoc(pveName)
+  t.check("the operator-host capture decodes", pve.decoded)
+  t.checkEq("its version is the qualified one", versionLabel(pve),
+            "zpool status 0.1")
+  t.checkEq("both imported pools of the host are enumerated", pve.pools.len, 2)
+  t.checkEq("its node total is the nodes the host published", pve.nodeCount, 11)
+  t.checkEq("its leaf total counts actual descendants", pve.leafCount, 7)
+  t.check("the operator-host capture is covered completely",
+          completeCoverage(pve))
+  t.check("and the decoder met no issue over it", pve.issues.len == 0)
+  t.check("every GUID of the operator-host capture survives byte-exactly",
+          guidPreserved(fixtureText(pveName), pve))
+  t.checkEq("its members are the paths the host published", sortedPaths(pve),
+            "/dev/disk/by-id/ata-DEV-1-part1," &
+            "/dev/disk/by-id/ata-DEV-2-part1," &
+            "/dev/disk/by-id/ata-DEV-3-part1," &
+            "/dev/disk/by-id/ata-DEV-4-part1," &
+            "/dev/disk/by-id/ata-DEV-5-part1," &
+            "/dev/disk/by-id/nvme-EUI-1-part3," &
+            "/dev/disk/by-id/nvme-EUI-2-part3")
+  var publishedIdentity = 0
+  var absentIdentity = 0
+  for leaf in leaves(pve):
+    if leaf.persistentIdentity.len > 0: inc publishedIdentity
+    else: inc absentIdentity
+  t.checkEq("the leaves that published a devid keep it as published text",
+            publishedIdentity, 5)
+  t.checkEq("the leaves that published no devid keep nothing at all",
+            absentIdentity, 2)
+  block:
+    # The absence is checked on the real leaves, not on a count: an empty text
+    # here would be the zero value the contract forbids.
+    var statedOnNvme = 0
+    var partitionScoped = 0
+    for leaf in leaves(pve):
+      if leaf.persistentIdentity.len > 0 and leaf.path.contains("nvme"):
+        inc statedOnNvme
+      if leaf.persistentIdentity.len > 0 and
+         leaf.persistentIdentity.endsWith("-part1") and
+         not leaf.persistentIdentity.startsWith("/dev/"):
+        inc partitionScoped
+    t.check("an NVMe leaf of the real capture states no persistent identifier",
+            statedOnNvme == 0)
+    t.checkEq("every stated devid keeps its partition scope and its alias form",
+              partitionScoped, 5)
+  t.check("the two pools of the host stay distinct by GUID",
+          pve.pools[0].guid != pve.pools[1].guid and
+          pve.pools[0].guid.len > 0 and pve.pools[1].guid.len > 0)
+
   # The official manual-page examples, which are what OpenZFS documents - and
   # the auxiliary allocation classes, which an ownership assessment must not
   # miss because they are not data vdevs.

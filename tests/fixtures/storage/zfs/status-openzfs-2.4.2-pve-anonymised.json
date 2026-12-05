@@ -1,0 +1,235 @@
+{
+  "output_version": {
+    "command": "zpool status",
+    "vers_major": 0,
+    "vers_minor": 1
+  },
+  "pools": {
+    "POOL-A": {
+      "name": "POOL-A",
+      "state": "ONLINE",
+      "pool_guid": "1472600000000000001",
+      "txg": "302736",
+      "spa_version": "5000",
+      "zpl_version": "5",
+      "scan_stats": {
+        "function": "SCRUB",
+        "state": "FINISHED",
+        "start_time": "Sun Nov  8 12:24:01 AM 2026",
+        "end_time": "Sun Nov  8 12:24:04 AM 2026",
+        "to_examine": "2.10G",
+        "examined": "2.12G",
+        "skipped": "848K",
+        "processed": "0B",
+        "errors": "0",
+        "bytes_per_scan": "0B",
+        "pass_start": "1795122790",
+        "scrub_pause": "-",
+        "scrub_spent_paused": "0",
+        "issued_bytes_per_scan": "0B",
+        "issued": "2.12G"
+      },
+      "vdevs": {
+        "POOL-A": {
+          "name": "POOL-A",
+          "vdev_type": "root",
+          "guid": "1472600000000000001",
+          "class": "normal",
+          "state": "ONLINE",
+          "alloc_space": "4.40G",
+          "total_space": "78.5G",
+          "def_space": "78.5G",
+          "read_errors": "0",
+          "write_errors": "0",
+          "checksum_errors": "0",
+          "vdevs": {
+            "mirror-0": {
+              "name": "mirror-0",
+              "vdev_type": "mirror",
+              "guid": "1472600000000000101",
+              "class": "normal",
+              "state": "ONLINE",
+              "alloc_space": "4.40G",
+              "total_space": "78.5G",
+              "def_space": "78.5G",
+              "rep_dev_size": "78.5G",
+              "read_errors": "0",
+              "write_errors": "0",
+              "checksum_errors": "0",
+              "vdevs": {
+                "nvme-EUI-1-part3": {
+                  "name": "nvme-EUI-1-part3",
+                  "vdev_type": "disk",
+                  "guid": "1472600000000000201",
+                  "path": "/dev/disk/by-id/nvme-EUI-1-part3",
+                  "class": "normal",
+                  "state": "ONLINE",
+                  "rep_dev_size": "78.5G",
+                  "phys_space": "79.0G",
+                  "read_errors": "0",
+                  "write_errors": "0",
+                  "checksum_errors": "0",
+                  "slow_ios": "0"
+                },
+                "nvme-EUI-2-part3": {
+                  "name": "nvme-EUI-2-part3",
+                  "vdev_type": "disk",
+                  "guid": "1472600000000000202",
+                  "path": "/dev/disk/by-id/nvme-EUI-2-part3",
+                  "class": "normal",
+                  "state": "ONLINE",
+                  "rep_dev_size": "78.5G",
+                  "phys_space": "79.0G",
+                  "read_errors": "0",
+                  "write_errors": "0",
+                  "checksum_errors": "0",
+                  "slow_ios": "0"
+                }
+              }
+            }
+          }
+        }
+      },
+      "error_count": "0"
+    },
+    "POOL-B": {
+      "name": "POOL-B",
+      "state": "ONLINE",
+      "pool_guid": "1014900000000000001",
+      "txg": "165307",
+      "spa_version": "5000",
+      "zpl_version": "5",
+      "scan_stats": {
+        "function": "SCRUB",
+        "state": "FINISHED",
+        "start_time": "Sun Nov  8 12:24:02 AM 2026",
+        "end_time": "Sun Nov  8 12:24:02 AM 2026",
+        "to_examine": "1.44M",
+        "examined": "1.44M",
+        "skipped": "396K",
+        "processed": "0B",
+        "errors": "0",
+        "bytes_per_scan": "0B",
+        "pass_start": "1795122792",
+        "scrub_pause": "-",
+        "scrub_spent_paused": "0",
+        "issued_bytes_per_scan": "0B",
+        "issued": "1.05M"
+      },
+      "vdevs": {
+        "POOL-B": {
+          "name": "POOL-B",
+          "vdev_type": "root",
+          "guid": "1014900000000000001",
+          "class": "normal",
+          "state": "ONLINE",
+          "alloc_space": "430G",
+          "total_space": "4.36T",
+          "def_space": "2.58T",
+          "read_errors": "0",
+          "write_errors": "0",
+          "checksum_errors": "0",
+          "vdevs": {
+            "raidz2-0": {
+              "name": "raidz2-0",
+              "vdev_type": "raidz",
+              "guid": "1014900000000000101",
+              "class": "normal",
+              "state": "ONLINE",
+              "alloc_space": "430G",
+              "total_space": "4.36T",
+              "def_space": "2.58T",
+              "rep_dev_size": "4.36T",
+              "read_errors": "0",
+              "write_errors": "0",
+              "checksum_errors": "0",
+              "vdevs": {
+                "ata-DEV-1": {
+                  "name": "ata-DEV-1",
+                  "vdev_type": "disk",
+                  "guid": "1014900000000000301",
+                  "path": "/dev/disk/by-id/ata-DEV-1-part1",
+                  "phys_path": "pci-0000:00:1a.1-ata-1.0",
+                  "devid": "ata-DEV-1-part1",
+                  "class": "normal",
+                  "state": "ONLINE",
+                  "rep_dev_size": "893G",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "write_errors": "0",
+                  "checksum_errors": "0",
+                  "slow_ios": "0"
+                },
+                "ata-DEV-2": {
+                  "name": "ata-DEV-2",
+                  "vdev_type": "disk",
+                  "guid": "1014900000000000302",
+                  "path": "/dev/disk/by-id/ata-DEV-2-part1",
+                  "phys_path": "pci-0000:00:1a.2-ata-2.0",
+                  "devid": "ata-DEV-2-part1",
+                  "class": "normal",
+                  "state": "ONLINE",
+                  "rep_dev_size": "893G",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "write_errors": "0",
+                  "checksum_errors": "0",
+                  "slow_ios": "0"
+                },
+                "ata-DEV-3": {
+                  "name": "ata-DEV-3",
+                  "vdev_type": "disk",
+                  "guid": "1014900000000000303",
+                  "path": "/dev/disk/by-id/ata-DEV-3-part1",
+                  "phys_path": "pci-0000:00:1a.3-ata-3.0",
+                  "devid": "ata-DEV-3-part1",
+                  "class": "normal",
+                  "state": "ONLINE",
+                  "rep_dev_size": "893G",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "write_errors": "0",
+                  "checksum_errors": "0",
+                  "slow_ios": "0"
+                },
+                "ata-DEV-4": {
+                  "name": "ata-DEV-4",
+                  "vdev_type": "disk",
+                  "guid": "1014900000000000304",
+                  "path": "/dev/disk/by-id/ata-DEV-4-part1",
+                  "phys_path": "pci-0000:00:1a.4-ata-4.0",
+                  "devid": "ata-DEV-4-part1",
+                  "class": "normal",
+                  "state": "ONLINE",
+                  "rep_dev_size": "893G",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "write_errors": "0",
+                  "checksum_errors": "0",
+                  "slow_ios": "0"
+                },
+                "ata-DEV-5": {
+                  "name": "ata-DEV-5",
+                  "vdev_type": "disk",
+                  "guid": "1014900000000000305",
+                  "path": "/dev/disk/by-id/ata-DEV-5-part1",
+                  "phys_path": "pci-0000:00:1a.5-ata-5.0",
+                  "devid": "ata-DEV-5-part1",
+                  "class": "normal",
+                  "state": "ONLINE",
+                  "rep_dev_size": "893G",
+                  "phys_space": "894G",
+                  "read_errors": "0",
+                  "write_errors": "0",
+                  "checksum_errors": "0",
+                  "slow_ios": "0"
+                }
+              }
+            }
+          }
+        }
+      },
+      "error_count": "0"
+    }
+  }
+}

@@ -255,3 +255,18 @@ place, and a digest does not authenticate its origin.
 
 
 
+
+## Addendum (2026-05-12, at f1b9fe6 and later)
+
+A real operator-host capture of `zpool status --json` (two imported pools: a
+mirror of two NVMe partitions and a raidz2 of five ATA partitions) is now
+committed, anonymised, as
+`tests/fixtures/storage/zfs/status-openzfs-2.4.2-pve-anonymised.json`, with the
+`get`-interface capture and the mutation witness recorded in
+`w2-real-capture-integration.md`. The capture establishes that the real producer
+keys the root vdev container by pool name (not `root-0`), that `status --json`
+carries only `vdev_type`, that `devid` is conditional per leaf, and that where
+`devid` is published it is the udev by-id alias with partition scope - the same
+namespace as the published path. Everything above about W2A, W2C and W2D stands;
+W2B's mapping obligation remains open, and the new observation weakens the case
+for ever treating `devid` as a persistent identity.
