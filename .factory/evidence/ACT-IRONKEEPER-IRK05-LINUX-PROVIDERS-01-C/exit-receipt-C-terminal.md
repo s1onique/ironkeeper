@@ -159,15 +159,23 @@ Verified by reading the source at `5c5ece1`:
 ## OPEN_FINDINGS
 
 1. The libblkid native witness segfaults (`exit=139`) on both architectures; **root cause
-   still not attributed, and one hypothesis has been DISPROVEN**. The store-before-null-guard
+   still not attributed, and two hypotheses have been tested**. The store-before-null-guard
    ordering defect in `irk_blkid_library_version` was corrected in `3fbd128` and published;
-   the witness at `4181f23` is **byte-identical** to the run at `5c5ece1`
-   (`exit=139`, `log_lines=12`, same four unanswered rows). The defect was real and
-   reachable, but **it was not the cause**. The crash remains unattributed, and the reason
-   it is unattributable is now known: check run `145836135625` exposes only four
-   annotations, so neither the fixture rows nor the `tail -8` context that would carry the
-   crash site reach the credential-free path. `LIBBLKID_NATIVE_QUALIFICATION` stays
-   **not passed**.
+   the witness at `4181f23` came back **byte-identical** to the run at `5c5ece1`, so that
+   hypothesis is **disproven**. The annotation-guard fix in `2f88ca7` then made the crash
+   context visible for the first time (check run `145837155806`, 12 annotations instead
+   of 4): six suites pass in order, then a Nim `Traceback (most recent call last)` and
+   `SIGSEGV` as `storage-blkid-native` begins, **before any fixture row and before the
+   `blkid-backend` line reaches the log**. That locates the crash at the suite's first
+   boundary call, `probeDescriptor(cint -1)`, which on a linked build reached
+   `blkid_probe_set_device(pr, -1, 0, 0)` — asking a third-party library to reason about
+   a handle that names nothing. `irk_blkid_probe_into` now refuses a negative descriptor
+   **before any library call** (`0057a47`), returning `IRK_BLKID_SET_DEVICE_FAILED` with
+   `EBADF`; that is a boundary error, never a recognised signature and never a negative
+   probe. It is the leading candidate and is **not a proven root cause**: the traceback
+   frames have never been read, and `0057a47` has **no observation** because the GitHub
+   API rate limit for the session was exhausted (0 of 60). `LIBBLKID_NATIVE_QUALIFICATION`
+   stays **not passed**.
 2. kernel-qualification step 11 teardown — **the oracle defect is now found and
    corrected**. The numbered annotations added in `3fbd128` made the refusal point
    observable, and both architectures answered identically: `cleanup refusal 5/6:
