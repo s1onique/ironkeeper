@@ -159,20 +159,25 @@ Verified by reading the source at `5c5ece1`:
 ## OPEN_FINDINGS
 
 1. The libblkid native witness segfaults (`exit=139`) on both architectures; **root cause
-   still not attributed**. The store-before-null-guard ordering defect in
-   `irk_blkid_library_version` has now been **corrected** — `version[0]` and `date[0]` are
-   no longer written before the pointer is tested, so a NULL buffer with a positive
-   capacity is a refused call rather than a null dereference. That was a real defect and
-   it was reachable in every build after the version-code correction, but **it is not
-   proven to be the crash**: the Nim caller passes a non-null buffer, and no native
-   observation of the fixed build exists yet. `LIBBLKID_NATIVE_QUALIFICATION` therefore
-   stays **not passed**.
-2. kernel-qualification step 11 teardown fails on both architectures after the witnesses
-   succeed. The **unobservability is now corrected**: the detach status is captured instead
-   of being swallowed by `set -euo pipefail`, and all six refusal points emit a numbered
-   `::error::` annotation, so the next run names which one fired. The teardown itself is
-   **not fixed** — the underlying cause is still unknown — so the job stays red until a
-   run reads the new annotation.
+   still not attributed, and one hypothesis has been DISPROVEN**. The store-before-null-guard
+   ordering defect in `irk_blkid_library_version` was corrected in `3fbd128` and published;
+   the witness at `4181f23` is **byte-identical** to the run at `5c5ece1`
+   (`exit=139`, `log_lines=12`, same four unanswered rows). The defect was real and
+   reachable, but **it was not the cause**. The crash remains unattributed, and the reason
+   it is unattributable is now known: check run `145836135625` exposes only four
+   annotations, so neither the fixture rows nor the `tail -8` context that would carry the
+   crash site reach the credential-free path. `LIBBLKID_NATIVE_QUALIFICATION` stays
+   **not passed**.
+2. kernel-qualification step 11 teardown — **the oracle defect is now found and
+   corrected**. The numbered annotations added in `3fbd128` made the refusal point
+   observable, and both architectures answered identically: `cleanup refusal 5/6:
+   /dev/loop0 still reports backing file  on the second read` — with an **empty** backing
+   file. A detached loop device still answers `losetup` successfully with an empty backing
+   file, because the node persists and now names no association, so the second read was
+   failing a **correct** teardown. That is the W4 defect in a form the earlier correction
+   missed, because that correction only fixed the first read. The oracle now requires a
+   non-empty backing file (`a125bdc`). This is a source correction awaiting the confirming
+   native run; the job stays red until that run reads it.
 3. The full mutation inventory has not been run against the final subject, whose
    `blkidapi.nim` differs from the last subject it adjudicated.
 4. **Discharged.** The 400-line module-size justification for `zfsstatus.nim` (445),
