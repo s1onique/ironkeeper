@@ -1,0 +1,47 @@
+=== the production path: the following step verifies the installation ===
+ok   the bootstrap succeeds for the pinned version
+ok   the bootstrap reports the exact pinned version
+ok   the installation step appends the toolchain directory to its own file
+ok   the verification step succeeds on the production path
+ok   nim resolves to the intended toolchain
+ok   nimble resolves to the intended toolchain
+
+=== the per-step environment-command file cannot carry the identity ===
+ok   the verification step's file does not carry the installation directory
+ok   the predecessor's discovery rule finds no installation directory
+ok   the predecessor's rule would refuse the correctly populated PATH
+
+=== the verifier derives the installation path deterministically ===
+ok   the verifier derives the installation directory from RUNNER_TEMP
+ok   the verifier does not read the environment-command file
+
+=== an unrelated preinstalled toolchain is not accepted ===
+ok   an unrelated compiler on PATH is refused
+
+=== a prefix-matching but incorrect version is refused ===
+ok   a prefix-matching but incorrect version fails the bootstrap
+ok   the bootstrap names the version mismatch
+
+=== a missing compiler fails ===
+ok   a missing compiler fails the bootstrap
+ok   the bootstrap names the missing toolchain
+
+=== a missing or unrelated nimble fails the toolchain verification ===
+ok   the controlled PATH carries the utilities but no nimble
+ok   a missing nimble fails the toolchain verification
+ok   the verification names the absent package manager
+ok   an unrelated nimble fails the toolchain verification
+ok   the verification names the unrelated package manager
+
+=== the bootstrap does not write to PATH as if it were a file ===
+ok   no file was created by writing to PATH
+ok   the bootstrap does not append to PATH with a redirection
+
+=== the CI workflow uses the shared bootstrap and verifies it ===
+ok   the workflow calls the shared bootstrap
+ok   the workflow verifies the toolchain in its own step
+ok   the workflow does not append to PATH with a redirection
+
+=== summary ===
+passed: 26  failed: 0
+RESULT: PASS — the CI bootstrap holds
