@@ -1,0 +1,3 @@
+gate: PASS production-authority: a production compilation refuses the authority-bearing observation roots
+gate: PASS production-authority: the test-enabled build still accepts the qualified synthetic environment (positive control)
+gate: PASS production-authority
