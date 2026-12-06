@@ -3,6 +3,11 @@
 /nimcache/
 *.exe
 
+# A locally vendored dependency checkout and a local compiler cache, used
+# when the workstation cannot write to the default Nimble location.
+/.deps/
+/.nimcache/
+
 # Generated validation output from the CI cross-check
 /out/
 
