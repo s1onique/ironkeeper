@@ -815,10 +815,18 @@ jobs:
           backing=$(sudo losetup "${blkid_member_device}" \
             --noheadings --output BACK-FILE)
           if [ "${backing}" != "${blkid_member_image}" ]; then
+            echo "::error::release refusal 1/4: backing of ${blkid_member_device} is '${backing}', not this invocation's ${blkid_member_image}"
             echo "refusing to detach ${blkid_member_device}: its backing file is not this invocation's image" >&2
             exit 1
           fi
-          sudo losetup --detach "${blkid_member_device}"
+          detach_status=0
+          sudo losetup --detach "${blkid_member_device}" || detach_status=$?
+          if [ "${detach_status}" -ne 0 ]; then
+            echo "::error::release refusal 2/4: losetup --detach ${blkid_member_device} failed with status ${detach_status}"
+            sudo lsblk --noheadings --output NAME,TYPE,MOUNTPOINT "${blkid_member_device}" 2>&1 || true
+            sudo fuser -v "${blkid_member_device}" 2>&1 || true
+            exit 1
+          fi
           deadline_seconds=10
           elapsed=0
           while :; do
@@ -828,17 +836,26 @@ jobs:
               break
             fi
             if [ "${elapsed}" -ge "${deadline_seconds}" ]; then
+              echo "::error::release refusal 3/4: ${blkid_member_device} still present after ${elapsed}s"
               echo "the member-format association is still present after ${elapsed}s" >&2
               exit 1
             fi
             sleep 1
             elapsed=$((elapsed + 1))
           done
-          if sudo losetup "${blkid_member_device}" --noheadings \
-               --output BACK-FILE 2>/dev/null; then
+          # A **detached** loop device still answers this query successfully and
+          # reports an **empty** backing file, because the node persists and now
+          # names no association. Treating any successful answer as a surviving
+          # association fails a correct teardown - the same oracle defect that was
+          # found and corrected in the kernel job's step 11. Only a non-empty
+          # backing file means the owned association survived.
+          if backing=$(sudo losetup "${blkid_member_device}" --noheadings \
+               --output BACK-FILE 2>/dev/null) && [ -n "${backing}" ]; then
+            echo "::error::release refusal 4/4: ${blkid_member_device} still reports backing file ${backing}"
             echo "${blkid_member_device} still reports a backing file" >&2
             exit 1
           fi
+          echo "second read: ${blkid_member_device} reports no backing file (empty answer = no association)"
           if [ -e /dev/md/irk-blkid-witness ]; then
             sudo mdadm --stop /dev/md/irk-blkid-witness
           fi
