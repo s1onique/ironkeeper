@@ -1,0 +1,5 @@
+ok   integration (102 checks, 1658 ms)
+ok   storage-integration (179 checks, 4265 ms)
+ok   storage-profiles (101 checks, 2085 ms)
+ok   integration-suites
+exit=0
