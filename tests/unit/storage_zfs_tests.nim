@@ -1045,6 +1045,24 @@ proc runSuite*(): int =
   t.check("and keeps the provenance of both halves",
           merged.sourceVersion.contains("2.4.2") and
           merged.sourceVersion.contains("0.1"))
+  # The captured artifact is the bytes the backend actually produced, and the
+  # result names them by their digest. A digest over this project's own
+  # re-serialisation of the decoded document would describe the
+  # interpretation rather than the artifact, so the digest is taken over the
+  # stdout the invocation received.
+  let artifactDigest = statusOfMembers.artifactDigest
+  t.check("the observation records the digest of the captured artifact",
+          artifactDigest.len == 64)
+  t.check("and the merged result names that digest",
+          merged.sourceVersion.contains("sha256:" & artifactDigest))
+  # The digest is of the artifact, so a byte the producer did not write changes
+  # it: it is a check over the bytes, not a constant of the decoder.
+  let altered = observeBackend(temp, "member-status-altered",
+    "if [ \"$1\" = \"status\" ] && [ \"$2\" = \"--json\" ]; then cat '" &
+    temp / "members.json" & "'; printf ' '; exit 0; fi\nexit 2\n")
+  t.check("a different artifact has a different digest",
+          altered.artifactDigest.len == 64 and
+          altered.artifactDigest != artifactDigest)
 
   # A document in which every published member is bound is a complete
   # membership answer, and that positive answer survives an unrelated

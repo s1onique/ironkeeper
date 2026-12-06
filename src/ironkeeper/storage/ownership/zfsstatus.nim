@@ -66,6 +66,7 @@ from ironkeeper/storage/ownership.zfsdocument import ZfsStatusDocument,
   decodeStatusDocument, completeCoverage, versionLabel,
   SupportedDocumentCommand, SupportedDocumentMajor, SupportedDocumentMinor
 from ironkeeper/storage/documents import nowUtc
+from ironkeeper/util/sha256 import sha256
 from ironkeeper/storage/procexec import runTool, ExecRequest, ExecLimits,
   ExecResult
 from ironkeeper/storage/types import ExecOutcome, eoSucceeded, eoNonZeroExit,
@@ -111,6 +112,21 @@ type
       ## Every individual failure the observation recorded.
     collectedAt*: string
       ## The instant the observation was taken.
+    artifactDigest*: string
+      ## The integrity digest of the bytes the qualified invocation actually
+      ## produced, empty when no invocation produced a document.
+      ##
+      ## This is the digest of the **captured artifact** - the stdout of the
+      ## bounded invocation, exactly as it was received - and not of a
+      ## re-serialisation of the decoded document. A digest over the decoded
+      ## form would describe this project's interpretation of the bytes rather
+      ## than the bytes themselves, so a reader could not check the claim
+      ## against what the producer wrote.
+      ##
+      ## A digest is an **integrity check** over the preserved bytes. It is not
+      ## a proof of provenance: it says that the bytes this pass held are the
+      ## bytes this pass digested, not that the producer of those bytes was
+      ## the producer this pass intended to invoke.
 
 func capabilityUnsupportedText*(text: string): bool =
   ## Whether an invocation failure says the utility does not know the option it
@@ -343,6 +359,11 @@ proc observeZfsStatus*(sysfsRoot, procRoot: string,
     result.failures.add result.reason
     return
   result.document = decodeStatusDocument(status.exec.stdout)
+  # The digest is taken over the bytes the invocation actually produced, before
+  # anything of this project's own interpretation enters. A digest over the
+  # decoded document would describe the interpretation rather than the artifact.
+  result.artifactDigest = sha256(status.exec.stdout.toOpenArrayByte(0,
+    status.exec.stdout.high))
   result.outcome = classifyDecoding(result.document)
   if not result.document.decoded:
     for issue in result.document.issues:
@@ -436,9 +457,14 @@ func providerResult*(status: ZfsStatusObservation,
   var source = ZfsStatusInterface
   if membership.bindings.len > 0:
     source = MembershipSource
+  var version = status.toolVersion & " / " & versionLabel(status.document)
+  if status.artifactDigest.len > 0:
+    # The digest of the captured artifact travels with the version label, so
+    # that a reader of the result can name the exact bytes the claim rests on.
+    # It is an integrity check over those bytes and never a proof of provenance.
+    version = version & " sha256:" & status.artifactDigest
   ProviderResult(provider: pvZfsActiveMembership, outcome: outcome, reason: reason,
-    source: source, sourceVersion: status.toolVersion & " / " &
-      versionLabel(status.document))
+    source: source, sourceVersion: version)
 
 
 
