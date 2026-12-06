@@ -295,7 +295,7 @@ storage device.
 
 ### IRK-05 — Safety and device ownership detection
 
-* **Status:** implementation partial; operator acceptance pending
+* **Status:** implementation partial; native qualification green; operator acceptance pending
 * **Priority:** P0
 * **Dependencies:** IRK-03
 * **Acceptance criteria:** Mounted filesystems, partitions, swap, device
@@ -427,7 +427,7 @@ storage device.
   substitution lives only behind a compilation boundary the production artifact
   does not honour, and host visibility short of the required roots reports
   incomplete coverage instead of minting authority
-  ([ADR-0017](../docs/adr/0017-collection-authority-and-observation-environment.md),
+  ([ADR-0017](../docs/adr/0017-production-collection-authority-from-own-observations.md),
   amended); selection authority is a constraint the operator states plus a fresh
   observation the collector makes, reconciled **before** any active backend, so a
   major:minor reused by another device is refused with the probe invocation count
@@ -459,15 +459,161 @@ storage device.
   outside the attributed families (dm-crypt, dm-verity, a thin or cache target) makes all three
   obligations partial and names the consumer, because while such a relationship exists the
   absence of an LVM, MD or multipath relationship is not established.
-* **Qualified (continuation C):** the repository gates that can reach a verdict on
+
+* **W1 closed (continuation C, source-and-compilation boundary).** W1A–W1D are
+  witnessed at the final tested subject, and the closure rests on **witnesses**, not
+  on a claim. W1A: the production `CollectionRequest` carries no observation roots at
+  all — the field exists only under `ironkeeperTestSeams` — so the boundary is a
+  **type** boundary and `tools/gate_production_authority.sh` refuses the injection at
+  **compile time** (`undeclared field: 'roots'`), while its second phase proves the
+  test-enabled build still accepts a qualified synthetic environment (the positive
+  control that stops the gate from passing on a probe that failed to compile for any
+  reason). A production CLI returns the host roots and cannot mint host execution
+  authority from a fixture host, and a restricted host view establishes no host-wide
+  coverage (`establishesHostCoverage` requires `visibilityScope`). W1B: the request
+  carries **constraints** (`expectedRegistration`, `expectedIdentityKind`,
+  `expectedIdentityValue`) and never assertions; the authorized selection is
+  reconciled against the collector's own fresh observations at **three** points, all
+  before any active backend, and the mandatory counterexample — the CLI selects the
+  device at 8:16, the operator authorizes its metadata read, the device disappears
+  and another inherits its number — is refused with **no collection pass minted, no
+  digest, no sealed report and `metadataprobe.probeInvocationCount() == 0`**, with a
+  positive control entering the backend exactly once so the zero count is not
+  vacuous. W1C: `assessEligibility` is the **single** operation-specific evaluator
+  at initial evaluation, post-acquisition revalidation and consumer entry, deriving
+  its decision from the fresh sealed collection rather than from stale CLI fields or
+  caller-supplied booleans, and all seven mandatory discriminators are live witnesses
+  exercised through the real `runGuarded` consumer. W1D: the subject is reconciled at
+  the **end** of the observation interval before sealing, an unsuccessful pass leaves
+  no reusable pending authority, every opened descriptor has one responsible owner
+  with guaranteed cleanup on completion, refusal and exception (a consumer that
+  raised left no descriptor behind), and positively established findings survive a
+  later acquisition failure.
+  This closure is a **source-and-compilation boundary** and claims nothing native.
+
+* **A real defect this continuation found and fixed.** The working tree carried an
+  **uncommitted** modification to `storage/safety/maintenance.nim` that replaced the
+  maintenance-window subject check `if scope.subjectKey != subject:` with
+  `if false:`, disabling the guard's maintenance-authority subject boundary: a window
+  issued for one device was carrying the guard to the acquisition of a **different**
+  device. Executed evidence before the fix was `FAIL storage-ownership (5 of 396
+  checks failed)`, including `a refused maintenance authority caused no collection:
+  expected 18 but got 19` and `expected the guard never reached the descriptor for a
+  subject the window does not cover`. The check was restored and the file returned
+  to its committed state — no safety check was weakened in the published branch and
+  the recorded history was never altered — after which the suite passes at `ok
+  storage-ownership (396 checks)` and `ok unit-suites`.
+
+* **W2 source-verified; W2 native still open.** The `zfsstatus.nim` /
+  `zfsdocument.nim` / `zfsmembership.nim` decomposition is kept. W2A: the
+  published-root count is replaced by **descendant-membership accounting**
+  (`accountSubtree`), and all six mandatory counterexamples are live witnesses — a
+  good populated pool plus a second pool with a childless root, valid branches plus
+  an empty structural branch, recognized allocation classes with malformed
+  containers, missing mandatory data topology, contradictory leaf and structural
+  shapes, and unknown relevant topology alongside valid members — each lowering the
+  coverage while conserving the valid positives of unrelated branches and pools.
+  W2B: the vdev property interface was investigated against the **real producer**
+  (`zfs-2.4.2-pve1`), not assumed; `devid` is qualified as a transport-dependent
+  udev by-id alias with partition scope, absent on NVMe-leaf vdevs and never the
+  disk's world-wide identifier, so it is optional alias evidence and **definitive
+  persistent membership stays unestablished**; the four outcomes (unresolved member,
+  current path association, reconciled membership, contradictory association) are a
+  typed vocabulary and no build of this project reaches `maReconciled`. The
+  mandatory substitution witness moves a published path onto the other disk's
+  partition, confirms it lands there, keeps three blockers on the substituted member
+  and zero on the unaffected disk, and refuses to fabricate definitive membership.
+  W2C: fresh registration is reconciled through the graph's `partition_of` edge with
+  validated partition ancestry, and the **captured backend artifact is now
+  referenced by its digest** — taken over the stdout exactly as received, not over a
+  re-serialisation of the decoded document, and published as an integrity check
+  rather than as a proof of provenance. W2D: no unsupported inference of ZFS absence
+  from an incomplete procfs enumeration; the six backend states are distinct and
+  ranked, and a qualified empty inventory is preferred over an inference.
+  **This is a source-level verdict only: no native ZFS qualification is claimed and
+  the W2 native tier remains outstanding.**
+
+* **libblkid provider coverage, precisely.** The narrow libblkid adapter is
+  integrated through `metadataprobe.nim` over the already opened, verified read-only
+  descriptor: `blkid_new_probe()` plus `blkid_probe_set_device(pr, fd, 0, 0)` bind
+  the probe to the descriptor the guard verified. `blkid_new_probe_from_filename` and
+  `blkid_probe_open_device` are never called, the pathname-based `blkid` CLI is not
+  the provider, the device is never reopened through an alias, and
+  `blkid_do_wipe`/`blkid_wipe_all` are referenced nowhere. The eight typed outcomes
+  map **totally** onto the provider outcome and the coverage status; a negative
+  establishes only the absence of recognized signatures **under the qualified
+  probing configuration** and never that the medium holds no data, no proprietary
+  metadata and no residual ownership outside that detector set; the recognised
+  formats are separated into their own categories (partition table, filesystem
+  signature, ZFS label, LVM PV, MD member, swap) and residual metadata is not
+  evidence that the corresponding subsystem is active. The handcrafted recogniser is
+  **retired** with no unqualified fallback. The execution is bounded by an
+  invocation-owned worker whose expiry is reported as `bkUnresolved` — never as a
+  negative, never as a cancellation — and the descriptor is not closed underneath it.
+  A missing or incompatible library is reported as **unavailable**, never as a
+  negative signature observation.
+
+* **Native qualification is green (continuation C, superseding the state below).**
+  The prepared jobs have run to a **terminal conclusion** on native runners, and
+  every job succeeded: `ci` run `47604897972` and `kernel-qualification` run
+  `47604898018`, both at subject `ed26173`, both `completed` / `success`. The
+  `libblkid provider` jobs `145941177589` (amd64) and `145941177573` (arm64) passed
+  every substantive step, including **"Verify the linkage of the produced
+  artefact"**, **"Run the native libblkid witnesses"** and **"Release the
+  invocation-owned device"**; the `kernel device-handle ABI` jobs `145941177512`
+  (amd64) and `145941177691` (arm64) passed including **"Verify the allocation
+  identity"**, **"Record the independent expectations of the fixture"** and **"Clean
+  up the invocation-owned block device"**. The native device-number ABI is therefore
+  qualified against **independent kernel-produced expectations** (sysfs `dev`, the
+  `uevent` `DISKSEQ`, the queue block sizes and the sysfs sector count), and the
+  mandatory negative control — the same binary with the fixture removed — still
+  fails as it must. The `build and test`, `secret scan` and `validator
+  qualification` jobs also succeeded on both architectures.
+  The two corrections that made this green are recorded in the history below: the
+  library-absent type-check needed `-d:ironkeeperTestSeams`, and the native jobs
+  needed `libpcre3`, which the witness binary **dlopens** at module init.
+  The **`zfs-label` row remains a declared gap** — the authorised runners carry no
+  ZFS kernel module — and is reported as `not-executed` with its declaration rather
+  than as a passed row.
+
+* **The loop teardown oracle, corrected.** Both oracles — the kernel job's step 11
+  and the libblkid job's release step — now judge the **association**, never the
+  node: the allocation identity is verified before use *and* again before
+  teardown, an unresolved ownership **fails the job** rather than detaching
+  somebody else's device, and only the invocation-owned association is detached.
+  Successful teardown means the owned backing association disappears within a
+  bounded observation interval; a persistent `/dev/loopN` node is **not** a cleanup
+  failure, because a detached loop node still answers with an **empty** backing
+  file.
+
+* **Verification on the final subject (continuation C).** The **complete** mandatory
+  mutation inventory — every mutation in the repository, not a selected phase —
+  executed on the final tested production subject and passed: **44 mutations, zero
+  failures**, verdict `gate: PASS storage-non-vacuity`, ending in its own restore
+  proofs (`the shipped binaries are the restored ones`, `the restored implementation
+  is green`). Every repository-owned gate passed on the same subject: build/test,
+  test isolation, fault injection (every injected fault detected), schema drift,
+  remote schema integrity, the requalification decision, production authority in
+  both directions, CI bootstrap, the **secret scan** (257 commits, no findings) and
+  the **independent schema validator** — the last two each after an explicit
+  fail-closed refusal while the tool was absent. The production artefact contains
+  **no authority-injection test seam**: the fixture-scope field, the fixture
+  publication entry point, the seam marker and the fixture backend injection are all
+  absent from the binary, and the `production-authority` gate refuses the injection
+  at compile time.
+  A **killed** gate run is not evidence: the first attempt was terminated at 34 of
+  44 mutations and left `collect.nim` mutated, which was restored immediately before
+  anything else, and the gate was re-run from the beginning.
+* **Qualified (continuation C, earlier checkpoint — superseded by the green native
+  qualification recorded above):** the repository gates that can reach a verdict on
   this workstation pass on the final subject — build/type-check/unit/contract/
   integration with test isolation, the production-authority gate in both
   directions, schema drift and remote schema integrity, fault injection (21/0), and
   the full mutation inventory at 43 phases, 45 `gate: ok`, zero `gate: FAIL`, ending
   in its restore proofs. The independent schema validator and the pinned secret
   scanner run and pass with the versions CI pins, each after an explicit
-  fail-closed refusal while the tool was absent. **Native CI has now executed, and it is not
-  green**: the branch was published (`10db553`, `6297e7d`, `519cb65`) and read to terminal
+  fail-closed refusal while the tool was absent. **At that checkpoint, native CI had
+  executed and it was not green**: the branch was published (`10db553`, `6297e7d`, `519cb65`) and read to terminal
   conclusions. Two `libblkid-qualification` failures turned out to be **CI oracle defects** and were
   fixed with measured differentials — `nm -D` names shared-library symbols with their version tag, so
   the anchored symbol pattern matched nothing; and the library-absent type-check omitted

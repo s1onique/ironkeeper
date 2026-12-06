@@ -793,7 +793,7 @@ constrain future work are recorded in
 | `jschema` | 0.1.0 | MIT | Only qualified Draft 2020-12 validator for Nim | Runtime schema validation |
 | Nim standard library | 2.4.2 | MIT | Everything else | JSON, CLI, filesystem, process |
 | `libpcre3` (shared library) | 3.x | BSD-3-Clause | PCRE runtime for `std/re`, which the validator uses for `pattern` | Regex evaluation in schema validation |
-| `libblkid` (util-linux) | 2.41-5 on the storage host; on the `ubuntu-24.04` / `ubuntu-24.04-arm` qualification runners the version is recorded by that job and **has never been observed**, because the job has never run | LGPL-2.1+ | Recognising residual filesystem, partition-table and member signatures with the distribution's own qualified probing code rather than a hand-maintained magic-byte table | Residual-signature recognition in the intrusive build only, over a verified descriptor (Linux-only, opt-in) |
+| `libblkid` (util-linux) | 2.41-5 on the storage host; on the `ubuntu-24.04` / `ubuntu-24.04-arm` qualification runners the version is recorded by that job, and the job **has now run** — the `libblkid provider` jobs `145941177589` (amd64) and `145941177573` (arm64) of CI run `47604897972` concluded `success` | LGPL-2.1+ | Recognising residual filesystem, partition-table and member signatures with the distribution's own qualified probing code rather than a hand-maintained magic-byte table | Residual-signature recognition in the intrusive build only, over a verified descriptor (Linux-only, opt-in) |
 
 There are no other dependencies. `libblkid` is not linked by the passive
 artifact and is not linked unless the build asks for it; where it is linked it
@@ -827,10 +827,12 @@ The contract was read from the target rather than assumed (recorded in
 The distribution model is unchanged: still one executable, now carrying one
 documented native runtime library dependency, resolved by the system dynamic
 loader exactly like `libpcre3` — no daemon, no external service, no helper
-binary. The intrusive artifact is expected to record `DT_NEEDED libblkid.so.1`;
-CI is to record that read-back next to the runtime package version, and that
-read-back **has not been executed**, so the linkage claim is a contract, not a
-result.
+binary. The intrusive artifact records `DT_NEEDED libblkid.so.1`, and **that
+read-back has now been executed natively**: the CI step "Verify the linkage of the
+produced artefact" succeeded on both architectures (jobs `145941177589` and
+`145941177573` of run `47604897972`), asserting the linkage and the absence of any
+reference to `blkid_do_wipe` or `blkid_wipe_all`. The linkage claim is therefore a
+**result**, not a contract.
 
 Three properties of this dependency are contractual rather than incidental:
 
@@ -845,8 +847,11 @@ Three properties of this dependency are contractual rather than incidental:
   qualified negative establishes only the absence of the recognised formats in
   the detector set of that library version;
 * no libblkid interface that writes or erases metadata is imported at all, and
-  CI is to read the artifact back to prove the point rather than trust the
-  source to be read carefully.
+  **CI reads the artifact back to prove the point** rather than trusting the
+  source to be read carefully: the "Verify the linkage of the produced artefact"
+  step asserts both the linkage and the absence of any reference to
+  `blkid_do_wipe` or `blkid_wipe_all`, and it now passes on both architectures
+  (jobs `145941177589` and `145941177573` of run `47604897972`).
 
 ### The PCRE runtime dependency
 
