@@ -1,0 +1,17 @@
+=== native CI runs on the branch (unauthenticated API read) ===
+47604897972 ci completed success ed26173 2026-12-06T03:46:03Z
+47604898018 kernel-qualification completed success ed26173 2026-12-06T03:46:03Z
+47573403507 kernel-qualification completed success 974ce0a 2026-12-05T21:50:04Z
+47573403504 ci completed failure 974ce0a 2026-12-05T21:50:04Z
+
+=== jobs of run 47604897972 (ci) ===
+  145941177392 build and test (amd64) | completed | success
+  145941177552 build and test (arm64) | completed | success
+  145941177573 libblkid provider (arm64) | completed | success
+  145941177586 secret scan | completed | success
+  145941177589 libblkid provider (amd64) | completed | success
+  145941177622 validator qualification | completed | success
+
+=== jobs of run 47604898018 (kernel-qualification) ===
+  145941177512 kernel device-handle ABI (amd64) | completed | success
+  145941177691 kernel device-handle ABI (arm64) | completed | success
