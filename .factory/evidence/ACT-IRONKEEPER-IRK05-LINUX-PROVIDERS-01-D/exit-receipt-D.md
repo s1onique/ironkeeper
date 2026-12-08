@@ -43,7 +43,7 @@ from a filename. Where a result was not established, the field says so.
 | **HELD_OBSERVATIONS** | **Every held terminal observation was consumed once.** The parked wait command `cmd_mxe1uz7q3kng8b9e` was **cancelled** — its termination establishes nothing about the original gate's exit status and was not used as a result. The remaining jobs returned evicted receipts with no retained output; `cmd_mxdywoqkwhkqqrw1` returned `observation_unavailable`. **No orphaned mutation or qualification process** was left running, and no further campaign, polling helper, sleep loop or dependency install was performed. |
 | **HARDWARE_OPERATIONS** | **None.** No physical hardware operation, operator-host modification, autonomous SSH, local Linux VM, QEMU, release, deployment or merge was performed or is authorised. No pool was created or modified on the Proxmox host. No physical surface read, device self-test or metadata mutation occurred. `main` was not advanced. The guarded lifecycle used invocation-owned **synthetic** block devices. |
 
-## Open findings
+## OPEN_FINDINGS
 
 | ID | Finding | Status |
 | --- | --- | --- |
