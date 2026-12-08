@@ -204,6 +204,16 @@ jobs:
       - name: Check the storage non-vacuity witnesses
         run: tools/gate_storage_non_vacuity.sh
 
+      # The mutation runner mutates only inside an invocation-owned
+      # disposable source tree, so an interrupted or abandoned qualification
+      # cannot leave a weakened production implementation in the tree that
+      # the operator works in. This witness interrupts the real runner while
+      # a mutation is in flight and proves that the tree is untouched
+      # afterwards, that the accepted artefacts are not replaced, and that
+      # an abandoned run publishes no verdict.
+      - name: Check the mutation-isolation witnesses
+        run: tools/gate_mutation_isolation.sh
+
       # The fault-injection harness exercises the *actual* production gate
       # scripts with controlled failing dependencies. It is lightweight: it
       # needs no network and no hardware, so it runs on every change.

@@ -34,11 +34,65 @@ WORK="$(mktemp -d)"
 FAILED=()
 MUTATIONS=0
 
+# The mutation is applied to a **disposable copy** of the source tree, never
+# to the tree the operator works in.
+#
+# The predecessor applied every mutation directly to `src/...` in the primary
+# working tree and restored it afterwards. A run that was interrupted between
+# the mutation and the restore therefore left a weakened production
+# implementation in the operator's tree, and a build artefact produced from a
+# mutated implementation was installed over the accepted one. Both are
+# unacceptable, and neither is a matter of timing luck: the mutation simply
+# must not happen in the tree that matters.
+#
+# The copy below is owned by this invocation. It is created under the
+# invocation's own temporary directory, it is the only place a mutation is
+# ever written, and it is removed on exit - including on a signal, because
+# the trap is installed before the copy exists.
+#
+# The copy carries the sources the gate compiles and nothing else: `src` for
+# the production modules, `tests` for the suites, and the `tools` and `schemas`
+# trees that the suites read. The schemas are copied because the embedded
+# schema module is checked against them, and the copy is a copy of the
+# **current** sources, so a mutation anchor that is absent in the copy is
+# absent in the tree too.
+SOURCE_TREE="$WORK/source"
+
+make_source_tree() {
+  mkdir -p "$SOURCE_TREE"
+  cp -R "$ROOT/src" "$SOURCE_TREE/src"
+  cp -R "$ROOT/tests" "$SOURCE_TREE/tests"
+  cp -R "$ROOT/tools" "$SOURCE_TREE/tools"
+  cp -R "$ROOT/schemas" "$SOURCE_TREE/schemas"
+}
+
+# The primary tree must be unchanged by this gate, and the gate says so by
+# checking it rather than by promising it. The check runs before the first
+# mutation and again after the last one, and a difference is a gate failure:
+# a gate that cannot show that it left the tree alone has not shown that it
+# did.
+assert_primary_tree_unchanged() {
+  local phase="$1"
+  local dirty
+  dirty="$(cd "$ROOT" && git --no-pager status --porcelain=v1 -- src tests tools schemas 2>/dev/null || true)"
+  if [ -n "$dirty" ]; then
+    echo "gate: FAIL primary-tree-unchanged-$phase: the gate changed the primary working tree:" >&2
+    printf '%s\n' "$dirty" >&2
+    echo "::error title=non-vacuity primary-tree::$phase the gate changed the primary working tree" >&2
+    FAILED+=("primary-tree-unchanged-$phase")
+    return 1
+  fi
+  echo "gate: ok   primary-tree-unchanged-$phase (the primary working tree is untouched)"
+  return 0
+}
+
 restore() {
   ## Restore every mutated file from its saved copy.
   ##
-  ## The original path is recorded next to the saved copy, so the file is
-  ## restored where it was, and a stray copy is never left behind.
+  ## The mutation lives in the disposable copy of the source tree, so this
+  ## restores the copy and never the operator's tree. The original path is
+  ## recorded next to the saved copy, so the file is restored where it was
+  ## inside the copy, and a stray copy is never left behind.
   for saved in "$WORK"/*.saved; do
     [ -e "$saved" ] || continue
     local base
@@ -49,20 +103,58 @@ restore() {
   done
 }
 
-trap restore EXIT
+cleanup() {
+  ## Remove only what this invocation created.
+  ##
+  ## The temporary directory is this invocation's own, so its removal cannot
+  ## touch the primary tree, the shipped binaries or another invocation's
+  ## files. The trap that runs this is installed before the temporary
+  ## directory exists, so an early failure cannot leave one behind.
+  if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
+    case "$WORK" in
+      /tmp/*|/var/folders/*|/private/var/folders/*)
+        rm -rf "$WORK"
+        ;;
+      *)
+        # A temporary directory outside the known locations is not removed:
+        ## an unexpected path is not ours to delete.
+        ;;
+    esac
+  fi
+}
+
+# The cleanup runs on an ordinary exit, on a failure and on an interrupt. A
+# cancelled run therefore cannot leave a weakened implementation anywhere,
+## because the weakened implementation only ever existed in the disposable
+## copy, and the copy is removed.
+trap 'restore; cleanup' EXIT
+trap 'restore; cleanup; exit 130' INT
+trap 'restore; cleanup; exit 143' TERM
 
 # mutate <file> <python-expression-file>
 #
 # The Python snippet receives the path of the file to mutate as its first
 # argument. The file is saved before the mutation.
+#
+# The path is resolved **inside the disposable source tree**, so the mutation
+# is written there and nowhere else. A path that does not exist in the copy
+# is a gate failure rather than a silent no-op: a mutation that did not apply
+# would report a witness that failed for some other reason.
 mutate() {
   local file="$1"
   local snippet="$2"
+  local target="$SOURCE_TREE/$file"
   local base
   base="$(basename "$file")"
-  cp "$file" "$WORK/$base.saved"
-  echo "$file" > "$WORK/$base.path"
-  python3 "$snippet" "$file"
+  if [ ! -f "$target" ]; then
+    echo "gate: FAIL mutation-target: the mutation target is absent from the disposable source tree: $file" >&2
+    echo "::error title=non-vacuity mutation-target::$file is absent from the disposable source tree" >&2
+    FAILED+=("mutation-target-$base")
+    return 1
+  fi
+  cp "$target" "$WORK/$base.saved"
+  echo "$target" > "$WORK/$base.path"
+  python3 "$snippet" "$target"
 }
 
 # The unit suite is rebuilt for every mutation, because the mutation is in
@@ -75,11 +167,22 @@ NIMCACHE="$WORK/nimcache"
 NIMCACHE_TESTING="$WORK/nimcache-testing"
 mkdir -p "$NIMCACHE" "$NIMCACHE_TESTING"
 
+# The disposable source tree is made **before** the first mutation, and the
+# primary tree is checked **before** the first mutation as well. The check
+# is made against the tree the operator works in, and it is what makes the
+# claim checkable rather than promised.
+make_source_tree
+assert_primary_tree_unchanged "before"
+
 build_unit() {
+  # The suite is compiled from the **disposable** source tree, so the module
+  # the mutation changed is the module the suite exercises. Compiling from the
+  # primary tree would silently measure the unmutated implementation.
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
-    -d:ironkeeperTestSeams --path:src \
-    --path:tests/unit "${DEPS_ARG[@]}" \
-    -o:"$WORK/unit_tests" tests/unit/all_unit_tests.nim > "$WORK/build.log" 2>&1
+    -d:ironkeeperTestSeams --path:"$SOURCE_TREE/src" \
+    --path:"$SOURCE_TREE/tests/unit" "${DEPS_ARG[@]}" \
+    -o:"$WORK/unit_tests" "$SOURCE_TREE/tests/unit/all_unit_tests.nim" \
+    > "$WORK/build.log" 2>&1
   return $?
 }
 
@@ -359,8 +462,9 @@ build_integration() {
   # The two variants use **separate** compilation caches: they differ in
   # their compile-time definition, and a shared cache would let one
   # variant reuse the objects of the other.
-  $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" --path:src \
-    "${DEPS_ARG[@]}" -o:"$WORK/ironkeeper" src/ironkeeper.nim \
+  $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
+    --path:"$SOURCE_TREE/src" \
+    "${DEPS_ARG[@]}" -o:"$WORK/ironkeeper" "$SOURCE_TREE/src/ironkeeper.nim" \
     > "$WORK/build.log" 2>&1 || return 1
   # The test-enabled variant carries **both** test definitions, exactly as
   # `tools/build.sh` builds it. The observation-root substitution that a
@@ -373,16 +477,22 @@ build_integration() {
   # production variant above stays free of both definitions, which is what
   # the seam-isolation phase below mutates.
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE_TESTING" \
-    -d:ironkeeperTesting -d:ironkeeperTestSeams --path:src "${DEPS_ARG[@]}" \
-    -o:"$WORK/ironkeeper-testing" src/ironkeeper.nim \
+    -d:ironkeeperTesting -d:ironkeeperTestSeams --path:"$SOURCE_TREE/src" \
+    "${DEPS_ARG[@]}" \
+    -o:"$WORK/ironkeeper-testing" "$SOURCE_TREE/src/ironkeeper.nim" \
     >> "$WORK/build.log" 2>&1 || return 1
-  $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" --path:src \
-    --path:tests/unit --path:tests/contract --path:tests/integration \
+  $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
+    --path:"$SOURCE_TREE/src" \
+    --path:"$SOURCE_TREE/tests/unit" --path:"$SOURCE_TREE/tests/contract" \
+    --path:"$SOURCE_TREE/tests/integration" \
     "${DEPS_ARG[@]}" -o:"$WORK/integration_tests" \
-    tests/integration/all_integration_tests.nim >> "$WORK/build.log" 2>&1 || return 1
-  mkdir -p "$ROOT/build"
-  cp "$WORK/ironkeeper" "$ROOT/build/ironkeeper"
-  cp "$WORK/ironkeeper-testing" "$ROOT/build/ironkeeper-testing"
+    "$SOURCE_TREE/tests/integration/all_integration_tests.nim" \
+    >> "$WORK/build.log" 2>&1 || return 1
+  # The binaries built here are **mutated** binaries. They exist only inside
+  # this invocation's temporary directory and are never installed over the
+  # accepted production artefacts in `build/`. A build output produced from a
+  # weakened implementation must not replace an accepted one, and the
+  # predecessor installed exactly that.
   return 0
 }
 
@@ -1030,12 +1140,21 @@ expect_unit_failure zfs-member-registration "its registration is the disk sequen
 restore
 
 echo "=== the shipped binaries are the restored ones ==="
-# The mutations above rebuilt the shipped binaries from a mutated source.
-# The restored implementation must be the one that the later gates of the
-# job consume, so both variants are rebuilt from the restored sources and
-# installed again.
+# The mutations above rebuilt binaries from a mutated source, but they never
+# touched `build/`: the mutated artefacts stayed inside this invocation's
+# temporary directory.
+#
+# The accepted binaries must still be the ones the later gates of the job
+# consume, so both variants are rebuilt here from the **restored** sources
+# and installed. The sources are restored in the disposable copy, and the
+# copy was made from the primary tree, so this rebuild is a rebuild of the
+# accepted implementation - and it is the only step in this gate that writes
+# into `build/`.
 build_unit
 build_integration
+mkdir -p "$ROOT/build"
+cp "$WORK/ironkeeper" "$ROOT/build/ironkeeper"
+cp "$WORK/ironkeeper-testing" "$ROOT/build/ironkeeper-testing"
 if [ ! -x "$ROOT/build/ironkeeper" ] || [ ! -x "$ROOT/build/ironkeeper-testing" ]; then
   echo "gate: FAIL restored-binaries: the shipped binaries were not restored" >&2
   FAILED+=("restored-binaries")
@@ -1056,6 +1175,11 @@ if [ "$status" -ne 0 ]; then
 else
   echo "gate: ok   restored-implementation (the suite is green)"
 fi
+
+# The gate is over. The primary tree is checked **again**, after every
+# mutation and every rebuild. The gate claims that it never changed the tree
+# the operator works in, and this is where the claim is settled.
+assert_primary_tree_unchanged "after"
 
 if [ "${#FAILED[@]}" -gt 0 ]; then
   gate_summarise "storage-non-vacuity" "${FAILED[@]}" || exit 1
