@@ -9,8 +9,9 @@ inferred from a filename.
 ## 0. The final qualification result of continuation D
 
 The final qualification of this continuation is recorded in
-**`w7-final-qualification.md`** in this directory. Read that file for the
-full receipt.
+**`w7-final-qualification.md`** in this directory, and the **mandatory exit
+receipt** — every named field and the single terminal disposition — is
+**`exit-receipt-D.md`**. Read those two files for the full receipt.
 
 Its terminal verdict is **PARTIAL_OWNERSHIP_SAFETY**, and the decisive
 facts are:
