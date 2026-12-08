@@ -21,7 +21,7 @@ from ironkeeper/storage/ownership/reconcile import OwnershipReport, collectOwner
 from ironkeeper/storage/ownership/collection import CollectionIdentity,
   issueCollection
 from ironkeeper/storage/ownership.reconcile import SourceCoverage, CoverageStatus,
-  covComplete, coverageName, reportUndertaking
+  covComplete, coverageName, reportUndertaking, OwnershipArtifact
 from ironkeeper/storage/ownership.collection import beginCollection,
   finalizeCollection, isIssued, isPending, abandonCollection,
   collectorIdentitySource
@@ -905,6 +905,15 @@ proc observePass(request: CollectionRequest, collectedAt: string,
     membership = zfsmembership.observeZfsMembers(status.document, passGraph,
       inventory, roots.devRoot, roots.sysfsRoot)
   providers.add zfsstatus.providerResult(status, membership)
+  # The **raw artefact** of the backend is retained with the evidence. The
+  # pass published the digest of these bytes; a reader who cannot obtain the
+  # bytes cannot check that digest, so the bytes travel with the evidence and
+  # are written into the invocation-owned bundle.
+  if status.artifact.len > 0:
+    result.rawArtifacts.add OwnershipArtifact(
+      name: "zfs-status.json", backend: "zpool status --json",
+      content: status.artifact, digest: status.artifactDigest,
+      toolVersion: status.toolVersion)
   # The operator-authorised metadata probe runs **inside** the pass, over the
   # device the pass resolved and the registration the pass observed. Its
   # records join the pass before the pass is finalised, so the identity of the

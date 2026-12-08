@@ -260,6 +260,19 @@ proc publishEvidenceBundle*(options: OwnershipOptions, device: DeviceRecord,
       content: $identityJson & "\n", kind: "normalized_document",
       note: "the identity of the collection pass that produced the evidence, " &
             "including the digest of its content")]
+  # The **raw backend artefacts** the pass captured are retained here, so
+  # that the digest the pass published can be checked independently: a
+  # reader retrieves the bytes from this bundle and hashes them.
+  #
+  # The artefact is the raw output of a backend. It is retained, not
+  # interpreted: what it means is what the collection pass decided it means.
+  for artifact in ownership.rawArtifacts:
+    artifacts.add EvidenceArtifact(name: artifact.name,
+      content: artifact.content, kind: "raw_backend_output",
+      tool: artifact.backend, outcome: "captured",
+      note: "the raw output of " & artifact.backend &
+            ", retained so that the digest " & artifact.digest &
+            " published by the collection pass can be checked independently")
   let bundle = writeBundle(options.evidenceDir, nowUtc(), device, artifacts,
     document, true, "the evidence is bound to the collection pass " &
       identity.marker & ":" & $identity.ordinal & ", which observed it inside " &

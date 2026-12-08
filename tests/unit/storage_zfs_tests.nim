@@ -47,6 +47,7 @@ when defined(ironkeeperTestSeams):
 from ironkeeper/storage/sysfs import discover, DiscoveryRoots
 from ironkeeper/storage/identity import reconcile
 from ironkeeper/storage/safety/devapi import decodeDeviceNumber, deviceNumberText
+from ironkeeper/util/sha256 import sha256
 when defined(ironkeeperTestSeams):
   # The fixture-only native encoder. It states a fixture's device number the
   # way a kernel does, so the production decoder is what reads it back.
@@ -1063,6 +1064,23 @@ proc runSuite*(): int =
   t.check("a different artifact has a different digest",
           altered.artifactDigest.len == 64 and
           altered.artifactDigest != artifactDigest)
+  # The digest is checked against an **independently computed expected
+  # value**, not merely against "some other digest". A witness that only
+  # shows two different inputs produce two different strings proves that the
+  # digest is a function of the input, not that it is the right function.
+  # The expected value here is the SHA-256 of the empty string, which every
+  # conforming implementation must produce.
+  t.checkEq("the digest of the empty artifact is the expected value",
+            sha256("".toOpenArrayByte(0, -1)),
+            "e3b0c44298fc1c149afbf4c8996fb924" &
+            "27ae41e4649b934ca495991b7852b855")
+  t.check("the observation digest is the digest of the retained artifact",
+          statusOfMembers.artifactDigest ==
+            sha256(statusOfMembers.artifact.toOpenArrayByte(0,
+              statusOfMembers.artifact.high)))
+  t.check("the retained artifact is the bytes the backend produced",
+          statusOfMembers.artifact.len > 0 and
+          statusOfMembers.artifact == memberText)
 
   # A document in which every published member is bound is a complete
   # membership answer, and that positive answer survives an unrelated

@@ -127,6 +127,19 @@ type
       ## a proof of provenance: it says that the bytes this pass held are the
       ## bytes this pass digested, not that the producer of those bytes was
       ## the producer this pass intended to invoke.
+    artifact*: string
+      ## The **captured artifact** itself: the stdout of the bounded
+      ## invocation, exactly as it was received.
+      ##
+      ## The digest above names these bytes, and these bytes are what the
+      ## digest is over. Without them the digest is a claim about bytes
+      ## nobody can obtain, and a reader cannot check it.
+      ##
+      ## The artifact is carried in the observation so that it can be
+      ## **retained** in the invocation-owned evidence bundle, where it can be
+      ## retrieved and hashed independently of this pass. It is not a
+      ## content-addressed store: the bundle holds the bytes, and the
+      ## manifest names them.
 
 func capabilityUnsupportedText*(text: string): bool =
   ## Whether an invocation failure says the utility does not know the option it
@@ -362,6 +375,13 @@ proc observeZfsStatus*(sysfsRoot, procRoot: string,
   # The digest is taken over the bytes the invocation actually produced, before
   # anything of this project's own interpretation enters. A digest over the
   # decoded document would describe the interpretation rather than the artifact.
+  #
+  # The **bytes themselves** are kept with the digest. A digest over bytes
+  # that are not retained is a claim nobody can check, so the artifact
+  # travels with the observation and can be written into the
+  # invocation-owned evidence bundle, where it is retrieved and hashed
+  # independently of this pass.
+  result.artifact = status.exec.stdout
   result.artifactDigest = sha256(status.exec.stdout.toOpenArrayByte(0,
     status.exec.stdout.high))
   result.outcome = classifyDecoding(result.document)

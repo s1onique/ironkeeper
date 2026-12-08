@@ -52,6 +52,24 @@ type
     reason*: string
       ## Why the coverage is not complete.
 
+  OwnershipArtifact* = object
+    ## One raw backend artefact a pass captured.
+    name*: string
+      ## The name the artefact is published under in the evidence bundle.
+    backend*: string
+      ## The backend that produced the bytes.
+    content*: string
+      ## The bytes, exactly as the backend produced them.
+    digest*: string
+      ## The SHA-256 digest of those bytes.
+      ##
+      ## The digest is an **integrity check** over the retained bytes. It is
+      ## not a proof of provenance: it says that the bytes this pass
+      ## retained are the bytes this pass digested, not that the producer of
+      ## those bytes was the producer this pass intended to invoke.
+    toolVersion*: string
+      ## The version of the backend, as provenance. Never authority.
+
   OwnershipReport* = object
     ## The ownership evidence of one device.
     subjectKey*: string
@@ -130,6 +148,19 @@ type
       ## inside the collection boundary from the closed vocabulary and it is
       ## not published: it is the measure of the requested-observation
       ## completeness only.
+    rawArtifacts*: seq[OwnershipArtifact]
+      ## The **raw backend artefacts** the pass captured, for the backends
+      ## whose output the pass read.
+      ##
+      ## An artefact is the bytes a backend actually produced, kept so that a
+      ## reader can retrieve them and check them against the digest the pass
+      ## published. A digest over bytes nobody can obtain is a claim, not a
+      ## check, so the bytes travel with the evidence.
+      ##
+      ## The artefact is **not** authority: it is the raw output of a
+      ## backend, and what it means is decided by the pass that read it. It
+      ## is carried here so that the invocation-owned evidence bundle can
+      ## retain it, not to be interpreted by a consumer.
 
 proc applyProvider*(report: var OwnershipReport, p: ProviderResult,
                     intrusive: bool) =
