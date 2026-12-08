@@ -1,0 +1,7 @@
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/nim.cfg' [Conf]
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/config.nims' [Conf]
+...........................................................................................................................................................
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/evidence.nim(149, 6) Hint: 'parentIdentity' is declared but not used [XDeclaredButNotUsed]
+.
+Hint: 
+74525 lines; 0.483s; 115.301MiB peakmem; proj: /Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/integration/all_integration_tests.nim; out: unknownOutput [SuccessX]

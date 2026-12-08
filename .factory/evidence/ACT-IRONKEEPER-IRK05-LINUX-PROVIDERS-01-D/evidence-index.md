@@ -6,6 +6,31 @@ implementation subject, the gate results, the native subjects and the outstandin
 obligations. Every row below was read from the artefact it names; no row is
 inferred from a filename.
 
+## 0. The final qualification result of continuation D
+
+The final qualification of this continuation is recorded in
+**`w7-final-qualification.md`** in this directory. Read that file for the
+full receipt.
+
+Its terminal verdict is **PARTIAL_OWNERSHIP_SAFETY**, and the decisive
+facts are:
+
+| Row | Value |
+| --- | --- |
+| IMPLEMENTATION_HEAD | `f6a846427299083413c7c78c31f43965805fdea1` |
+| Mandatory repository gates | **green** at `f6a8464` — build, typecheck (main/unit/contract/integration), unit suites, integration suites, contract suites, test isolation, schema drift, strict-reader fail-closed |
+| FULL_MUTATION_RESULT | **INCOMPLETE** — the gate reached a terminal verdict, and it is `gate: FAIL storage-non-vacuity: failed mandatory step(s): acquisition-separation scope-coverage production-seam`. There is **no** authoritative successful terminal result for the complete inventory at `f6a8464`. |
+| LOCAL_MUTATION_QUALIFICATION | **incomplete** |
+| DETACHED_GATE_CUSTODY | **unresolved** — the parked wait command was cancelled; its termination is not an authoritative observation of the gate's exit status |
+| ROOT_CAUSE | **unproven** — the three failing witnesses share one symptom, a missing binary in the disposable source tree; that is a hypothesis, not an established finding |
+| NATIVE_FINAL_QUALIFICATION | **pending** — the predecessor's green native run is at `ed26173`; no native run identifier is claimed for `f6a8464` |
+| OPERATOR_ACCEPTANCE_STATUS | **owed to the operator** — `LAB-IRK-OWNERSHIP-SAFETY-01` is prepared and not executed |
+| SECRET_SCAN_STATUS | result preserved (271 commits, no leaks found) with an **unqualified scanner provenance** — gitleaks was installed with `GOSUMDB=off`, so the normal Go module checksum verification was not established |
+
+The complete mutation campaign is **deferred to native CI**, where the
+disposable tree, the toolchain and the temporary-directory lifetime are under
+the CI runner's control.
+
 ## 1. Subject identity (observed)
 
 | Row | Value | How it was read |
@@ -137,18 +162,22 @@ subject** — not deleted, and not presented as results at the current subject.
 
 | ID | Obligation | Status |
 | --- | --- | --- |
-| IRK05-D-W1 | Mutation execution confined to invocation-owned disposable source trees | **owed** |
-| IRK05-D-W2 | Production construction sites for `zfs_residual_label`, `lvm_residual`, `md_residual` | **owed** |
-| IRK05-D-W2w | Mandatory residual-provider witnesses (blank, GPT, MBR, fs, swap, LVM PV, MD, ZFS residual, conflicting, positive-then-incomplete, missing capability, backend unavailable, wrong signature type) | **owed** |
-| IRK05-D-W3 | `raw_consumers` provider over bounded procfs observation | **owed** |
-| IRK05-D-W4 | Invocation-owned admission lock, exclusion guarantees, unresolved-worker custody | **owed** |
-| IRK05-D-W5 | ZFS native qualification and raw-backend artifact custody | **owed** |
-| IRK05-D-W6 | Native guarded capability lifecycle qualification | **owed** |
-| IRK05-D-W7 | Final qualification run at the final implementation commit | **owed** |
-| IRK05-D-W8 | EPICS board update and `LAB-IRK-OWNERSHIP-SAFETY-01` operator procedure | **owed** |
-| IRK05-D-W9 | Publication on the designated ACT branch | **owed** |
+| IRK05-D-W1 | Mutation execution confined to invocation-owned disposable source trees | **delivered** — `w1-mutation-isolation.md`; the terminal run verified `primary-tree-unchanged-before` and `primary-tree-unchanged-after` |
+| IRK05-D-W2 | Production construction sites for `zfs_residual_label`, `lvm_residual`, `md_residual` | **delivered** — `w2-residual-providers.md` |
+| IRK05-D-W2w | Mandatory residual-provider witnesses (blank, GPT, MBR, fs, swap, LVM PV, MD, ZFS residual, conflicting, positive-then-incomplete, missing capability, backend unavailable, wrong signature type) | **delivered locally; native libblkid witnesses owed** — `w2-residual-providers.md`; the local build does not link libblkid |
+| IRK05-D-W3 | `raw_consumers` provider over bounded procfs observation | **delivered** — `w3-raw-consumers.md` |
+| IRK05-D-W4 | Invocation-owned admission lock, exclusion guarantees, unresolved-worker custody | **delivered** — `w4-admission-lock.md` |
+| IRK05-D-W5 | ZFS native qualification and raw-backend artifact custody | **artifact custody delivered** — `w5-zfs-artifact-custody.md`; **native ZFS qualification owed** |
+| IRK05-D-W6 | Native guarded capability lifecycle qualification | **delivered over invocation-owned synthetic devices** — `w6-guard-lifecycle.md`; a real-device native run is owed |
+| IRK05-D-W7 | Final qualification run at the final implementation commit | **executed; the full mutation campaign is INCOMPLETE** — `w7-final-qualification.md` |
+| IRK05-D-W8 | EPICS board update and `LAB-IRK-OWNERSHIP-SAFETY-01` operator procedure | **delivered, not executed by the operator** |
+| IRK05-D-W9 | Publication on the designated ACT branch | **delivered** — `w9-publication.md`; `main` not advanced |
+| — | The complete mutation inventory at the final implementation subject | **owed** — the local gate ended in a terminal FAIL; deferred to native CI |
 | — | Unqualified ZFS (`zfs-label`) libblkid detector | **explicitly unresolved** — no qualified detector exists for it |
 | — | Native ZFS qualification (real imported pool) | **NATIVE_ZFS_QUALIFICATION_PENDING** — no authorised ZFS-capable substrate in this session |
+| — | Native libblkid / kernel qualification at `f6a8464` | **owed** — no native run identifier is claimed for this subject |
+| — | The secret scanner's provenance | **unqualified** — installed with `GOSUMDB=off`; qualify via a trusted pinned distribution or CI |
+| — | Mutation campaign performance and excessive background polling | **separate follow-up findings** — recorded, remedies not implemented in this ACT |
 | — | Operator acceptance on Proxmox | **owed to the operator** |
 | — | Durable recovery of unresolved workers across process restart | **IRK-06 — explicitly out of scope** |
 

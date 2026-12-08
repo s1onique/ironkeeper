@@ -1,0 +1,35 @@
+ok   boundedread (23 checks, 2 ms)
+ok   cli-args (15 checks, 0 ms)
+ok   config-semantics (16 checks, 0 ms)
+ok   outputbounds (35 checks, 25 ms)
+ok   qualification (27 checks, 0 ms)
+ok   schemapolicy (24 checks, 0 ms)
+blkid-backend: linked=no library_version=unreported library_date=unreported superblock_flags=0 partition_flags=0 reason=this build does not link libblkid, so the residual signature backend is unavailable; this is not a signature observation
+blkid-refused-descriptor: outcome=bkUnavailable matches=0 configured=no channel_bytes=0 reason=this build does not link libblkid, so the residual signature backend is unavailable; this is not a signature observation
+blkid-authority: performed=false ok=false evidence=0 providers=1 coverage=covPartial reason=the opened descriptor does not name the device the pass resolved: the opened descriptor is not a block device
+blkid-native: not-executed (this build does not link libblkid)
+ok   storage-blkid-native (15 checks, 0 ms)
+ok   storage-coverage (39 checks, 918 ms)
+ok   storage-devicehandle (47 checks, 5 ms)
+ok   storage-invariant (53 checks, 925 ms)
+FAIL storage-native (2 of 80 checks failed)
+  - T: expected the component-wise resolution does not leak a descriptor
+  - T: expected the rejected component-wise resolution does not leak a descriptor
+ok   storage-ownership (454 checks, 934 ms)
+provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
+provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
+provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
+provider-merge witness: an additional partial result against the established complete one | observed: complete@sysfs,partial@synthetic-probe
+provider-merge witness: three claims about block_dependencies are all preserved | observed: complete@sysfs,complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
+provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
+ok   storage-provider-merge (17 checks, 2 ms)
+ok   storage-zfs-real-interface (261 checks, 1395 ms)
+ok   storage-profiles (43 checks, 0 ms)
+ok   storage-scsi-serial (39 checks, 23 ms)
+ok   storage (74 checks, 836 ms)
+ok   storage-witness (82 checks, 3398 ms)
+ok   strictjson (82 checks, 71 ms)
+ok   validator-adapter (51 checks, 26 ms)
+FAIL unit-suites (1 suite(s) failed)

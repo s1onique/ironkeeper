@@ -1,0 +1,6 @@
+=== concurrent unit runs ===
+gate: ok   test-isolation: 4 concurrent runs of unit succeeded
+=== concurrent integration runs ===
+gate: ok   test-isolation: 2 concurrent runs of integration succeeded
+gate: info test-isolation: the unit runs left 4 discovery trees
+gate: PASS test-isolation

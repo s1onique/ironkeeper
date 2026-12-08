@@ -1,0 +1,9 @@
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/nim.cfg' [Conf]
+Hint: used config file '/nix/store/q3lzmcpilk83y9qr803wr2nv4502zpr4-nim-unwrapped-2.2.4/nim/config/config.nims' [Conf]
+..................................................................................................................................................
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+..
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+....
+Hint: 
+71400 lines; 0.453s; 115.309MiB peakmem; proj: /Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/contract/all_contract_tests.nim; out: unknownOutput [SuccessX]

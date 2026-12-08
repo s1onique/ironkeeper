@@ -1,0 +1,42 @@
+ok   boundedread (23 checks, 1 ms)
+ok   cli-args (15 checks, 0 ms)
+ok   config-semantics (16 checks, 0 ms)
+ok   outputbounds (35 checks, 16 ms)
+ok   qualification (27 checks, 0 ms)
+ok   schemapolicy (24 checks, 0 ms)
+blkid-backend: linked=no library_version=unreported library_date=unreported superblock_flags=0 partition_flags=0 reason=this build does not link libblkid, so the residual signature backend is unavailable; this is not a signature observation
+blkid-refused-descriptor: outcome=bkUnavailable matches=0 configured=no channel_bytes=0 reason=this build does not link libblkid, so the residual signature backend is unavailable; this is not a signature observation
+blkid-authority: performed=false ok=false evidence=0 providers=1 coverage=covPartial reason=the opened descriptor does not name the device the pass resolved: the opened descriptor is not a block device
+blkid-native: not-executed (this build does not link libblkid)
+ok   storage-blkid-native (15 checks, 0 ms)
+ok   storage-coverage (39 checks, 902 ms)
+ok   storage-devicehandle (47 checks, 2 ms)
+ok   storage-invariant (53 checks, 925 ms)
+ok   storage-native (80 checks, 6606 ms)
+ok   storage-ownership (454 checks, 862 ms)
+provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
+provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
+provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
+provider-merge witness: an additional partial result against the established complete one | observed: complete@sysfs,partial@synthetic-probe
+provider-merge witness: three claims about block_dependencies are all preserved | observed: complete@sysfs,complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
+provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
+ok   storage-provider-merge (17 checks, 2 ms)
+ok   storage-zfs-real-interface (261 checks, 1397 ms)
+ok   storage-profiles (43 checks, 0 ms)
+FAIL storage-scsi-serial (9 of 39 checks failed)
+  - T: the unit serial of a SCSI device is the udev-recorded unit serial: expected SYNTH001 but got 5000c50000000001
+  - T: the provenance of the unit serial is preserved: expected udev:ID_SCSI_SERIAL but got udev:ID_SERIAL_SHORT
+  - T: expected the generic udev identifier is never the unit serial of a SCSI device
+  - T: a SCSI device without a genuine serial reports no serial: expected  but got 5000c50000000001
+  - T: expected the absent serial is reported as absent
+  - T: a malformed cached page never yields a serial number: expected  but got 5000c50000000001
+  - T: a valid cached page without a udev record yields the unit serial: expected SYNTH001 but got 
+  - T: the provenance of the cached page is preserved: expected vpd:page_0x80 but got 
+  - T: expected a matching SMART serial and world-wide name keep the attribution bound
+ok   storage (74 checks, 848 ms)
+ok   storage-witness (82 checks, 3396 ms)
+ok   strictjson (82 checks, 78 ms)
+ok   validator-adapter (51 checks, 26 ms)
+FAIL unit-suites (1 suite(s) failed)

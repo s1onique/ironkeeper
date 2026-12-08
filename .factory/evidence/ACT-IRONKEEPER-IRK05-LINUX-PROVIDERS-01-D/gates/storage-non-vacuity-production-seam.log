@@ -1,0 +1,7 @@
+FAIL integration (1 of 1 checks failed)
+  - T: expected the binary under test exists (/private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-o7M0U0/tmp.BUIQpzXklq/source/build/ironkeeper)
+FAIL storage-integration (1 of 1 checks failed)
+  - T: expected the binary under test exists (/private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-o7M0U0/tmp.BUIQpzXklq/source/build/ironkeeper-testing)
+FAIL storage-profiles (1 of 1 checks failed)
+  - T: expected the binary under test exists (/private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-o7M0U0/tmp.BUIQpzXklq/source/build/ironkeeper-testing)
+FAIL integration-suites (3 suite(s) failed)
