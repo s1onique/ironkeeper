@@ -689,6 +689,123 @@ storage device.
   `.factory/evidence/ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-01/`
   and `.factory/evidence/ACT-IRONKEEPER-DEVICE-OWNERSHIP-SAFETY-01-AMENDMENT-02/`
 
+* **Delivered by ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01 (continuation D):** the
+  four obligations that had **no construction site** now have one.
+  `zfs_residual_label`, `lvm_residual` and `md_residual` are answered from the
+  **same** descriptor-bound libblkid acquisition as the generic
+  `residual_signature` provider — the medium is scanned **once** and the
+  recognised candidates are routed to the obligations they satisfy, so three
+  separate scans of the same medium can neither be redundant nor disagree.
+  `raw_consumers` is a new provider that enumerates procfs, reads the device
+  number of every block-device descriptor from the descriptor's own `fdinfo`,
+  binds it to the registration the graph established, and propagates the
+  ownership through the **canonical** dependency graph — no parallel device
+  dependency graph was introduced. Each of the three residual providers
+  distinguishes a positive finding, a qualified negative, an ambivalent or
+  conflicting acquisition, an incomplete acquisition, an unavailable library,
+  an unsupported or unqualified detector and a probe that was not requested; a
+  positive signature stays a blocker even when a later failure withholds the
+  answer to another obligation; and no residual provider claims that a
+  subsystem is **active** because a signature was found. The **handcrafted
+  signature recogniser stays retired** — the only detection path is the one
+  libblkid backend.
+
+  A **defect the witnesses found and fixed**: the first implementation derived
+  a detector's *qualification* from what the current acquisition had produced.
+  A negative acquisition produces no candidate at all, so every detector looked
+  unqualified and a negative answer was reported as "this build cannot answer"
+  — the exact conflation the ACT forbids. Qualification now comes from the
+  library's own published format vocabulary, read back through the boundary
+  and verified against the header the boundary is compiled against.
+
+  The **invocation-owned admission reservation** is new: it binds the
+  canonical device number, the whole disk and the registration, so a device
+  cannot obtain a second reservation merely because its pathname changed or
+  because it is reached through its partition; it lives in a trusted
+  directory opened with `O_DIRECTORY` and `O_NOFOLLOW` and verified with
+  `fstat`, and every operation on it is relative to that handle, so no
+  pathname can be substituted between the check and the use; contention is
+  **fail-closed**; and the release is deterministic — the holder unlinks its
+  own file and no other invocation's reservation is ever removed. The
+  unresolved libblkid worker keeps its descriptor and the reservation, is
+  never reported as cancelled, is bounded, and is released only once the
+  worker is known to be done.
+
+  The mutation runner now mutates **only** inside an invocation-owned
+  disposable source tree: the operator's working tree is never mutated by
+  qualification, a cancelled run cannot leave a weakened implementation
+  behind, a build output from a mutated implementation cannot replace an
+  accepted one, and cleanup touches only the invocation's own files. The
+  interruption witness places the interruption while a mutation is genuinely
+  in flight — a run interrupted *before* the first mutation would leave the
+  tree unchanged whichever tree the mutation targeted, and would prove
+  nothing.
+
+  The raw ZFS backend artefact is now **retained** in the invocation-owned
+  evidence bundle, so the digest the collection published can be checked
+  independently: the bundle writes the bytes and computes its own digest over
+  them. The expected-digest witness pins the digest to the published SHA-256
+  of the empty string, rather than showing only that two inputs produce two
+  different digests.
+
+  The **guarded capability lifecycle** is now qualified over a real device
+  and not only over synthetic seam observations: the native witness drives the
+  real guard boundary over the invocation-owned fixture, with no seam
+  observation in it, and the two prerequisites the fixture needed were found
+  by reading the production source — an authoritative persistent identity,
+  which a loop device does not carry, and the residual-signature backend,
+  which the kernel job was not linking.
+
+* **The supported operational threat model, explicitly.** The kernel's
+  exclusive claim on the opened descriptor excludes the device's **other
+  users**; the admission reservation coordinates **this programme's own
+  invocations**. Neither is a universal exclusion: a process that never opens
+  the device is not excluded by the claim, a process that never looks at the
+  lock file is not excluded by the reservation, and the operator's exclusion of
+  other consumers is outside this build entirely. A completed raw-consumer
+  observation is a point-in-time view of a moving host and does not establish
+  that a device has no consumer. **An operation whose safety depends on
+  excluding a consumer this build cannot reach stays unavailable**; the
+  operator's declaration of intent through a maintenance scope document is
+  not an exclusion, and no report may be read as one.
+
+* **Outstanding obligations (continuation D, as observed).**
+  1. The **native** fixture rows of the residual providers — the blank
+     fixture, GPT and MBR, a filesystem signature, swap, an LVM physical
+     volume, MD metadata, the ZFS residual label, multiple or conflicting
+     signatures, a positive finding followed by an incomplete acquisition, a
+     missing detector capability, an unavailable backend and an unexpected or
+     wrong signature type — belong to the authorised native CI environment.
+     The `zfs-label` row **remains a declared gap** and must stay visible as
+     a coverage gap; a green job that permits a declared missing witness is
+     not proof that the missing witness ran.
+  2. The **native ZFS qualification** stays `NATIVE_ZFS_QUALIFICATION_PENDING`:
+     it needs a Linux runner with the OpenZFS kernel module loaded, an
+     imported pool whose members resolve to real devices, and a `zpool` whose
+     `zpool status --json` speaks the qualified interface. No pool may be
+     created or modified on the operator's Proxmox host.
+  3. The **native guarded capability lifecycle run** over the
+     invocation-owned device, with the synthetic persistent identity the
+     workflow now publishes, is pending on the authorised Linux runner.
+  4. The **full mutation inventory** has to be executed **once** on the final
+     implementation subject, in an isolated source tree, and every repository
+     gate has to run at that same subject. The predecessor's 44-mutation pass
+     was executed at an **earlier** subject and is not a result for this one.
+  5. The **operator acceptance** (`LAB-IRK-OWNERSHIP-SAFETY-01`,
+     `docs/labs/LAB-IRK-OWNERSHIP-SAFETY-01.md`) is prepared and **not
+     executed**. The operator owns the execution on the Proxmox host; this
+     continuation does not run it over SSH and it authorises no intrusive
+     operation.
+  6. The **durable recovery of an unresolved worker across a process restart**
+     remains **IRK-06** and is deliberately not started here.
+
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-D/` — the
+  authoritative index (`evidence-index.md`) and one file per obligation:
+  `w1-mutation-isolation.md`, `w2-residual-providers.md`,
+  `w3-raw-consumers.md`, `w4-admission-lock.md`,
+  `w5-zfs-artifact-custody.md`, `w6-guard-lifecycle.md`.
+
 ### IRK-06 — Durable job engine and restart reconciliation
 
 * **Status:** planned
