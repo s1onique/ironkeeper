@@ -11,8 +11,8 @@ import std/[os, strutils, tables, sequtils, algorithm]
 
 from ironkeeper/storage/ownership.types import OwnershipEvidence
 from ironkeeper/storage/ownership.providers import ProviderId, ProviderResult,
-  ProviderOutcome, pvSwap, poComplete, poPartial, poUnavailable, outcomeName,
-  providerName, requiredProviders
+  ProviderOutcome, pvSwap, pvRawConsumers, poComplete, poPartial, poUnavailable,
+  outcomeName, providerName, requiredProviders
 from ironkeeper/storage/ownership/graph import BlockGraph, buildGraph, nodeOf
 from ironkeeper/storage/ownership/mounts import MountRecord, NamespaceCoverage,
   enumerateNamespaces
@@ -29,6 +29,7 @@ from ironkeeper/util/sha256 import sha256
 import ironkeeper/storage/ownership/zfsstatus as zfsstatus
 import ironkeeper/storage/ownership/zfsmembership as zfsmembership
 import ironkeeper/storage/ownership/metadataprobe as metadataprobe
+import ironkeeper/storage/ownership/rawconsumers as rawconsumers
 from ironkeeper/storage/ownership/environment import ObservationEnvironment,
   hostEnvironment, fixtureEnvironment, substitutionReason,
   establishesHostCoverage, HostSysfsRoot, HostProcRoot, HostDevRoot,
@@ -966,6 +967,39 @@ proc observePass(request: CollectionRequest, collectedAt: string,
     result.blockers.add blocker
   for finding in probe.findings:
     result.findings.add finding
+  # The raw-consumer observation runs inside the pass, over the same
+  # observation environment the pass already reads, and its records join the
+  # pass before it is finalised like every other observation.
+  #
+  # The provider is **passive**: it reads procfs and never opens a device. It
+  # is the only observation that names the **processes** that hold the
+  # subject open, and the kernel block graph does not name them.
+  #
+  # The observation is only run when the pass **undertook** the raw-consumer
+  # obligation. A passive collection undertakes the active assessment, and
+  # the raw-consumer obligation is a prerequisite of an intrusive operation;
+  # a passive pass that ran it would report an obligation it never
+  # undertook, and an intrusive pass that did not run it would report one
+  # it promised.
+  if request.undertaken.anyIt(it == pvRawConsumers):
+    let owned = rawconsumers.ownedDescriptors(@[request.subjectKey])
+    let raw = rawconsumers.observeRawConsumers(roots.procRoot, passGraph,
+      request.subjectKey, authority.registration, collectedAt, owned,
+      $getCurrentProcessId())
+    for provider in raw.providers:
+      providers.add provider
+    for record in raw.evidence:
+      result.evidence.add record
+    for record in raw.coverageEntries:
+      result.coverage.add record
+    for finding in raw.findings:
+      result.findings.add finding
+    # A process that holds the subject open is an **owner** of it, and it
+    # blocks an intrusive operation the way a mount or a swap area does.
+    for consumer in raw.consumers:
+      result.blockers.add "the process " & consumer.pid &
+        (if consumer.command.len > 0: " (" & consumer.command & ")" else: "") &
+        " holds the subject open through the descriptor " & consumer.descriptor
   when defined(ironkeeperTestSeams):
     # A seam witness may add the result of a bounded observation that the same
     # pass performed outside the passive reading. The seam is compiled only into

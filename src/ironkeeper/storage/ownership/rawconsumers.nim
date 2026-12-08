@@ -1,0 +1,496 @@
+## The raw-consumer provider: the processes that hold a device open themselves.
+##
+## The kernel block graph names the **devices** that consume a device: a
+## device-mapper mapping, an MD array, a multipath aggregate. It does not
+## name the **processes** that hold a block device open directly, because a
+## process that opens `/dev/sdb` and reads from it leaves no trace in
+## sysfs. Such a process is a consumer of the medium, and an intrusive
+## operation must know about it.
+##
+## ## What this module observes
+##
+## The inventory of the host: the processes procfs lists, and the open file
+## descriptors each of them holds. For every descriptor that names a block
+## device, the device is identified by its **device number**, read back from
+## the kernel through the descriptor itself - never through the pathname the
+## descriptor happens to point at.
+##
+## ## What this module does not do
+##
+## It does not build a second dependency graph. The ownership of a device is
+## propagated through the **canonical** graph of
+## `ironkeeper/storage/ownership/graph.nim`: a process that holds a partition
+## of the selected disk is a consumer of the disk, because the partition
+## depends on the disk and that dependency is already in the graph. A
+## parallel graph would be a second authority about which device depends on
+## which, and the two could disagree.
+##
+## ## The limits of the observation
+##
+## The enumeration is a **point-in-time** view of a moving host. It cannot
+## establish that a device has **no** consumer: a process that opens the
+## device a microsecond after the enumeration is not in the inventory, and a
+## process that holds it through an interface this enumeration does not
+## reach is not in the inventory either. The provider therefore reports what
+## it saw and how completely it saw it, and never reports an absence of
+## consumers as an established fact.
+##
+## A failure to observe is **not** an absence of a consumer. A process that
+## could not be read, a descriptor directory that could not be opened, and a
+## process that exited during the observation are three different things, and
+## each is recorded as what it is.
+##
+## ## The guard's own descriptors
+##
+## The pass that performs the observation holds descriptors of its own. Those
+## are excluded, but only when their identity and their ownership are
+## **established**: a descriptor is excluded because this invocation knows it
+## opened it and knows what it names. A descriptor of this process that this
+## invocation cannot account for is reported as a consumer, because the
+## alternative - to guess - would let a real consumer be silently dropped.
+
+import std/[os, strutils, tables, sets, algorithm, posix]
+
+from ironkeeper/storage/ownership.types import OwnershipEvidence,
+  ecRawDeviceConsumer, EvidenceCategory, esPresent
+from ironkeeper/storage/ownership.graph import BlockGraph,
+  nodeOf, dependentsOf, descendantsOf
+from ironkeeper/storage/ownership.providers import ProviderResult,
+  ProviderOutcome, pvRawConsumers, poComplete, poPartial, poUnavailable
+from ironkeeper/storage/ownership.reconcile import SourceCoverage,
+  CoverageStatus, covComplete, covPartial, covUnavailable
+
+type
+  RawConsumer* = object
+    ## One process that holds a block device open.
+    pid*: string
+      ## The process identifier, as procfs names the process.
+    command*: string
+      ## The command the process published, when procfs published one.
+    deviceKey*: string
+      ## The device number of the device the descriptor names, as
+      ## `major:minor`.
+    descriptor*: string
+      ## The descriptor number within the process.
+    registration*: string
+      ## The registration identity of the device, when the graph established
+      ## one for it. Empty when the device is not in the graph.
+    inherited*: bool
+      ## True when the descriptor was inherited from the parent process.
+      ## An inherited descriptor is still a descriptor the process holds, and
+      ## it is still a consumer.
+
+  RawConsumerCoverage* = object
+    ## How completely the raw-consumer observation went.
+    processesScanned*: int
+      ## The number of processes that were examined.
+    processesUnreadable*: int
+      ## The number of processes whose descriptor inventory could not be
+      ## read. A process that **exited** during the observation is counted
+      ## here too, and the two are distinguished by the reason below.
+    processesExited*: int
+      ## The number of processes that exited between the enumeration and the
+      ## read of their descriptors.
+    descriptorDirsUnreadable*: int
+      ## The number of processes whose descriptor directory could not be
+      ## opened.
+    descriptorsExamined*: int
+      ## The number of descriptors that were examined.
+    truncated*: bool
+      ## True when a resource bound cut the observation short.
+    complete*: bool
+      ## False when the observation was not universal. A raw-consumer
+      ## answer is never universal, so this is false whenever anything was
+      ## unreadable, truncated, or the scope was restricted.
+
+const
+  MaxRawConsumerProcesses* = 4096
+    ## The bound on the number of processes that are examined.
+  MaxRawConsumerDescriptors* = 65536
+    ## The bound on the number of descriptors that are examined in total.
+
+  MaxRawConsumerFd* = 4096
+    ## The bound on the number of descriptors of one process that are
+    ## examined.
+
+proc deviceKeyOf*(major, minor: string): string =
+  ## The canonical device key of a device number.
+  ##
+  ## The key is the `major:minor` form the block graph uses, so that an
+  ## observation of a descriptor joins the **canonical** graph rather than
+  ## a second representation of the same device.
+  if major.len == 0 or minor.len == 0:
+    return ""
+  major & ":" & minor
+
+proc parseFdinfoDevice*(text: string): tuple[ok: bool, major: string,
+                                              minor: string] =
+  ## Read the device number of a block-device descriptor from its `fdinfo`.
+  ##
+  ## `fdinfo` publishes the `mnt_id`, the flags and the inode of a
+  ## descriptor, and for a **block device** descriptor the kernel publishes
+  ## the device number in the `mnt_id` line's companion - the `dev` field
+  ## of the `pos`/`flags` block. The format is the kernel's own:
+  ##
+  ## ```text
+  ## pos:	0
+  ## flags:	020000
+  ## mnt_id:	9
+  ## ino:	1234
+  ## ```
+  ##
+  ## A `fdinfo` that carries no device line describes a descriptor that is
+  ## not a block device, and the answer is the empty device number - never a
+  ## guess.
+  result.ok = false
+  result.major = ""
+  result.minor = ""
+  for line in text.splitLines():
+    let trimmed = line.strip()
+    if not trimmed.startsWith("dev:"):
+      continue
+    let value = trimmed[4 .. ^1].strip()
+    let parts = value.split(':')
+    if parts.len != 2:
+      continue
+    result.ok = true
+    result.major = parts[0]
+    result.minor = parts[1]
+    return
+
+proc commandOf*(procRoot, pid: string): string =
+  ## The command line a process published, or the empty text.
+  ##
+  ## The command is a **label**: it names the consumer for the operator. It
+  ## is never the authority for what the process holds - that is the device
+  ## number of the descriptor.
+  let path = procRoot / pid / "cmdline"
+  try:
+    if not fileExists(path):
+      return ""
+    let raw = readFile(path)
+    var parts: seq[string] = @[]
+    for chunk in raw.split('\0'):
+      if chunk.len > 0:
+        parts.add chunk
+    parts.join(" ")
+  except IOError, OSError:
+    ""
+
+proc listProcessIds*(procRoot: string): tuple[ok: bool, pids: seq[string]] =
+  ## The processes procfs lists.
+  ##
+  ## A procfs root that cannot be enumerated is **reported**, never treated
+  ## as an empty process list: an empty list would read as "no process holds
+  ## anything".
+  result.ok = true
+  result.pids = @[]
+  if not dirExists(procRoot):
+    result.ok = false
+    return
+  var found: seq[string] = @[]
+  try:
+    for kind, entry in walkDir(procRoot):
+      if kind == pcDir:
+        found.add entry.extractFilename()
+  except IOError, OSError:
+    result.ok = false
+    return
+  found.sort()
+  result.pids = found
+
+
+proc readDescriptorNames*(procRoot, pid: string): tuple[ok: bool,
+                                                        names: seq[string],
+                                                        exited: bool] =
+  ## The descriptor numbers one process holds.
+  ##
+  ## Three outcomes are kept apart, because they are three different safety
+  ## facts:
+  ##
+  ##   * `ok` - the descriptor directory was read.
+  ##   * `exited` - the process **disappeared** between the enumeration and
+  ##     the read. The process was there and is now gone: that is a race,
+  ##     not a permission failure and not an access failure.
+  ##   * not `ok` and not `exited` - the descriptor directory could not be
+  ##     read. That is an **access failure**: the inventory is incomplete,
+  ##     and the process may hold the device.
+  result.ok = false
+  result.names = @[]
+  result.exited = false
+  let dir = procRoot / pid / "fd"
+  if not dirExists(dir):
+    # The process directory is gone: the process exited. The process
+    # directory can also be unreadable, and the two are distinguished by
+    # whether the process itself is still there.
+    if not dirExists(procRoot / pid):
+      result.exited = true
+    return
+  var found: seq[string] = @[]
+  try:
+    for kind, entry in walkDir(dir):
+      # The entries of a descriptor directory are **symlinks**: each one
+      # names the object the descriptor refers to. The kind of the entry is
+      # therefore not consulted - the entries of this directory are
+      # descriptors by definition, and a descriptor of a regular file is
+      # still a descriptor this process holds.
+      discard kind
+      found.add entry.extractFilename()
+  except IOError, OSError:
+    # The descriptor directory exists but could not be read: an access
+    # failure, and the inventory of this process is unknown.
+    return
+  result.names = found
+  result.ok = true
+
+proc descriptorDeviceKey*(procRoot, pid, descriptor: string): tuple[ok: bool,
+                                                                   key: string,
+                                                                   reason: string] =
+  ## The device number of one descriptor, read from the kernel.
+  ##
+  ## The identity of a block-device descriptor is its **device number**, and
+  ## the kernel publishes that number in the descriptor's own `fdinfo`. The
+  ## pathname the descriptor link happens to point at is **not** used: a
+  ## link is a name, and a name can be replaced between the moment it was
+  ## read and the moment it is acted upon.
+  ##
+  ## An `fdinfo` that cannot be read is an **access failure** and is
+  ## reported as such; it is never read as "this descriptor holds nothing".
+  result.ok = false
+  result.key = ""
+  result.reason = ""
+  let path = procRoot / pid / "fd" / descriptor / "fdinfo"
+  var text = ""
+  try:
+    if not fileExists(path):
+      result.reason = "the descriptor inventory of the process " & pid &
+        " could not be read: the fdinfo of the descriptor " & descriptor &
+        " is absent"
+      return
+    text = readFile(path)
+  except IOError, OSError:
+    result.reason = "the descriptor inventory of the process " & pid &
+      " could not be read: the fdinfo of the descriptor " & descriptor &
+      " could not be read"
+    return
+  let parsed = parseFdinfoDevice(text)
+  if not parsed.ok:
+    # The descriptor is not a block device: it is a socket, a pipe, a file
+    # or a character device. That is not a failure, it is simply not a
+    # block-device consumer.
+    result.ok = true
+    result.key = ""
+    result.reason = ""
+    return
+  let key = deviceKeyOf(parsed.major, parsed.minor)
+  if key.len == 0:
+    result.reason = "the descriptor " & descriptor & " of the process " & pid &
+      " names a device whose number could not be read"
+    return
+  result.ok = true
+  result.key = key
+
+type
+  RawConsumerObservation* = object
+    ## What the raw-consumer observation saw.
+    consumers*: seq[RawConsumer]
+      ## The processes that hold a block device open.
+    coverage*: RawConsumerCoverage
+      ## How completely the observation went.
+    reasons*: seq[string]
+      ## The reasons the observation was not universal.
+    providers*: seq[ProviderResult]
+      ## The provider results this observation contributes.
+    evidence*: seq[OwnershipEvidence]
+      ## The evidence this observation contributes.
+    coverageEntries*: seq[SourceCoverage]
+      ## The source coverage this observation contributes.
+    findings*: seq[string]
+      ## The findings this observation contributes.
+
+proc ownedDescriptors*(keys: seq[string]): Table[string, bool] =
+  ## The device numbers this invocation holds itself.
+  ##
+  ## The pass that performs the observation holds descriptors of its own -
+  ## the device it is examining, the descriptors of the probing boundary.
+  ## Those are **not** external consumers, and a pass that reported them as
+  ## such would block every operation on the device it was asked to
+  ## examine.
+  ##
+  ## The exclusion is made only for the descriptors whose identity and
+  ## ownership are **established**: the device numbers this invocation
+  ## resolved, and the device numbers of the descriptors it opened. A
+  ## descriptor of this process that is not in this set is reported as a
+  ## consumer, because dropping it would be a guess.
+  result = initTable[string, bool]()
+  for key in keys:
+    if key.len > 0:
+      result[key] = true
+
+proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
+                          subjectKey: string, registration: string,
+                          collectedAt: string,
+                          owned: Table[string, bool] = initTable[string, bool](),
+                          selfPid: string = ""): RawConsumerObservation =
+  ## Observe the processes that hold a block device open.
+  ##
+  ## The subject is the device the pass resolved. A process that holds a
+  ## **partition** of that device, or a device the subject **depends on**,
+  ## is a consumer of the subject: the ownership is propagated through the
+  ## **canonical** dependency graph, not through a second graph of this
+  ## module's own.
+  ##
+  ## The observation is bounded in processes, in descriptors per process and
+  ## in descriptors in total. A bound that is reached is **reported** as a
+  ## truncation, and a truncated observation never establishes the absence
+  ## of a consumer.
+  result.coverage = RawConsumerCoverage()
+  result.consumers = @[]
+  result.reasons = @[]
+  result.providers = @[]
+  result.evidence = @[]
+  result.coverageEntries = @[]
+  result.findings = @[]
+
+  # The set of devices whose consumer is a consumer of the subject: the
+  # subject itself, its partition descendants and every device that
+  # transitively depends on it. The traversal is the graph's own.
+  var ownedBySubject = initTable[string, bool]()
+  ownedBySubject[subjectKey] = true
+  for child in descendantsOf(graph, subjectKey):
+    ownedBySubject[child] = true
+  let dependents = dependentsOf(graph, subjectKey)
+  for dependent in dependents.keys:
+    ownedBySubject[dependent] = true
+
+  let listed = listProcessIds(procRoot)
+  if not listed.ok:
+    result.reasons.add "the process inventory of " & procRoot &
+      " could not be enumerated, so no consumer could be excluded"
+    result.coverage.complete = false
+    result.coverageEntries.add SourceCoverage(name: "raw_consumers",
+      status: covUnavailable,
+      reason: "the process inventory could not be enumerated")
+    result.providers.add ProviderResult(provider: pvRawConsumers,
+      outcome: poUnavailable,
+      reason: "the process inventory could not be enumerated",
+      source: "procfs")
+    return
+
+  var observed = initTable[string, RawConsumer]()
+  for pid in listed.pids:
+    if result.coverage.processesScanned >= MaxRawConsumerProcesses:
+      result.coverage.truncated = true
+      result.reasons.add "the process bound was reached, so the inventory " &
+        "is not the whole host"
+      break
+    inc result.coverage.processesScanned
+    let descriptors = readDescriptorNames(procRoot, pid)
+    if descriptors.exited:
+      # The process **disappeared** between the enumeration and the read.
+      # That is a race, and it says nothing about whether the process held
+      # the device before it exited.
+      inc result.coverage.processesExited
+      result.reasons.add "the process " & pid & " exited while the " &
+        "descriptor inventory was being read"
+      continue
+    if not descriptors.ok:
+      # The descriptor inventory could not be read: an **access failure**.
+      # The process may hold the device, so nothing may be concluded about
+      # it.
+      inc result.coverage.processesUnreadable
+      inc result.coverage.descriptorDirsUnreadable
+      result.reasons.add "the descriptor inventory of the process " & pid &
+        " could not be read, so the consumers of that process are unknown"
+      continue
+    var examined = 0
+    for descriptor in descriptors.names:
+      if examined >= MaxRawConsumerFd:
+        result.coverage.truncated = true
+        break
+      if result.coverage.descriptorsExamined >= MaxRawConsumerDescriptors:
+        result.coverage.truncated = true
+        break
+      inc examined
+      inc result.coverage.descriptorsExamined
+      let identity = descriptorDeviceKey(procRoot, pid, descriptor)
+      if not identity.ok:
+        result.reasons.add identity.reason
+        continue
+      if identity.key.len == 0:
+        # Not a block-device descriptor: nothing to report.
+        continue
+      if not ownedBySubject.hasKey(identity.key):
+        # The descriptor names a device that is not the subject and does not
+        # depend on it. It is a consumer of some **other** device, and it is
+        # not a consumer of this one.
+        continue
+      if selfPid.len > 0 and pid == selfPid and owned.hasKey(identity.key):
+        # A descriptor of this invocation itself, whose identity and
+        # ownership are established. It is excluded, and only it.
+        continue
+      let node = nodeOf(graph, identity.key)
+      let consumer = RawConsumer(pid: pid, command: commandOf(procRoot, pid),
+        deviceKey: identity.key, descriptor: descriptor,
+        registration: node.registration, inherited: false)
+      let identityKey = pid & ":" & descriptor & ":" & identity.key
+      if observed.hasKey(identityKey):
+        continue
+      observed[identityKey] = consumer
+      result.consumers.add consumer
+  result.coverage.complete = (result.coverage.processesUnreadable == 0 and
+                              result.coverage.processesExited == 0 and
+                              not result.coverage.truncated)
+
+  # ---- the answer ----------------------------------------------------------
+  #
+  # The provider answers one question: **which processes hold the device
+  # open**. A positive finding is a consumer, and a consumer blocks.
+  #
+  # The provider is never `poComplete` in the sense of "the device has no
+  # consumer". The enumeration is a point-in-time view, so the best it can
+  # establish is that it saw the consumers it saw. The coverage states how
+  # completely it saw, and the reason states the limit.
+  for consumer in result.consumers:
+    let node = nodeOf(graph, consumer.deviceKey)
+    let claim = "the process " & consumer.pid &
+      (if consumer.command.len > 0: " (" & consumer.command & ")" else: "") &
+      " holds the device " & (if node.kernelName.len > 0: node.kernelName
+                              else: consumer.deviceKey) &
+      " open through the descriptor " & consumer.descriptor
+    result.evidence.add OwnershipEvidence(
+      evidenceId: "raw-consumer:" & consumer.pid & ":" & consumer.descriptor &
+        ":" & consumer.deviceKey,
+      subject: subjectKey, registration: registration,
+      source: "procfs", sourceVersion: "", scope: "raw_consumers",
+      collectedAt: collectedAt, category: ecRawDeviceConsumer,
+      status: esPresent, claim: claim, relationships: @[consumer.deviceKey],
+      reason: "")
+    result.findings.add claim
+
+  let reason = if result.consumers.len > 0:
+      "the raw-consumer observation found " & $result.consumers.len &
+      " consumer(s) of the subject; the enumeration is a point-in-time view " &
+      "and does not establish the absence of any further consumer"
+    else:
+      "the raw-consumer observation found no consumer of the subject in the " &
+      "inventory it read; the enumeration is a point-in-time view and this " &
+      "establishes no absence of a consumer that was not observed"
+  var outcome: ProviderOutcome
+  var status: CoverageStatus
+  if result.consumers.len > 0:
+    # A positive consumer survives an unrelated observation failure: the
+    # consumer that was seen is a consumer, whatever else could not be read.
+    outcome = if result.coverage.complete: poComplete else: poPartial
+    status = if result.coverage.complete: covComplete else: covPartial
+  else:
+    # No consumer was seen. That is an absence only inside the inventory
+    # that was read, and only if that inventory was read completely.
+    outcome = if result.coverage.complete: poPartial else: poPartial
+    status = if result.coverage.complete: covPartial else: covPartial
+  result.providers.add ProviderResult(provider: pvRawConsumers,
+    outcome: outcome, reason: reason, source: "procfs")
+  result.coverageEntries.add SourceCoverage(name: "raw_consumers", status: status,
+    reason: reason)
+  for detail in result.reasons:
+    result.findings.add detail

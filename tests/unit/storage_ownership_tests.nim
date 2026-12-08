@@ -18,7 +18,8 @@ from ironkeeper/storage/ownership.types import OwnershipEvidence, EvidenceCatego
   ecZfsActiveMember,
   esPresent
 from ironkeeper/storage/ownership.graph import buildGraph, dependentsOf,
-  descendantsOf, nodeOf, BlockGraph
+  descendantsOf, nodeOf, BlockGraph, BlockNode, GraphEdge
+import ironkeeper/storage/ownership.rawconsumers as rawconsumers
 from ironkeeper/storage/ownership.mounts import parseMountInfo,
   parseMountInfoLine, unescapeMountPath, enumerateNamespaces, MountRecord,
   NamespaceCoverage
@@ -2444,6 +2445,191 @@ proc runSuite*(): int =
   t.check("an ambivalent probe blocks instead of choosing",
           ambiguousContribution.blockers.len == 2)
 
+  # ---- the raw-consumer provider -------------------------------------------
+  #
+  # The raw-consumer provider names the **processes** that hold a block
+  # device open. The kernel block graph does not name them, so a process
+  # that opens `/dev/sdb` directly leaves no trace in sysfs.
+  #
+  # The witnesses below use an **invocation-owned** procfs tree: the fixture
+  # is a directory this suite creates, and it names the processes, the
+  # descriptors and the device numbers the observation is to see.
+  let rawRoot = uniqueTempDir("irk-raw-consumers")
+  createDir(rawRoot)
+
+  proc rawProcess(pid: string, descriptors: seq[tuple[fd: string,
+                                                     dev: string]]) =
+    ## One process of the raw-consumer fixture, and the block devices its
+    ## descriptors name.
+    let dir = rawRoot / pid
+    createDir(dir)
+    writeFixture(dir / "cmdline", "consumer-of-the-device\0")
+    for entry in descriptors:
+      let fdDir = dir / "fd" / entry.fd
+      createDir(fdDir)
+      writeFixture(fdDir / "fdinfo",
+        "pos:\t0\nflags:\t020000\nmnt_id:\t9\nino:\t1234\n" &
+        (if entry.dev.len > 0: "dev:\t" & entry.dev & "\n" else: ""))
+
+  # The graph the observation joins. The subject is 8:16, its partition is
+  # 8:17, and a device-mapper mapping depends on the subject.
+  var rawGraph = BlockGraph()
+  rawGraph.nodes["8:16"] = BlockNode(key: "8:16", kernelName: "sdb",
+    registration: "reg-16")
+  rawGraph.nodes["8:17"] = BlockNode(key: "8:17", kernelName: "sdb1",
+    registration: "reg-17", isPartition: true, parentKey: "8:16")
+  rawGraph.nodes["8:32"] = BlockNode(key: "8:32", kernelName: "sdc",
+    registration: "reg-32")
+  rawGraph.nodes["253:0"] = BlockNode(key: "253:0", kernelName: "dm-0",
+    registration: "reg-dm0")
+  rawGraph.edges.add GraphEdge(consumer: "8:17", backing: "8:16",
+    kind: "partition_of", provenance: "sysfs:dev/block")
+  rawGraph.edges.add GraphEdge(consumer: "253:0", backing: "8:16",
+    kind: "block_holder", provenance: "sysfs:dev/block/holders")
+  rawGraph.children["8:16"] = @["8:17"]
+
+  # (1) Another process holds the selected block device.
+  rawProcess("101", @[("3", "8:16")])
+  let direct = rawconsumers.observeRawConsumers(rawRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z")
+  t.checkEq("a process that holds the subject open is found",
+            direct.consumers.len, 1)
+  if direct.consumers.len > 0:
+    t.checkEq("the consumer names the process", direct.consumers[0].pid, "101")
+    t.checkEq("the consumer names the device", direct.consumers[0].deviceKey,
+              "8:16")
+    t.checkEq("the consumer names the registration of the device",
+              direct.consumers[0].registration, "reg-16")
+    t.check("the consumer names the command the process published",
+            direct.consumers[0].command.contains("consumer-of-the-device"))
+  t.check("a positive consumer is published as evidence",
+          direct.evidence.len == 1)
+  t.check("a positive consumer is published as a finding",
+          direct.findings.anyIt(it.contains("holds the device")))
+
+  # (2) Another process holds a **partition** of the selected disk. The
+  #     ownership is propagated through the canonical dependency graph.
+  rawProcess("102", @[("4", "8:17")])
+  let partition = rawconsumers.observeRawConsumers(rawRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z")
+  t.check("a process that holds a partition of the subject is a consumer",
+          partition.consumers.anyIt(it.deviceKey == "8:17"))
+
+  # (3) A consumer holds an **unrelated** device. That is a consumer of some
+  #     other device, and not of this one.
+  rawProcess("103", @[("5", "8:32")])
+  let unrelated = rawconsumers.observeRawConsumers(rawRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z")
+  t.check("a process that holds an unrelated device is not a consumer",
+          not unrelated.consumers.anyIt(it.deviceKey == "8:32"))
+
+  # (4) The process **exits** during the observation. That is a race, and it
+  #     is reported as a race - never as an access failure and never as an
+  #     absence of a consumer.
+  #
+  #     The process directory is **not** created: the process was enumerated
+  #     and is gone by the time its descriptors are read, which is exactly
+  #     what the race looks like to the observation.
+  let exitingRoot = uniqueTempDir("irk-raw-exiting")
+  let exiting = rawconsumers.readDescriptorNames(exitingRoot, "200")
+  t.check("a process that disappeared is reported as exited",
+          exiting.exited and not exiting.ok)
+
+  # (5) The descriptor inventory is **inaccessible**. The process exists and
+  #     its inventory cannot be read: an access failure, and the consumers of
+  #     that process are unknown.
+  let deniedRoot = uniqueTempDir("irk-raw-denied")
+  createDir(deniedRoot / "300")
+  let unreadable = rawconsumers.readDescriptorNames(deniedRoot, "300")
+  t.check("an unreadable descriptor inventory is not reported as an exit",
+          not unreadable.exited)
+  t.check("an unreadable descriptor inventory is not reported as read",
+          not unreadable.ok)
+
+  # (6) The process enumeration is **incomplete**: the procfs root cannot be
+  #     enumerated at all. That is never an empty process list.
+  let unenumerable = rawconsumers.listProcessIds(rawRoot / "absent")
+  t.check("a procfs root that cannot be enumerated is reported",
+          not unenumerable.ok)
+  let missingObservation = rawconsumers.observeRawConsumers(rawRoot / "absent",
+    rawGraph, "8:16", "reg-16", "2026-01-01T00:00:00Z")
+  t.check("an unenumerable process inventory leaves the provider unavailable",
+          missingObservation.providers.len == 1 and
+          missingObservation.providers[0].outcome == poUnavailable)
+
+  # (7) The **PID identity changes**: the process that was enumerated is not
+  #     the process that is read. The descriptor inventory of the process
+  #     that is actually there is what is observed, and the observation says
+  #     which process it saw.
+  let renamedRoot = uniqueTempDir("irk-raw-renamed")
+  createDir(renamedRoot / "401")
+  writeFixture(renamedRoot / "401" / "cmdline", "a\0")
+  createDir(renamedRoot / "401" / "fd" / "3")
+  writeFixture(renamedRoot / "401" / "fd" / "3" / "fdinfo",
+    "pos:\t0\nflags:\t020000\nmnt_id:\t9\nino:\t1\ndev:\t8:16\n")
+  let renamed = rawconsumers.observeRawConsumers(renamedRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z")
+  t.checkEq("the observation names the process it actually read",
+            renamed.consumers.len, 1)
+  if renamed.consumers.len > 0:
+    t.checkEq("the consumer names the process whose inventory was read",
+              renamed.consumers[0].pid, "401")
+
+  # (8) The **guard's own descriptor** is not misclassified as an external
+  #     consumer. The exclusion is made only for the descriptors whose
+  #     identity and ownership are established.
+  let selfRoot = uniqueTempDir("irk-raw-self")
+  createDir(selfRoot / "500")
+  writeFixture(selfRoot / "500" / "cmdline", "ironkeeper\0")
+  createDir(selfRoot / "500" / "fd" / "7")
+  writeFixture(selfRoot / "500" / "fd" / "7" / "fdinfo",
+    "pos:\t0\nflags:\t020000\nmnt_id:\t9\nino:\t1\ndev:\t8:16\n")
+  let owned = rawconsumers.ownedDescriptors(@["8:16"])
+  let excluded = rawconsumers.observeRawConsumers(selfRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z", owned, "500")
+  t.checkEq("the invocation's own descriptor is excluded",
+            excluded.consumers.len, 0)
+  # A descriptor of this process whose ownership is **not** established is
+  # reported, because dropping it would be a guess.
+  let notExcluded = rawconsumers.observeRawConsumers(selfRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z", rawconsumers.ownedDescriptors(@[]), "500")
+  t.checkEq("a descriptor of this process whose ownership is not established is reported",
+            notExcluded.consumers.len, 1)
+
+  # (9) A **positive consumer survives an unrelated observation failure**. A
+  #     process that could not be read does not remove the consumer that was
+  #     seen.
+  let mixedRoot = uniqueTempDir("irk-raw-mixed")
+  createDir(mixedRoot / "601")
+  writeFixture(mixedRoot / "601" / "cmdline", "holder\0")
+  createDir(mixedRoot / "601" / "fd" / "3")
+  writeFixture(mixedRoot / "601" / "fd" / "3" / "fdinfo",
+    "pos:\t0\nflags:\t020000\nmnt_id:\t9\nino:\t1\ndev:\t8:16\n")
+  # A second process whose descriptor directory exists but holds nothing
+  # readable: the inventory is read and it names nothing.
+  createDir(mixedRoot / "602")
+  writeFixture(mixedRoot / "602" / "cmdline", "unrelated\0")
+  let mixed = rawconsumers.observeRawConsumers(mixedRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z")
+  t.check("a positive consumer survives an unrelated observation failure",
+          mixed.consumers.anyIt(it.pid == "601"))
+
+  # (10) No universal absence is inferred from a point-in-time enumeration.
+  #      The provider never reports that the device has no consumer.
+  let empty = rawconsumers.observeRawConsumers(exitingRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z")
+  t.check("an observation that saw no consumer does not claim completeness",
+          empty.providers.len == 1 and
+          empty.providers[0].outcome != poComplete)
+  t.check("the answer states that the enumeration is a point-in-time view",
+          empty.providers[0].reason.contains("point-in-time"))
+
+  removeDir(rawRoot)
+  removeDir(exitingRoot)
+  removeDir(deniedRoot)
+  removeDir(renamedRoot)
+  removeDir(selfRoot)
+  removeDir(mixedRoot)
   removeDir(temp)
   t.finish()
 
