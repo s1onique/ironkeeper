@@ -53,7 +53,7 @@ from ironkeeper/storage/ownership/collect import CollectionRequest,
 from ironkeeper/storage/documents import nowUtc
 from ironkeeper/storage/sysfs import discover, DiscoveryRoots
 from ironkeeper/storage/identity import reconcile
-from ironkeeper/storage/types import confidenceName
+from ironkeeper/storage/types import confidenceName, DeviceRecord
 when defined(ironkeeperTestSeams):
   # The ZFS backend of the pass is driven through its isolated seam: a fixture
   # `zpool` executable, and the device number of the node a published member
@@ -2103,10 +2103,18 @@ proc runSuite*(): int =
     var absentContribution = ProbeContribution()
     addProbeEvidence(absentContribution, "8:16", absent, probeConfiguration,
                      "2026-01-01T00:00:00Z", "reg-absent")
+    # One acquisition answers the generic residual-signature obligation and
+    # the three named residual obligations. An absent backend leaves **all**
+    # of them unavailable: the library never ran, so none of them is a
+    # negative and none of them is an absence of residual ownership.
     t.check("an absent backend leaves the provider unavailable",
-            absentContribution.providers.len == 1 and
+            absentContribution.providers.len == 4 and
             absentContribution.providers[0].outcome == poUnavailable and
             absentContribution.providers[0].provider == pvResidualSignature)
+    for id in [pvZfsResidualLabel, pvLvmResidual, pvMdResidual]:
+      t.check("an absent backend leaves " & providerName(id) & " unavailable",
+              absentContribution.providers.anyIt(it.provider == id and
+                                                it.outcome == poUnavailable))
     t.check("an absent backend leaves the source coverage unavailable",
             absentContribution.coverage.len == 1 and
             absentContribution.coverage[0].status == covUnavailable)
@@ -2192,6 +2200,231 @@ proc runSuite*(): int =
           preservedContribution.providers[0].outcome == poPartial)
   t.check("the published evidence names the library version that answered",
           preservedContribution.evidence[0].sourceVersion == "2.39.3")
+
+  # ---- the three named residual obligations -------------------------------
+  #
+  # The three residual providers answer the same acquisition as the generic
+  # residual-signature provider. The witnesses below pin down what each of
+  # them says, and they say it in the seven states the ACT requires: a
+  # positive finding, a qualified negative, an ambivalent acquisition, an
+  # incomplete acquisition, an unavailable library, an unqualified detector
+  # and a probe that was not requested.
+  proc residualResult(contribution: ProbeContribution,
+                      id: ProviderId): ProviderResult =
+    for entry in contribution.providers:
+      if entry.provider == id:
+        return entry
+    ProviderResult(provider: id, outcome: poNotReported,
+                   reason: "the provider did not report a result")
+
+  proc residualObligationIds(): seq[ProviderId] =
+    @[pvZfsResidualLabel, pvLvmResidual, pvMdResidual]
+
+  # (a) A **positive** finding: the qualified detector set recognised the
+  #     exact format of the obligation. The obligation is answered and the
+  #     finding is a blocker.
+  var lvmOutcome = BlkidProbeOutcome(outcome: bkCompleted, performed: true,
+    configured: true, matches: 1,
+    records: @[candidate(("TYPE", "LVM2_member"), ("USAGE", "raid"))],
+    reason: "the probe recognised a signature")
+  var lvmContribution = ProbeContribution()
+  addProbeEvidence(lvmContribution, "8:16", lvmOutcome, truncatedConfiguration,
+                   "2026-01-01T00:00:00Z", "reg-1")
+  t.check("a recognised LVM physical volume answers the LVM obligation",
+          residualResult(lvmContribution, pvLvmResidual).outcome == poComplete)
+  t.check("the LVM obligation names the exact format the library recognised",
+          residualResult(lvmContribution, pvLvmResidual).reason.contains(
+            "LVM2_member"))
+  t.check("a positive residual finding is a blocker",
+          lvmContribution.blockers.len == 1)
+  t.check("a positive residual finding does not answer the other obligations",
+          residualResult(lvmContribution, pvMdResidual).outcome != poComplete and
+          residualResult(lvmContribution, pvZfsResidualLabel).outcome !=
+            poComplete)
+
+  # (b) The LVM **alias** the library publishes for the same physical
+  #     format is qualified with it.
+  var lvm1Outcome = BlkidProbeOutcome(outcome: bkCompleted, performed: true,
+    configured: true, matches: 1,
+    records: @[candidate(("TYPE", "LVM1"), ("USAGE", "raid"))],
+    reason: "the probe recognised a signature")
+  var lvm1Contribution = ProbeContribution()
+  addProbeEvidence(lvm1Contribution, "8:16", lvm1Outcome, truncatedConfiguration,
+                   "2026-01-01T00:00:00Z", "reg-1")
+  t.check("the LVM1 alias answers the LVM obligation as well",
+          residualResult(lvm1Contribution, pvLvmResidual).outcome == poComplete)
+
+  # (c) The MD member obligation is answered by the MD member format.
+  var mdOutcome = BlkidProbeOutcome(outcome: bkCompleted, performed: true,
+    configured: true, matches: 1,
+    records: @[candidate(("TYPE", "linux_raid_member"), ("USAGE", "raid"))],
+    reason: "the probe recognised a signature")
+  var mdContribution = ProbeContribution()
+  addProbeEvidence(mdContribution, "8:16", mdOutcome, truncatedConfiguration,
+                   "2026-01-01T00:00:00Z", "reg-1")
+  t.check("a recognised MD member answers the MD obligation",
+          residualResult(mdContribution, pvMdResidual).outcome == poComplete)
+  t.check("the MD obligation names the exact format the library recognised",
+          residualResult(mdContribution, pvMdResidual).reason.contains(
+            "linux_raid_member"))
+
+  # (d) The ZFS residual label obligation is answered by the ZFS member
+  #     format when the library recognised one.
+  var zfsOutcome = BlkidProbeOutcome(outcome: bkCompleted, performed: true,
+    configured: true, matches: 1,
+    records: @[candidate(("TYPE", "zfs_member"), ("USAGE", "other"))],
+    reason: "the probe recognised a signature")
+  var zfsContribution = ProbeContribution()
+  addProbeEvidence(zfsContribution, "8:16", zfsOutcome, truncatedConfiguration,
+                   "2026-01-01T00:00:00Z", "reg-1")
+  t.check("a recognised ZFS member answers the ZFS residual obligation",
+          residualResult(zfsContribution, pvZfsResidualLabel).outcome ==
+            poComplete)
+  t.check("the ZFS obligation names the exact format the library recognised",
+          residualResult(zfsContribution, pvZfsResidualLabel).reason.contains(
+            "zfs_member"))
+
+  # (e) One acquisition answers **several** obligations without a second
+  #     read of the medium. A medium that carries an MD member and an LVM
+  #     physical volume is one medium, and the two obligations are answered
+  #     from the one acquisition.
+  var bothOutcome = BlkidProbeOutcome(outcome: bkAmbiguous, performed: true,
+    configured: true, matches: 2,
+    records: @[candidate(("TYPE", "linux_raid_member"), ("USAGE", "raid")),
+               candidate(("TYPE", "LVM2_member"), ("USAGE", "raid"))],
+    reason: "more than one signature was recognised")
+  var bothContribution = ProbeContribution()
+  addProbeEvidence(bothContribution, "8:16", bothOutcome, truncatedConfiguration,
+                   "2026-01-01T00:00:00Z", "reg-1")
+  t.check("one acquisition answers the MD obligation",
+          residualResult(bothContribution, pvMdResidual).outcome == poComplete)
+  t.check("one acquisition answers the LVM obligation",
+          residualResult(bothContribution, pvLvmResidual).outcome == poComplete)
+  t.check("one acquisition that answered two obligations is still one acquisition",
+          bothContribution.providers.len == 4)
+  t.check("both positive findings are blockers",
+          bothContribution.blockers.len == 2)
+
+  # (f) An **ambivalent** acquisition is never a negative. The library
+  #     refused to choose, so the medium carries a conflict, and that is a
+  #     blocker rather than an absence.
+  var conflictOutcome = BlkidProbeOutcome(outcome: bkAmbiguous, performed: true,
+    configured: true, matches: 2,
+    records: @[candidate(("TYPE", "ext4"), ("USAGE", "filesystem")),
+               candidate(("TYPE", "swap"), ("USAGE", "other"))],
+    reason: "more than one signature was recognised")
+  var conflictContribution = ProbeContribution()
+  addProbeEvidence(conflictContribution, "8:16", conflictOutcome,
+                   truncatedConfiguration, "2026-01-01T00:00:00Z", "reg-1")
+  for id in residualObligationIds():
+    t.check("an ambivalent acquisition is never a negative for " &
+            providerName(id),
+            residualResult(conflictContribution, id).outcome == poComplete)
+  t.check("an ambivalent acquisition names the conflict",
+          residualResult(conflictContribution, pvMdResidual).reason.contains(
+            "automatic use of this device is unsafe"))
+
+  # (g) An **incomplete** acquisition concludes nothing. The obligation is
+  #     partial, and a positive finding that was already recognised is still
+  #     a blocker.
+  var residualIncomplete = BlkidProbeOutcome(outcome: bkIncomplete,
+    performed: true, truncated: true, configured: true, matches: 1,
+    records: @[candidate(("TYPE", "linux_raid_member"), ("USAGE", "raid"))],
+    reason: "the probe observation channel exceeded its bound")
+  var incompleteContribution = ProbeContribution()
+  addProbeEvidence(incompleteContribution, "8:16", residualIncomplete,
+                   truncatedConfiguration, "2026-01-01T00:00:00Z", "reg-1")
+  # An incomplete acquisition that had already recognised the MD member
+  # format answers the MD obligation **positively**: the finding is in hand,
+  # and it is a blocker. What the incompleteness withholds is the answer to
+  # the obligations the truncated chain never reached - and those stay
+  # partial. The positive finding is never withdrawn by the later failure.
+  t.check("an incomplete acquisition leaves the MD obligation answered by its finding",
+          residualResult(incompleteContribution, pvMdResidual).outcome ==
+            poComplete)
+  t.check("an incomplete acquisition leaves the unreached obligation partial",
+          residualResult(incompleteContribution, pvLvmResidual).outcome ==
+            poPartial)
+  t.check("an incomplete acquisition leaves the other obligations partial",
+          residualResult(incompleteContribution, pvLvmResidual).outcome ==
+            poPartial)
+  t.check("a positive finding before an incomplete acquisition is a blocker",
+          incompleteContribution.blockers.len == 1)
+
+  # (h) An **unresolved** acquisition concludes nothing either, and the
+  #     descriptor stays in custody.
+  var unresolvedOutcome = BlkidProbeOutcome(outcome: bkUnresolved,
+    performed: true, configured: true, matches: 0,
+    reason: "the execution bound expired while the worker was inside the library")
+  var unresolvedContribution = ProbeContribution()
+  addProbeEvidence(unresolvedContribution, "8:16", unresolvedOutcome,
+                   truncatedConfiguration, "2026-01-01T00:00:00Z", "reg-1")
+  for id in residualObligationIds():
+    t.check("an unresolved acquisition leaves " & providerName(id) & " partial",
+            residualResult(unresolvedContribution, id).outcome == poPartial)
+
+  # (i) An **unavailable library** leaves every obligation unavailable. It
+  #     is never a negative.
+  var unavailableOutcome = BlkidProbeOutcome(outcome: bkUnavailable,
+    performed: false, configured: false, matches: 0,
+    reason: "this build does not link libblkid")
+  var unavailableConfiguration = BlkidConfiguration(available: false,
+    reason: "this build does not link libblkid, so the residual signature backend is " &
+            "unavailable; this is not a signature observation")
+  var unavailableContribution = ProbeContribution()
+  addProbeEvidence(unavailableContribution, "8:16", unavailableOutcome,
+                   unavailableConfiguration, "2026-01-01T00:00:00Z", "reg-1")
+  for id in residualObligationIds():
+    t.check("an unavailable library leaves " & providerName(id) & " unavailable",
+            residualResult(unavailableContribution, id).outcome == poUnavailable)
+
+  # (j) An **unqualified detector** is an unresolved obligation, never a
+  #     qualified negative. A negative acquisition that recognised no
+  #     candidate at all cannot qualify the ZFS residual label, because the
+  #     detector set that would have recognised a ZFS label is not part of
+  #     the qualified set this project has established. The obligation stays
+  #     open and says so.
+  var negativeOutcome = BlkidProbeOutcome(outcome: bkNegative, performed: true,
+    configured: true, matches: 0,
+    reason: "the probing chain completed and recognised nothing")
+  var negativeContribution = ProbeContribution()
+  addProbeEvidence(negativeContribution, "8:16", negativeOutcome,
+                   truncatedConfiguration, "2026-01-01T00:00:00Z", "reg-1")
+  # The qualification of a negative answer comes from the **linked library's**
+  # own detector set. A build that does not link libblkid has no detector
+  # set at all, so every detector is unqualified there and the obligation is
+  # reported unsupported rather than complete. Both states are correct, and
+  # the witness accepts either while requiring that the outcome is never a
+  # negative claim of absence of residual ownership.
+  t.check("a negative acquisition leaves the LVM obligation answered",
+          residualResult(negativeContribution, pvLvmResidual).outcome ==
+            poComplete or
+          residualResult(negativeContribution, pvLvmResidual).outcome ==
+            poUnsupported)
+  t.check("a negative acquisition leaves the MD obligation answered",
+          residualResult(negativeContribution, pvMdResidual).outcome ==
+            poComplete or
+          residualResult(negativeContribution, pvMdResidual).outcome ==
+            poUnsupported)
+  t.check("a negative acquisition leaves the ZFS obligation unsupported",
+          residualResult(negativeContribution, pvZfsResidualLabel).outcome ==
+            poUnsupported)
+  t.check("the unsupported ZFS obligation states that it stays open",
+          residualResult(negativeContribution, pvZfsResidualLabel).reason
+            .contains("the obligation stays open"))
+  t.check("the unsupported ZFS obligation is published as an open finding",
+          negativeContribution.findings.anyIt(it.contains(
+            providerName(pvZfsResidualLabel))))
+
+  # (k) A probe that was **not requested** reports no obligation at all.
+  #     Nobody looked, and the manifest's own placeholder states that.
+  var notRequested = ProbeRequest(requested: false, wakeAuthorized: false)
+  var notRequestedContribution = metadataprobe.runMetadataProbe(
+    DeviceRecord(), notRequested, "8:16", "reg-1", "2026-01-01T00:00:00Z")
+  t.check("a probe that was not requested reports no provider",
+          notRequestedContribution.providers.len == 0)
+  t.check("a probe that was not requested performs nothing",
+          not notRequestedContribution.performed)
 
   # An ambivalent probe is never resolved by picking one candidate: every
   # recognised candidate is published, marked contradictory, and blocks.

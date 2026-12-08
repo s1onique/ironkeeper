@@ -40,7 +40,7 @@ from ironkeeper/storage/safety/blkidapi import qualifiedConfiguration,
 from ironkeeper/storage/ownership/metadataprobe import classifyCandidate,
   runMetadataProbe, ProbeRequest
 from ironkeeper/storage/ownership/providers import ProviderOutcome,
-  poUnavailable
+  poUnavailable, pvResidualSignature
 from ironkeeper/storage/ownership/reconcile import CoverageStatus, covPartial
 from ironkeeper/storage/ownership/types import EvidenceCategory,
   ecPartitionTable, ecFilesystemSignature, ecSwap, ecLvmPv, ecMdMember,
@@ -444,8 +444,11 @@ proc requiredFixtures(t: TestSuite, dir: string) =
     t.check("a substituted descriptor is not an ok probe", not contribution.ok)
     t.checkEq("a substituted descriptor produces no signature evidence",
               contribution.evidence.len, 0)
-    t.checkEq("a substituted descriptor records one provider",
-              contribution.providers.len, 1)
+    # One acquisition answers the generic residual-signature obligation and
+    # the three named residual obligations. A refused descriptor reaches none
+    # of them, and every one of them is unavailable rather than negative.
+    t.checkEq("a substituted descriptor records the four obligations",
+              contribution.providers.len, 4)
     if contribution.providers.len > 0:
       t.checkEq("a substituted descriptor leaves the provider unavailable",
                 contribution.providers[0].outcome, poUnavailable)
@@ -492,8 +495,17 @@ proc descriptorAuthorityWitnesses(t: TestSuite) =
           not contribution.ok)
   t.checkEq("a refused descriptor produces no signature evidence",
             contribution.evidence.len, 0)
-  t.checkEq("a refused descriptor reports one provider",
+  # A refused descriptor reaches **no acquisition**, so the three named
+  # residual obligations are never constructed at all: there was no
+  # acquisition to route candidates from. Only the generic residual-signature
+  # obligation is reported, and it is unavailable. The named obligations stay
+  # open in the manifest's own placeholders, which is the honest state: the
+  # refusal says that nobody looked, not that the medium carries nothing.
+  t.checkEq("a refused descriptor reports only the generic obligation",
             contribution.providers.len, 1)
+  if contribution.providers.len > 0:
+    t.checkEq("a refused descriptor names the generic obligation",
+              contribution.providers[0].provider, pvResidualSignature)
   t.checkEq("a refused descriptor records one coverage entry",
             contribution.coverage.len, 1)
   if contribution.coverage.len > 0:

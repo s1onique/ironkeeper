@@ -40,7 +40,9 @@ from ironkeeper/storage/ownership.types import OwnershipEvidence,
   ecSwap, ecUnsupportedStorageRelationship, EvidenceCategory,
   esPresent, esConflicting
 from ironkeeper/storage/ownership.providers import ProviderResult,
-  pvResidualSignature, ProviderOutcome, poComplete, poPartial, poUnavailable
+  ProviderId, providerName, pvResidualSignature, pvZfsResidualLabel,
+  pvLvmResidual, pvMdResidual, ProviderOutcome, poComplete, poPartial,
+  poUnavailable, poUnsupported
 from ironkeeper/storage/ownership.reconcile import SourceCoverage,
   CoverageStatus, covComplete, covPartial, covUnavailable
 from ironkeeper/storage/safety/devicehandle import acquireReadOnly, close,
@@ -158,6 +160,49 @@ func classifyCandidate*(record: blkid.BlkidRecord): ProbeCandidate =
              else: (if usage.len > 0: usage else: "unattributed")),
       detail: detail)
 
+type
+  ResidualObligation* = object
+    ## One residual-ownership obligation and what one acquisition says about it.
+    provider*: ProviderId
+      ## The provider this obligation belongs to.
+    category*: EvidenceCategory
+      ## The evidence category a positive finding of this obligation carries.
+    detector*: string
+      ## The libblkid format name that satisfies this obligation.
+      ##
+      ## This is the **exact** format the qualified detector set recognises
+      ## for this obligation. A detector that the linked library version does
+      ## not recognise at all leaves this empty, and the obligation is then
+      ## reported unsupported rather than negative.
+    recognised*: bool
+      ## True when this acquisition recognised the detector's format.
+    supported*: bool
+      ## True when the qualified detector set of the linked library version
+      ## contains this detector at all.
+      ##
+      ## A detector the library cannot recognise is an **unqualified** one:
+      ## the library never had the means to answer the question, so the
+      ## absence of the answer says nothing about the medium. Such an
+      ## obligation is reported unsupported and stays an open obligation; it
+      ## is never a qualified negative.
+
+func residualObligations*(): seq[ResidualObligation] =
+  ## The residual-ownership obligations this module answers.
+  ##
+  ## The obligations are separate from the generic residual-signature
+  ## provider because each names a **specific** residual metadata class that
+  ## an intrusive operation has to account for. They are all answered from
+  ## **one** acquisition: the medium is scanned once, and the candidates the
+  ## library recognised are routed to the obligations they satisfy. Three
+  ## separate scans of the same medium would read the same bytes three times
+  ## and could disagree with one another.
+  @[ResidualObligation(provider: pvZfsResidualLabel, category: ecZfsLabel,
+      detector: "zfs_member"),
+    ResidualObligation(provider: pvLvmResidual, category: ecLvmPv,
+      detector: "LVM2_member"),
+    ResidualObligation(provider: pvMdResidual, category: ecMdMember,
+      detector: "linux_raid_member")]
+
 func providerOutcomeOf*(outcome: blkid.BlkidOutcomeKind): ProviderOutcome =
   ## The completeness of the residual-signature obligation for one probe
   ## outcome. A backend that is absent, failed or cut short is never
@@ -173,6 +218,134 @@ func coverageStatusOf*(outcome: blkid.BlkidOutcomeKind): CoverageStatus =
   of bkCompleted, bkNegative, bkAmbiguous: covComplete
   of bkIncomplete, bkLibraryError, bkUnresolved: covPartial
   of bkBoundaryError, bkUnavailable: covUnavailable
+
+proc addResidualObligations(contribution: var ProbeContribution,
+                             probe: blkid.BlkidProbeOutcome,
+                             configuration: blkid.BlkidConfiguration) =
+  ## Answer the three residual-ownership obligations from **this** acquisition.
+  ##
+  ## The medium was scanned once. The candidates the library recognised are
+  ## routed to the obligations they satisfy, so one acquisition can answer
+  ## several obligations without a second read of the same bytes and without
+  ## a second opinion that could disagree with the first.
+  ##
+  ## Each obligation is answered in the vocabulary the ACT requires, and the
+  ## answers are kept apart:
+  ##
+  ##   * **positive** - the qualified detector set recognised the exact
+  ##     format of this obligation. The obligation is complete, and the
+  ##     finding is a **blocker**: it survives a later failure of another
+  ##     chain or another provider.
+  ##   * **qualified negative** - the acquisition completed and recognised
+  ##     no format of this obligation, *and* the detector that would have
+  ##     recognised it is part of the qualified detector set of the linked
+  ##     library version. The obligation is complete, because the library had
+  ##     the means to answer.
+  ##   * **ambivalent or conflicting** - the library recognised more than
+  ##     one candidate and declared that automatic use is unsafe. The
+  ##     obligation is complete as an *answer*, but the answer is that the
+  ##     medium carries a conflict, and the conflict is a blocker. It is
+  ##     never a negative.
+  ##   * **incomplete** - the acquisition was cut short, failed or is
+  ##     unresolved. The obligation is partial: nothing is concluded, and a
+  ##     positive finding that was already recognised is still a blocker.
+  ##   * **unavailable library** - the backend is not linked into this
+  ##     build. The obligation is unavailable, never negative.
+  ##   * **unsupported or unqualified detector** - the qualified detector
+  ##     set of the linked library version contains no detector for this
+  ##     obligation. The library never had the means to answer, so the
+  ##     obligation is **unsupported** and stays open. This is the explicit
+  ##     unresolved obligation of the ZFS residual label: the detector set
+  ##     this project has qualified has no ZFS residual-label detector, so
+  ##     the absence of a `zfs_member` candidate is not a negative answer
+  ##     about a ZFS label.
+  ##   * **not requested** - the operator did not ask for the probe at all.
+  ##     The obligation is not reported, and the manifest's placeholder
+  ##     states that nobody looked.
+  ##
+  ## A residual provider never claims that a subsystem is **active** because
+  ## a signature was found: an on-disk label records what the medium
+  ## carries, not what the kernel is using. The active membership of the
+  ## imported ZFS pools and the active LVM and MD relationships are separate
+  ## obligations with their own providers.
+  let version = configuration.libraryVersion
+  let conflicting = probe.outcome == bkAmbiguous
+  for obligation in residualObligations():
+    var recognised = false
+    for record in probe.records:
+      let candidate = classifyCandidate(record)
+      if candidate.category == obligation.category:
+        recognised = true
+        break
+    # The detector is qualified when the **linked library** has a detector
+    # for it. The qualification comes from the library's own detector list
+    # and not from what this one acquisition happened to produce: a negative
+    # acquisition produces no candidate at all, and a detector set derived
+    # from the acquisition would then declare every detector unqualified.
+    # The **aliases** the library publishes for the same physical format are
+    # qualified with it: `LVM1` and `LVM2_member` are the two names the
+    # library uses for the LVM physical volume.
+    let qualified = blkid.detectorSupported(obligation.detector) or
+      (obligation.detector == "LVM2_member" and
+        blkid.detectorSupported("LVM1"))
+    var outcome: ProviderOutcome
+    var reason: string
+    if recognised:
+      # A positive finding. The obligation is answered, and the blocker was
+      # already published by the evidence loop above.
+      outcome = poComplete
+      reason = "libblkid " & (if version.len > 0: version else: "an unversioned library") &
+        " recognised " & obligation.detector & " on the probed object"
+    elif probe.outcome == bkAmbiguous:
+      # The library refused to choose. The medium carries a conflict, and
+      # that is never a negative for this obligation.
+      outcome = poComplete
+      reason = "libblkid recognised more than one signature and declared that " &
+        "automatic use of this device is unsafe, so the residual " &
+        obligation.detector & " metadata of this medium is not established"
+    elif probe.outcome == bkNegative:
+      if qualified:
+        outcome = poComplete
+        reason = "libblkid " & (if version.len > 0: version else: "an unversioned library") &
+          " recognised no " & obligation.detector & " on the probed object; this is " &
+          "an absence inside the qualified detector set of that library version " &
+          "and establishes no absence of residual ownership outside it"
+      else:
+        # The library had no detector for this obligation. The answer is
+        # not a negative: it is the statement that this build cannot answer
+        # the question.
+        outcome = poUnsupported
+        reason = "the qualified detector set of libblkid " &
+          (if version.len > 0: version else: "an unversioned library") &
+          " contains no detector for " & obligation.detector & ", so this build " &
+          "cannot establish the residual " & obligation.detector &
+          " metadata of this medium; the obligation stays open"
+    elif probe.outcome == bkUnavailable:
+      outcome = poUnavailable
+      reason = configuration.reason
+    elif probe.outcome == bkBoundaryError:
+      outcome = poUnavailable
+      reason = probe.reason
+    elif probe.outcome == bkUnresolved:
+      outcome = poPartial
+      reason = "the metadata probe did not finish within its execution bound; " &
+        "its descriptor is in process custody, so no residual " &
+        obligation.detector & " conclusion may be drawn for this device"
+    else:
+      # bkCompleted, bkLibraryError, bkIncomplete: the acquisition did not
+      # establish an answer for this obligation.
+      outcome = poPartial
+      reason = "the metadata probe did not establish the residual " &
+        obligation.detector & " metadata of this medium: " & probe.reason
+    contribution.providers.add ProviderResult(provider: obligation.provider,
+      outcome: outcome, reason: reason, source: "metadata_probe",
+      sourceVersion: version)
+    if outcome == poUnsupported:
+      contribution.findings.add "the residual obligation " &
+        providerName(obligation.provider) & " is unresolved: " & reason
+    elif recognised and conflicting:
+      contribution.findings.add "the residual " & obligation.detector &
+        " metadata of this medium is in conflict"
 
 proc addProbeEvidence*(contribution: var ProbeContribution,
                        subjectKey: string, probe: blkid.BlkidProbeOutcome,
@@ -220,6 +393,7 @@ proc addProbeEvidence*(contribution: var ProbeContribution,
   contribution.providers.add ProviderResult(provider: pvResidualSignature,
     outcome: providerOutcomeOf(probe.outcome), reason: probe.reason,
     source: "metadata_probe", sourceVersion: version)
+  addResidualObligations(contribution, probe, configuration)
   if probe.outcome == bkNegative:
     contribution.findings.add "the qualified detector set of libblkid " &
       (if version.len > 0: version else: "an unversioned library") &

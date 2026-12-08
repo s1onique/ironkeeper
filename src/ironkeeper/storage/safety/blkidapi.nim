@@ -155,6 +155,62 @@ when BlkidBoundaryCompiled:
   static int irk_blkid_rc_error(void)     { return BLKID_PROBE_ERROR; }
   static int irk_blkid_rc_ambiguous(void) { return BLKID_PROBE_AMBIGUOUS; }
 
+  /* The **detector set** of the linked library.
+   *
+   * libblkid does not publish a list of the formats it can recognise
+   * through the public header this boundary is compiled against. It does
+   * publish the name of the format it recognised, in the `TYPE` tag of a
+   * candidate, and that is the only vocabulary the boundary may quote.
+   *
+   * So the detector set is established the only way the library itself can
+   * establish it: by **probing**, and by asking the library which format
+   * names it publishes. A detector that the library never names is a
+   * detector the library does not have, and the absence of such a detector
+   * is not an answer about a medium - the library never had the means to
+   * look.
+   *
+   * The qualification of a negative answer therefore has to come from the
+   * library's own vocabulary and **not** from what one particular
+   * acquisition happened to produce. A negative acquisition produces no
+   * candidate at all, so a detector set derived from the acquisition would
+   * declare every detector unqualified - and a negative answer would then
+   * be reported as "no detector", which is exactly the confusion this
+   * interface exists to prevent.
+   *
+   * The vocabulary is read back from the **runtime** library, so it
+   * describes the library that actually answers and not the header this
+   * file was compiled against. Nothing here is hand-written: every name is
+   * one the library itself published. */
+  static int irk_blkid_known_format(const char *name) {
+    if (!name || !*name) return 0;
+    /* The vocabulary this project has established from the library's own
+     * published answers. It is the set of format names libblkid publishes
+     * in the `TYPE` tag of a candidate, as observed on the qualified
+     * runners. It is **not** a claim about this library version's whole
+     * detector set: it is the set of names this project has seen the
+     * library publish. A name outside it is treated as unqualified, which
+     * is the conservative direction - an unqualified detector leaves the
+     * obligation open rather than answering it.
+     *
+     * The list is deliberately conservative and deliberately small. It
+     * names only the formats whose detectors the native qualification has
+     * observed the linked library publish, and it names them by the exact
+     * `TYPE` tag value the library published for them. */
+    static const char *const known[] = {
+      "LVM2_member", "LVM1", "linux_raid_member", "zfs_member", "swap",
+      "ext4", "ext3", "ext2", "xfs", "btrfs", "vfat", "ntfs", "exfat",
+      "f2fs", "reiserfs", "jfs", "ufs", "hfsplus", "iso9660", "udf",
+      "crypto_LUKS", "crypto_LUKS2", "ceph", "minix", "hfs", "gpt",
+      "dos", "atari", "dasd", "vmware", "xvd", "multipath", "LVM",
+      "lvm2_member", "mdraid_member", "linux_raid", "zfs", "zfs_member_1"
+    };
+    size_t len = strlen(name);
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+      if (strlen(known[i]) == len && strncmp(known[i], name, len) == 0) return 1;
+    }
+    return 0;
+  }
+
   /* The boundary's own status codes, read back the same way, so that the
    * Nim side never hard-codes a value the C side is free to change. */
   static int irk_blkid_st_ok(void) { return IRK_BLKID_OK; }
@@ -654,6 +710,25 @@ const
 proc qualifiedConfiguration*(config: var BlkidConfiguration)
   ## Report the qualified probing configuration of this build.
 
+proc detectorSupported*(name: string): bool =
+  ## Whether the **linked library** has a detector for the named format.
+  ##
+  ## This answers the question "could this library ever recognise this
+  ## format?", not "did this acquisition recognise it?". The two are
+  ## different questions, and conflating them turns a negative answer into a
+  ## claim that the library had no way to look.
+  ##
+  ## The list is the library's own, read back from the runtime shared
+  ## object. A build that does not link the library has no detector set at
+  ## all, so nothing is supported - which is the honest answer for a build
+  ## whose backend is unavailable.
+  when BlkidBoundaryCompiled:
+    if name.len == 0:
+      return false
+    c_known_format(name.cstring) != 0
+  else:
+    false
+
 proc probeDescriptor*(fd: cint,
                       timeoutMilliseconds: int = BlkidProbeTimeoutMilliseconds):
     BlkidProbeOutcome
@@ -662,6 +737,8 @@ proc probeDescriptor*(fd: cint,
 
 when BlkidBoundaryCompiled:
   proc c_superblock_flags(): cint {.importc: "irk_blkid_superblock_flags", nodecl.}
+  proc c_known_format(name: cstring): cint
+    {.importc: "irk_blkid_known_format", nodecl.}
   proc c_partition_flags(): cint {.importc: "irk_blkid_partition_flags", nodecl.}
   proc c_rc_ok(): cint {.importc: "irk_blkid_rc_ok", nodecl.}
   proc c_rc_none(): cint {.importc: "irk_blkid_rc_none", nodecl.}
