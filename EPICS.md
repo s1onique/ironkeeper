@@ -791,6 +791,18 @@ storage device.
      implementation subject, in an isolated source tree, and every repository
      gate has to run at that same subject. The predecessor's 44-mutation pass
      was executed at an **earlier** subject and is not a result for this one.
+      **Observed at `f6a8464`:** the mandatory repository gates are **green**,
+      but the complete mutation inventory reached a terminal verdict of
+      `gate: FAIL storage-non-vacuity: failed mandatory step(s):
+      acquisition-separation scope-coverage production-seam` — the three
+      failing witnesses share one symptom, the disposable source tree did not
+      produce the binary, so the **root cause is unproven** and the campaign is
+      recorded as **INCOMPLETE**, never as a pass. The 27 witnesses that did
+      run each failed for the expected reason, both restoration checks passed,
+      and the primary working tree was verified untouched before and after the
+      run. **The complete campaign is deferred to native CI**, where the
+      disposable tree, the toolchain and the temporary-directory lifetime are
+      under the runner's control.
   5. The **operator acceptance** (`LAB-IRK-OWNERSHIP-SAFETY-01`,
      `docs/labs/LAB-IRK-OWNERSHIP-SAFETY-01.md`) is prepared and **not
      executed**. The operator owns the execution on the Proxmox host; this
@@ -799,6 +811,25 @@ storage device.
   6. The **durable recovery of an unresolved worker across a process restart**
      remains **IRK-06** and is deliberately not started here.
 
+  7. The **secret scanner's provenance** is **unqualified**: gitleaks was
+     installed with `GOSUMDB=off`, so the normal Go module checksum
+     verification was **not** established. The observed scan result (271
+     commits, no leaks found) is preserved; the scanner itself must be
+     qualified through a trusted pinned distribution or through CI before the
+     scan is treated as authoritative.
+  8. Two **separate follow-up findings** are recorded and deliberately not
+     remediated inside this ACT: the **mutation campaign's performance**
+     (the unit suite costs ~15.7 s per run and the gate has 42 build+suite
+     phases, ~1700 s+, beyond a workstation foreground budget) and the
+     **excessive background polling** during qualification.
+
+* **Terminal disposition of continuation D: `PARTIAL_OWNERSHIP_SAFETY`.** The
+  parent ACT's mandatory production obligations are implemented and their local
+  witnesses are green, but the complete mutation inventory has no successful
+  terminal verdict, the native qualifications carry no run identifier at
+  `f6a8464` (the predecessor's green native run is at `ed26173`), and the
+  operator acceptance has never been executed. The disposition is not weakened
+  to manufacture closure.
 * **Evidence:**
   `.factory/evidence/ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-D/` — the
   authoritative index (`evidence-index.md`) and one file per obligation:
