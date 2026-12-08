@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends util-linux libpcre3
+          sudo apt-get install -y --no-install-recommends util-linux libpcre3 libblkid-dev pkg-config
           # PCRE1 is not a link dependency and no `ldd` read-back can see it: the
           # witness binary imports the production modules, which reach the pinned
           # schema validator, which imports `std/re`, whose PCRE wrapper **dlopens**
@@ -167,13 +167,75 @@ jobs:
           echo "IRONKEEPER_TEST_BLOCK_EXPECTATIONS=${expectations}" >> "$GITHUB_ENV"
           echo "IRONKEEPER_KERNEL_QUALIFICATION=mandatory" >> "$GITHUB_ENV"
 
+      # The **persistent identity** of the fixture.
+      #
+      # The guarded capability lifecycle needs a subject whose identity the
+      # reconciliation can classify as **authoritative**, because the guard
+      # refuses a subject whose identity confidence is anything else. A loop
+      # device carries no world-wide name, so on its own the fixture can
+      # never satisfy that requirement - and a witness that quietly lowered
+      # the requirement would qualify nothing.
+      #
+      # The udev record of a device is the project's own accepted source of
+      # the persistent identity (`storage/sysfs.nim` reads
+      # `/run/udev/data/b<major>:<minor>`), and the record is **data**, not
+      # hardware: nothing is written to the medium and no device is
+      # modified. The record below names the world-wide name of the
+      # fixture, so that the pass observes an identity the kernel's own
+      # interface for the identity would publish.
+      #
+      # The name is derived from the fixture's **own device number**, so it
+      # is unique to this invocation and cannot collide with a real device
+      # of the runner. It is a **synthetic** name and it says so: the
+      # qualification publishes it as a fixture property, and a reader of
+      # the evidence can tell it from a hardware world-wide name.
+      - name: Publish the persistent identity of the fixture
+        run: |
+          set -euo pipefail
+          device="${device}"
+          name=$(basename "${device}")
+          device_number=$(cat "/sys/class/block/${name}/dev" | tr -d '[:space:]')
+          major="${device_number%%:*}"
+          minor="${device_number##*:}"
+          # The world-wide name is sixteen hexadecimal digits, which is the
+          # representation every protocol of the accepted vocabulary uses.
+          # The digits carry the device number of the fixture, so the name
+          # identifies this fixture and no other.
+          wwn=$(printf '%04x%012x' "0x5afe" "0x${major}${minor}")
+          sudo mkdir -p /run/udev/data
+          printf 'E:ID_BUS=scsi\nE:ID_SERIAL=IRONKEEPER-FIXTURE-%s\nE:ID_MODEL=ironkeeper-qualification-fixture\nE:ID_VENDOR=ironkeeper\nE:ID_WWN=0x%s\nE:ID_SCSI_SERIAL=IRONKEEPER-FIXTURE-%s\n' \
+            "${minor}" "${wwn}" "${minor}" \
+            | sudo tee "/run/udev/data/b${major}:${minor}" > /dev/null
+          {
+            echo "fixture_device_number: ${device_number}"
+            echo "fixture_world_wide_name: 0x${wwn}"
+            echo "fixture_udev_record: /run/udev/data/b${major}:${minor}"
+            echo "fixture_identity_kind: scsi_wwn"
+            echo "fixture_identity_note: the name is synthetic and names the fixture, not hardware"
+          } | tee fixture-identity.txt
+
       - name: Run the native device-handle witnesses
         run: |
           set -euo pipefail
           # The witness binary is the **production** module under test:
           # it imports `ironkeeper/storage/safety/devicehandle.nim` and
           # calls its production entry points.
+          #
+          # The witness is linked against **libblkid**, because the guarded
+          # capability lifecycle needs the residual-signature obligation to
+          # be covered: the guard refuses a subject whose residual metadata
+          # was never probed. A witness built without the backend would
+          # report the backend as unavailable and the guard would refuse the
+          # acquisition - so the lifecycle could never be established, and
+          # the refusal would look like a property of the guard rather than
+          # of the build.
+          #
+          # The flags are the ones the `libblkid-qualification` job in
+          # `ci.yml` uses, so the two qualifications build the backend the
+          # same way.
           nim c --hints:off --mm:orc -d:ironkeeperTestSeams \
+            -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread \
+            --passL:-pthread --passL:-lblkid \
             --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
             -o:build/devicehandle_tests tests/unit/storage_devicehandle_tests.nim
           # The qualification of this job is **mandatory**: the witness

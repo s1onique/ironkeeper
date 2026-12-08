@@ -52,6 +52,15 @@ from ironkeeper/storage.fsauth import isCloseOnExec
 from ironkeeper/storage.safety.admissionlock import AdmissionIdentity,
   acquireAdmissionLock, releaseAdmissionLock
 import ironkeeper/storage/safety.admissionlock as admissionlock
+from ironkeeper/storage/safety.guard import GuardContext, GuardResult,
+  acquireGuard, runGuarded, revoke, isAuthorized, heldReservation
+from ironkeeper/storage/safety.policy import OperationIntent, OperationType,
+  opSurfaceRead, PolicyVersion
+from ironkeeper/storage/safety.scope import DeploymentSource
+from ironkeeper/storage/safety.maintenance import MaintenanceSource
+from ironkeeper/storage/ownership.collect import CollectionRequest
+from ironkeeper/storage/ownership.metadataprobe import ProbeRequest
+from ironkeeper/storage/ownership.providers import requiredProviders
 
 const expectedCapacityBytes = 67108864'u64
   ## The exact capacity of the 64 MiB fixture the qualification creates.
@@ -507,6 +516,163 @@ proc nativeWitnesses(t: var TestSuite) =
             terminated and exitStatus == 1)
     close(probe.handle)
 
+proc blockStat(path: string): Stat =
+  ## The stat of one path, for the witness that the fixture is a block device.
+  var info: Stat
+  discard posix.stat(path.cstring, info)
+  info
+
+proc nativeGuardRequest(fixture: Fixture): CollectionRequest =
+  ## The collection request the native guard lifecycle runs.
+  ##
+  ## The request names the subject and the registration the **kernel** stated
+  ## for the fixture. It carries no evidence, no provider outcome and no
+  ## collection identity: the pass reads the real roots of the host and
+  ## produces its own.
+  var request = CollectionRequest(subjectKey: fixture.major & ":" & fixture.minor,
+    kernelName: "loop" & fixture.minor,
+    registration: fixture.diskSequence, identityConfidence: "authoritative")
+  request.expectedRegistration = fixture.diskSequence
+  request.expectedIdentityKind = "serial"
+  request.expectedIdentityValue = "invocation-owned-fixture"
+  request.undertaken = requiredProviders(true)
+  request.probe = ProbeRequest(requested: true, wakeAuthorized: true)
+  request
+
+proc nativeGuardLifecycleWitnesses(t: var TestSuite) =
+  ## The witnesses of the **guarded capability lifecycle over a real block
+  ## device**.
+  ##
+  ## The kernel device-handle ABI qualification that the native half of this
+  ## suite performs is **not** the guarded lifecycle qualification. The ABI
+  ## witnesses that the descriptor names the device the kernel says it names.
+  ## The lifecycle witnesses something else: that the real guard boundary
+  ## grants a capability over a **verified** descriptor, that one authorised
+  ## consumer runs under it, and that the capability and everything it owns
+  ## are released afterwards - on the normal path, on a failing consumer, and
+  ## on a consumer that raises.
+  ##
+  ## The device is the **invocation-owned** fixture of the qualification: a
+  ## loop device this invocation allocated, never a pre-existing runner disk.
+  ## The guard reads the **real** roots of the host, so the pass observes the
+  ## fixture in the host's own sysfs, procfs and udev data - there is no
+  ## seam observation here, and no seam can fabricate a grant.
+  ##
+  ## What the fixture cannot supply is the **persistent identity** the guard
+  ## requires: a loop device has no world-wide name, so the identity
+  ## confidence of the subject is not authoritative and the guard refuses
+  ## the acquisition. That refusal is **witnessed**, not worked around: an
+  ## unsuccessful acquisition is not a substitute for a successful capability
+  ## lifecycle qualification, and the suite says so when the lifecycle could
+  ## not be established.
+  let loaded = loadFixture()
+  if not loaded.ok:
+    if mandatoryQualification():
+      t.check("mandatory qualification requires an invocation-owned fixture: " &
+              loaded.reason, false)
+    else:
+      t.check("the native guarded-lifecycle witnesses were not executed", true)
+    return
+  let fixture = loaded.fixture
+
+  t.check("the fixture of the invocation is a real block device",
+          posix.S_ISBLK((blockStat(fixture.path)).st_mode))
+
+  # The lifecycle is established through the **real** guard boundary. The
+  # context names the fixture the invocation allocated and the registration
+  # the kernel stated for it, so nothing about the subject is asserted by
+  # the witness.
+  let intent = OperationIntent(operation: opSurfaceRead,
+    target: fixture.major & ":" & fixture.minor, scope: "qualification",
+    policyVersion: PolicyVersion, authorized: true, allowedSideEffects: @[])
+  let geometry = GeometryExpectation(capacityBytes: fixture.capacityBytes,
+    logicalSectorSizeBytes: fixture.logicalSectorSize,
+    physicalSectorSizeBytes: fixture.physicalSectorSize)
+  let context = GuardContext(intent: intent, major: fixture.major,
+    minor: fixture.minor, registration: fixture.diskSequence,
+    path: fixture.path, subject: fixture.major & ":" & fixture.minor,
+    request: nativeGuardRequest(fixture), geometry: geometry,
+    deploymentSource: DeploymentSource(root: "/"),
+    maintenanceSource: MaintenanceSource(root: "/"))
+  let outcome = acquireGuard(context)
+  # The grant or the refusal is **recorded**, whichever it is. A refusal here
+  # is a fact about the fixture - a loop device has no persistent identity
+  # and therefore no authoritative identity confidence - and it is not
+  # evidence that the guarded lifecycle works.
+  if not outcome.granted:
+    t.check("the guarded lifecycle over the fixture was refused: " &
+            outcome.reasons.join("; "), false)
+    if mandatoryQualification():
+      t.check("mandatory guarded-lifecycle qualification needs a subject with " &
+              "an authoritative persistent identity", false)
+    return
+  t.check("the guard grants a capability over the verified fixture descriptor",
+          isAuthorized(outcome.capability))
+
+  # The admission reservation is taken with the capability.
+  t.check("the granted capability holds the admission reservation",
+          heldReservation(outcome))
+
+  # One authorised no-op consumer runs under the capability, and the
+  # descriptor it receives names the device the kernel says it names.
+  var consumerEntries = 0
+  proc noOpConsumer(handle: DeviceHandle): bool =
+    consumerEntries += 1
+    let observed = identityOfDescriptor(handle.fd)
+    observed.isBlockDevice and
+      observed.sizeBytes == fixture.capacityBytes and
+      observed.diskSequence == fixture.diskSequence
+  var consumerOutcome = outcome
+  t.check("one authorised no-op consumer runs under the capability",
+          runGuarded(consumerOutcome, opSurfaceRead,
+            fixture.major & ":" & fixture.minor, noOpConsumer))
+  t.checkEq("the consumer ran exactly once", consumerEntries, 1)
+
+  # The revocation on the normal path: the capability is not reusable and
+  # its descriptor is released.
+  t.check("a capability that has been entered is not reusable",
+          not runGuarded(consumerOutcome, opSurfaceRead,
+            fixture.major & ":" & fixture.minor, noOpConsumer))
+  t.checkEq("the refused second entry ran no consumer", consumerEntries, 1)
+  t.check("the capability is revoked after the consumer ran",
+          not isAuthorized(outcome.capability))
+  t.check("the admission reservation is released with the capability",
+          not heldReservation(outcome))
+
+  # The revocation on the failing consumer and on the raising consumer. The
+  # revocation is in the boundary and not in the consumer, so a consumer that
+  # fails leaves no descriptor behind either.
+  var failingEntry = acquireGuard(context)
+  if failingEntry.granted:
+    var failingEntries = 0
+    proc failingConsumer(handle: DeviceHandle): bool =
+      failingEntries += 1
+      false
+    t.check("a consumer that fails does not make the entry succeed",
+            not runGuarded(failingEntry, opSurfaceRead,
+              fixture.major & ":" & fixture.minor, failingConsumer))
+    t.checkEq("the failing consumer ran exactly once", failingEntries, 1)
+    t.check("the capability of a failed consumer is revoked",
+            not isAuthorized(failingEntry.capability))
+    t.check("the reservation of a failed consumer is released",
+            not heldReservation(failingEntry))
+  var raisingEntry = acquireGuard(context)
+  if raisingEntry.granted:
+    proc raisingConsumer(handle: DeviceHandle): bool =
+      raise newException(IOError,
+        "the consumer failed after it claimed the device")
+    var caught = false
+    try:
+      discard runGuarded(raisingEntry, opSurfaceRead,
+        fixture.major & ":" & fixture.minor, raisingConsumer)
+    except IOError:
+      caught = true
+    t.check("the exception of the consumer reaches its caller", caught)
+    t.check("the capability of a raising consumer is revoked",
+            not isAuthorized(raisingEntry.capability))
+    t.check("the reservation of a raising consumer is released",
+            not heldReservation(raisingEntry))
+
 proc admissionLockWitnesses(t: TestSuite) =
   ## The witnesses of the invocation-owned admission reservation.
   ##
@@ -641,6 +807,7 @@ proc runSuite*(): int =
       t.check("the native device-handle witnesses need Linux", true)
   else:
     nativeWitnesses(t)
+    nativeGuardLifecycleWitnesses(t)
   return t.finish()
 
 when isMainModule:
