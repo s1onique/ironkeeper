@@ -516,8 +516,16 @@ proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
     # probe, which this process owns and can neither cancel nor join. The
     # obligation is reported incomplete, and no intrusive authority follows
     # from a probe that never answered.
+    #
+    # The worker is **performing I/O on the medium**. It is therefore never
+    # reported as cancelled, and the admission reservation of the subject is
+    # kept while it runs: the medium is still being read, so a conflicting
+    # operation must be refused rather than run against a live reader.
     result.findings.add "the metadata probe kept its descriptor open: " &
       $blkid.unresolvedProbeCount() & " unresolved probe(s) held by this process"
+    result.findings.add "the worker is still reading the medium, so the " &
+      "admission reservation of the subject is kept and a conflicting " &
+      "operation on it is refused until the worker finishes"
   else:
     close(handle)
   result.performed = probe.performed

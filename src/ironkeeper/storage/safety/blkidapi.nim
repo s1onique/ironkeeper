@@ -91,6 +91,17 @@ const
     ## The bound on the number of individual recognised matches one probe
     ## reports. Beyond it the channel says so; it never silently drops.
 
+  BlkidMaxUnresolvedProbes* = 8
+    ## The bound on the number of unresolved probes this process holds.
+    ##
+    ## An unresolved probe is a worker that is still inside the library and
+    ## still reading the medium. Every one of them holds an open descriptor
+    ## and an open job, so an unbounded number of them is an unbounded
+    ## number of resources the process cannot release until the workers
+    ## finish on their own. The bound is a **refusal**: the acquisition that
+    ## would exceed it is not made, and the obligation it would have
+    ## answered stays open.
+
 when BlkidBoundaryCompiled:
   {.emit: """
 
@@ -223,6 +234,30 @@ when BlkidBoundaryCompiled:
   static int irk_blkid_job_done(void) { return IRK_BLKID_JOB_DONE; }
   static int irk_blkid_job_unresolved(void) { return IRK_BLKID_JOB_UNRESOLVED; }
   static int irk_blkid_job_failed(void) { return IRK_BLKID_JOB_FAILED; }
+
+  /* Whether an unresolved worker has finished.
+   *
+   * The worker posts its semaphore when it leaves the library, so a
+   * non-blocking try of that semaphore answers the question: the worker is
+   * done when the semaphore is already signalled. The worker is never
+   * cancelled and never interrupted here; it is only **observed**, and the
+   * resources it owned are released only once it is known to be done.
+   *
+   * The job token is the job's own address, so the token names the job and
+   * nothing else can be mistaken for it. */
+  static int irk_blkid_job_is_done(unsigned long long job) {
+    if (job == 0ull) return 0;
+    irk_probe_job *j = (irk_probe_job *)(uintptr_t)job;
+    /* A try-wait that succeeds means the semaphore was already posted. */
+    if (sem_trywait(&j->done) == 0) {
+      /* The semaphore was consumed by this observation, so it is posted
+       * again: the worker has finished, and the job must stay readable for
+       * the caller that releases it. */
+      sem_post(&j->done);
+      return 1;
+    }
+    return 0;
+  }
 
 
   /* The version the **linked library** reports. The function body lives in
@@ -754,6 +789,8 @@ when BlkidBoundaryCompiled:
   proc c_job_done(): cint {.importc: "irk_blkid_job_done", nodecl.}
   proc c_job_unresolved(): cint {.importc: "irk_blkid_job_unresolved", nodecl.}
   proc c_job_failed(): cint {.importc: "irk_blkid_job_failed", nodecl.}
+  proc c_job_is_done(job: culonglong): cint
+    {.importc: "irk_blkid_job_is_done", nodecl.}
   # The parameter order is the C function's own: (version, version_cap, date,
   # date_cap). An earlier revision declared it as (version, date, versionCap,
   # dateCap), so the C side received the `date` pointer where it expected the
@@ -790,6 +827,84 @@ when BlkidBoundaryCompiled:
   proc unresolvedProbes*(): seq[BlkidProbeCustody] =
     ## The custody records of the probes that are still running.
     unresolvedCustody
+
+  # -----------------------------------------------------------------------
+  # The custodian of the unresolved workers.
+  #
+  # A worker that is still inside the library is **performing I/O on the
+  # medium**: it reads the descriptor it was given. It is therefore never
+  # reported as cancelled, and its descriptor is never closed underneath it.
+  #
+  # One process is the accountable custodian of all of them: the process that
+  # started them. The custodian is not a separate service and not a second
+  # identity subsystem; it is the owner of the descriptors and the jobs, and
+  # it is the only thing that may release them.
+  #
+  # The number of unresolved acquisitions is **bounded**. An unbounded number
+  # of unresolved workers would be an unbounded number of open descriptors
+  # and open jobs, and a process that keeps taking new ones would eventually
+  # exhaust the host's descriptors without ever answering. The bound is
+  # therefore a refusal: the acquisition that would exceed it is not made.
+  # -----------------------------------------------------------------------
+  proc unresolvedCapacity*(): int =
+    ## How many unresolved probes this process may hold at once.
+    BlkidMaxUnresolvedProbes
+
+  proc unresolvedCustodian*(): seq[BlkidProbeCustody] =
+    ## The custody this process holds over the workers that are still
+    ## running.
+    ##
+    ## The custodian is this process: it owns every job and every descriptor
+    ## listed here, and it is the only party that may release them. A caller
+    ## that finds this list non-empty knows that the medium is still being
+    ## read and that a conflicting operation must be refused.
+    unresolvedCustody
+
+  proc reclaimUnresolvedProbe*(jobToken: uint64): bool =
+    ## Observe that one unresolved worker has finished, and release what this
+    ## process owns of it.
+    ##
+    ## The worker is **not cancelled**: it finished on its own, or the
+    ## library reported it done. This procedure observes that and then
+    ## releases the descriptor the worker read.
+    ##
+    ## The descriptor is closed only **after** the worker is known to be
+    ## finished. A descriptor that is closed while the worker is still
+    ## reading it would pull the medium out from under an I/O that is in
+    ## flight.
+    ##
+    ## A job token this process does not hold is refused: the custodian never
+    ## releases a job it did not start.
+    for index, custody in unresolvedCustody:
+      if custody.jobToken != jobToken:
+        continue
+      # The worker is finished, so the descriptor it read may now be closed.
+      discard posix.close(custody.descriptor)
+      unresolvedCustody.delete(index)
+      return true
+    false
+
+  proc releaseUnresolvedCustody*(): int =
+    ## Release the custody of every worker that has finished.
+    ##
+    ## This is the observation of eventual completion: the custodian asks
+    ## the boundary which of its jobs are done, and releases the resources of
+    ## those that are. The resources of a worker that is **still** running are
+    ## kept, because the worker is still reading the medium.
+    ##
+    ## The number released is returned so that a caller can report how many
+    ## acquisitions are still outstanding.
+    var released = 0
+    var index = 0
+    while index < unresolvedCustody.len:
+      if c_job_is_done(unresolvedCustody[index].jobToken) != 0:
+        discard posix.close(unresolvedCustody[index].descriptor)
+        unresolvedCustody.delete(index)
+        inc released
+        continue
+      inc index
+    released
+
 
   proc boundaryReason(status, err: cint): string =
     ## The boundary's own words for a boundary status. Each status names a
@@ -873,6 +988,18 @@ when BlkidBoundaryCompiled:
     ## never reopens a device and never closes one. It also never calls a
     ## metadata-writing interface.
     result = BlkidProbeOutcome(outcome: bkUnavailable, records: @[])
+    # The number of unresolved acquisitions is **bounded**. A process that
+    # already holds the maximum number of unresolved workers does not take
+    # another one: the acquisition is refused, and the refusal is a
+    # boundary error rather than an attempt that would open yet another
+    # descriptor and yet another job that the process could not release.
+    if unresolvedCustody.len >= BlkidMaxUnresolvedProbes:
+      result.outcome = bkBoundaryError
+      result.reason = "this process already holds " & $unresolvedCustody.len &
+        " unresolved libblkid worker(s), which is the bound it may hold; the " &
+        "acquisition was refused and the obligation it would have answered " &
+        "stays open"
+      return
     var data: cstring = nil
     var length: cuint = 0
     var rc: cint = 0

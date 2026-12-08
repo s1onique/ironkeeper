@@ -49,6 +49,9 @@ from ironkeeper/storage/safety/devapi import observeNativeAbi, recordUnsigned64,
   recordSigned32, recordUnsigned32, parseExactDecimal, validateGeometry
 from ironkeeper/json/strictjson import parseStrict
 from ironkeeper/storage.fsauth import isCloseOnExec
+from ironkeeper/storage.safety.admissionlock import AdmissionIdentity,
+  acquireAdmissionLock, releaseAdmissionLock
+import ironkeeper/storage/safety.admissionlock as admissionlock
 
 const expectedCapacityBytes = 67108864'u64
   ## The exact capacity of the 64 MiB fixture the qualification creates.
@@ -504,10 +507,133 @@ proc nativeWitnesses(t: var TestSuite) =
             terminated and exitStatus == 1)
     close(probe.handle)
 
+proc admissionLockWitnesses(t: TestSuite) =
+  ## The witnesses of the invocation-owned admission reservation.
+  ##
+  ## The reservation coordinates **this programme's own invocations**: it is
+  ## a lock file in a trusted directory, held with the platform's advisory
+  ## lock. It is not a universal exclusion of external consumers - the
+  ## exclusion of the device's other users is the kernel's exclusive claim,
+  ## and the two are not the same thing.
+  ##
+  ## The witnesses use an **invocation-owned** trusted root: a directory this
+  ## suite creates, which is removed again when the suite is done.
+  let root = uniqueTempDir("irk-admission-root")
+  let subject = AdmissionIdentity(deviceKey: "8:16", wholeDiskKey: "8:16",
+                                  registration: "reg-16", operation: "surface-read")
+  let partition = AdmissionIdentity(deviceKey: "8:17", wholeDiskKey: "8:16",
+                                    registration: "reg-17",
+                                    operation: "surface-read")
+  let sibling = AdmissionIdentity(deviceKey: "8:18", wholeDiskKey: "8:16",
+                                  registration: "reg-18",
+                                  operation: "surface-read")
+  let unrelated = AdmissionIdentity(deviceKey: "8:32", wholeDiskKey: "8:32",
+                                    registration: "reg-32",
+                                    operation: "surface-read")
+
+  # (1) A reservation is taken, and it binds the identity it was taken for.
+  let first = acquireAdmissionLock(root, subject)
+  t.check("the admission reservation of a subject is obtained", first.ok)
+  t.check("the refusal of a taken reservation states no reason",
+          first.reason.len == 0)
+  if first.ok:
+    t.check("the reservation is held", admissionlock.isHeld(first.lock))
+    t.check("the reservation names the subject it was taken for",
+            first.lock.identity.deviceKey == "8:16")
+
+    # (2) A **second independent invocation** contending for the same subject
+    #     is refused. The contention is fail-closed: never a wait, never a
+    #     takeover.
+    let contending = acquireAdmissionLock(root, subject)
+    t.check("a second invocation contending for the same subject is refused",
+            not contending.ok)
+    t.check("the contention is reported as a conflict",
+            contending.conflicting)
+    t.check("the refusal names the subject",
+            contending.reason.contains("8:16"))
+
+    # (3) An **alias** identifies the same subject. The reservation is bound
+    #     to the whole-disk identity and the registration, so reaching the
+    #     same device by another path cannot obtain a second reservation.
+    let alias = AdmissionIdentity(deviceKey: "8:16", wholeDiskKey: "8:16",
+                                  registration: "reg-16",
+                                  operation: "short-self-test")
+    let aliased = acquireAdmissionLock(root, alias)
+    t.check("an alias of the subject cannot obtain a second reservation",
+            not aliased.ok and aliased.conflicting)
+
+    # (4) A **parent and partition** operation conflict. The reservation
+    #     binds the whole disk, so the partition of the reserved disk
+    #     resolves to the same reservation.
+    let partitionAttempt = acquireAdmissionLock(root, partition)
+    t.check("an operation on a partition of a reserved disk is refused",
+            not partitionAttempt.ok and partitionAttempt.conflicting)
+
+    # (5) A **sibling** partition of the same disk conflicts as well.
+    let siblingAttempt = acquireAdmissionLock(root, sibling)
+    t.check("an operation on a sibling partition of a reserved disk is refused",
+            not siblingAttempt.ok and siblingAttempt.conflicting)
+
+    # (6) An **unrelated subject** proceeds independently.
+    let other = acquireAdmissionLock(root, unrelated)
+    t.check("an unrelated subject is admitted independently", other.ok)
+    if other.ok:
+      discard releaseAdmissionLock(other.lock)
+
+    # (7) **Normal completion** releases the reservation, and the released
+    #     reservation is not held any more.
+    let releaseReason = releaseAdmissionLock(first.lock)
+    t.check("the release of a reservation reports no failure",
+            releaseReason.len == 0)
+    t.check("the released reservation is not held",
+            not admissionlock.isHeld(first.lock))
+    # The reservation is released, so the subject is admissible again.
+    let afterRelease = acquireAdmissionLock(root, subject)
+    t.check("the subject is admissible after the reservation was released",
+            afterRelease.ok)
+    if afterRelease.ok:
+      discard releaseAdmissionLock(afterRelease.lock)
+
+  # (8) A **refused** acquisition leaves nothing behind: it took no
+  #     reservation and it holds no descriptor.
+  let refused = acquireAdmissionLock(root, subject)
+  if refused.ok:
+    # The reservation was free, so it was taken and not refused.
+    discard releaseAdmissionLock(refused.lock)
+  else:
+    t.check("a refused acquisition holds no reservation", refused.lock == nil)
+
+  # (9) The reservation is **bound to the storage identity**, not to a
+  #     pathname: an identity whose device number is not canonical is
+  #     refused before anything is created.
+  let unnamed = AdmissionIdentity(deviceKey: "", wholeDiskKey: "",
+                                  registration: "reg-1", operation: "surface-read")
+  let unnamedResult = acquireAdmissionLock(root, unnamed)
+  t.check("a reservation without a device number is refused",
+          not unnamedResult.ok)
+  t.check("the refusal of an unnamed subject states why",
+          unnamedResult.reason.contains("no device number"))
+
+  # (10) No **global cleanup** of other invocations' locks: releasing one
+  #      reservation does not remove another.
+  let held = acquireAdmissionLock(root, unrelated)
+  if held.ok:
+    let otherHeld = acquireAdmissionLock(root, subject)
+    if otherHeld.ok:
+      discard releaseAdmissionLock(otherHeld.lock)
+    # The reservation of `unrelated` is still held after the other one was
+    # released.
+    t.check("releasing one reservation leaves the other one held",
+            admissionlock.isHeld(held.lock))
+    discard releaseAdmissionLock(held.lock)
+
+  removeDir(root)
+
 proc runSuite*(): int =
   var t = newTestSuite("storage-devicehandle")
   syntheticWidthWitnesses(t)
   mandatoryGeometryWitnesses(t)
+  admissionLockWitnesses(t)
   when not defined(linux):
     if mandatoryQualification():
       t.check("mandatory kernel qualification needs a Linux runner", false)

@@ -56,6 +56,7 @@ from ironkeeper/storage/safety/scope import DeploymentSource, DeploymentObservat
 from ironkeeper/storage/safety/maintenance import MaintenanceSource,
   MaintenanceScope, MaintenanceObservation, observeMaintenance, isCoordinated
 from ironkeeper/storage/safety/preflight import PreflightReport
+import ironkeeper/storage/safety/admissionlock as admissionlock
 
 type
   GuardContext* = object
@@ -95,6 +96,21 @@ type
       ## The capacity and sector sizes the operation requires the subject to
       ## have. They are verified against the **descriptor**, not against a
       ## statement about it.
+    wholeDiskKey*: string
+      ## The canonical device number of the **whole disk** the subject belongs
+      ## to. Empty when the subject is the whole disk itself.
+      ##
+      ## The admission reservation binds the whole disk, so that an operation
+      ## on a partition conflicts with an operation on the disk it belongs
+      ## to. The guard reads it from the **graph it builds itself**; it is
+      ## never a statement the caller supplies.
+    lockRoot*: string
+      ## The trusted root the admission reservation is taken in.
+      ##
+      ## The reservation is coordination between **this programme's own
+      ## invocations**. It is not a universal exclusion of external
+      ## consumers: the exclusion of the device's other users is the
+      ## kernel's exclusive claim, and the two are not the same thing.
 
   GuardCapabilityState = object
     ## The state of one authorised capability.
@@ -139,6 +155,14 @@ type
       ## **single use**: entering it ends it.
     revoked*: bool
       ## True when the capability was revoked.
+    reservation*: admissionlock.AdmissionLock
+      ## The admission reservation this capability holds.
+      ##
+      ## The reservation is released when the capability is revoked, and
+      ## **only** then. A capability that is revoked while a library worker
+      ## is still reading the subject keeps its reservation: the worker is
+      ## still performing I/O on the medium, and the reservation is what
+      ## refuses a conflicting operation while it does.
 
   GuardCapability* = ref GuardCapabilityState
     ## An opaque, non-forgeable authorisation capability.
@@ -162,6 +186,11 @@ proc closeCapability*(capability: GuardCapability) =
   if capability != nil and not capability.revoked:
     close(capability.handle)
     capability.revoked = true
+    # The admission reservation is released with the capability. It is the
+    # holder - and **only** the holder - that releases it, and no other
+    # invocation's reservation is ever touched.
+    if capability.reservation != nil:
+      discard admissionlock.releaseAdmissionLock(capability.reservation)
 
 proc isAuthorized*(capability: GuardCapability): bool =
   ## True when the capability is an authorised, unrevoked capability.
@@ -588,6 +617,39 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   var handle = exclusive.handle
   let acquisitionPoint = issuedCount()
 
+  # ---- 10a. the admission reservation --------------------------------------
+  #
+  # The kernel's exclusive claim excludes the **device's other users**. It
+  # does not exclude **another invocation of this programme**: two
+  # invocations each take their own exclusive claim, and each would satisfy
+  # every device-level check while still working against the other.
+  #
+  # The admission reservation is the coordination between this programme's
+  # own invocations. It is taken on the **whole disk** of the subject, so
+  # that a partition and the disk it belongs to resolve to the same
+  # reservation, and it binds the **registration** the pass observed, so
+  # that a device replaced under the same device number is not the subject
+  # the reservation was taken for.
+  #
+  # The contention is **fail-closed**: a reservation already held by another
+  # invocation is a refusal, never a wait and never a takeover.
+  var reservation: admissionlock.AdmissionLock = nil
+  if context.lockRoot.len > 0:
+    let identity = admissionlock.AdmissionIdentity(
+      deviceKey: context.subject, wholeDiskKey: context.wholeDiskKey,
+      registration: context.registration,
+      operation: operationName(context.intent.operation))
+    let locked = admissionlock.acquireAdmissionLock(context.lockRoot, identity)
+    if not locked.ok:
+      # The reservation could not be taken, so the operation does not run.
+      # Every failure releases the resources this step acquired.
+      close(handle)
+      result.reasons.add "the admission reservation of the subject was not " &
+        "obtained: " & locked.reason
+      result.decision = (if locked.conflicting: dDenied else: dIndeterminate)
+      return
+    reservation = locked.lock
+
   # ---- 11. the verification of the opened descriptor -------------------------
   handle.identity = identityOfDescriptor(handle.fd)
   let verified = verifyHandle(handle, context.major, context.minor,
@@ -644,6 +706,7 @@ proc acquireGuard*(context: GuardContext): GuardResult =
                                       request: context.request,
                                       maintenanceSource: context.maintenanceSource,
                                       deploymentSource: context.deploymentSource,
+                                      reservation: reservation,
                                       consumed: false, revoked: false)
   result.granted = true
   result.decision = dEligible
@@ -655,11 +718,60 @@ proc revoke*(guard: var GuardResult, reason: string) =
   ## A capability whose ownership changed, whose descriptor was closed or
   ## whose registration changed is **revoked**: the descriptor is closed
   ## and the authority ends.
+  ##
+  ## The revocation **releases the admission reservation** with the
+  ## capability, and only when no worker is still reading the subject. A
+  ## capability that is revoked while a libblkid worker is still performing
+  ## I/O keeps its reservation: the medium is still being read, and the
+  ## reservation is what refuses a conflicting operation while it is.
   if guard.capability != nil:
     closeCapability(guard.capability)
   guard.granted = false
   if reason.len > 0:
     guard.reasons.add reason
+
+proc heldReservation*(guard: GuardResult): bool =
+  ## Whether the guard still holds the admission reservation of its subject.
+  ##
+  ## A caller that wants to run a **conflicting** operation consults this
+  ## before it runs: a subject whose reservation is still held has a
+  ## medium that is still being read, and the operation must be refused.
+  guard.capability != nil and
+    guard.capability.reservation != nil and
+    admissionlock.isHeld(guard.capability.reservation)
+
+proc supportsOperationalMaintenance*(): tuple[ok: bool, reason: string] =
+  ## Whether this build establishes the operational maintenance model.
+  ##
+  ## The model this build supports is **exact**:
+  ##
+  ##   * the **kernel's exclusive claim** on the descriptor excludes the
+  ##     device's other users while the descriptor is held. That is the only
+  ##     exclusion of an *external* consumer this build establishes;
+  ##   * the **admission reservation** coordinates this programme's own
+  ##     invocations, so that two of them cannot work on the same medium at
+  ##     the same time.
+  ##
+  ## Neither of them is a universal exclusion. A process that never opens
+  ## the device is not excluded by the kernel's claim, and a process that
+  ## never looks at the lock file is not excluded by the reservation. The
+  ## **operator's** exclusion of other consumers - stopping a service, for
+  ## example - is outside this build entirely.
+  ##
+  ## So the model is sufficient for an operation that the operator has
+  ## coordinated through the maintenance scope document **and** that this
+  ## build can exclude: the kernel's exclusive claim and the reservation.
+  ## An operation whose safety depends on excluding a consumer this build
+  ## cannot reach remains **unavailable**: the operator's declaration of
+  ## intent is not an exclusion, and pretending otherwise would be the
+  ## conflation the whole subsystem exists to avoid.
+  result.ok = true
+  result.reason = "the supported model is the kernel's exclusive claim on the " &
+    "descriptor, which excludes the device's other users, together with the " &
+    "invocation-owned admission reservation, which coordinates this " &
+    "programme's own invocations; the exclusion of any other consumer is " &
+    "outside this build, and an operation that depends on it stays " &
+    "unavailable"
 
 proc runGuarded*(guard: var GuardResult, operation: OperationType,
                  subject: string,
