@@ -636,15 +636,33 @@ jobs:
       - name: Compile the boundary against the target header
         run: |
           set -euo pipefail
-          nim c --mm:orc --hints:off -d:ironkeeperTestSeams \
-            -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread \
-            --passL:-pthread --passL:-lblkid \
-            --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
-            -o:build/unit_tests_blkid tests/unit/all_unit_tests.nim \
-            > compile-with-blkid.log 2>&1
-          grep -qE 'Error:' compile-with-blkid.log && exit 1
-          test -x build/unit_tests_blkid
-          tail -3 compile-with-blkid.log
+          # The reporting path is repository-owned, because the compiler's
+          # diagnostic must survive the compiler. This step used to run `nim c
+          # ... > compile-with-blkid.log 2>&1` under `set -e`: a failing compile
+          # ended the step **before** the log was read, so the job failed with
+          # "Process completed with exit code 1" and the diagnostic stayed in a
+          # file nobody opened - and job logs need a credential to open at all.
+          # `tools/native_compile_step.sh` captures the exact exit status,
+          # preserves stdout and stderr in `compile-with-blkid.log` (the file
+          # this job uploads as evidence), prints and annotates a bounded slice
+          # of it (annotations are readable on a public repository without a
+          # credential), writes the same slice to the step summary, and exits
+          # with the compiler's own status. It does not weaken the check: a log
+          # that carries `Error:` still fails the step even if the compiler
+          # exited zero.
+          tools/native_compile_step.sh compile-with-blkid.log libblkid-boundary -- \
+            nim c --mm:orc --hints:off -d:ironkeeperTestSeams \
+              -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread \
+              --passL:-pthread --passL:-lblkid \
+              --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
+              -o:build/unit_tests_blkid tests/unit/all_unit_tests.nim
+          # A compilation that reported success but produced no artefact is
+          # still a failure, and it says so in its own words.
+          test -x build/unit_tests_blkid || {
+            echo "::error title=native-compile::the compilation exited 0 but build/unit_tests_blkid is absent"
+            echo "the compilation exited 0 but build/unit_tests_blkid is absent" >&2
+            exit 1
+          }
 
       # The linkage is a fact about the produced artefact, not about a build
       # flag. The executable must load the host's own shared library, and it must
@@ -931,6 +949,7 @@ jobs:
             linkage-identity.txt
             check-without-blkid.log
             compile-with-blkid.log
+            compile-with-blkid.log.failure.txt
             blkid-witness.log
             witness-failure.txt
             mandatory-without-library.log

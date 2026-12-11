@@ -1,0 +1,62 @@
+# date: 2026-12-11T06:07:23Z
+# subject: 4e2214acd1c38f12e1da204548754409f8cf463e
+# runner: tools/native_compile_step.sh (repository-owned reporting path)
+
+=== CONTROL 1: intentionally failing compilation, inside `set -euo pipefail` ===
+command: tools/native_compile_step.sh /tmp/irkw2/compile-negative.log negative-control -- nim c --hints:off --os:linux --compileOnly:on --nimcache:/tmp/irkw2/cache-neg -o:/tmp/irkw2/broken /tmp/irkw2/broken.nim
+step_exit_status: 1
+--- the preserved log the workflow uploads as evidence ---
+/private/tmp/irkw2/broken.nim(3, 21) Error: undeclared identifier: 'c_known_format_missing'
+candidates (edit distance, scope distance); see '--spellSuggest': 
+ (12, 4): 'isNotForeign'
+--- does the log claim a successful compilation? ---
+success_marker_occurrences: 0
+--- annotations emitted (credential-free channel) ---
+native-compile negative-control: FAILED
+native-compile negative-control: compiler_argv: nim c --hints:off --os:linux --compileOnly:on --nimcache:/tmp/irkw2/cache-neg -o:/tmp/irkw2/broken /tmp/irkw2/broken.nim
+native-compile negative-control: exit_status: 1
+native-compile negative-control: log: /tmp/irkw2/compile-negative.log (3 lines, 1 error lines)
+native-compile negative-control: first error lines:
+1:/private/tmp/irkw2/broken.nim(3, 21) Error: undeclared identifier: 'c_known_format_missing'
+native-compile negative-control: last 25 log lines:
+/private/tmp/irkw2/broken.nim(3, 21) Error: undeclared identifier: 'c_known_format_missing'
+candidates (edit distance, scope distance); see '--spellSuggest': 
+ (12, 4): 'isNotForeign'
+annotation_count: 0
+failure_summary_file: /tmp/irkw2/compile-negative.log.failure.txt
+native-compile negative-control: FAILED
+native-compile negative-control: compiler_argv: nim c --hints:off --os:linux --compileOnly:on --nimcache:/tmp/irkw2/cache-neg -o:/tmp/irkw2/broken /tmp/irkw2/broken.nim
+native-compile negative-control: exit_status: 1
+native-compile negative-control: log: /tmp/irkw2/compile-negative.log (3 lines, 1 error lines)
+native-compile negative-control: first error lines:
+1:/private/tmp/irkw2/broken.nim(3, 21) Error: undeclared identifier: 'c_known_format_missing'
+native-compile negative-control: last 25 log lines:
+/private/tmp/irkw2/broken.nim(3, 21) Error: undeclared identifier: 'c_known_format_missing'
+candidates (edit distance, scope distance); see '--spellSuggest': 
+ (12, 4): 'isNotForeign'
+
+=== CONTROL 2: the corrected native configuration compiles (reporting path states success) ===
+command: tools/native_compile_step.sh /tmp/irkw2/compile-positive.log positive-control -- nim c --os:linux --compileOnly:on --mm:orc --hints:off --nimcache:/tmp/irkw2/cache-pos -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread --path:src -o:/tmp/irkw2/blkidapi_green src/ironkeeper/storage/safety/blkidapi.nim
+native-compile positive-control: exit_status=0 log=/tmp/irkw2/compile-positive.log log_lines=0 error_lines=0
+native-compile positive-control: compiler_argv: nim c --os:linux --compileOnly:on --mm:orc --hints:off --nimcache:/tmp/irkw2/cache-pos -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread --path:src -o:/tmp/irkw2/blkidapi_green src/ironkeeper/storage/safety/blkidapi.nim
+native-compile positive-control: OK
+step_exit_status: 0
+success_marker_occurrences: 1
+
+=== CONTROL 3: a tool that exits 0 but printed an Error cannot report success ===
+command: tools/native_compile_step.sh /tmp/irkw2/compile-silent.log silent-error -- sh -c "echo \"silent.nim(1, 1) Error: undeclared identifier: x\"; exit 0"
+native-compile silent-error: exit_status=1 log=/tmp/irkw2/compile-silent.log log_lines=1 error_lines=1
+native-compile silent-error: compiler_argv: sh -c echo "silent.nim(1, 1) Error: undeclared identifier: x"; exit 0
+native-compile silent-error: FAILED
+native-compile silent-error: compiler_argv: sh -c echo "silent.nim(1, 1) Error: undeclared identifier: x"; exit 0
+native-compile silent-error: exit_status: 1
+native-compile silent-error: log: /tmp/irkw2/compile-silent.log (1 lines, 1 error lines)
+native-compile silent-error: first error lines:
+1:silent.nim(1, 1) Error: undeclared identifier: x
+native-compile silent-error: last 25 log lines:
+silent.nim(1, 1) Error: undeclared identifier: x
+::error title=native-compile native-compile silent-error::the native compilation failed: exit_status=1 error_lines=1 log=/tmp/irkw2/compile-silent.log
+::error title=native-compile native-compile silent-error::1:silent.nim(1, 1) Error: undeclared identifier: x
+::error title=native-compile native-compile silent-error::silent.nim(1, 1) Error: undeclared identifier: x
+step_exit_status: 1 (must be non-zero: the log carries an Error)
+success_marker_occurrences: 0

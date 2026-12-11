@@ -1,0 +1,17 @@
+# Artifact access attempt (unauthenticated)
+# date: 2026-12-11T06:04:08Z
+--- artifact 16491281481 ---
+http=401 bytes=120
+  /tmp/artifact-16491281481.zip: JSON data
+  body: {
+  body:   "message": "Requires authentication",
+  body:   "documentation_url": "https://docs.github.com/rest",
+  body:   "status": "401"
+  body: }--- artifact 16491637567 ---
+http=401 bytes=120
+  /tmp/artifact-16491637567.zip: JSON data
+  body: {
+  body:   "message": "Requires authentication",
+  body:   "documentation_url": "https://docs.github.com/rest",
+  body:   "status": "401"
+  body: }

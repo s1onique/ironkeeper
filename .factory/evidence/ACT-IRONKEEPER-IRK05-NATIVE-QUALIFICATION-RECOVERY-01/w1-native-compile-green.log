@@ -1,0 +1,20 @@
+# W1 native compile GREEN — corrected implementation
+# date: 2026-12-11T06:05:41Z
+# subject: 4e2214acd1c38f12e1da204548754409f8cf463e (working tree carries the W1 correction; not yet committed)
+# diff lines changed: 29	14	src/ironkeeper/storage/safety/blkidapi.nim
+# nim: Nim Compiler Version 2.2.4 [MacOSX: arm64]
+# host: Darwin 23.6.0 arm64
+# command:
+#   nim c --os:linux --compileOnly:on --mm:orc --hints:off \
+#     --nimcache:/tmp/irkw1/cache-green2 -d:ironkeeperBlkid \
+#     --passC:-D_GNU_SOURCE --passC:-pthread --path:src \
+#     -o:/tmp/irkw1/blkidapi_green src/ironkeeper/storage/safety/blkidapi.nim
+# BLKID_CONFIG: -d:ironkeeperBlkid, --os:linux => BlkidBoundaryCompiled true
+# ARCH: linux target (semantic analysis + C code generation, no C compiler invoked)
+
+--- stdout+stderr ---
+EXIT_STATUS=0
+BUILD_GREEN
+
+--- regression check of this log ---
+undeclared identifier diagnostics in this log: 0 (0 = the entry diagnostic is gone)

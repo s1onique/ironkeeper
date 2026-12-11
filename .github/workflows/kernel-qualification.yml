@@ -233,11 +233,26 @@ jobs:
           # The flags are the ones the `libblkid-qualification` job in
           # `ci.yml` uses, so the two qualifications build the backend the
           # same way.
-          nim c --hints:off --mm:orc -d:ironkeeperTestSeams \
-            -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread \
-            --passL:-pthread --passL:-lblkid \
-            --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
-            -o:build/devicehandle_tests tests/unit/storage_devicehandle_tests.nim
+          # The reporting path is repository-owned, so that a failing native
+          # compilation cannot again be represented solely by an unexplained
+          # exit code: under `set -euo pipefail` a bare `nim c` ends the step
+          # before anything reads what the compiler said, and job logs need a
+          # credential to open. `tools/native_compile_step.sh` preserves the
+          # stdout and stderr in `compile-with-blkid.log`, captures the exact
+          # exit status, annotates a bounded slice of the diagnostic (the
+          # annotations endpoint answers without a credential), and exits with
+          # the compiler's own status.
+          tools/native_compile_step.sh compile-with-blkid.log kernel-devicehandle -- \
+            nim c --hints:off --mm:orc -d:ironkeeperTestSeams \
+              -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread \
+              --passL:-pthread --passL:-lblkid \
+              --path:src --path:tests/unit --path:"$IRK_DEPS_PATH" \
+              -o:build/devicehandle_tests tests/unit/storage_devicehandle_tests.nim
+          test -x build/devicehandle_tests || {
+            echo "::error title=native-compile::the compilation exited 0 but build/devicehandle_tests is absent"
+            echo "the compilation exited 0 but build/devicehandle_tests is absent" >&2
+            exit 1
+          }
           # The qualification of this job is **mandatory**: the witness
           # refuses to report a pass when the fixture of the invocation is
           # absent, and the exit status of the witness decides the job.
@@ -429,4 +444,8 @@ jobs:
             cat devicehandle-witness.log 2>/dev/null || true
             echo "witness_failure:"
             cat witness-failure.txt 2>/dev/null || true
+            echo "compile_with_blkid_log:"
+            cat compile-with-blkid.log 2>/dev/null || true
+            echo "compile_with_blkid_failure:"
+            cat compile-with-blkid.log.failure.txt 2>/dev/null || true
           } | tee kernel-diagnostics.txt || true

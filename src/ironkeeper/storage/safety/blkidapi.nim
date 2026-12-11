@@ -757,6 +757,19 @@ const
 proc qualifiedConfiguration*(config: var BlkidConfiguration)
   ## Report the qualified probing configuration of this build.
 
+when BlkidBoundaryCompiled:
+  # The detector-set query is the one boundary call whose *first use* is above
+  # the declaration block below, so its binding is declared here, above that
+  # use. Nim resolves an identifier in declaration order: an `importc`
+  # declaration that appears further down the module is not visible to an
+  # earlier `when` branch, and that branch then fails to compile with
+  # `undeclared identifier` - which is exactly what a native build with
+  # `-d:ironkeeperBlkid` did while the ordinary build never entered the branch.
+  # This is the same single binding of `irk_blkid_known_format`; it is
+  # not a second one, and nothing else about the call changes.
+  proc c_known_format(name: cstring): cint
+    {.importc: "irk_blkid_known_format", nodecl.}
+
 proc detectorSupported*(name: string): bool =
   ## Whether the **linked library** has a detector for the named format.
   ##
@@ -799,8 +812,6 @@ proc probeDescriptor*(fd: cint,
 
 when BlkidBoundaryCompiled:
   proc c_superblock_flags(): cint {.importc: "irk_blkid_superblock_flags", nodecl.}
-  proc c_known_format(name: cstring): cint
-    {.importc: "irk_blkid_known_format", nodecl.}
   proc c_partition_flags(): cint {.importc: "irk_blkid_partition_flags", nodecl.}
   proc c_rc_ok(): cint {.importc: "irk_blkid_rc_ok", nodecl.}
   proc c_rc_none(): cint {.importc: "irk_blkid_rc_none", nodecl.}
@@ -906,6 +917,22 @@ when BlkidBoundaryCompiled:
         return custody.jobToken
     0'u64
 
+  # jobFinished
+  #
+  # The **one** observation of worker completion. A witness in a test-enabled
+  # build can state the completion it is exercising; a production build asks
+  # the boundary and nothing else. Both go through this procedure, so the
+  # reclamation logic below is the same code in both builds.
+  #
+  # It is declared above its first use for the same reason `c_known_format` is:
+  # Nim resolves identifiers in declaration order, so a procedure used by an
+  # earlier procedure of the same `when` branch has to be declared earlier.
+  proc jobFinished(jobToken: uint64): bool =
+    when defined(ironkeeperTestSeams):
+      if seamWorkerFinished(jobToken):
+        return true
+    c_job_is_done(culonglong(jobToken)) != 0
+
   proc unresolvedWorkerFinished*(jobToken: uint64): bool =
     ## **Observe** whether one unresolved worker has finished, without
     ## releasing anything.
@@ -939,18 +966,6 @@ when BlkidBoundaryCompiled:
         unresolvedCustody.delete(index)
         return true
     false
-
-  # jobFinished
-  #
-  # The **one** observation of worker completion. A witness in a test-enabled
-  # build can state the completion it is exercising; a production build asks
-  # the boundary and nothing else. Both go through this procedure, so the
-  # reclamation logic below is the same code in both builds.
-  proc jobFinished(jobToken: uint64): bool =
-    when defined(ironkeeperTestSeams):
-      if seamWorkerFinished(jobToken):
-        return true
-    c_job_is_done(culonglong(jobToken)) != 0
 
   # -----------------------------------------------------------------------
   # The custodian of the unresolved workers.

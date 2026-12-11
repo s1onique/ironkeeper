@@ -1,0 +1,40 @@
+# W1 absent-backend discriminator (production entry points, no libblkid)
+# date: 2026-12-11T06:06:18Z
+# nim: Nim Compiler Version 2.2.4 [MacOSX: arm64]
+# host: Darwin 23.6.0 arm64
+# probe source: /tmp/irkw1/absent_probe.nim (invocation-owned, imports src/ironkeeper/storage/safety/blkidapi)
+# command: nim c --hints:off --path:src --nimcache:/tmp/irkw1/cache-absent -o:/tmp/irkw1/absent_probe /tmp/irkw1/absent_probe.nim && /tmp/irkw1/absent_probe
+
+--- probe source ---
+# Invocation-owned probe: the production absent-backend path, on a host whose
+# build does not link libblkid (no -d:ironkeeperBlkid).
+import ironkeeper/storage/safety/blkidapi
+
+let outcome = probeDescriptor(-1)
+var config = BlkidConfiguration()
+qualifiedConfiguration(config)
+echo "blkid_boundary_compiled=", BlkidBoundaryCompiled
+echo "probe_outcome=", outcome.outcome
+echo "probe_performed=", outcome.performed
+echo "probe_records=", outcome.records.len
+echo "configuration_available=", config.available
+echo "detector_ext4_supported=", detectorSupported("ext4")
+doAssert BlkidBoundaryCompiled == false
+doAssert outcome.outcome == bkUnavailable
+doAssert outcome.performed == false
+doAssert outcome.records.len == 0
+doAssert config.available == false
+doAssert detectorSupported("ext4") == false
+echo "ABSENT_BACKEND_UNAVAILABLE_OK"
+
+--- build stderr/stdout ---
+COMPILE_EXIT=0
+--- run ---
+blkid_boundary_compiled=false
+probe_outcome=bkUnavailable
+probe_performed=false
+probe_records=0
+configuration_available=false
+detector_ext4_supported=false
+ABSENT_BACKEND_UNAVAILABLE_OK
+RUN_EXIT=0

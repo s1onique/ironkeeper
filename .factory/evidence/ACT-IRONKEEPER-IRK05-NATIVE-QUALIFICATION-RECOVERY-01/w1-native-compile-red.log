@@ -1,0 +1,20 @@
+# W1 native compile RED — entry implementation at HEAD
+# date: 2026-12-11T06:04:53Z
+# subject: 4e2214acd1c38f12e1da204548754409f8cf463e
+# nim: Nim Compiler Version 2.2.4 [MacOSX: arm64]
+# host: Darwin 23.6.0 arm64
+# command:
+#   nim c --os:linux --compileOnly:on --mm:orc --hints:off --nimcache:/tmp/irkw1/cache-red \
+#     -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread --path:src \
+#     -o:/tmp/irkw1/blkidapi_red src/ironkeeper/storage/safety/blkidapi.nim
+# BLKID_CONFIG: -d:ironkeeperBlkid, --os:linux (BlkidBoundaryCompiled true)
+# ARCH: linux target, host arm64 (semantic+codegen only, no C compiler)
+
+--- stdout+stderr ---
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/blkidapi.nim(775, 5) Error: undeclared identifier: 'c_known_format'
+candidates (edit distance, scope distance); see '--spellSuggest': 
+ (8, 6): 'ENOENT'
+ (8, 6): 'FE_DOWNWARD'
+ (8, 6): 'FE_TONEAREST'
+EXIT_STATUS=1
+RED_REPRODUCED
