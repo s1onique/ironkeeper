@@ -308,24 +308,40 @@ type
     findings*: seq[string]
       ## The findings this observation contributes.
 
-proc ownedDescriptors*(keys: seq[string]): Table[string, bool] =
-  ## The device numbers this invocation holds itself.
+proc ownedDescriptors*(deviceKeys: seq[string],
+                       descriptors: seq[string] = @[],
+                       pid: string = ""): Table[string, bool] =
+  ## The **exact descriptors** this invocation holds itself.
   ##
-  ## The pass that performs the observation holds descriptors of its own -
-  ## the device it is examining, the descriptors of the probing boundary.
-  ## Those are **not** external consumers, and a pass that reported them as
-  ## such would block every operation on the device it was asked to
-  ## examine.
+  ## The pass that performs the observation holds descriptors of its own - the
+  ## device it is examining, the descriptors of the probing boundary. Those are
+  ## not external consumers, and a pass that reported them as such would block
+  ## every operation on the device it was asked to examine.
   ##
-  ## The exclusion is made only for the descriptors whose identity and
-  ## ownership are **established**: the device numbers this invocation
-  ## resolved, and the device numbers of the descriptors it opened. A
-  ## descriptor of this process that is not in this set is reported as a
-  ## consumer, because dropping it would be a guess.
+  ## ## Why the exclusion is per descriptor and not per device
+  ##
+  ## An earlier revision excluded **every** descriptor of this process that
+  ## named an owned device. That is device-wide self-exclusion, and it hides a
+  ## real consumer: another descriptor in the same process - an unrelated open
+  ## of the same medium, a leaked handle, a second subsystem reading it - is a
+  ## consumer, and reporting it as "ours" would be a guess in the unsafe
+  ## direction.
+  ##
+  ## So the set is keyed by the **exact descriptor identity**
+  ## `pid:deviceKey:descriptor`, and a descriptor is excluded only when that
+  ## exact entry is present. A descriptor this invocation did not open is
+  ## reported, because dropping it would be a guess.
   result = initTable[string, bool]()
-  for key in keys:
-    if key.len > 0:
-      result[key] = true
+  for descriptor in descriptors:
+    if descriptor.len == 0:
+      continue
+    for key in deviceKeys:
+      if key.len > 0:
+        result[pid & ":" & key & ":" & descriptor] = true
+
+proc ownedDescriptorKey*(pid, deviceKey, descriptor: string): string =
+  ## The identity of one exact descriptor, as `ownedDescriptors` keys it.
+  pid & ":" & deviceKey & ":" & descriptor
 
 proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
                           subjectKey: string, registration: string,
@@ -339,6 +355,16 @@ proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
   ## is a consumer of the subject: the ownership is propagated through the
   ## **canonical** dependency graph, not through a second graph of this
   ## module's own.
+  ##
+  ## ## The exclusion is exact, never device-wide
+  ##
+  ## `owned` names the **exact descriptors** this invocation opened
+  ## (`ownedDescriptors`), and a descriptor is skipped only when its own
+  ## identity - the process, the device and the descriptor number - is in that
+  ## set. `selfPid` is retained so a caller can state which process this
+  ## invocation is; it is **not** an exclusion by itself. A descriptor of this
+  ## process that this invocation did not open is a consumer, and it is
+  ## reported as one: dropping it would be a guess in the unsafe direction.
   ##
   ## The observation is bounded in processes, in descriptors per process and
   ## in descriptors in total. A bound that is reached is **reported** as a
@@ -425,9 +451,11 @@ proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
         # depend on it. It is a consumer of some **other** device, and it is
         # not a consumer of this one.
         continue
-      if selfPid.len > 0 and pid == selfPid and owned.hasKey(identity.key):
-        # A descriptor of this invocation itself, whose identity and
-        # ownership are established. It is excluded, and only it.
+      if owned.hasKey(ownedDescriptorKey(pid, identity.key, descriptor)):
+        # **This exact descriptor**, opened by this invocation, whose
+        # identity and ownership are established. It is excluded, and only
+        # it: another descriptor of the same process on the same device is a
+        # consumer and is reported as one.
         continue
       let node = nodeOf(graph, identity.key)
       let consumer = RawConsumer(pid: pid, command: commandOf(procRoot, pid),

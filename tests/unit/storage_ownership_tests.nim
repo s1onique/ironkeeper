@@ -2621,7 +2621,7 @@ proc runSuite*(): int =
   createDir(selfRoot / "500" / "fd" / "7")
   writeFixture(selfRoot / "500" / "fd" / "7" / "fdinfo",
     "pos:\t0\nflags:\t020000\nmnt_id:\t9\nino:\t1\ndev:\t8:16\n")
-  let owned = rawconsumers.ownedDescriptors(@["8:16"])
+  let owned = rawconsumers.ownedDescriptors(@["8:16"], @["7"], "500")
   let excluded = rawconsumers.observeRawConsumers(selfRoot, rawGraph, "8:16",
     "reg-16", "2026-01-01T00:00:00Z", owned, "500")
   t.checkEq("the invocation's own descriptor is excluded",
@@ -2629,9 +2629,35 @@ proc runSuite*(): int =
   # A descriptor of this process whose ownership is **not** established is
   # reported, because dropping it would be a guess.
   let notExcluded = rawconsumers.observeRawConsumers(selfRoot, rawGraph, "8:16",
-    "reg-16", "2026-01-01T00:00:00Z", rawconsumers.ownedDescriptors(@[]), "500")
+    "reg-16", "2026-01-01T00:00:00Z",
+    rawconsumers.ownedDescriptors(@[], @[], "500"), "500")
   t.checkEq("a descriptor of this process whose ownership is not established is reported",
             notExcluded.consumers.len, 1)
+
+  # (8b) The exclusion is **exact**, not device-wide: an **unrelated
+  #      descriptor in the same process** on the same device remains a
+  #      positive consumer. The predecessor excluded every descriptor of the
+  #      process that named an owned device, which hid a real reader.
+  createDir(selfRoot / "500" / "fd" / "9")
+  writeFixture(selfRoot / "500" / "fd" / "9" / "fdinfo",
+    "pos:\t0\nflags:\t020000\nmnt_id:\t9\nino:\t2\ndev:\t8:16\n")
+  let exactOnly = rawconsumers.observeRawConsumers(selfRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z",
+    rawconsumers.ownedDescriptors(@["8:16"], @["7"], "500"), "500")
+  t.checkEq("an unrelated descriptor in the same process is a consumer",
+            exactOnly.consumers.len, 1)
+  if exactOnly.consumers.len == 1:
+    t.checkEq("the surviving consumer is the descriptor this invocation did " &
+              "not open", exactOnly.consumers[0].descriptor, "9")
+    t.check("the unrelated consumer is a positive blocker",
+            exactOnly.evidence.len == 1)
+  # The exact exclusion is keyed by the **process** as well: the same
+  # descriptor number in another process is a different descriptor.
+  let other = rawconsumers.observeRawConsumers(selfRoot, rawGraph, "8:16",
+    "reg-16", "2026-01-01T00:00:00Z",
+    rawconsumers.ownedDescriptors(@["8:16"], @["7"], "999"), "500")
+  t.checkEq("a descriptor number owned by another process is not excluded",
+            other.consumers.len, 2)
 
   # (9) A **positive consumer survives an unrelated observation failure**. A
   #     process that could not be read does not remove the consumer that was
