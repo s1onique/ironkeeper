@@ -65,7 +65,24 @@ git push origin act/ironkeeper-device-ownership-safety-01
 
 `main` must not be pushed and must not be advanced.
 
-## FINAL_VERDICT
+---
+
+## Continuation E-C1 — W0 reconciliation (superseding note)
+
+Added by ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E-C1. The detail is in
+`.factory/evidence/ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E-C1/w0-reconcile.md`;
+this note corrects the two fields above that are now stale.
+
+| Field | Value at the E-C1 entry (`802e546`) |
+| --- | --- |
+| `HEAD` / branch / `origin/act/…` | `802e5463dc948d4b3039e68171d390f8df28423c` — **published**, not unpublished |
+| `origin/main` | `5b76462d6ae7fc555ff402c1123cd7859d784231` — 13 commits after `61e8b0d` (9 continuation-D commits plus 4 later D evidence commits) |
+| local `main` | `802e546` — a local fast-forward only (reflog), never pushed by this ACT |
+| Commit accounting | D: 9 commits to `f6a8464`, of which 7 implementation/documentation + 2 evidence. E: 9 commits (`5b76462..802e546`). No predecessor figure is rewritten |
+| Existing CI at `802e546` | `ci` run `48716292105`, `kernel-qualification` run `48716292134`. Failing steps: libblkid "Compile the boundary against the target header" (both arches); kernel "Run the native device-handle witnesses" (both arches). **Log bodies not retrievable** — `gh` returns 403/401 for logs and artefacts; only step names and annotations were observed |
+
+The `UNPUBLISHED` and publication rows in this receipt are superseded by the
+table above. Every other row stands as written at `c09a634`.
 
 **IMPLEMENTATION_READY_NATIVE_QUALIFICATION_PENDING**
 
