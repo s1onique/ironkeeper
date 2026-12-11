@@ -1,0 +1,28 @@
+gate: ok   primary-tree-unchanged-before (the primary working tree is untouched)
+=== non-vacuity: identity conflict refusal ===
+=== phase identity-conflict: skipped (not selected) ===
+=== non-vacuity: exact counter precision ===
+=== phase exact-precision: skipped (not selected) ===
+=== non-vacuity: a missing counter is never a zero ===
+=== phase missing-counter: skipped (not selected) ===
+=== non-vacuity: the backend deadline is enforced ===
+=== phase backend-timeout: skipped (not selected) ===
+=== non-vacuity: the SMART exit bitmask is decoded ===
+=== phase smart-bitmask: skipped (not selected) ===
+=== non-vacuity: the SCSI protection mapping ===
+=== phase scsi-protection: skipped (not selected) ===
+=== non-vacuity: the health status is not an acquisition failure ===
+=== phase health-acquisition: skipped (not selected) ===
+=== non-vacuity: the ATA world-wide name is reconstructed ===
+=== phase ata-reconstruction: skipped (not selected) ===
+=== non-vacuity: the unit serial is protocol specific ===
+=== phase unit-serial: skipped (not selected) ===
+=== non-vacuity: the trust policy of the parent is enforced ===
+=== phase parent-trust: skipped (not selected) ===
+=== non-vacuity: the manifest is never overwritten ===
+=== phase manifest-no-overwrite: skipped (not selected) ===
+=== non-vacuity: the directory-only open refuses a regular file ===
+=== phase native-flags: skipped (not selected) ===
+=== non-vacuity: the extended scopes are separately bounded ===
+=== phase acquisition-separation: skipped (not selected) ===
+=== non-vacuity: a scope that obtained no quantity is not complete ===

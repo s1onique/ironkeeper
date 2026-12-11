@@ -1,0 +1,22 @@
+=== part 1: the obsolete search under errexit ===
+probe exit status: 1
+REPRODUCED: the unsuccessful search terminates the shell without a diagnostic
+
+=== part 2: the real discriminator over the real production runner ===
+discriminator exit status: 1
+--- last twelve lines of the discriminator output ---
+the interrupted run exited with status 143
+ok   interrupted-run: the source tree is byte-identical after the interruption
+
+=== the interrupted run must not replace the accepted artefacts ===
+ok   interrupted-artefacts: the interrupted run installed no binary
+
+=== the disposable tree is removed by the interrupted run ===
+ok   interrupted-cleanup: no disposable source tree was left behind
+
+=== the runner mutates only inside its disposable tree ===
+ok   mutation-target: the mutate helper resolves its target in the disposable tree
+ok   mutation-write: the mutation is written to the disposable target
+--- end ---
+REPRODUCED: the discriminator emitted no artefact-installation diagnostic
+REPRODUCED: the discriminator never reached its own summary

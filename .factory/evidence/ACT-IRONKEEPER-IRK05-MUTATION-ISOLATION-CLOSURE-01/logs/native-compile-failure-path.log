@@ -1,0 +1,17 @@
+native-compile witness::failure-path: exit_status=1 log=/tmp/native-compile-fail.log log_lines=3 error_lines=1
+native-compile witness::failure-path: compiler_argv: /tmp/fake-nim-fail.sh
+native-compile witness::failure-path: FAILED
+native-compile witness::failure-path: compiler_argv: /tmp/fake-nim-fail.sh
+native-compile witness::failure-path: exit_status: 1
+native-compile witness::failure-path: log: /tmp/native-compile-fail.log (3 lines, 1 error lines)
+native-compile witness::failure-path: first error lines:
+2:Error: undeclared identifier: 'blockDevices'
+native-compile witness::failure-path: last 25 log lines:
+Hint: used config file/nonsense
+Error: undeclared identifier: 'blockDevices'
+  candidate: blockDevices (at /repo/src/ironkeeper/storage/smartcollect.nim:41)
+::error title=native-compile native-compile witness::failure-path::the native compilation failed: exit_status=1 error_lines=1 log=/tmp/native-compile-fail.log
+::error title=native-compile native-compile witness::failure-path::2:Error: undeclared identifier: 'blockDevices'
+::error title=native-compile native-compile witness::failure-path::Hint: used config file/nonsense
+::error title=native-compile native-compile witness::failure-path::Error: undeclared identifier: 'blockDevices'
+::error title=native-compile native-compile witness::failure-path::  candidate: blockDevices (at /repo/src/ironkeeper/storage/smartcollect.nim:41)

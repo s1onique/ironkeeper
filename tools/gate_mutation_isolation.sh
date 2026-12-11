@@ -56,7 +56,7 @@ fail() {
 SANDBOX="$WORK/repo"
 mkdir -p "$SANDBOX"
 git -C "$ROOT" archive HEAD | tar x -C "$SANDBOX"
-cp "$ROOT"/tools/gate*.sh "$SANDBOX/tools/" 2>/dev/null || true
+cp "$ROOT"/tools/gate*.sh "$ROOT"/tools/mutation_publication_probe.sh "$SANDBOX/tools/" 2>/dev/null || true
 chmod +x "$SANDBOX"/tools/*.sh
 
 # A stand-in compiler. It never compiles anything: it only has to let the
@@ -238,19 +238,96 @@ else
 fi
 
 # The runner must not install the mutated binaries over the accepted ones.
-# The only installation step is the restoration step at the end, and it
-# must follow the last restore.
-INSTALL_LINE="$(grep -n 'cp "\$WORK/ironkeeper"' "$SANDBOX/tools/gate_storage_non_vacuity.sh" |
-  cut -d: -f1 | tail -1)"
-LAST_RESTORE="$(grep -n '^restore$' "$SANDBOX/tools/gate_storage_non_vacuity.sh" |
-  cut -d: -f1 | tail -1)"
-if [ -n "$INSTALL_LINE" ] && [ -n "$LAST_RESTORE" ] &&
-   [ "$INSTALL_LINE" -gt "$LAST_RESTORE" ]; then
-  pass "artefact-installation: the installation follows the last restore"
+#
+# The predecessor searched this file for the literal installation command of
+# an earlier design. That was a textual guess about a shape rather than an
+# observation of behaviour: when the runner changed how it installs, the
+# search found nothing, and under `errexit` the failed command substitution
+# ended the whole witness with an unexplained exit status. The boundary is
+# observed by execution below, and the single structural assertion that
+# remains converts a missing search result into a diagnostic.
+echo
+echo "=== the publication boundary is observed by execution ==="
+
+run_probe() {
+  local label="$1"
+  shift
+  local out="$WORK/probe-$(echo "$label" | tr -c 'a-z0-9' '-').out"
+  set +e
+  bash "$SANDBOX/tools/mutation_publication_probe.sh" \
+    --repo "$ROOT" --runner "$SANDBOX/tools/gate_storage_non_vacuity.sh" \
+    "$@" > "$out" 2>&1
+  local status=$?
+  set -e
+  if [ "$status" -eq 0 ]; then
+    pass "$label"
+  else
+    fail "$label"
+    tail -25 "$out" | sed 's/^/    | /'
+  fi
+}
+
+# 1. The invariant itself: a whole campaign runs, and the accepted executables
+#    are published only after the last restoration, from the restored sources,
+#    into the primary build - never from a mutated build.
+run_probe "publication-boundary: a campaign publishes from the restored sources after the last restoration" \
+  --expect ordered
+
+# 2. Negative control: no publication boundary at all. The probe must report
+#    that nothing was published, rather than dying or assuming success.
+run_probe "publication-boundary: a runner without a publication step is detected" \
+  --patch no-publication --expect none
+
+# 3. Negative control: the publication moved ahead of the mutation phases. The
+#    probe must report a restoration that follows the publication, and that a
+#    published variant was not built from the restored sources.
+run_probe "publication-boundary: publication before the last restoration is detected" \
+  --patch early-publication --expect violation
+
+# 4. Negative control: a campaign whose mutation witnesses did not fail still
+#    publishing. The probe must report the publication of a failed campaign.
+run_probe "publication-boundary: publication after a failed mutation witness is detected" \
+  --patch unconditional-publication --force-fail --expect published-despite-failure
+
+echo
+echo "=== the publication call is the last stage of the runner ==="
+
+PUB_CALL_LINE="$(grep -n '^publish_accepted_executables$' "$SANDBOX/tools/gate_storage_non_vacuity.sh" |
+  cut -d: -f1 | tail -1 || true)"
+LAST_PHASE_LINE="$(grep -n '^phase ' "$SANDBOX/tools/gate_storage_non_vacuity.sh" |
+  cut -d: -f1 | tail -1 || true)"
+if [ -z "${PUB_CALL_LINE:-}" ]; then
+  fail "publication-call: the runner has no publication call" \
+    "the search for a bare 'publish_accepted_executables' line found nothing"
+elif [ -z "${LAST_PHASE_LINE:-}" ]; then
+  fail "publication-call: the runner registers no mutation phase" \
+    "the search for a 'phase <label>' line found nothing"
+elif [ "$PUB_CALL_LINE" -gt "$LAST_PHASE_LINE" ]; then
+  pass "publication-call: the publication call follows the last phase registration"
 else
-  fail "artefact-installation: the installation does not follow the last restore"
-  echo "    | install at line: ${INSTALL_LINE}"
-  echo "    | last restore at line: ${LAST_RESTORE}"
+  fail "publication-call: the publication call precedes a phase registration" \
+    "publication at line ${PUB_CALL_LINE}" \
+    "last phase at line ${LAST_PHASE_LINE}"
+fi
+
+echo
+echo "=== an unknown phase selection is refused ==="
+
+SELECT_OUT="$WORK/unknown-selection.out"
+set +e
+env NIM="$WORK/bin/nim-absent" GATE_LOG_DIR="$WORK/logs" \
+  IRK_NONVACUITY_PHASES=not-a-phase-of-this-gate \
+  bash "$SANDBOX/tools/gate_storage_non_vacuity.sh" > "$SELECT_OUT" 2>&1
+SELECT_STATUS=$?
+set -e
+if [ "$SELECT_STATUS" -ne 0 ] &&
+   grep -q 'is not a phase of this gate' "$SELECT_OUT" &&
+   ! grep -q 'gate: PASS storage-non-vacuity' "$SELECT_OUT"; then
+  pass "unknown-selection: an unknown phase selection is refused"
+else
+  fail "unknown-selection: an unknown phase selection was not refused" \
+    "exit status ${SELECT_STATUS}"
+  tail -5 "$SELECT_OUT" | sed 's/^/    | /'
 fi
 
 echo

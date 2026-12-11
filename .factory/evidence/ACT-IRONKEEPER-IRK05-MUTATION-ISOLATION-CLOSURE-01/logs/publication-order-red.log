@@ -1,0 +1,32 @@
+runner taken from ba7765b8
+witness phrases carried by the stand-in: 375
+pristine source digest: cceebfa8872d34de84286e80348e9c5254c690b1d8d3fcbffa244733617e200e
+
+=== running the real production runner with an instrumented cp ===
+runner exit status: 0 (15s)
+
+--- the runner's own last lines ---
+    | === non-vacuity: the raw-consumer exclusion is wired in (C1/W4) ===
+    | gate: ok   raw-consumer-exact-descriptor (the witness failed as expected)
+    | === the restored implementation is green ===
+    | gate: ok   restored-implementation (the suite is green)
+    | gate: ok   primary-tree-unchanged-after (the primary working tree is untouched)
+    | gate: PASS storage-non-vacuity
+
+=== observed event order ===
+events recorded: 778
+--- publish events ---
+    645:publish /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Vph3eA/irk-w0-order.bVEjQZ/repo/build/ironkeeper
+    646:publish /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Vph3eA/irk-w0-order.bVEjQZ/repo/build/ironkeeper-testing
+--- last five restore events ---
+    774:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Vph3eA/tmp.LR3TKd0IZN/source/src/ironkeeper/cli/storage.nim
+    775:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Vph3eA/tmp.LR3TKd0IZN/source/src/ironkeeper/storage/toolidentity.nim
+    776:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Vph3eA/tmp.LR3TKd0IZN/source/src/ironkeeper/storage/unitserial.nim
+    777:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Vph3eA/tmp.LR3TKd0IZN/source/src/ironkeeper/storage/ownership/zfsdocument.nim
+    778:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Vph3eA/tmp.LR3TKd0IZN/source/src/ironkeeper/storage/ownership/zfsmembership.nim
+
+first publish event: 645 of 778 events
+last restore event:  778 (restores observed: 776)
+restores that follow the first publish: 132
+observed ordering: violation
+RESULT: PASS (the observed ordering is the expected one)

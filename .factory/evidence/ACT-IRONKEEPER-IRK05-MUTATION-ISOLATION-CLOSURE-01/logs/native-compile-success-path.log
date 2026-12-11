@@ -1,0 +1,4 @@
+native-compile witness::success-path: exit_status=0 log=/tmp/native-compile-ok.log log_lines=1 error_lines=0
+native-compile witness::success-path: compiler_argv: /tmp/fake-nim-ok.sh
+Hint: ok
+native-compile witness::success-path: OK

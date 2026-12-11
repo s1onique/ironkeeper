@@ -1,0 +1,32 @@
+runner taken from the working tree
+witness phrases carried by the stand-in: 375
+pristine source digest: cceebfa8872d34de84286e80348e9c5254c690b1d8d3fcbffa244733617e200e
+
+=== running the real production runner with an instrumented cp ===
+runner exit status: 0 (17s)
+
+--- the runner's own last lines ---
+    | === the accepted executables are produced from the restored sources ===
+    | gate: ok   accepted-executable-ironkeeper (sha256 bdf0c7bcd566a239625e28f34a84ae573102f1eb7a280f3c75b5fc7dd30469af)
+    | gate: ok   accepted-executable-ironkeeper-testing (sha256 43b7a3b1b83221695c3d81562fa60ac59647865d0549e6ada08411793318bce4)
+    | gate: ok   restored-binaries (the accepted executables are the restored ones)
+    | gate: ok   primary-tree-unchanged-after (the primary working tree is untouched)
+    | gate: PASS storage-non-vacuity
+
+=== observed event order ===
+events recorded: 778
+--- publish events ---
+    777:publish /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-56bHCb/irk-w0-order.0PDuep/repo/build/ironkeeper
+    778:publish /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-56bHCb/irk-w0-order.0PDuep/repo/build/ironkeeper-testing
+--- last five restore events ---
+    772:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-56bHCb/tmp.DjiOmPUXi4/source/src/ironkeeper/cli/storage.nim
+    773:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-56bHCb/tmp.DjiOmPUXi4/source/src/ironkeeper/storage/toolidentity.nim
+    774:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-56bHCb/tmp.DjiOmPUXi4/source/src/ironkeeper/storage/unitserial.nim
+    775:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-56bHCb/tmp.DjiOmPUXi4/source/src/ironkeeper/storage/ownership/zfsdocument.nim
+    776:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-56bHCb/tmp.DjiOmPUXi4/source/src/ironkeeper/storage/ownership/zfsmembership.nim
+
+first publish event: 777 of 778 events
+last restore event:  776 (restores observed: 776)
+restores that follow the first publish: 0
+observed ordering: ordered
+RESULT: PASS (the observed ordering is the expected one)

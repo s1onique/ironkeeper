@@ -33,6 +33,7 @@ fi
 WORK="$(mktemp -d)"
 FAILED=()
 MUTATIONS=0
+MUTATIONS_RETIRED=0
 
 # The mutation is applied to a **disposable copy** of the source tree, never
 # to the tree the operator works in.
@@ -101,6 +102,47 @@ restore() {
       cp "$saved" "$(cat "$WORK/$base.path")"
     fi
   done
+}
+
+# assert_no_mutation_pending
+#
+# True when no mutation obligation is still outstanding: every saved copy is
+# byte-identical to the file it was taken from. A run that left a mutation in
+# flight has no restored implementation, and the accepted executables must not
+# be produced from it.
+assert_no_mutation_pending() {
+  local saved base target
+  local pending=0
+  for saved in "$WORK"/*.saved; do
+    [ -e "$saved" ] || continue
+    base="$(basename "$saved" .saved)"
+    [ -e "$WORK/$base.path" ] || continue
+    target="$(cat "$WORK/$base.path")"
+    if ! cmp -s "$saved" "$target"; then
+      echo "gate: FAIL mutation-pending: the mutation of $target was never restored" >&2
+      echo "::error title=non-vacuity mutation-pending::$base still carries its mutation"
+      FAILED+=("mutation-pending-$base")
+      pending=1
+    fi
+  done
+  [ "$pending" -eq 0 ]
+}
+
+# retire_mutations
+#
+# Discharge the mutation obligation. Every mutation has been restored and the
+# restoration has been verified byte-for-byte, so the saved copies are removed:
+# the exit trap then has nothing left to restore, and a reader of the gate
+# cannot mistake a discharged obligation for one that is still pending.
+retire_mutations() {
+  local saved base
+  for saved in "$WORK"/*.saved; do
+    [ -e "$saved" ] || continue
+    base="$(basename "$saved" .saved)"
+    rm -f "$saved" "$WORK/$base.path"
+    MUTATIONS_RETIRED=$((MUTATIONS_RETIRED + 1))
+  done
+  echo "gate: ok   mutations-retired (${MUTATIONS_RETIRED} restored mutation(s) discharged)"
 }
 
 cleanup() {
@@ -1288,45 +1330,27 @@ build_unit
 expect_unit_failure zfs-member-registration "its registration is the disk sequence of its own parent disk"
 restore
 
-echo "=== the shipped binaries are the restored ones ==="
-# The mutations above rebuilt binaries from a mutated source, but they never
-# touched `build/`: the mutated artefacts stayed inside this invocation's
-# temporary directory.
-#
-# The accepted binaries must still be the ones the later gates of the job
-# consume, so both variants are rebuilt here from the **restored** sources
-# and installed. The sources are restored in the disposable copy, and the
-# copy was made from the primary tree, so this rebuild is a rebuild of the
-# accepted implementation - and it is the only step in this gate that writes
-# into `build/`.
-#
-# This section is not a mutation phase, so it runs even in a targeted run:
-# the restored implementation is exactly what a targeted witness must leave
-# behind, and the restored artifacts must come from the **disposable** copy
-# rather than from whatever happened to be in the primary `build/`.
+echo "=== the phase inventory is complete before the selection is validated ==="
 # The C1 continuation registers its four phases **before** the selection is
 # validated. The `phase` helper appends a label when its phase runs, so a label
 # defined only further down would be refused as "not a phase of this gate" and
 # a targeted run could not name it.
+#
+# This is also where the incumbent accepted executables stop being replaced:
+# the predecessor published the restored binaries **here**, before the four C1
+# phases below had even executed, so a campaign that failed afterwards still
+# had already overwritten the accepted artefacts. Publication now happens once,
+# in the terminal stage of this script, after every selected phase has executed
+# and every mutation has been restored.
 ALL_PHASES="${ALL_PHASES:-} admission-record-exact custody-completion-gate qualification-configuration-binding raw-consumer-exact-descriptor"
-assert_selection_is_real
-PHASE_ACTIVE=1
-build_unit
-build_integration
-if [ ! -x "$SOURCE_TREE/build/ironkeeper" ] ||
-   [ ! -x "$SOURCE_TREE/build/ironkeeper-testing" ]; then
-  echo "gate: FAIL restored-binaries: the restored disposable tree produced no binaries" >&2
-  FAILED+=("restored-binaries")
+if ! assert_selection_is_real; then
+  gate_summarise "storage-non-vacuity" "${FAILED[@]}" || exit 1
+  exit 1
+fi
+if [ -n "$SELECTED_PHASES" ]; then
+  echo "gate: ok   selection (targeted run: ${SELECTED_PHASES//,/ }; not a complete qualification)"
 else
-  mkdir -p "$ROOT/build"
-  cp "$SOURCE_TREE/build/ironkeeper" "$ROOT/build/ironkeeper"
-  cp "$SOURCE_TREE/build/ironkeeper-testing" "$ROOT/build/ironkeeper-testing"
-  if [ ! -x "$ROOT/build/ironkeeper" ] || [ ! -x "$ROOT/build/ironkeeper-testing" ]; then
-    echo "gate: FAIL restored-binaries: the shipped binaries were not restored" >&2
-    FAILED+=("restored-binaries")
-  else
-    echo "gate: ok   restored-binaries (the shipped binaries are the restored ones)"
-  fi
+  echo "gate: ok   selection (complete inventory: every phase of this gate is selected)"
 fi
 
 echo "=== non-vacuity: the admission record is exact (C1/W1) ==="
@@ -1403,6 +1427,16 @@ build_unit
 expect_unit_failure raw-consumer-exact-descriptor "the invocation-owned verified descriptor is excluded by the pass"
 restore
 
+echo "=== every mutation is restored ==="
+# The **last restoration boundary** of this gate. No source file is mutated
+# below this line, so every artefact produced from here on is produced from
+# the restored implementation.
+restore
+PHASE_ACTIVE=1
+if assert_no_mutation_pending; then
+  retire_mutations
+fi
+
 echo "=== the restored implementation is green ==="
 build_unit
 set +e
@@ -1416,6 +1450,78 @@ if [ "$status" -ne 0 ]; then
 else
   echo "gate: ok   restored-implementation (the suite is green)"
 fi
+
+echo "=== the accepted executables are produced from the restored sources ==="
+# Publication is the last thing this gate does to the tree, and it is guarded.
+#
+# A campaign that failed a phase, could not restore a mutation or could not
+# verify the restored implementation publishes **nothing**: the incumbent
+# accepted executables survive a failed run, and a failed run cannot leave a
+# successful qualification verdict behind it.
+#
+# Both variants are staged and checked inside this invocation's temporary
+# directory before either of them is moved into `build/`. Nothing unverified is
+# ever moved into place, and the move itself is a same-filesystem rename of a
+# finished file.
+publish_accepted_executables() {
+  local name
+  local digest
+  local staged="$WORK/accepted"
+  local primary="$ROOT/build"
+  if [ "${#FAILED[@]}" -gt 0 ]; then
+    echo "gate: FAIL publication-withheld: a failed campaign publishes no accepted executable" >&2
+    echo "::error title=non-vacuity publication-withheld::a failed campaign publishes no accepted executable"
+    FAILED+=("publication-withheld")
+    return 0
+  fi
+  if ! build_integration; then
+    echo "gate: FAIL restored-binaries: the restored disposable tree did not build" >&2
+    echo "::error title=non-vacuity restored-binaries::the restored disposable tree did not build"
+    FAILED+=("restored-binaries")
+    return 0
+  fi
+  rm -rf "$staged"
+  mkdir -p "$staged"
+  for name in ironkeeper ironkeeper-testing; do
+    if [ ! -x "$SOURCE_TREE/build/$name" ]; then
+      echo "gate: FAIL restored-binaries: the restored disposable tree produced no $name" >&2
+      echo "::error title=non-vacuity restored-binaries::the restored disposable tree produced no $name"
+      FAILED+=("restored-binaries")
+      return 0
+    fi
+    cp "$SOURCE_TREE/build/$name" "$staged/$name"
+    chmod +x "$staged/$name"
+    # Identity: the staged artefact is byte-identical to the one the restored
+    # build produced and is executable where it is published from.
+    if ! cmp -s "$SOURCE_TREE/build/$name" "$staged/$name" || [ ! -x "$staged/$name" ]; then
+      echo "gate: FAIL restored-binaries: the staged $name is not the restored build" >&2
+      FAILED+=("restored-binaries")
+      return 0
+    fi
+    digest="$(shasum -a 256 "$staged/$name" 2>/dev/null | cut -d' ' -f1 || true)"
+    echo "gate: ok   accepted-executable-$name${digest:+ (sha256 $digest)}"
+  done
+  # Applicability: the variants differ in their compile-time definition, so
+  # publishing one file twice is not a publication of two variants.
+  if cmp -s "$staged/ironkeeper" "$staged/ironkeeper-testing"; then
+    echo "gate: FAIL restored-binaries: the two accepted variants are the same file" >&2
+    echo "::error title=non-vacuity restored-binaries::the two accepted variants are the same file"
+    FAILED+=("restored-binaries")
+    return 0
+  fi
+  mkdir -p "$primary"
+  for name in ironkeeper ironkeeper-testing; do
+    mv -f "$staged/$name" "$primary/$name"
+    if [ ! -x "$primary/$name" ]; then
+      echo "gate: FAIL restored-binaries: $primary/$name is not executable after publication" >&2
+      FAILED+=("restored-binaries")
+      return 0
+    fi
+  done
+  rmdir "$staged" 2>/dev/null || true
+  echo "gate: ok   restored-binaries (the accepted executables are the restored ones)"
+}
+publish_accepted_executables
 
 # The gate is over. The primary tree is checked **again**, after every
 # mutation and every rebuild. The gate claims that it never changed the tree

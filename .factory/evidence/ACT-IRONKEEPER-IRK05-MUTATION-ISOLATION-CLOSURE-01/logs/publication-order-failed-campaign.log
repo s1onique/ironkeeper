@@ -1,0 +1,31 @@
+runner taken from the working tree
+witness phrases carried by the stand-in: 375
+pristine source digest: cceebfa8872d34de84286e80348e9c5254c690b1d8d3fcbffa244733617e200e
+
+=== running the real production runner with an instrumented cp ===
+runner exit status: 1 (21s)
+
+--- the runner's own last lines ---
+    | gate: ok   restored-implementation (the suite is green)
+    | === the accepted executables are produced from the restored sources ===
+    | gate: FAIL publication-withheld: a failed campaign publishes no accepted executable
+    | ::error title=non-vacuity publication-withheld::a failed campaign publishes no accepted executable
+    | gate: ok   primary-tree-unchanged-after (the primary working tree is untouched)
+    | gate: FAIL storage-non-vacuity: failed mandatory step(s): identity-conflict exact-precision missing-counter backend-timeout smart-bitmask scsi-protection health-acquisition ata-reconstruction unit-serial parent-trust manifest-no-overwrite native-flags acquisition-separation scope-coverage pending-defect-count production-seam pipe-stream-identity capacity-trailing-zero missing-protection smart-bitmask-2 transitive-ownership missing-provider missing-required-provider exact-policy-version disk-sequence descriptor-lifecycle native-width mandatory-geometry maintenance-scope-fail-closed replay-refusal unissued-identity maintenance-subject-match maintenance-before-acquisition evidence-digest observation-interval extra-provider-merge md-attribution stack-unattributed-subsystem zfs-membership-observation zfs-basename-fallback zfs-allocation-class-shape zfs-per-pool-completeness zfs-member-registration admission-record-exact custody-completion-gate qualification-configuration-binding raw-consumer-exact-descriptor publication-withheld
+
+=== observed event order ===
+events recorded: 776
+--- publish events ---
+    (none)
+--- last five restore events ---
+    772:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Fb4mVw/tmp.cSKNBtQuC1/source/src/ironkeeper/cli/storage.nim
+    773:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Fb4mVw/tmp.cSKNBtQuC1/source/src/ironkeeper/storage/toolidentity.nim
+    774:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Fb4mVw/tmp.cSKNBtQuC1/source/src/ironkeeper/storage/unitserial.nim
+    775:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Fb4mVw/tmp.cSKNBtQuC1/source/src/ironkeeper/storage/ownership/zfsdocument.nim
+    776:restore /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-Fb4mVw/tmp.cSKNBtQuC1/source/src/ironkeeper/storage/ownership/zfsmembership.nim
+
+first publish event: none of 776 events
+last restore event:  776 (restores observed: 776)
+no accepted executable was published
+observed ordering: no-publication
+RESULT: PASS (no publication, as expected)

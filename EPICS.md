@@ -981,6 +981,68 @@ storage device.
   native ZFS qualification; then `LAB-IRK-OWNERSHIP-SAFETY-01`. IRK-06 remains
   blocked. `GO_OWNERSHIP_SAFETY` is **not** claimed.
 
+#### ACT-IRONKEEPER-IRK05-MUTATION-ISOLATION-CLOSURE-01 — the mutation-isolation closure
+
+* **Status:** terminal — `MUTATION_ISOLATION_REPAIRED_NATIVE_QUALIFICATION_PENDING`.
+  This ACT is **closed**. IRK-05 itself remains **open**: its native
+  qualification, the complete-inventory PASS and the operator acceptance are
+  still owed, and IRK-06 is still blocked.
+* **Scope:** verification infrastructure and evidence integrity only — restore
+  the mutation runner's publication-order invariant and repair the stale
+  mutation-isolation discriminator. No storage-safety redesign, no policy change.
+* **Entry HEAD:** `ba7765b80aebdf49890d3c2cca822df514967572`. **Preserved
+  predecessor implementation subject:** `8582223`. **Remote branch HEAD observed
+  at entry:** `4e2214acd`. All predecessor commits are preserved; no reset,
+  rebase, stash or history rewrite was performed.
+* **Reproduced RED.** Two defects, both established by execution rather than by
+  reading:
+  * The discriminator's obsolete textual assertion
+    (`grep 'cp "$WORK/ironkeeper"'`) finds nothing in the corrected runner, and
+    under `errexit` that failed command substitution ended the whole witness:
+    the suite printed `ok mutation-write` and then exited 1 with no diagnostic
+    and no summary. That is exactly the CI observation at `4e2214acd`.
+  * The runner published the two accepted executables **before** the four E-C1
+    mutation phases ran. An instrumented campaign recorded the publication at
+    events 645–646 and the last restoration at event 778 — 132 restorations
+    after the publication.
+* **Repaired.**
+  * `tools/gate_storage_non_vacuity.sh` publishes **once**, in a terminal stage:
+    register and validate the phase inventory → run every selected phase →
+    `restore` → verify no mutation is pending and discharge the obligation →
+    verify the restored implementation green → build both variants from the
+    restored disposable tree → verify identity, executability and mutual
+    distinctness → publish by rename → verify primary-tree conservation → emit
+    the verdict. Publication is **withheld** when the campaign failed, so a
+    failed or interrupted campaign cannot replace the incumbent executables and
+    cannot leave a PASS behind it. A targeted selection now says so in its own
+    verdict line instead of being indistinguishable from complete qualification.
+  * `tools/mutation_publication_probe.sh` observes the boundary by executing a
+    whole campaign of the real runner with an instrumented `cp`/`mv` and a
+    stand-in compiler that bakes the digest of the sources it compiled into each
+    binary. It reports the publication/restoration ordering, the destinations,
+    the derivation of each variant and the campaign verdict.
+  * `tools/gate_mutation_isolation.sh` uses that probe for the invariant and for
+    three negative controls (no publication step, publication before the last
+    restoration, publication after a failed mutation witness), adds an
+    executable refusal witness for an unknown phase selection, and replaces the
+    obsolete search with a structural assertion whose missing result is an
+    explicit failing diagnostic. The predecessor's interruption witnesses are
+    preserved unchanged.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-IRK05-MUTATION-ISOLATION-CLOSURE-01/`
+  — the RED/GREEN pair for each defect, the isolation-suite verdict
+  (`passed: 12 failed: 0`, exit 0), the full-phase-inventory conservation
+  account, and the exact local refusals.
+* **Not established:** no native qualification exists at this subject. The last
+  independent full-inventory PASS belongs to `4e2214acd` (workflow `48724478375`)
+  and is **not** evidence for the corrected subject. The local workstation
+  (Nim 2.2.4, macOS arm64, `jschema` absent) cannot run the inventory, so the
+  corrected subject has **no** `gate: PASS storage-non-vacuity` of its own.
+* **Still owed:** publish this branch, observe `ci` + `kernel-qualification` to a
+  terminal conclusion on amd64 and arm64, then the complete inventory at the
+  published subject, then the native ZFS qualification, then
+  `LAB-IRK-OWNERSHIP-SAFETY-01`. `GO_OWNERSHIP_SAFETY` is **not** claimed.
+
+
 ### IRK-06 — Durable job engine and restart reconciliation
 
 * **Status:** planned

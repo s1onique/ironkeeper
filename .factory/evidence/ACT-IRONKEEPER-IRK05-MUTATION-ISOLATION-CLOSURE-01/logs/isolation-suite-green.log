@@ -1,0 +1,33 @@
+=== the interrupted run must not change the primary tree ===
+the interruption was placed while a mutation was in flight
+the interrupted run exited with status 143
+ok   interrupted-run: the source tree is byte-identical after the interruption
+
+=== the interrupted run must not replace the accepted artefacts ===
+ok   interrupted-artefacts: the interrupted run installed no binary
+
+=== the disposable tree is removed by the interrupted run ===
+ok   interrupted-cleanup: no disposable source tree was left behind
+
+=== the runner mutates only inside its disposable tree ===
+ok   mutation-target: the mutate helper resolves its target in the disposable tree
+ok   mutation-write: the mutation is written to the disposable target
+
+=== the publication boundary is observed by execution ===
+ok   publication-boundary: a campaign publishes from the restored sources after the last restoration
+ok   publication-boundary: a runner without a publication step is detected
+ok   publication-boundary: publication before the last restoration is detected
+ok   publication-boundary: publication after a failed mutation witness is detected
+
+=== the publication call is the last stage of the runner ===
+ok   publication-call: the publication call follows the last phase registration
+
+=== an unknown phase selection is refused ===
+ok   unknown-selection: an unknown phase selection is refused
+
+=== an abandoned run must not publish a PASS ===
+ok   abandoned-verdict: the interrupted run published no verdict
+
+=== summary ===
+passed: 12  failed: 0
+RESULT: PASS — every injected interruption was contained
