@@ -143,6 +143,7 @@ trap 'restore; cleanup; exit 143' TERM
 mutate() {
   local file="$1"
   local snippet="$2"
+  phase_active || return 0
   local target="$SOURCE_TREE/$file"
   local base
   base="$(basename "$file")"
@@ -174,10 +175,73 @@ mkdir -p "$NIMCACHE" "$NIMCACHE_TESTING"
 make_source_tree
 assert_primary_tree_unchanged "before"
 
+# phase <label>
+#
+# Marks the phase that follows and, when `IRK_NONVACUITY_PHASES` is set,
+# decides whether it runs. The variable exists so that a **targeted**
+# RED/GREEN witness can be taken through this exact boundary without
+# executing the whole inventory, which the ACT forbids on a workstation.
+#
+#   IRK_NONVACUITY_PHASES=""                  every phase runs (the gate)
+#   IRK_NONVACUITY_PHASES="scope-coverage"    only the listed phases run
+#
+# A label is matched exactly. A label that names no phase of this gate is a
+# gate failure, because a selection that silently selects nothing would run
+# an empty gate and report success.
+SELECTED_PHASES="${IRK_NONVACUITY_PHASES:-}"
+PHASE_ACTIVE=1
+PHASE_LABEL=""
+
+phase() {
+  PHASE_LABEL="$1"
+  PHASE_ACTIVE=1
+  ALL_PHASES="${ALL_PHASES:-} $1"
+  if [ -n "$SELECTED_PHASES" ]; then
+    case ",$SELECTED_PHASES," in
+      *",$1,"*) PHASE_ACTIVE=1 ;;
+      *) PHASE_ACTIVE=0; echo "=== phase $1: skipped (not selected) ===" ;;
+    esac
+  fi
+  return 0
+}
+
+# assert_selection_is_real
+#
+# A selection that names a phase this gate does not have would run nothing
+# and report success. That is a gate failure, not an empty pass.
+assert_selection_is_real() {
+  [ -n "$SELECTED_PHASES" ] || return 0
+  local label
+  local known
+  for label in ${SELECTED_PHASES//,/ }; do
+    known=0
+    for candidate in ${ALL_PHASES:-}; do
+      if [ "$candidate" = "$label" ]; then known=1; break; fi
+    done
+    if [ "$known" -ne 1 ]; then
+      echo "gate: FAIL selection: '$label' is not a phase of this gate" >&2
+      echo "::error title=non-vacuity selection::$label is not a phase of this gate"
+      FAILED+=("selection-$label")
+      return 1
+    fi
+  done
+  return 0
+}
+
+# phase_active
+#
+# True when the current phase should perform its mutation. Every helper that
+# would otherwise build, run or report is guarded by this, so a skipped phase
+# costs nothing and cannot contribute a verdict.
+phase_active() {
+  [ "${PHASE_ACTIVE:-1}" -eq 1 ]
+}
+
 build_unit() {
   # The suite is compiled from the **disposable** source tree, so the module
   # the mutation changed is the module the suite exercises. Compiling from the
   # primary tree would silently measure the unmutated implementation.
+  phase_active || return 0
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
     -d:ironkeeperTestSeams --path:"$SOURCE_TREE/src" \
     --path:"$SOURCE_TREE/tests/unit" "${DEPS_ARG[@]}" \
@@ -200,6 +264,7 @@ build_unit() {
 expect_unit_failure() {
   local label="$1"
   local phrase="$2"
+  phase_active || return 0
   set +e
   "$WORK/unit_tests" > "$WORK/$label.log" 2>&1
   local status=$?
@@ -234,6 +299,7 @@ new = """    if identity.conflicts.len > 0:
 assert old in text, "the identity mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PY
+phase identity-conflict
 mutate src/ironkeeper/storage/identity.nim "$WORK/mutate_identity.py"
 build_unit
 expect_unit_failure identity-conflict "a duplicated world-wide name is ambiguous"
@@ -252,6 +318,7 @@ new = """  let trimmed = result.strip(chars = {'0'})"""
 assert old in text, "the precision mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PY
+phase exact-precision
 mutate src/ironkeeper/storage/externaljson.nim "$WORK/mutate_precision.py"
 build_unit
 expect_unit_failure exact-precision "a counter with trailing zeros keeps every digit"
@@ -271,6 +338,7 @@ new = """  outcomes.add Observation(name: name, status: osObserved, value: "0",
 assert old in text, "the missing-counter mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PY
+phase missing-counter
 mutate src/ironkeeper/storage/smartnorm.nim "$WORK/mutate_missing.py"
 build_unit
 expect_unit_failure missing-counter "a missing field is not fabricated as zero"
@@ -292,6 +360,7 @@ new = """    if now >= deadline:
 assert old in text, "the timeout mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PY
+phase backend-timeout
 mutate src/ironkeeper/storage/procexec.nim "$WORK/mutate_timeout.py"
 build_unit
 expect_unit_failure backend-timeout "a timeout is classified as a timeout"
@@ -307,6 +376,7 @@ new = """  result.failingStatus = false"""
 assert old in text, "the bitmask mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PY
+phase smart-bitmask
 mutate src/ironkeeper/storage/smartstatus.nim "$WORK/mutate_bitmask.py"
 build_unit
 expect_unit_failure smart-bitmask "the failing-status bit is decoded"
@@ -330,6 +400,7 @@ new = """  case pType
 assert old in text, "the protection mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PY
+phase scsi-protection
 mutate src/ironkeeper/storage/scsicap.nim "$WORK/mutate_protection.py"
 build_unit
 expect_unit_failure scsi-protection "PROT_EN 1 and P_TYPE 3 is reserved"
@@ -348,6 +419,7 @@ new = """    let acquisitionFailureBit = bits.commandLine or bits.deviceOpen or
 assert old in text, "the health mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYHEALTH
+phase health-acquisition
 mutate src/ironkeeper/storage/smartcollect.nim "$WORK/mutate_health.py"
 build_unit
 expect_unit_failure health-acquisition "a complete failing-health response is a complete acquisition"
@@ -363,6 +435,7 @@ new = """  if false:"""
 assert old in text, "the ATA mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYATA
+phase ata-reconstruction
 mutate src/ironkeeper/storage/toolidentity.nim "$WORK/mutate_ata.py"
 build_unit
 expect_unit_failure ata-reconstruction "an NAA that does not fit its four bits is malformed"
@@ -393,6 +466,7 @@ new = '''    if genericShort.len > 0:
 assert old in text, "the serial mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYSERIAL
+phase unit-serial
 mutate src/ironkeeper/storage/unitserial.nim "$WORK/mutate_serial.py"
 build_unit
 expect_unit_failure unit-serial "the unit serial of a SCSI device is the udev-recorded unit serial"
@@ -408,6 +482,7 @@ new = """  if false:"""
 assert old in text, "the trust mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYTRUST
+phase parent-trust
 mutate src/ironkeeper/storage/evidence.nim "$WORK/mutate_trust.py"
 build_unit
 expect_unit_failure parent-trust "an unsafe parent permission is refused"
@@ -423,6 +498,7 @@ new = """  let rc = c_renameat(dirfd, oldName.cstring, dirfd, newName.cstring)""
 assert old in text, "the publication mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYPUB
+phase manifest-no-overwrite
 mutate src/ironkeeper/storage/fsauth.nim "$WORK/mutate_publish.py"
 build_unit
 expect_unit_failure manifest-no-overwrite "an existing manifest destination is refused"
@@ -448,6 +524,7 @@ assert old2 in text, "the verification mutation anchor was not found"
 text = text.replace(old2, new2, 1)
 open(path, "w").write(text)
 PYFLAGS
+phase native-flags
 mutate src/ironkeeper/storage/fsauth.nim "$WORK/mutate_flags.py"
 build_unit
 expect_unit_failure native-flags "a regular file is refused by the directory-only operation"
@@ -459,12 +536,35 @@ build_integration() {
   # The compiled-CLI suite exercises the **shipped binaries**, so both
   # variants are rebuilt for the mutation.
   #
+  # A skipped phase builds nothing: `build_integration` is guarded so that a
+  # targeted run of one phase does not pay for the builds of the others.
+  phase_active || return 0
+  #
   # The two variants use **separate** compilation caches: they differ in
   # their compile-time definition, and a shared cache would let one
   # variant reuse the objects of the other.
+  #
+  # The executables are placed at `$SOURCE_TREE/build/`, because that is
+  # the contract of the suites that consume them. A suite resolves the
+  # binary it exercises from its **own** source location:
+  #
+  #   let root = currentSourcePath().parentDir().parentDir().parentDir()
+  #   return root / "build" / "ironkeeper-testing"
+  #
+  # The suites compiled here live in `$SOURCE_TREE/tests/integration`, so
+  # their `root` is `$SOURCE_TREE` and the path they look for is
+  # `$SOURCE_TREE/build/ironkeeper[-testing]`. Producing the binaries under
+  # `$WORK` instead left every integration phase failing on
+  # `expected the binary under test exists` - a missing executable, not the
+  # behaviour the mutation was meant to weaken. The location is a contract,
+  # so it is written once here and never overridden by a caller: the
+  # binaries stay inside the invocation-owned disposable tree, and the
+  # primary worktree's `build/` is untouched by every mutated build.
+  mkdir -p "$SOURCE_TREE/build"
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
     --path:"$SOURCE_TREE/src" \
-    "${DEPS_ARG[@]}" -o:"$WORK/ironkeeper" "$SOURCE_TREE/src/ironkeeper.nim" \
+    "${DEPS_ARG[@]}" -o:"$SOURCE_TREE/build/ironkeeper" \
+    "$SOURCE_TREE/src/ironkeeper.nim" \
     > "$WORK/build.log" 2>&1 || return 1
   # The test-enabled variant carries **both** test definitions, exactly as
   # `tools/build.sh` builds it. The observation-root substitution that a
@@ -479,7 +579,7 @@ build_integration() {
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE_TESTING" \
     -d:ironkeeperTesting -d:ironkeeperTestSeams --path:"$SOURCE_TREE/src" \
     "${DEPS_ARG[@]}" \
-    -o:"$WORK/ironkeeper-testing" "$SOURCE_TREE/src/ironkeeper.nim" \
+    -o:"$SOURCE_TREE/build/ironkeeper-testing" "$SOURCE_TREE/src/ironkeeper.nim" \
     >> "$WORK/build.log" 2>&1 || return 1
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
     --path:"$SOURCE_TREE/src" \
@@ -493,6 +593,12 @@ build_integration() {
   # accepted production artefacts in `build/`. A build output produced from a
   # weakened implementation must not replace an accepted one, and the
   # predecessor installed exactly that.
+  #
+  # The compiled-CLI suites are invoked with the disposable tree as their
+  # repository root, so the mutated binaries they consume are the ones the
+  # mutation produced. Stale binaries from the primary tree can therefore
+  # never be measured: the primary `build/` is not on any path the suite
+  # resolves, and `IRONKEEPER_BIN` is deliberately not exported here.
   return 0
 }
 
@@ -503,6 +609,18 @@ build_integration() {
 expect_integration_failure() {
   local label="$1"
   local phrase="$2"
+  phase_active || return 0
+  if [ ! -x "$SOURCE_TREE/build/ironkeeper" ] ||
+     [ ! -x "$SOURCE_TREE/build/ironkeeper-testing" ]; then
+    # A missing executable is never a behavioural witness. It is a defect in
+    # this gate, and it is reported as one rather than being allowed to look
+    # like the mutation was caught.
+    echo "gate: FAIL $label: the disposable tree did not produce the binaries under test" >&2
+    echo "  expected: $SOURCE_TREE/build/ironkeeper and $SOURCE_TREE/build/ironkeeper-testing" >&2
+    echo "::error title=non-vacuity $label::the disposable tree did not produce the binaries under test"
+    FAILED+=("$label")
+    return 0
+  fi
   set +e
   "$WORK/integration_tests" > "$WORK/$label.log" 2>&1
   local status=$?
@@ -550,6 +668,7 @@ new = """  of ssExtendedBackground:
 assert old in text, "the profile mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYPROFILES
+phase acquisition-separation
 mutate src/ironkeeper/storage/profiles.nim "$WORK/mutate_profiles.py"
 build_integration
 # The witness that catches the mutation is the unsupported scope: an
@@ -580,6 +699,7 @@ new = """  of ssExtendedBackground:
 assert old in text, "the coverage mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYCOVERAGE
+phase scope-coverage
 mutate src/ironkeeper/storage/smartcollect.nim "$WORK/mutate_coverage.py"
 build_integration
 expect_integration_failure scope-coverage "a background scope without a background scan result is partial"
@@ -614,6 +734,7 @@ new = """  if member(pending, "count").isNil:
 assert old in text, "the pending-defect mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYPENDING
+phase pending-defect-count
 mutate src/ironkeeper/storage/smartnorm.nim "$WORK/mutate_pending.py"
 build_unit
 expect_unit_failure pending-defect-count "a pending defect list without a count is unavailable"
@@ -634,6 +755,7 @@ new = """  when true:
 assert old in text, "the seam mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYSEAM
+phase production-seam
 mutate src/ironkeeper/cli/storage.nim "$WORK/mutate_seam.py"
 build_integration
 expect_integration_failure production-seam "the production binary does not"
@@ -649,6 +771,7 @@ new = """        let isOut = i == 0"""
 assert old in text, "the stream mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYSTREAM
+phase pipe-stream-identity
 mutate src/ironkeeper/storage/procexec.nim "$WORK/mutate_stream.py"
 build_unit
 expect_unit_failure pipe-stream-identity "the standard error keeps its own data"
@@ -669,6 +792,7 @@ new = """  let product = dec.mulSmall(a, b)
 assert old in text, "the capacity mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYCAP
+phase capacity-trailing-zero
 mutate src/ironkeeper/storage/scsicap.nim "$WORK/mutate_capacity.py"
 build_unit
 expect_unit_failure capacity-trailing-zero "the capacity conserves every digit"
@@ -686,6 +810,7 @@ new = """  if not evidence.protEnPresent:
 assert old in text, "the protection mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYPROT
+phase missing-protection
 mutate src/ironkeeper/storage/scsicap.nim "$WORK/mutate_protection.py"
 build_unit
 expect_unit_failure missing-protection "a missing protection field is never Type 0"
@@ -701,6 +826,7 @@ new = """  result.failingStatus = false"""
 assert old in text, "the bitmask mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYBIT
+phase smart-bitmask-2
 mutate src/ironkeeper/storage/smartstatus.nim "$WORK/mutate_bitmask2.py"
 build_unit
 expect_unit_failure smart-bitmask-2 "the combination decodes the failing-status bit"
@@ -722,6 +848,7 @@ new = """  for edge in graph.edges:
 assert old in text, "the transitive mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYTRANS
+phase transitive-ownership
 mutate src/ironkeeper/storage/ownership/graph.nim "$WORK/mutate_transitive.py"
 build_unit
 expect_unit_failure transitive-ownership "the transitive consumer of the disk is found"
@@ -742,6 +869,7 @@ new = """    if not entry.resolved:
 assert old in text, "the absence mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYABSENCE
+phase missing-provider
 mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_absence.py"
 build_unit
 expect_unit_failure missing-provider "the unresolved swap source is reported as a finding"
@@ -762,6 +890,7 @@ new = """    if not results.reported(id):
 assert old in text, "the provider manifest mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYPROVIDER
+phase missing-required-provider
 mutate src/ironkeeper/storage/ownership/providers.nim "$WORK/mutate_provider_manifest.py"
 build_unit
 expect_unit_failure missing-required-provider "a missing required provider is indeterminate"
@@ -777,6 +906,7 @@ new = """  if false:"""
 assert old in text, "the policy version mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYPOLICY
+phase exact-policy-version
 mutate src/ironkeeper/storage/safety/guard.nim "$WORK/mutate_policy_version.py"
 build_unit
 expect_unit_failure exact-policy-version "the refusal names the policy version the guard enforces"
@@ -794,6 +924,7 @@ new = ""
 assert old in text, "the disk sequence mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYDISKSEQ
+phase disk-sequence
 mutate src/ironkeeper/storage/safety/devicehandle.nim "$WORK/mutate_diskseq.py"
 build_unit
 expect_unit_failure disk-sequence "the disk sequence mismatch is refused"
@@ -811,6 +942,7 @@ new = """      current = next.fd"""
 assert old in text, "the descriptor mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYDESCRIPTOR
+phase descriptor-lifecycle
 mutate src/ironkeeper/storage/fsauth.nim "$WORK/mutate_descriptor.py"
 build_unit
 expect_unit_failure descriptor-lifecycle "the component-wise resolution does not leak a descriptor"
@@ -832,6 +964,7 @@ new = """  if false:
 assert old in text, "the native width mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYWIDTH
+phase native-width
 mutate src/ironkeeper/storage/safety/devapi.nim "$WORK/mutate_width.py"
 build_unit
 expect_unit_failure native-width "a 64-bit answer of 4-byte width is refused"
@@ -853,6 +986,7 @@ new = """  if expected.len == 0:
 assert old in text, "the mandatory geometry mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYGEOMETRY
+phase mandatory-geometry
 mutate src/ironkeeper/storage/safety/devicehandle.nim "$WORK/mutate_geometry.py"
 build_unit
 expect_unit_failure mandatory-geometry "an unstated capacity is refused"
@@ -874,6 +1008,7 @@ new = """  if not fileExists(path):
 assert old in text, "the maintenance scope mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYSCOPE
+phase maintenance-scope-fail-closed
 mutate src/ironkeeper/storage/safety/maintenance.nim "$WORK/mutate_scope.py"
 build_unit
 expect_unit_failure maintenance-scope-fail-closed "an absent declaration is not coordination"
@@ -889,6 +1024,7 @@ new = """  if false:"""
 assert old in text, "the replay refusal anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYREPLAY
+phase replay-refusal
 mutate src/ironkeeper/storage/safety/guard.nim "$WORK/mutate_replay.py"
 build_unit
 expect_unit_failure replay-refusal "a pass older than the pass the guard acted on revalidates nothing"
@@ -908,6 +1044,7 @@ new = """  if identity.ordinal <= 0 or identity.marker.len == 0 or
 assert old in text, "the issued identity anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYISSUED
+phase unissued-identity
 mutate src/ironkeeper/storage/ownership/collection.nim "$WORK/mutate_issued.py"
 build_unit
 expect_unit_failure unissued-identity "a refused issue is never issued"
@@ -925,6 +1062,7 @@ new = """  if false:
 assert old in text, "the maintenance subject mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYMAMSUBJECT
+phase maintenance-subject-match
 mutate src/ironkeeper/storage/safety/maintenance.nim "$WORK/mutate_maintenance_subject.py"
 build_unit
 expect_unit_failure maintenance-subject-match "the refusal names the device the window does not cover"
@@ -942,6 +1080,7 @@ new = """  if false:
 assert old in text, "the maintenance gate mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYMAMGATE
+phase maintenance-before-acquisition
 mutate src/ironkeeper/storage/safety/guard.nim "$WORK/mutate_maintenance_gate.py"
 build_unit
 expect_unit_failure maintenance-before-acquisition "a refused maintenance authority caused no collection"
@@ -957,6 +1096,7 @@ new = """  if false:"""
 assert old in text, "the digest mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYDIGEST
+phase evidence-digest
 mutate src/ironkeeper/storage/ownership/collect.nim "$WORK/mutate_digest.py"
 build_unit
 expect_unit_failure evidence-digest "provider results replaced after the pass finished are refused"
@@ -973,6 +1113,7 @@ new = """  if false:"""
 assert old in text, "the interval mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYINTERVAL
+phase observation-interval
 mutate src/ironkeeper/storage/ownership/collect.nim "$WORK/mutate_interval.py"
 build_unit
 expect_unit_failure observation-interval "an observation outside the interval of the pass that claims"
@@ -995,6 +1136,7 @@ new = """    var kept: seq[ProviderResult] = @[]
 assert old in text, "the additional-provider merge mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYEXTRA
+phase extra-provider-merge
 mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_extra_merge.py"
 build_unit
 expect_unit_failure extra-provider-merge "the additional result did not displace the established one"
@@ -1011,6 +1153,7 @@ new = """    if false:
 assert old in text, "the MD attribution mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYMDATTR
+phase md-attribution
 mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_md_attribution.py"
 build_unit
 expect_unit_failure md-attribution "the MD consumer is recorded as array membership with its level"
@@ -1028,6 +1171,7 @@ new = """  if false:
 assert old in text, "the unattributed-stack mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
 PYSTACKUNATT
+phase stack-unattributed-subsystem
 mutate src/ironkeeper/storage/ownership/reconcile.nim "$WORK/mutate_stack_unattributed.py"
 build_unit
 expect_unit_failure stack-unattributed-subsystem "all three stack obligations go partial on an unidentified subsystem"
@@ -1045,6 +1189,7 @@ assert old in text, "the ZFS membership mutation anchor was not found"
 assert text.count(old) == 1, "the ZFS membership mutation anchor is not unique"
 open(path, "w").write(text.replace(old, new, 1))
 PYZFSMEMBER
+phase zfs-membership-observation
 mutate src/ironkeeper/storage/ownership/collect.nim "$WORK/mutate_zfs_membership.py"
 build_unit
 expect_unit_failure zfs-membership-observation "the membership of a pool the backend published is observed by the pass"
@@ -1070,6 +1215,7 @@ assert old in text, "the ZFS basename-fallback mutation anchor was not found"
 assert text.count(old) == 1, "the ZFS basename-fallback mutation anchor is not unique"
 open(path, "w").write(text.replace(old, new, 1))
 PYZFSBIND
+phase zfs-basename-fallback
 mutate src/ironkeeper/storage/ownership/zfsmembership.nim "$WORK/mutate_zfs_basename_fallback.py"
 build_unit
 expect_unit_failure zfs-basename-fallback "a dangling alias binds nothing even when the basename exists"
@@ -1095,6 +1241,7 @@ assert old in text, "the allocation-class shape mutation anchor was not found"
 assert text.count(old) == 1, "the allocation-class shape mutation anchor is not unique"
 open(path, "w").write(text.replace(old, new, 1))
 PYZFSCLASS
+phase zfs-allocation-class-shape
 mutate src/ironkeeper/storage/ownership/zfsdocument.nim "$WORK/mutate_zfs_class_shape.py"
 build_unit
 expect_unit_failure zfs-allocation-class-shape "an allocation class published as null names its own shape"
@@ -1116,6 +1263,7 @@ assert old in text, "the per-pool completeness mutation anchor was not found"
 assert text.count(old) == 1, "the per-pool completeness mutation anchor is not unique"
 open(path, "w").write(text.replace(old, new, 1))
 PYZFSPOOL
+phase zfs-per-pool-completeness
 mutate src/ironkeeper/storage/ownership/zfsdocument.nim "$WORK/mutate_zfs_per_pool.py"
 build_unit
 expect_unit_failure zfs-per-pool-completeness "an empty data-topology container is never completeness"
@@ -1134,6 +1282,7 @@ assert old in text, "the ZFS registration mutation anchor was not found"
 assert text.count(old) == 1, "the ZFS registration mutation anchor is not unique"
 open(path, "w").write(text.replace(old, new, 1))
 PYZFSREG
+phase zfs-member-registration
 mutate src/ironkeeper/storage/ownership/zfsmembership.nim "$WORK/mutate_zfs_registration.py"
 build_unit
 expect_unit_failure zfs-member-registration "its registration is the disk sequence of its own parent disk"
@@ -1150,16 +1299,29 @@ echo "=== the shipped binaries are the restored ones ==="
 # copy was made from the primary tree, so this rebuild is a rebuild of the
 # accepted implementation - and it is the only step in this gate that writes
 # into `build/`.
+#
+# This section is not a mutation phase, so it runs even in a targeted run:
+# the restored implementation is exactly what a targeted witness must leave
+# behind, and the restored artifacts must come from the **disposable** copy
+# rather than from whatever happened to be in the primary `build/`.
+assert_selection_is_real
+PHASE_ACTIVE=1
 build_unit
 build_integration
-mkdir -p "$ROOT/build"
-cp "$WORK/ironkeeper" "$ROOT/build/ironkeeper"
-cp "$WORK/ironkeeper-testing" "$ROOT/build/ironkeeper-testing"
-if [ ! -x "$ROOT/build/ironkeeper" ] || [ ! -x "$ROOT/build/ironkeeper-testing" ]; then
-  echo "gate: FAIL restored-binaries: the shipped binaries were not restored" >&2
+if [ ! -x "$SOURCE_TREE/build/ironkeeper" ] ||
+   [ ! -x "$SOURCE_TREE/build/ironkeeper-testing" ]; then
+  echo "gate: FAIL restored-binaries: the restored disposable tree produced no binaries" >&2
   FAILED+=("restored-binaries")
 else
-  echo "gate: ok   restored-binaries (the shipped binaries are the restored ones)"
+  mkdir -p "$ROOT/build"
+  cp "$SOURCE_TREE/build/ironkeeper" "$ROOT/build/ironkeeper"
+  cp "$SOURCE_TREE/build/ironkeeper-testing" "$ROOT/build/ironkeeper-testing"
+  if [ ! -x "$ROOT/build/ironkeeper" ] || [ ! -x "$ROOT/build/ironkeeper-testing" ]; then
+    echo "gate: FAIL restored-binaries: the shipped binaries were not restored" >&2
+    FAILED+=("restored-binaries")
+  else
+    echo "gate: ok   restored-binaries (the shipped binaries are the restored ones)"
+  fi
 fi
 
 echo "=== the restored implementation is green ==="
