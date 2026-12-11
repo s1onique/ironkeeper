@@ -57,7 +57,9 @@ from ironkeeper/storage/safety/maintenance import MaintenanceSource,
   MaintenanceScope, MaintenanceObservation, observeMaintenance, isCoordinated
 from ironkeeper/storage/safety/preflight import PreflightReport
 import ironkeeper/storage/safety/admissionlock as admissionlock
+import ironkeeper/storage/safety/custody as custody
 import ironkeeper/storage/safety/blkidapi as blkid
+import ironkeeper/storage/ownership/rawconsumers as rawconsumers
 
 type
   GuardContext* = object
@@ -105,13 +107,15 @@ type
       ## on a partition conflicts with an operation on the disk it belongs
       ## to. The guard reads it from the **graph it builds itself**; it is
       ## never a statement the caller supplies.
-    lockRoot*: string
-      ## The trusted root the admission reservation is taken in.
-      ##
-      ## The reservation is coordination between **this programme's own
-      ## invocations**. It is not a universal exclusion of external
-      ## consumers: the exclusion of the device's other users is the
-      ## kernel's exclusive claim, and the two are not the same thing.
+    when defined(ironkeeperTestSeams):
+      lockRoot*: string
+        ## The **invocation-owned** trusted root a witness takes its
+        ## reservation in.
+        ##
+        ## The field exists only under `-d:ironkeeperTestSeams`. A production
+        ## build has no per-call lock location at all: the reservation
+        ## namespace is the deployment's, resolved once per invocation, which
+        ## is what makes it authoritative rather than a caller's choice.
 
   GuardCapabilityState = object
     ## The state of one authorised capability.
@@ -210,10 +214,32 @@ proc closeCapability*(capability: GuardCapability) =
   if capability == nil or capability.revoked:
     return
   capability.revoked = true
-  if blkid.descriptorInCustody(capability.handle.fd):
-    # The worker still reads the descriptor. The custody record of the
-    # unresolved probe owns it from here, and the reservation stays held so
-    # that the medium stays exclusive while it is being read.
+  let descriptor = capability.handle.fd
+  if descriptor >= 0 and blkid.descriptorInCustody(descriptor):
+    # The worker still reads the descriptor. The resources are **moved** into
+    # the process's custody: the record owns the handle, the reservation, the
+    # device identity and the worker token, and the capability gives them up
+    # so that exactly one owner holds them. A boolean here would describe
+    # custody without holding it, which is how the descriptor and the
+    # reservation used to leak.
+    let token = blkid.custodyTokenFor(descriptor)
+    if token != 0'u64 and blkid.detachUnresolvedWorker(token):
+      let boundWholeDisk = (if capability.reservation != nil:
+                              capability.reservation.identity.wholeDiskKey
+                            else: "")
+      let record = custody.retainCustody(capability.handle,
+        capability.reservation,
+        custody.CustodyIdentity(subject: capability.subject,
+                                registration: capability.registration,
+                                wholeDiskKey: boundWholeDisk), token)
+      if record != nil:
+        capability.handle = nil
+        capability.reservation = nil
+        capability.custodyRetained = true
+        return
+    # The transfer could not be completed, so nothing is released: closing the
+    # descriptor under a live worker is the defect this path exists to
+    # prevent. The capability keeps what it owns and the custody stays open.
     capability.custodyRetained = true
     return
   close(capability.handle)
@@ -684,7 +710,16 @@ proc acquireGuard*(context: GuardContext): GuardResult =
     deviceKey: context.subject, wholeDiskKey: report.wholeDiskKey,
     registration: context.registration,
     operation: operationName(context.intent.operation))
-  let locked = admissionlock.acquireAdmissionLock(context.lockRoot, identity)
+  # The reservation namespace is **not** a parameter of the production path.
+  # The production entry point takes no location, so a caller of a production
+  # build cannot place the reservation in a directory it owns. The seam-only
+  # overload, which takes an invocation-owned root, exists only under
+  # `-d:ironkeeperTestSeams`; the kernel behind both is the same.
+  let locked =
+    when defined(ironkeeperTestSeams):
+      admissionlock.acquireAdmissionLock(context.lockRoot, identity)
+    else:
+      admissionlock.acquireAdmissionLock(identity)
   if not locked.ok:
     # The reservation could not be taken, so the operation does not run.
     # Every failure releases the resources this step acquired.
@@ -714,7 +749,8 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   # earlier pass is refused, as is a pass whose identity this process never
   # finalised, as is content that was replaced after its own pass finished,
   # as is a pass that was started before the claim was acquired.
-  let refreshedEvidence = collectSubjectOwnership(context.request)
+  let refreshedEvidence = collectSubjectOwnership(context.request,
+    @[rawconsumers.ownedDescriptorOf(context.subject, handle.fd)])
   let refusal = revalidationReason(initial, acquisitionPoint, refreshedEvidence,
                                    context.subject, context.registration,
                                    context.intent)
@@ -887,7 +923,9 @@ proc runGuarded*(guard: var GuardResult, operation: OperationType,
     revoke(guard, "the maintenance authority no longer authorises this " &
       "operation on this device: " & entryCoordinated.reason)
     return false
-  let entryEvidence = collectSubjectOwnership(guard.capability.request)
+  let entryEvidence = collectSubjectOwnership(guard.capability.request,
+    @[rawconsumers.ownedDescriptorOf(guard.capability.subject,
+                                     guard.capability.handle.fd)])
   let entryUnsealed = verifyCollected(entryEvidence, guard.capability.subject,
                                       guard.capability.registration)
   if entryUnsealed.len > 0:
@@ -930,4 +968,9 @@ proc runGuarded*(guard: var GuardResult, operation: OperationType,
     # that nobody is holding.
     revoke(guard, (if entered: "" else:
                    "the consumer of the capability did not complete"))
+    # A revocation that transferred resources to the process's custody (an
+    # unresolved library worker was still reading the descriptor) does not
+    # release them. The custody owner observes the worker's terminal
+    # completion here and releases them when - and only when - it is observed.
+    discard custody.reclaimCompletedCustody()
   entered

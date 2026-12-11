@@ -1324,6 +1324,80 @@ else
   fi
 fi
 
+echo "=== non-vacuity: the admission record is exact (C1/W1) ==="
+cat > "$WORK/mutate_admission_record.py" <<'PYRECORD'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """  if posix.ftruncate(fd, 0) != 0:
+    return (ok: false, reason: \"the reservation file could not be truncated \" &
+            \"before the record was written: \" & osErrorMsg(osLastError()))
+"""
+new = ""
+assert old in text, "the admission record mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYRECORD
+phase admission-record-exact
+mutate src/ironkeeper/storage/safety/admissionlock.nim "$WORK/mutate_admission_record.py"
+build_unit
+expect_unit_failure admission-record-exact "a shorter record replaces the longer one exactly"
+restore
+
+echo "=== non-vacuity: the custody completion gate (C1/W2) ==="
+cat > "$WORK/mutate_custody_gate.py" <<'PYCUSTODY'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """    if not blkid.unresolvedWorkerFinished(record.jobToken):
+      return false"""
+new = """    if false and not blkid.unresolvedWorkerFinished(record.jobToken):
+      return false"""
+assert old in text, "the custody completion mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYCUSTODY
+phase custody-completion-gate
+mutate src/ironkeeper/storage/safety/custody.nim "$WORK/mutate_custody_gate.py"
+build_unit
+expect_unit_failure custody-completion-gate "reclamation before completion is refused"
+restore
+
+echo "=== non-vacuity: qualification is bound to a configuration (C1/W3) ==="
+cat > "$WORK/mutate_qualification_binding.py" <<'PYQUAL'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = """    if entry.libraryVersion == libraryVersion and
+       entry.libraryDate == libraryDate and
+       entry.superblockFlags == superblockFlags and
+       entry.partitionFlags == partitionFlags:
+      return true"""
+new = """    if true:
+      return true"""
+assert old in text, "the qualification binding mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYQUAL
+phase qualification-configuration-binding
+mutate src/ironkeeper/storage/ownership/qualificationrecord.nim "$WORK/mutate_qualification_binding.py"
+build_unit
+expect_unit_failure qualification-configuration-binding "qualification is not inherited by another library version"
+restore
+
+echo "=== non-vacuity: the raw-consumer exclusion is wired in (C1/W4) ==="
+cat > "$WORK/mutate_raw_consumer_wiring.py" <<'PYRAW'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = "    let owned = rawconsumers.ownedDescriptorKeys(ownedDescriptorsNamed)"
+new = "    let owned = initTable[string, bool]()  # mutation: ignore the supplied identity"
+assert old in text, "the raw-consumer wiring mutation anchor was not found"
+open(path, "w").write(text.replace(old, new, 1))
+PYRAW
+phase raw-consumer-exact-descriptor
+mutate src/ironkeeper/storage/ownership/collect.nim "$WORK/mutate_raw_consumer_wiring.py"
+build_unit
+expect_unit_failure raw-consumer-exact-descriptor "the invocation-owned verified descriptor is excluded by the pass"
+restore
+
 echo "=== the restored implementation is green ==="
 build_unit
 set +e

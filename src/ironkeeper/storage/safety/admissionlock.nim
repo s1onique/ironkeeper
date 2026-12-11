@@ -59,10 +59,28 @@
 ## ## The release is deterministic
 ##
 ## The reservation is released by the invocation that took it, and only
-## that one: the lock file is unlinked by the holder, and the holder is
-## identified by the identity it wrote into the file. A cleanup that removed
-## other invocations' locks would be a global cleanup, and this module never
+## that one: the advisory lock is dropped and the descriptors are closed by
+## the holder, and the holder is identified by the identity it wrote into the
+## file. The file itself is **kept**: unlinking it would let two invocations
+## lock two different inodes under the same name. A cleanup that removed other
+## invocations' locks would be a global cleanup, and this module never
 ## performs one.
+##
+## ## The namespace is the deployment's, not the caller's
+##
+## The production reservation namespace is derived from the trusted
+## environment and cannot be chosen per call. A caller-supplied lock root
+## exists only under `-d:ironkeeperTestSeams`, so a production build has no
+## way to place its reservation in a directory it does not own.
+##
+## ## The record is exact
+##
+## The record naming the holder is written **under the held lock**, the file
+## is truncated first, and the written bytes are read back and compared
+## before the reservation is published. A record that only extends a previous
+## one - leaving the tail of an earlier, longer record behind - would describe
+## a holder that is not the holder, so truncation is part of the publication,
+## not tidiness.
 
 import std/[os, strutils, posix]
 
@@ -151,6 +169,13 @@ const
     ## The fixed state directory used when the trusted environment names no
     ## directory. It is a constant of the deployment, not a per-call choice.
 
+var
+  productionRootResolved = false
+    ## Whether the invocation's reservation namespace was resolved.
+  resolvedProductionRoot = ""
+    ## The invocation's resolved reservation namespace. Resolved once and then
+    ## fixed, so a later environment change cannot move a live reservation.
+
 proc lockFileName*(identity: AdmissionIdentity): string =
   ## The name of the lock file of one identity.
   ##
@@ -222,16 +247,31 @@ proc productionLockRoot*(): string =
   ## The location is derived from the trusted execution environment, not from
   ## a caller's argument: `IRONKEEPER_STATE_ROOT` names the state directory
   ## the operator gave the programme, and the fixed default is used when it
-  ## is unset. A reservation that could be placed in an arbitrary directory a
-  ## caller chose would coordinate nothing, so there is no way to select the
-  ## lock location per call other than through this trusted environment.
-  let configured = getEnv(StateRootEnv)
-  if configured.len > 0:
-    return configured
-  DefaultStateRoot
+  ## is unset.
+  ##
+  ## The value is resolved **once per invocation** and then cached. The
+  ## namespace of an invocation is therefore not overridable while that
+  ## invocation runs: a later change to the environment cannot move a live
+  ## reservation, and cannot place a second reservation of the same
+  ## invocation in a different directory. A caller cannot choose the location
+  ## at all; only the trusted environment of the deployment selects it.
+  if not productionRootResolved:
+    let configured = getEnv(StateRootEnv)
+    resolvedProductionRoot = (if configured.len > 0: configured
+                              else: DefaultStateRoot)
+    productionRootResolved = true
+  resolvedProductionRoot
 
-proc ensureLockDirectory*(root: string): tuple[ok: bool, fd: cint,
-                                                reason: string] =
+when defined(ironkeeperTestSeams):
+  proc resetProductionLockRootForTest*() =
+    ## Forget the resolved namespace so a witness can exercise a **fresh
+    ## invocation**. Compiled only under the test seams: a production build
+    ## has no way to change its namespace after it was resolved.
+    productionRootResolved = false
+    resolvedProductionRoot = ""
+
+proc openLockDirectory(root: string): tuple[ok: bool, fd: cint,
+                                            reason: string] =
   ## Open the trusted lock directory, creating it when it is absent.
   ##
   ## The directory is created **inside** the trusted root and opened with
@@ -245,7 +285,8 @@ proc ensureLockDirectory*(root: string): tuple[ok: bool, fd: cint,
   ## Every intermediate descriptor is closed as soon as the component it
   ## names has been used. The descriptor that is returned is the **only** one
   ## this procedure leaves open, so repeated acquisition does not accumulate
-  ## descriptors.
+  ## descriptors - and an ordinary early return is covered by the same
+  ## release, not only an exception.
   result.ok = false
   result.fd = -1
   result.reason = ""
@@ -266,6 +307,12 @@ proc ensureLockDirectory*(root: string): tuple[ok: bool, fd: cint,
   # The directory is created one component at a time, relative to the
   # handle of its parent, so that no component can be a symbolic link.
   var current = rootFd.fd
+  # Every descriptor this procedure owns is released on **every** exit,
+  # including an ordinary early return. The `finally` covers the ordinary
+  # returns inside the loop - which is where an unclosed intermediate handle
+  # used to escape - and the success path hands the descriptor over by setting
+  # `kept`, so exactly the returned descriptor survives.
+  var kept = false
   try:
     for component in AdmissionLockDirectory.split('/'):
       if component.len == 0:
@@ -302,20 +349,39 @@ proc ensureLockDirectory*(root: string): tuple[ok: bool, fd: cint,
       current = nextFd
     let verified = verifyTrustedDirectory(current)
     if not verified.ok:
-      discard posix.close(current)
-      current = -1
       result.reason = verified.reason
       return
     result.ok = true
     result.fd = current
-  except:
-    if current >= 0:
+    kept = true
+  finally:
+    if not kept and current >= 0:
       discard posix.close(current)
-    raise
 
-proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
-                            AdmissionResult =
-  ## Take the admission reservation of one storage identity.
+when defined(ironkeeperTestSeams):
+  proc ensureLockDirectory*(root: string): tuple[ok: bool, fd: cint,
+                                                  reason: string] =
+    ## Open an **invocation-owned** lock directory for a witness.
+    ##
+    ## The name exists only under `-d:ironkeeperTestSeams`. A production build
+    ## has no caller-supplied lock root at all, so the reservation namespace
+    ## cannot be chosen per call.
+    openLockDirectory(root)
+
+proc lockRecordBody*(identity: AdmissionIdentity): string
+  ## Forward declaration: the record body is defined below the reservation
+  ## kernel, which publishes it.
+
+proc publishRecord(fd: cint, body: string): tuple[ok: bool, reason: string]
+  ## Forward declaration: the record publisher is defined below the kernel.
+
+proc acquireAt(root: string, identity: AdmissionIdentity):
+                AdmissionResult =
+  ## The single reservation kernel.
+  ##
+  ## Both the production entry and the seam-only entry reach this procedure,
+  ## so the behaviour of a reservation cannot differ between them: the only
+  ## difference is **where the namespace came from**.
   ##
   ## The reservation is **fail-closed**: when another invocation already
   ## holds it, the attempt is refused and the operation must not run. The
@@ -327,7 +393,7 @@ proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
   ## a file that is not a regular file - is refused rather than locked.
   ##
   ## Every unsuccessful path releases what it acquired, and the reservation is
-  ## published only when the record naming its holder was written in full.
+  ## published only when the record naming its holder was published in full.
   result.ok = false
   result.lock = nil
   result.reason = ""
@@ -354,19 +420,13 @@ proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
       "registration, so it cannot be bound to the device generation it was " &
       "taken for"
     return
-  # The lock location is derived from the **trusted environment** when the
-  # caller names no root. It is never a free per-call choice: an invocation
-  # that could pick its own lock directory would coordinate with nobody. A
-  # caller that names a root names the trusted root, which is what the
-  # witnesses exercise with an invocation-owned directory.
-  var trustedRoot = root
-  if trustedRoot.len == 0:
-    trustedRoot = productionLockRoot()
-  if trustedRoot.len == 0:
-    result.reason = "no trusted lock location was established, so the " &
-      "admission reservation cannot be taken and the operation does not run"
-    return
-  let directory = ensureLockDirectory(trustedRoot)
+  # The lock location is the invocation's resolved namespace when the caller
+  # names none. The production entry point names none by construction, so a
+  # production reservation is always placed in the deployment's namespace. A
+  # caller-supplied root exists only under the test seams, and it is still
+  # verified like any other trusted directory.
+  let trustedRoot = (if root.len > 0: root else: productionLockRoot())
+  let directory = openLockDirectory(trustedRoot)
   if not directory.ok:
     result.reason = directory.reason
     return
@@ -414,33 +474,109 @@ proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
       result.reason = "the advisory lock of the reservation of " &
         identity.deviceKey & " could not be taken: " & osErrorMsg(err)
     return
-  # The record naming the holder is written **in full**. A short write is not
-  # repaired by publishing anyway: the reservation is released and refused, so
-  # no holder exists whose record does not name it.
-  let body = "device=" & identity.deviceKey & "\n" &
-             "whole_disk=" & whole & "\n" &
-             "registration=" & identity.registration & "\n" &
-             "operation=" & identity.operation & "\n" &
-             "pid=" & $posix.getpid() & "\n"
-  var written = 0
-  while written < body.len:
-    let count = posix.write(opened.fd, body[written .. ^1].cstring,
-                             body.len - written)
-    if count <= 0:
-      break
-    written += count
-  if written != body.len:
+  # The record naming the holder is published **under the held lock**, and it
+  # is the file's whole content: the file is truncated first, the exact bytes
+  # are written, and they are read back through the same descriptor before the
+  # reservation exists. A short write, an unreadable record and a record
+  # followed by a leftover tail are each a **refusal** - no holder exists
+  # whose record does not describe it.
+  let body = lockRecordBody(identity)
+  let published = publishRecord(opened.fd, body)
+  if not published.ok:
     discard c_flock(opened.fd, c_lock_unlock())
     discard posix.close(opened.fd)
     discard posix.close(directory.fd)
     result.reason = "the admission record of " & identity.deviceKey &
-      " was written only " & $written & " of " & $body.len &
-      " byte(s), so the reservation is not published"
+      " was not published: " & published.reason
     return
   result.ok = true
   result.lock = AdmissionLock(directoryFd: directory.fd, lockFd: opened.fd,
                                identity: identity, lockName: name,
                                released: false)
+
+proc acquireAdmissionLock*(identity: AdmissionIdentity): AdmissionResult =
+  ## Take the admission reservation of one storage identity.
+  ##
+  ## This is the **production** entry point of the module, and it takes no
+  ## location: the namespace is the invocation's resolved trusted namespace.
+  ## A caller of a production build therefore has no way to choose where a
+  ## reservation is placed, and no way to displace it to a directory it owns.
+  acquireAt("", identity)
+
+when defined(ironkeeperTestSeams):
+  proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
+                              AdmissionResult =
+    ## Take a reservation in an **invocation-owned** root, for a witness.
+    ##
+    ## Compiled only under `-d:ironkeeperTestSeams`; a production build does
+    ## not contain this overload at all. The kernel is the same procedure the
+    ## production entry point uses, so a witness cannot pass through different
+    ## behaviour than production - only through a different namespace.
+    acquireAt(root, identity)
+
+proc lockRecordBody*(identity: AdmissionIdentity): string =
+  ## The exact record this module publishes under the held lock.
+  ##
+  ## The record is one line per field, in a fixed order, and it is the whole
+  ## content of the file: the publication truncates the file first, so a
+  ## reader never sees the tail of an earlier record. The value is produced in
+  ## **one** place and used both by the writer and by the witnesses, so the
+  ## published bytes and the asserted bytes cannot drift apart.
+  ##
+  ## The `pid` line names the process that currently holds the reservation. It
+  ## is a **description** of the holder for the operator; the authority over
+  ## the reservation is the advisory lock on this file, never the record.
+  "device=" & identity.deviceKey & "\n" &
+  "whole_disk=" & (if identity.wholeDiskKey.len > 0: identity.wholeDiskKey
+                   else: identity.deviceKey) & "\n" &
+  "registration=" & identity.registration & "\n" &
+  "operation=" & identity.operation & "\n" &
+  "pid=" & $posix.getpid() & "\n"
+
+proc publishRecord(fd: cint, body: string): tuple[ok: bool, reason: string] =
+  ## Publish the exact record on an already-locked descriptor.
+  ##
+  ## The file is **truncated first** and the offset is reset, so the file's
+  ## whole content is this record and nothing of a longer previous record
+  ## survives after it. The write is then read back through the same
+  ## descriptor and compared byte for byte, and the byte after the record must
+  ## be end-of-file: a short write, a write to a file that could not be
+  ## truncated, and a record with an unnoticed tail are each a **refusal**,
+  ## not a reservation.
+  if posix.ftruncate(fd, 0) != 0:
+    return (ok: false, reason: "the reservation file could not be truncated " &
+            "before the record was written: " & osErrorMsg(osLastError()))
+  if posix.lseek(fd, 0, SEEK_SET) != 0:
+    return (ok: false, reason: "the reservation file could not be rewound " &
+            "before the record was written: " & osErrorMsg(osLastError()))
+  var written = 0
+  while written < body.len:
+    let count = posix.write(fd, body[written .. ^1].cstring,
+                             body.len - written)
+    if count <= 0:
+      break
+    written += count
+  if written != body.len:
+    return (ok: false, reason: "the admission record was written only " &
+            $written & " of " & $body.len & " byte(s)")
+  if posix.lseek(fd, 0, SEEK_SET) != 0:
+    return (ok: false, reason: "the reservation file could not be rewound " &
+            "for verification: " & osErrorMsg(osLastError()))
+  var observed = newString(body.len)
+  var readCount = 0
+  while readCount < body.len:
+    let count = posix.read(fd, addr observed[readCount], body.len - readCount)
+    if count <= 0:
+      break
+    readCount += count
+  if readCount != body.len or observed != body:
+    return (ok: false, reason: "the admission record read back does not match " &
+            "the record that was written")
+  var tail: char
+  if posix.read(fd, addr tail, 1) != 0:
+    return (ok: false, reason: "the admission record is followed by a byte " &
+            "that is not part of it, so the record is not exact")
+  (ok: true, reason: "")
 
 proc releaseAdmissionLock*(lock: AdmissionLock): string =
   ## Release one admission reservation.
@@ -480,14 +616,19 @@ proc releaseAdmissionLock*(lock: AdmissionLock): string =
   reason
 
 proc lockFilePresent*(root: string, identity: AdmissionIdentity): bool =
-  ## Whether the reservation file of one identity is present in the trusted
+  ## Whether the reservation file of one identity is present in a trusted
   ## directory.
   ##
   ## The file is expected to be present after a release, because a release
   ## keeps it. This is a **lifecycle** observation for the witnesses, never an
   ## authority: presence does not mean the reservation is held, and absence
   ## does not mean it is free.
-  let directory = ensureLockDirectory(root)
+  ##
+  ## The named root is the **trusted** directory of the observation. It is
+  ## opened and verified exactly as the acquisition path opens it, so the
+  ## observation cannot succeed against a directory the acquisition would
+  ## refuse.
+  let directory = openLockDirectory(root)
   if not directory.ok:
     return false
   defer: discard posix.close(directory.fd)
@@ -497,6 +638,33 @@ proc lockFilePresent*(root: string, identity: AdmissionIdentity): bool =
     return false
   discard posix.close(opened.fd)
   true
+
+proc lockRecordPresent*(root: string, identity: AdmissionIdentity,
+                        expected: string): bool =
+  ## Whether the reservation file of one identity contains **exactly** the
+  ## expected record.
+  ##
+  ## This is the witness of the published record: the file is read through a
+  ## verified directory handle and its whole content is compared with the
+  ## expected bytes. It is an observation, not an authority.
+  let directory = openLockDirectory(root)
+  if not directory.ok:
+    return false
+  defer: discard posix.close(directory.fd)
+  let opened = openAt(directory.fd, lockFileName(identity),
+                      O_RDONLY or ONoFollow() or OCloseOnExec(), Mode(0o600))
+  if not opened.ok:
+    return false
+  defer: discard posix.close(opened.fd)
+  var content = newString(expected.len + 1)
+  var readCount = 0
+  while readCount < content.len:
+    let count = posix.read(opened.fd, addr content[readCount],
+                           content.len - readCount)
+    if count <= 0:
+      break
+    readCount += count
+  readCount == expected.len and content[0 ..< readCount] == expected
 
 
 proc isHeld*(lock: AdmissionLock): bool =

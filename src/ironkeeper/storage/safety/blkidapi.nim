@@ -894,6 +894,52 @@ when BlkidBoundaryCompiled:
         return true
     false
 
+  proc custodyTokenFor*(fd: cint): uint64 =
+    ## The job token of the unresolved worker reading `fd`, or `0` when no
+    ## worker reads it.
+    ##
+    ## This is the lookup a **transfer** needs: the party that revokes a
+    ## capability holding `fd` has to name the worker whose custody the
+    ## descriptor moves into, and a descriptor number alone does not name it.
+    for custody in unresolvedCustody:
+      if custody.descriptor == fd:
+        return custody.jobToken
+    0'u64
+
+  proc unresolvedWorkerFinished*(jobToken: uint64): bool =
+    ## **Observe** whether one unresolved worker has finished, without
+    ## releasing anything.
+    ##
+    ## The observation is the boundary's own: the worker posts its completion
+    ## where the boundary can see it, and nothing else makes this true. It is
+    ## deliberately separate from `reclaimUnresolvedProbe`, because the owner
+    ## of the descriptor and the reservation is no longer this module once a
+    ## custody transfer happened - that owner observes completion here and
+    ## releases what it owns itself.
+    if jobToken == 0'u64:
+      return false
+    jobFinished(jobToken)
+
+  proc detachUnresolvedWorker*(jobToken: uint64): bool =
+    ## Transfer the **descriptor** of one unresolved worker out of this
+    ## module's custody, without closing it and without releasing the worker.
+    ##
+    ## The worker is still inside the library and still reading the
+    ## descriptor, so this procedure closes nothing. What it does is give up
+    ## the bookkeeping: after it returns true this module no longer lists the
+    ## descriptor, and the caller must observe the worker's completion and
+    ## close the descriptor. That is a **real transfer of ownership** - one
+    ## owner before, one owner after, never two - and not a flag that says
+    ## somebody else is responsible.
+    ##
+    ## A token this process does not hold is refused, so a caller cannot take
+    ## ownership of a descriptor it never owned.
+    for index, custody in unresolvedCustody:
+      if custody.jobToken == jobToken:
+        unresolvedCustody.delete(index)
+        return true
+    false
+
   # jobFinished
   #
   # The **one** observation of worker completion. A witness in a test-enabled
@@ -1253,6 +1299,30 @@ else:
     ## Whether an unresolved worker still reads this descriptor.
     for custody in unresolvedCustody:
       if custody.descriptor == fd:
+        return true
+    false
+
+  proc custodyTokenFor*(fd: cint): uint64 =
+    ## The job token of the unresolved worker reading `fd`, or `0` when no
+    ## worker reads it. A build that starts no worker answers `0`.
+    for custody in unresolvedCustody:
+      if custody.descriptor == fd:
+        return custody.jobToken
+    0'u64
+
+  proc unresolvedWorkerFinished*(jobToken: uint64): bool =
+    ## Observe whether one unresolved worker has finished. This build can only
+    ## be told through the seam; otherwise it holds no worker at all.
+    if jobToken == 0'u64:
+      return false
+    jobFinished(jobToken)
+
+  proc detachUnresolvedWorker*(jobToken: uint64): bool =
+    ## Transfer the descriptor of one unresolved worker out of this module's
+    ## custody **without closing it**. The caller becomes the single owner.
+    for index, custody in unresolvedCustody:
+      if custody.jobToken == jobToken:
+        unresolvedCustody.delete(index)
         return true
     false
 

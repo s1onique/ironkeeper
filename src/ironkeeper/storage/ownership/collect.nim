@@ -851,7 +851,9 @@ proc hasRestrictedVisibility(coverage: seq[SourceCoverage]): bool =
 proc observePass(request: CollectionRequest, collectedAt: string,
                  roots: OwnershipRoots, environment: ObservationEnvironment,
                  authority: SubjectAuthority,
-                 inventory: Inventory, device: DeviceRecord): OwnershipReport =
+                 inventory: Inventory, device: DeviceRecord,
+                 ownedDescriptorsNamed:
+                   seq[rawconsumers.OwnedDescriptor] = @[]): OwnershipReport =
   ## Run the observation of one pass and reconcile it.
   ##
   ## Every observation - the sysfs block graph, the discovered inventory, the
@@ -991,7 +993,13 @@ proc observePass(request: CollectionRequest, collectedAt: string,
   # undertook, and an intrusive pass that did not run it would report one
   # it promised.
   if request.undertaken.anyIt(it == pvRawConsumers):
-    let owned = rawconsumers.ownedDescriptors(@[request.subjectKey])
+    # The **exact descriptors this invocation opened** are named by the code
+    # that opened them - the guard, from the handle it verified - and passed
+    # into the pass. They are not taken from the request, because a caller that
+    # could name arbitrary descriptors could hide a consumer. A pass with no
+    # such descriptor (every ordinary CLI collection) excludes nothing and is
+    # therefore fail-closed: anything that holds the subject open blocks.
+    let owned = rawconsumers.ownedDescriptorKeys(ownedDescriptorsNamed)
     let raw = rawconsumers.observeRawConsumers(roots.procRoot, passGraph,
       request.subjectKey, authority.registration, collectedAt, owned,
       $getCurrentProcessId())
@@ -1051,7 +1059,10 @@ proc observePass(request: CollectionRequest, collectedAt: string,
                "block graph, its dependencies or the mount namespaces - was not " &
                "covered to the end, so the pass saw a restricted part of the host"))
 
-proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
+proc collectSubjectOwnership*(request: CollectionRequest,
+                              ownedDescriptorsNamed:
+                                seq[rawconsumers.OwnedDescriptor] = @[]):
+                                CollectedOwnership =
   ## Run one ownership collection pass and **finalise** its evidence.
   ##
   ## This is the production collector. It owns the roots it reads, the
@@ -1166,7 +1177,7 @@ proc collectSubjectOwnership*(request: CollectionRequest): CollectedOwnership =
     return CollectedOwnership(finalised: false, failure: intervalConflict)
   let device = resolveSubjectRecord(inventory, request.subjectKey)
   let report = observePass(request, collectedAt, roots, environment, authority,
-                           inventory, device)
+                           inventory, device, ownedDescriptorsNamed)
   # The interval of the pass closes with a reconciliation of its subject, and it
   # closes **before** any authority is sealed. The observation that opened the
   # interval and the observation inside it can both agree and still be stale by

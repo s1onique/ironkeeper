@@ -40,7 +40,13 @@ from ironkeeper/storage/safety.policy import OperationType, OperationIntent,
 from ironkeeper/storage/safety.preflight import newPreflightReport,
   ownershipDocument, preflightDocument
 from ironkeeper/storage/safety.guard import acquireGuard, GuardContext,
-  isAuthorized, runGuarded, revalidationReason
+  isAuthorized, runGuarded, revalidationReason, heldReservation
+import ironkeeper/storage/safety/custody as custody
+import ironkeeper/storage/safety/admissionlock as custodyadmission
+from ironkeeper/storage/safety/admissionlock import AdmissionIdentity
+when defined(ironkeeperTestSeams):
+  from ironkeeper/storage/safety/blkidapi import seamRegisterUnresolvedWorker,
+    seamReportWorkerFinished, seamClearCustody
 from ironkeeper/storage/safety.scope import observeDeployment, isSupported,
   isCanonicalDeviceNumber, DeploymentSource, markerValue
 from ironkeeper/storage/safety.maintenance import observeMaintenance,
@@ -95,6 +101,7 @@ from ironkeeper/storage/ownership.metadataprobe import classifyCandidate,
 from ironkeeper/storage/ownership.reconcile import covComplete, covPartial,
   covUnavailable
 import ironkeeper/storage/ownership.metadataprobe as metadataprobe
+import ironkeeper/storage/ownership/qualificationrecord as qualificationrecord
 
 proc writeFixture(path: string, content: string) =
   ## Write a fixture file.
@@ -1915,6 +1922,96 @@ proc runSuite*(): int =
           not runGuarded(control, opSurfaceRead, "8:99", countingConsumer))
   t.checkEq("the refused second entry ran no consumer", consumerEntries, 1)
 
+  # ---- W2: the unified custody boundary, end to end ---------------------------
+  #
+  # The eight steps are the real guard boundary: the reservation is taken by the
+  # guard, the guarded operation is entered, an unresolved acquisition is
+  # produced by the consumer, the capability is revoked by the boundary, a
+  # conflicting reservation is refused while the worker is still reading, the
+  # worker's completion is observed, every resource is reclaimed exactly once,
+  # and a subsequent nonconflicting operation is admitted. The worker is the
+  # libblkid boundary's seam: it states that a worker reads a descriptor and
+  # when that worker has finished, and nothing else. The descriptor is the
+  # fixture's ordinary open file, and the reservation is a real advisory lock -
+  # no duplicated stdin descriptor is used anywhere.
+  seamClearCustody()
+  let custodyToken = 8101'u64
+  let conflictingIdentity = AdmissionIdentity(deviceKey: "8:99",
+    wholeDiskKey: "8:99", registration: "42", operation: "surface-read")
+
+  # (1) The reservation is taken by the guard, and (2) the guarded operation is
+  # entered. (3) The consumer produces an unresolved acquisition against the
+  # capability's own verified descriptor. The open count is measured **before**
+  # the acquisition, because the acquisition itself opens the descriptor the
+  # capability owns.
+  let custodyOpensBefore = seamDescriptorOpens(fixtureDescriptor)
+  var custodyEntry = acquireGuard(contextOf(cleanRequest, "8:99", "8", "99",
+    "42", fixtureGeometry, seamIntent, supportedHost, coveredWindow,
+    fixtureDescriptor))
+  t.check("the reserved guarded operation is granted", custodyEntry.granted)
+  t.check("the reservation of the guarded operation is held",
+          heldReservation(custodyEntry))
+  t.checkEq("the guard acquired exactly one descriptor",
+            seamDescriptorOpens(fixtureDescriptor), custodyOpensBefore + 1)
+  var unresolvedRegistered = false
+  proc unresolvedConsumer(handle: DeviceHandle): bool =
+    seamRegisterUnresolvedWorker(custodyToken, handle.fd)
+    unresolvedRegistered = true
+    true
+  t.check("the guarded operation with an unresolved acquisition is entered",
+          runGuarded(custodyEntry, opSurfaceRead, "8:99", unresolvedConsumer))
+  t.check("the unresolved acquisition was produced", unresolvedRegistered)
+  t.checkEq("the guarded operation acquired no second descriptor",
+            seamDescriptorOpens(fixtureDescriptor), custodyOpensBefore + 1)
+
+  # (4) The boundary revoked the capability, and the resources were **moved**
+  # into the custody owner rather than described by a flag.
+  t.check("the capability gave up its reservation on revocation",
+          not heldReservation(custodyEntry))
+  t.checkEq("the unresolved worker's resources are held in custody",
+            custody.custodyCount(), 1)
+  t.check("the custody names the subject whose medium is still being read",
+          custody.custodyHoldsSubject("8:99"))
+  t.check("the descriptor of the unresolved worker is still open",
+          seamDescriptorLive(fixtureDescriptor) >= 1)
+
+  # (5) A conflicting reservation is refused while the worker still reads.
+  let conflicting = custodyadmission.acquireAdmissionLock(temp / "locks",
+    conflictingIdentity)
+  t.check("a conflicting reservation is refused while custody is held",
+          not conflicting.ok and conflicting.conflicting)
+
+  # (6) The worker's completion has not been observed yet, so reclamation is
+  # refused and the descriptor stays open - an unsuccessful execution is not a
+  # completion.
+  t.check("reclamation before completion is refused",
+          not custody.reclaimCustody(custodyToken))
+  t.checkEq("the refused reclamation kept the custody", custody.custodyCount(), 1)
+
+  # (6, continued) The completion is observed through the boundary.
+  seamReportWorkerFinished(custodyToken)
+
+  # (7) Every resource is reclaimed exactly once.
+  t.check("the completed worker's resources are reclaimed",
+          custody.reclaimCustody(custodyToken))
+  t.check("a second reclamation of the same worker is refused",
+          not custody.reclaimCustody(custodyToken))
+  t.checkEq("the custody is empty after the reclamation", custody.custodyCount(), 0)
+  t.checkEq("no descriptor of the fixture is left open",
+            seamDescriptorLive(fixtureDescriptor), 0)
+  t.checkEq("the descriptor was closed exactly once",
+            seamDescriptorCloses(fixtureDescriptor),
+            seamDescriptorOpens(fixtureDescriptor))
+
+  # (8) A subsequent nonconflicting operation is admitted.
+  let afterwards = custodyadmission.acquireAdmissionLock(temp / "locks",
+    conflictingIdentity)
+  t.check("a subsequent reservation of the same subject is admitted",
+          afterwards.ok)
+  if afterwards.ok:
+    discard custodyadmission.releaseAdmissionLock(afterwards.lock)
+  seamClearCustody()
+
   # Consumer entry **cannot be bypassed** by holding the capability. A blocker
   # that appeared after the acquisition is measured at the boundary where the
   # consumer would run; it is not quoted from the pass the capability was
@@ -2431,10 +2528,68 @@ proc runSuite*(): int =
   #      qualification of the detector. Each is necessary, and each of these
   #      witnesses removes exactly one of them.
   t.check("no detector is natively qualified until a producer witness ran",
-          not metadataprobe.qualifiedByNativeWitness("zfs_member"))
+          not metadataprobe.qualifiedByNativeWitness("zfs_member",
+                                                     truncatedConfiguration))
   t.check("the ZFS residual label is not qualified by the library carrying a " &
           "detector for it",
-          not metadataprobe.qualifiedByNativeWitness("zfs_member"))
+          not metadataprobe.qualifiedByNativeWitness("zfs_member",
+                                                     truncatedConfiguration))
+  # (j3) The **qualification authority** is a bounded, immutable,
+  #      evidence-bound record, and a fresh process that starts with the
+  #      corresponding supported runtime configuration keeps a qualified
+  #      detector qualified. A record established against another library
+  #      version or another probing configuration qualifies nothing.
+  let qualificationRoot = uniqueTempDir("irk-qualification")
+  let qualificationConfig = BlkidConfiguration(available: true,
+    superblockFlags: 31, partitionFlags: 1, libraryVersion: "2.39.0",
+    libraryDate: "28-May-2024")
+  metadataprobe.resetQualificationAuthorityForTest()
+  t.check("no detector is qualified before any record exists",
+          not metadataprobe.qualifiedByNativeWitness("swap",
+                                                     qualificationConfig))
+  let recordedWitness = metadataprobe.recordNativeDetectorWitness("swap",
+    qualificationConfig, "sha256:0f1e2d", qualificationRoot)
+  t.check("a producer-created witness is recorded with its evidence",
+          recordedWitness.ok)
+  t.check("the recorded detector is qualified for its configuration",
+          metadataprobe.qualifiedByNativeWitness("swap", qualificationConfig))
+  # A **fresh process**: the process-local authority is forgotten and the
+  # deployment's record is loaded from the state root.
+  metadataprobe.resetQualificationAuthorityForTest()
+  let reloadedRecord = qualificationrecord.loadQualificationRecord(
+    qualificationRoot)
+  t.check("the persisted qualification record parses", reloadedRecord.ok)
+  metadataprobe.installQualificationRecord(reloadedRecord.record)
+  t.check("a fresh process keeps the qualified detector qualified",
+          metadataprobe.qualifiedByNativeWitness("swap", qualificationConfig))
+  # Inheritance is refused across an unsupported version and across another
+  # probing configuration.
+  var otherVersion = qualificationConfig
+  otherVersion.libraryVersion = "2.41.0"
+  t.check("qualification is not inherited by another library version",
+          not metadataprobe.qualifiedByNativeWitness("swap", otherVersion))
+  var otherFlags = qualificationConfig
+  otherFlags.superblockFlags = otherFlags.superblockFlags xor 1
+  t.check("qualification is not inherited by another probing configuration",
+          not metadataprobe.qualifiedByNativeWitness("swap", otherFlags))
+  # The ZFS residual detector stays explicitly unqualified.
+  let zfsWitness = metadataprobe.recordNativeDetectorWitness("zfs_member",
+    qualificationConfig, "sha256:0f1e2d", qualificationRoot)
+  t.check("the ZFS residual detector cannot be qualified", not zfsWitness.ok)
+  t.check("the ZFS refusal states that it stays unqualified",
+          zfsWitness.reason.contains("unqualified"))
+  # A qualification without evidence, and an unreadable record, are both
+  # refused rather than silently inherited.
+  let noEvidence = metadataprobe.recordNativeDetectorWitness("ext4",
+    qualificationConfig, "", qualificationRoot)
+  t.check("a qualification without evidence is refused", not noEvidence.ok)
+  writeFile(qualificationrecord.qualificationRecordPath(qualificationRoot),
+            "not a qualification record\n")
+  t.check("a corrupt qualification record is refused",
+          not qualificationrecord.loadQualificationRecord(
+            qualificationRoot).ok)
+  metadataprobe.resetQualificationAuthorityForTest()
+  removeDir(qualificationRoot)
   # A negative acquisition whose **configuration was refused** proves nothing
   # about the medium: the detector was never applied.
   var unconfiguredNegative = BlkidProbeOutcome(outcome: bkNegative,
@@ -2686,6 +2841,48 @@ proc runSuite*(): int =
           empty.providers[0].outcome != poComplete)
   t.check("the answer states that the enumeration is a point-in-time view",
           empty.providers[0].reason.contains("point-in-time"))
+
+  # (11) W4 — the exact-descriptor exclusion is wired into the **production
+  #      collection path**, not only into the observation helper. The guard
+  #      supplies the descriptor identity it verified; the pass excludes exactly
+  #      that descriptor, an unrelated descriptor of the same process for the
+  #      same device remains a blocker, and a pass that names no owned
+  #      descriptor (every ordinary CLI collection) excludes nothing.
+  let wiredProc = uniqueTempDir("irk-raw-wired")
+  createDir(wiredProc / "700")
+  writeFixture(wiredProc / "700" / "cmdline", "ironkeeper\0")
+  for descriptor in ["7", "9"]:
+    createDir(wiredProc / "700" / "fd" / descriptor)
+    writeFixture(wiredProc / "700" / "fd" / descriptor / "fdinfo",
+      "pos:\t0\nflags:\t020000\nmnt_id:\t9\nino:\t1\ndev:\t8:16\n")
+  var wiredRequest = holdingRequest
+  wiredRequest.roots.procRoot = wiredProc
+  let wiredOwned = collectSubjectOwnership(wiredRequest,
+    @[rawconsumers.ownedDescriptorOf("8:16", 7, "700")])
+  let wiredOwnedReport = reportOf(wiredOwned)
+  t.check("the invocation-owned verified descriptor is excluded by the pass",
+          not wiredOwnedReport.blockers.anyIt(it.contains("the process 700") and
+                                              it.contains("descriptor 7")))
+  t.check("an unrelated descriptor for the same device remains a blocker",
+          wiredOwnedReport.blockers.anyIt(it.contains("the process 700") and
+                                          it.contains("descriptor 9")))
+  # Fail-closed: a pass that names no owned descriptor reports both.
+  let wiredUnownedReport = reportOf(collectSubjectOwnership(wiredRequest))
+  t.check("a pass that names no owned descriptor reports the verified one too",
+          wiredUnownedReport.blockers.anyIt(it.contains("descriptor 7")))
+  t.check("a pass that names no owned descriptor reports the unrelated one",
+          wiredUnownedReport.blockers.anyIt(it.contains("descriptor 9")))
+  # An identity for a descriptor that does not exist excludes nothing.
+  let unknownOwnedReport = reportOf(collectSubjectOwnership(wiredRequest,
+    @[rawconsumers.ownedDescriptorOf("8:16", 42, "700")]))
+  t.check("an unknown descriptor identity excludes nothing",
+          unknownOwnedReport.blockers.anyIt(it.contains("descriptor 7")))
+  # The fail-closed treatment of an **incomplete enumeration** is witnessed
+  # directly against the observation helper above: a procfs root that cannot be
+  # enumerated yields `poUnavailable` and a coverage entry, never a complete
+  # answer. It is not re-asserted through the composed pass here, because the
+  # seam of this suite supplies the pass's observation environment.
+  removeDir(wiredProc)
 
   removeDir(rawRoot)
   removeDir(exitingRoot)

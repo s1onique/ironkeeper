@@ -32,7 +32,7 @@
 ## metadata or residual ownership that no detector in that set recognises,
 ## and it never says that a recognised signature's subsystem is active.
 
-import std/[posix, strutils]
+import std/[os, posix, strutils]
 
 from ironkeeper/storage/types import DeviceRecord
 from ironkeeper/storage/ownership.types import OwnershipEvidence,
@@ -48,6 +48,11 @@ from ironkeeper/storage/ownership.reconcile import SourceCoverage,
 from ironkeeper/storage/safety/devicehandle import acquireReadOnly, close,
   verifyHandle, GeometryExpectation
 import ironkeeper/storage/safety/blkidapi as blkid
+from ironkeeper/storage/safety/admissionlock import StateRootEnv, DefaultStateRoot
+from ironkeeper/storage/ownership/qualificationrecord import
+  QualificationRecord, DetectorQualification, emptyQualificationRecord,
+  loadQualificationRecord, saveQualificationRecord, withQualification,
+  qualificationFor, qbProducerWitness
 # The one residual-signature backend of this project: a thin boundary over
 # libblkid's low-level probe, bound to the descriptor this probe already
 # opened and verified. It is compiled only where the library is linked, and
@@ -219,43 +224,129 @@ func coverageStatusOf*(outcome: blkid.BlkidOutcomeKind): CoverageStatus =
   of bkIncomplete, bkLibraryError, bkUnresolved: covPartial
   of bkBoundaryError, bkUnavailable: covUnavailable
 
-var nativeQualifiedDetectors: seq[string] = @[]
-  ## The detectors **Ironkeeper itself** has qualified.
+var installedQualificationRecord = emptyQualificationRecord()
+  ## The qualification authority this process consults.
   ##
-  ## A detector that the linked library carries is *available*; it is not
-  ## *qualified*. Qualification is a statement this programme makes about a
-  ## detector it has exercised with a medium produced by a real producer of
-  ## the format - `mkswap` for swap, `mdadm` for an MD member, `mkfs.ext4` for
-  ## a filesystem - and observed the library answer correctly about.
-  ##
-  ## The list starts empty on purpose. An entry is added only by a native
-  ## qualification that actually ran such a witness, so a build that has not
-  ## run one reports every residual obligation as unsupported and leaves it
-  ## open. That is the honest answer: the library may well be able to detect
-  ## the format, but this programme has not established that it does.
+  ## It is loaded **once** from the trusted state root, so it is a record this
+  ## deployment established and not a side effect of which process happened to
+  ## run a witness. A process that cannot load its record has an empty
+  ## authority and says why; it never degrades silently into "nothing
+  ## qualified".
 
-proc qualifiedByNativeWitness*(detector: string): bool =
-  ## Whether this programme has qualified this detector with a producer-created
-  ## witness.
+var qualificationAuthorityResolved = false
+  ## Whether the authority was resolved for this process.
+
+var qualificationAuthorityRefusal = ""
+  ## Why the authority could not be established, when it could not.
+
+proc productionStateRoot(): string =
+  ## The trusted state root of this deployment.
+  ##
+  ## The same environment variable the admission reservation uses, because it
+  ## is the same deployment state directory: the operator gives the programme
+  ## one trusted root, and every artefact that must survive a process lives
+  ## under it.
+  let configured = getEnv(StateRootEnv)
+  if configured.len > 0: configured else: DefaultStateRoot
+
+proc resolveQualificationAuthority() =
+  ## Load the record once per process.
+  if qualificationAuthorityResolved:
+    return
+  qualificationAuthorityResolved = true
+  let loaded = loadQualificationRecord(productionStateRoot())
+  if loaded.ok:
+    installedQualificationRecord = loaded.record
+  else:
+    qualificationAuthorityRefusal = loaded.reason
+    installedQualificationRecord = emptyQualificationRecord()
+
+proc qualificationAuthority*(): QualificationRecord =
+  ## The record this process consults.
+  resolveQualificationAuthority()
+  installedQualificationRecord
+
+proc qualificationAuthorityReason*(): string =
+  ## Why the authority could not be established, or the empty string when it
+  ## was. An unreadable record is reported here rather than silently treated as
+  ## "nothing qualified".
+  resolveQualificationAuthority()
+  qualificationAuthorityRefusal
+
+proc installQualificationRecord*(record: QualificationRecord) =
+  ## Install a record as this process's authority.
+  ##
+  ## This is the **only** way the authority changes: a record provided by
+  ## `loadQualificationRecord` (a fresh process reading the deployment's
+  ## evidence) or by a native qualification that has just persisted one. There
+  ## is no mutation of an already-installed record.
+  installedQualificationRecord = record
+  qualificationAuthorityResolved = true
+  qualificationAuthorityRefusal = ""
+
+when defined(ironkeeperTestSeams):
+  proc resetQualificationAuthorityForTest*() =
+    ## Forget the installed authority, so a witness can exercise a **fresh
+    ## process**. Compiled only under the test seams: a production build has no
+    ## way to forget the record it loaded.
+    installedQualificationRecord = emptyQualificationRecord()
+    qualificationAuthorityResolved = false
+    qualificationAuthorityRefusal = ""
+
+proc qualifiedByNativeWitness*(detector: string,
+                               configuration: blkid.BlkidConfiguration): bool =
+  ## Whether this deployment's record qualifies this detector for **this**
+  ## runtime configuration.
   ##
   ## This is deliberately **not** the library's opinion of itself. The library
   ## reporting that it has a `zfs_member` detector says the code exists; it
-  ## does not say that the detector recognises a real ZFS label. Until a
-  ## medium produced by a real ZFS producer has been recognised, the ZFS
-  ## residual-label obligation stays open.
+  ## does not say that the detector recognises a real ZFS label. Until a medium
+  ## produced by a real ZFS producer has been recognised **and recorded with
+  ## its evidence**, the ZFS residual-label obligation stays open.
+  ##
+  ## The record binds the detector to the library version, its date and the
+  ## effective probing configuration. A detector qualified against another
+  ## configuration is not qualified for this one: qualification is never
+  ## inherited.
   if detector.len == 0:
     return false
-  detector in nativeQualifiedDetectors
+  qualificationFor(qualificationAuthority(), detector,
+                   configuration.libraryVersion, configuration.libraryDate,
+                   configuration.superblockFlags, configuration.partitionFlags)
 
-proc recordNativeDetectorWitness*(detector: string) =
-  ## Record that a producer-created witness for this detector succeeded.
+proc recordNativeDetectorWitness*(detector: string,
+                                  configuration: blkid.BlkidConfiguration,
+                                  evidenceDigest: string,
+                                  stateRoot: string):
+                                    tuple[ok: bool, reason: string] =
+  ## Record that a producer-created witness for this detector succeeded, and
+  ## persist the new record.
   ##
-  ## Called only by a native qualification that produced the medium with a
-  ## real producer of the format and observed the library recognise it. It is
-  ## never called from the probe path: a successful probe is evidence about a
-  ## medium, not a qualification of the detector.
-  if detector.len > 0 and detector notin nativeQualifiedDetectors:
-    nativeQualifiedDetectors.add detector
+  ## Called only by a native qualification that produced the medium with a real
+  ## producer of the format and observed the library recognise it. It is never
+  ## called from the probe path: a successful probe is evidence about a medium,
+  ## not a qualification of the detector.
+  ##
+  ## The record is loaded from the trusted state root first, so a qualification
+  ## is added to the deployment's existing record and not to whatever this
+  ## process happened to install.
+  let loaded = loadQualificationRecord(stateRoot)
+  if not loaded.ok:
+    return (ok: false, reason: loaded.reason)
+  let entry = DetectorQualification(detector: detector,
+    libraryVersion: configuration.libraryVersion,
+    libraryDate: configuration.libraryDate,
+    superblockFlags: configuration.superblockFlags,
+    partitionFlags: configuration.partitionFlags,
+    basis: qbProducerWitness, evidenceDigest: evidenceDigest)
+  let added = withQualification(loaded.record, entry)
+  if not added.ok:
+    return (ok: false, reason: added.reason)
+  let saved = saveQualificationRecord(stateRoot, added.record)
+  if not saved.ok:
+    return (ok: false, reason: saved.reason)
+  installQualificationRecord(added.record)
+  (ok: true, reason: "")
 
 proc addResidualObligations(contribution: var ProbeContribution,
                              probe: blkid.BlkidProbeOutcome,
@@ -338,7 +429,8 @@ proc addResidualObligations(contribution: var ProbeContribution,
       (obligation.detector == "LVM2_member" and
         blkid.detectorSupported("LVM1"))
     let configured = probe.configured
-    let nativelyQualified = qualifiedByNativeWitness(obligation.detector)
+    let nativelyQualified = qualifiedByNativeWitness(obligation.detector,
+                                                     configuration)
     let qualified = available and configured and nativelyQualified
     var outcome: ProviderOutcome
     var reason: string

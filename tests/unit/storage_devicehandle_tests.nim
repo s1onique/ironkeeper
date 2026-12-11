@@ -851,10 +851,18 @@ proc admissionLockCorrectionWitnesses(t: TestSuite) =
   # (4) A **missing lock configuration** cannot bypass admission: the root is
   #     derived from the trusted environment, and an environment that names no
   #     usable directory is a refusal rather than a silent admission.
+  #
+  #     The namespace is resolved **once per invocation**, so each of these
+  #     two configurations is exercised as a fresh invocation: the resolution
+  #     is forgotten between them. That is the same procedure a new production
+  #     process performs, and it is the point of the correction - one
+  #     invocation cannot be moved to a second namespace after it resolved its
+  #     first.
   let previousEnv = getEnv(admissionlock.StateRootEnv)
   let envRoot = uniqueTempDir("irk-admission-env-root")
+  admissionlock.resetProductionLockRootForTest()
   putEnv(admissionlock.StateRootEnv, envRoot)
-  let viaEnvironment = acquireAdmissionLock("", identity)
+  let viaEnvironment = acquireAdmissionLock(identity)
   t.check("the lock location is derived from the trusted environment",
           viaEnvironment.ok)
   if viaEnvironment.ok:
@@ -863,12 +871,14 @@ proc admissionLockCorrectionWitnesses(t: TestSuite) =
     discard releaseAdmissionLock(viaEnvironment.lock)
   let notADirectory = envRoot / "not-a-directory"
   writeFile(notADirectory, "x")
+  admissionlock.resetProductionLockRootForTest()
   putEnv(admissionlock.StateRootEnv, notADirectory)
-  let unusable = acquireAdmissionLock("", identity)
+  let unusable = acquireAdmissionLock(identity)
   t.check("an unusable trusted lock location is a refusal",
           not unusable.ok and not unusable.conflicting)
   t.check("the refusal of an unusable lock location states why",
           unusable.reason.len > 0)
+  admissionlock.resetProductionLockRootForTest()
   if previousEnv.len > 0:
     putEnv(admissionlock.StateRootEnv, previousEnv)
   else:
@@ -878,11 +888,22 @@ proc admissionLockCorrectionWitnesses(t: TestSuite) =
   # (5) **Substituted lock objects** are refused. A directory placed where the
   #     lock file belongs, and a symbolic link placed there, are both refused:
   #     the reservation is never taken on an object nobody verified.
+  #
+  #     The lock file of this identity persists from the witnesses above, so
+  #     the substitution replaces it explicitly. That is the point: the
+  #     witness has to place the substituted object at the **lock file path**,
+  #     not merely create the containing directory.
   createDir(lockDir)
+  let lockPath = lockDir / admissionlock.lockFileName(identity)
+  if fileExists(lockPath) or symlinkExists(lockPath):
+    removeFile(lockPath)
+  createDir(lockPath)
+  t.check("the substituted directory occupies the lock file path",
+          dirExists(lockPath))
   let directoryObject = acquireAdmissionLock(root, identity)
   t.check("a directory substituted for the lock file is refused",
           not directoryObject.ok)
-  removeDir(lockDir / admissionlock.lockFileName(identity))
+  removeDir(lockPath)
   let elsewhere = root / "elsewhere.lock"
   writeFile(elsewhere, "not a lock\n")
   createSymlink(elsewhere, lockDir / admissionlock.lockFileName(identity))
@@ -936,11 +957,103 @@ proc admissionLockCorrectionWitnesses(t: TestSuite) =
 
   removeDir(root)
 
+proc admissionAuthorityWitnesses(t: TestSuite) =
+  ## The witnesses of the **production boundary** of the reservation.
+  ##
+  ## Every witness here enters through the production entry point, which takes
+  ## no location at all: the namespace is the deployment's, resolved once per
+  ## invocation from the trusted environment. The witnesses therefore point
+  ## `IRONKEEPER_STATE_ROOT` at an invocation-owned directory and then call
+  ## the same procedure a production process calls.
+  let root = uniqueTempDir("irk-admission-prod-root")
+  let previousEnv = getEnv(admissionlock.StateRootEnv)
+  admissionlock.resetProductionLockRootForTest()
+  putEnv(admissionlock.StateRootEnv, root)
+
+  let wholeDisk = AdmissionIdentity(deviceKey: "8:16", wholeDiskKey: "8:16",
+                                    registration: "reg-16",
+                                    operation: "surface-read")
+  let partition = AdmissionIdentity(deviceKey: "8:17", wholeDiskKey: "8:16",
+                                    registration: "reg-17",
+                                    operation: "surface-read")
+  let sibling = AdmissionIdentity(deviceKey: "8:18", wholeDiskKey: "8:16",
+                                  registration: "reg-18",
+                                  operation: "surface-read")
+
+  # (1) The production entry point acquires a reservation with no location
+  #     argument, and it lands in the deployment's namespace.
+  let held = acquireAdmissionLock(wholeDisk)
+  t.check("the production entry point acquires a reservation", held.ok)
+  if held.ok:
+    t.check("the production reservation lives in the deployment namespace",
+            admissionlock.lockFilePresent(root, wholeDisk))
+
+    # (2) The whole disk is bound, so a **partition of that disk** is refused
+    #     by the production boundary, as is a sibling partition.
+    let partitionAttempt = acquireAdmissionLock(partition)
+    t.check("a partition of a reserved whole disk is refused", 
+            not partitionAttempt.ok and partitionAttempt.conflicting)
+    let siblingAttempt = acquireAdmissionLock(sibling)
+    t.check("a sibling partition of a reserved whole disk is refused",
+            not siblingAttempt.ok and siblingAttempt.conflicting)
+
+    # (3) The published record is **exact**: the file's whole content is the
+    #     record this module produces, with no tail of a longer record.
+    t.check("the lock record under the held lock is exact",
+            admissionlock.lockRecordPresent(root, wholeDisk,
+                                            admissionlock.lockRecordBody(wholeDisk)))
+    discard releaseAdmissionLock(held.lock)
+
+  # (4) **Truncation**: a reservation taken for a longer record, released, and
+  #     then taken for a shorter one must leave exactly the shorter record. The
+  #     file keeps its inode, so only truncation removes the previous tail.
+  var longForm = wholeDisk
+  longForm.operation = "surface-read-with-a-deliberately-long-operation-label"
+  let longHeld = acquireAdmissionLock(longForm)
+  t.check("the long-record reservation is obtained", longHeld.ok)
+  if longHeld.ok:
+    discard releaseAdmissionLock(longHeld.lock)
+    let shortHeld = acquireAdmissionLock(wholeDisk)
+    t.check("the short-record reservation is obtained", shortHeld.ok)
+    if shortHeld.ok:
+      t.check("a shorter record replaces the longer one exactly",
+              admissionlock.lockRecordPresent(
+                root, wholeDisk, admissionlock.lockRecordBody(wholeDisk)))
+      discard releaseAdmissionLock(shortHeld.lock)
+
+  # (5) The namespace of an invocation is **not overridable**: after it has
+  #     been resolved, pointing the environment at another directory does not
+  #     move a later reservation of the same invocation.
+  let otherRoot = uniqueTempDir("irk-admission-other-root")
+  putEnv(admissionlock.StateRootEnv, otherRoot)
+  let unrelated = AdmissionIdentity(deviceKey: "8:32", wholeDiskKey: "8:32",
+                                    registration: "reg-32",
+                                    operation: "surface-read")
+  let afterMove = acquireAdmissionLock(unrelated)
+  t.check("a reservation is still taken after the environment moved",
+          afterMove.ok)
+  if afterMove.ok:
+    t.check("the reservation stayed in the resolved namespace",
+            admissionlock.lockFilePresent(root, unrelated))
+    t.check("the reservation did not move to the later environment root",
+            not admissionlock.lockFilePresent(otherRoot, unrelated))
+    discard releaseAdmissionLock(afterMove.lock)
+
+  admissionlock.resetProductionLockRootForTest()
+  if previousEnv.len > 0:
+    putEnv(admissionlock.StateRootEnv, previousEnv)
+  else:
+    delEnv(admissionlock.StateRootEnv)
+  removeDir(root)
+  removeDir(otherRoot)
+
 proc runSuite*(): int =
   var t = newTestSuite("storage-devicehandle")
   syntheticWidthWitnesses(t)
   mandatoryGeometryWitnesses(t)
   admissionLockWitnesses(t)
+  admissionLockCorrectionWitnesses(t)
+  admissionAuthorityWitnesses(t)
   when not defined(linux):
     if mandatoryQualification():
       t.check("mandatory kernel qualification needs a Linux runner", false)

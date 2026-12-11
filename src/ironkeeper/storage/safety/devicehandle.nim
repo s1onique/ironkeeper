@@ -327,7 +327,11 @@ proc `=destroy`(state: var DeviceHandleState) =
 
 proc isOpen*(handle: DeviceHandle): bool =
   ## True when the handle owns an open descriptor.
-  handle.fd >= 0
+  ##
+  ## A handle that was **transferred** to another owner is set to `nil` by the
+  ## owner that gave it up, and a nil handle owns nothing. Answering `false`
+  ## for it is the fact about it, not a missing answer.
+  handle != nil and handle.fd >= 0
 
 proc identityOfDescriptor*(fd: cint): DeviceHandleIdentity =
   ## Inspect an open descriptor.

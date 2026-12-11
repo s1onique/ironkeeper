@@ -343,6 +343,42 @@ proc ownedDescriptorKey*(pid, deviceKey, descriptor: string): string =
   ## The identity of one exact descriptor, as `ownedDescriptors` keys it.
   pid & ":" & deviceKey & ":" & descriptor
 
+type
+  OwnedDescriptor* = object
+    ## One descriptor this **invocation** opened itself, named exactly.
+    ##
+    ## It is produced by the code that owns the descriptor - the guard, from the
+    ## handle it verified - and never by a caller of the collector. A caller
+    ## that could name arbitrary descriptors would be able to hide a consumer.
+    pid*: string
+      ## The process that owns it.
+    deviceKey*: string
+      ## The canonical device number it names.
+    descriptor*: string
+      ## The descriptor number inside that process.
+
+proc ownedDescriptorOf*(deviceKey: string, fd: cint,
+                        pid: string = ""): OwnedDescriptor =
+  ## The exact identity of one descriptor this invocation holds.
+  ##
+  ## An invalid descriptor number produces an identity that matches nothing,
+  ## so a caller cannot accidentally exclude the whole device.
+  OwnedDescriptor(pid: (if pid.len > 0: pid else: $getCurrentProcessId()),
+                  deviceKey: deviceKey,
+                  descriptor: (if fd >= 0: $fd else: ""))
+
+proc ownedDescriptorKeys*(items: seq[OwnedDescriptor]): Table[string, bool] =
+  ## The exact-descriptor set of several owned descriptors.
+  ##
+  ## An entry with no device number or no descriptor number is skipped: an
+  ## incomplete identity excludes nothing, which is the fail-closed direction.
+  result = initTable[string, bool]()
+  for item in items:
+    if item.deviceKey.len == 0 or item.descriptor.len == 0 or item.pid.len == 0:
+      continue
+    result[ownedDescriptorKey(item.pid, item.deviceKey, item.descriptor)] = true
+
+
 proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
                           subjectKey: string, registration: string,
                           collectedAt: string,
