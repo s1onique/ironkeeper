@@ -1345,7 +1345,7 @@ PYRECORD
 phase admission-record-exact
 mutate src/ironkeeper/storage/safety/admissionlock.nim "$WORK/mutate_admission_record.py"
 build_unit
-expect_unit_failure admission-record-exact "a shorter record replaces the longer one exactly"
+expect_unit_failure admission-record-exact "the short-record reservation is obtained"
 restore
 
 echo "=== non-vacuity: the custody completion gate (C1/W2) ==="
