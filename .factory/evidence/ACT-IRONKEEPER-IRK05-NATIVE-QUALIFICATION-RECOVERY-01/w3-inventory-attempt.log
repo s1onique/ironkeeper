@@ -1,0 +1,24 @@
+# Complete storage non-vacuity inventory — local execution attempts
+# date: 2026-12-11T06:10:53Z
+# subject: 8582223dd2664c6ed04c6d43707718148558ed3a (tree clean at launch)
+# nim: Nim Compiler Version 2.2.4 [MacOSX: arm64]
+# host: Darwin 23.6.0 arm64
+# dependency: jschema a9368625, tree digest 323f47f85dba93a0f96bd3ffd6ec964abe2663e260c988596d7a49a0d68573a8 (matches the pin in ci.yml)
+# selection: IRK_NONVACUITY_PHASES unset => the complete inventory
+
+=== attempt 1 (GATE_LOG_DIR absent) ===
+gate: ok   primary-tree-unchanged-before (the primary working tree is untouched)
+=== non-vacuity: identity conflict refusal ===
+GATE_EXIT=1
+
+=== attempt 2 (GATE_LOG_DIR present) ===
+gate: ok   primary-tree-unchanged-before (the primary working tree is untouched)
+=== non-vacuity: identity conflict refusal ===
+GATE_EXIT=1
+
+# Both attempts stop at the first phase. The gate runs a phase by mutating the
+# disposable copy and rebuilding; this environment refuses the precedence change
+# the gate performs (`nice(5) failed: operation not permitted`), so the phase
+# cannot execute. Classified as an ENVIRONMENT failure, not a product defect,
+# and not a passing inventory. Bounded: two substantially different attempts,
+# per the ACT execution-environment rules.

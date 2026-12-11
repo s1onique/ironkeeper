@@ -1,0 +1,17 @@
+# W3 publish attempt — the corrected subject cannot be pushed
+# date: 2026-12-11T06:09:16Z
+# corrected subject (local commit): 8582223dd2664c6ed04c6d43707718148558ed3a
+# branch: act/ironkeeper-device-ownership-safety-01
+# command: git push --dry-run origin act/ironkeeper-device-ownership-safety-01
+--- stderr ---
+Load key "/Volumes/UserData/Users/chistyakov/.ssh/id_rsa": Operation not permitted
+Load key "/Volumes/UserData/Users/chistyakov/.ssh/id_ed25519": Operation not permitted
+git@github.com: Permission denied (publickey).
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+push_exit_status=
+
+# classified as: environment/credential access failure, not a product defect.
+# no credential was created, modified or bypassed.

@@ -943,6 +943,44 @@ storage device.
   exist, and the operator acceptance has not been executed.
   `GO_OWNERSHIP_SAFETY` is **not** claimed. `main` was not advanced or pushed.
 
+#### ACT-IRONKEEPER-IRK05-NATIVE-QUALIFICATION-RECOVERY-01 — the native compilation recovery
+
+* **Status:** in progress — `NATIVE_COMPILE_REPAIRED_QUALIFICATION_PENDING`
+* **Scope:** the bounded corrective ACT that followed continuation E-C1: repair
+  the reproduced native conditional compilation defect, close the CI diagnostic
+  visibility gap, and obtain native qualification. No architectural redesign.
+* **Entry HEAD:** `4e2214acd`; **implementation subject:** `8582223`;
+  **published implementation subject (predecessor):** `c908fe6`.
+  **Native-qualified subject: none.**
+* **Repaired:** `blkidapi.nim` used two native-only bindings before declaring
+  them — `c_known_format` (reported by both kernel jobs as
+  `(775, 5) Error: undeclared identifier`), and `jobFinished`, which was exposed
+  only after the first repair and would have produced the next red job. Both were
+  moved above their first use; no signature, call site, flag or provider contract
+  changed.
+* **Visibility:** both native compilation steps now report through
+  `tools/native_compile_step.sh`, which keeps the compiler's exit status and its
+  stdout/stderr, annotates a bounded slice (readable without a credential),
+  writes the same slice to the step summary and to `<log>.failure.txt`, and fails
+  the step when the log carries `Error:` even if the compiler exited 0. A failed
+  compilation can no longer be an unexplained exit code.
+* **Evidence:** reproduced RED at the entry tree, GREEN at the correction, and
+  the ordinary-library-absent fail-closed behaviour preserved
+  (`.factory/evidence/ACT-IRONKEEPER-IRK05-NATIVE-QUALIFICATION-RECOVERY-01/`).
+* **Not established:** the corrected subject could not be published (the push is
+  refused: `Permission denied (publickey)`; the API token is invalid), so **no
+  native run exists at `8582223`**. Every mandatory native row — compilation
+  against the real header, linkage verification, kernel witnesses, native
+  libblkid witnesses, both mandatory refusals, ordinary build and test, secret
+  scan, validator — is recorded **UNAVAILABLE**, never PASS. The complete storage
+  non-vacuity inventory has **no** PASS: the local attempts stop before the first
+  phase (environment refusal), so the targeted run of E-C1 remains a targeted
+  run.
+* **Still owed:** publish `8582223` and observe `ci` + `kernel-qualification` to
+  terminal conclusions on amd64 and arm64; then the complete inventory; then the
+  native ZFS qualification; then `LAB-IRK-OWNERSHIP-SAFETY-01`. IRK-06 remains
+  blocked. `GO_OWNERSHIP_SAFETY` is **not** claimed.
+
 ### IRK-06 — Durable job engine and restart reconciliation
 
 * **Status:** planned
