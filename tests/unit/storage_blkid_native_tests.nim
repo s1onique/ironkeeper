@@ -36,7 +36,9 @@ from ironkeeper/storage/procexec import runTool, ExecRequest, ExecLimits
 from ironkeeper/storage/safety/blkidapi import qualifiedConfiguration,
   probeDescriptor, unresolvedProbeCount, BlkidConfiguration, BlkidProbeOutcome,
   BlkidRecord, bkNegative, bkCompleted, bkAmbiguous, bkIncomplete,
-  bkBoundaryError
+  bkBoundaryError, reclaimUnresolvedProbe, releaseUnresolvedCustody,
+  unresolvedCapacity, descriptorInCustody, admissionForUnresolvedAcquisition,
+  seamRegisterUnresolvedWorker, seamReportWorkerFinished, seamClearCustody
 from ironkeeper/storage/ownership/metadataprobe import classifyCandidate,
   runMetadataProbe, ProbeRequest
 from ironkeeper/storage/ownership/providers import ProviderOutcome,
@@ -546,6 +548,96 @@ proc absentBackendWitnesses(t: TestSuite, config: BlkidConfiguration) =
   t.checkEq("no probe worker is left unresolved by this suite",
             unresolvedProbeCount(), 0)
 
+proc custodyWitnesses(t: TestSuite) =
+  ## The witnesses of the **unresolved-worker custody**.
+  ##
+  ## A worker that is still inside the library is performing I/O on the
+  ## medium through the descriptor it was given. The custody of that
+  ## descriptor is what keeps the medium exclusive, so every rule below is a
+  ## rule about a resource that a premature release would destroy.
+  ##
+  ## The witnesses drive the **production** custody procedures. A test-enabled
+  ## build states, through the seam, the two facts only the boundary can
+  ## observe: that a worker exists, and that it has finished. Nothing else is
+  ## substituted - the reclamation, the capacity decision and the descriptor
+  ## release are the same code a linked build runs.
+  seamClearCustody()
+  let first = posix.dup(0)
+  let second = posix.dup(0)
+  t.check("the witness obtained two descriptors to hold in custody",
+          first >= 0 and second >= 0)
+
+  # (1) A **running** worker cannot be reclaimed. The job token is an
+  #     identifier, not an observation of completion.
+  seamRegisterUnresolvedWorker(7001, first)
+  seamRegisterUnresolvedWorker(7002, second)
+  t.checkEq("two unresolved workers are in custody", unresolvedProbeCount(), 2)
+  t.check("the reclamation of a running worker is refused",
+          not reclaimUnresolvedProbe(7001))
+  t.checkEq("the refused reclamation kept the custody", unresolvedProbeCount(), 2)
+  t.check("the descriptor of the running worker is still in custody",
+          descriptorInCustody(first))
+  # The descriptor the worker reads is **still open**: nothing in the public
+  # custody API closed it, and the kernel still answers for it.
+  t.check("the descriptor of a running worker is still open",
+          posix.fcntl(first, F_GETFD) >= 0)
+
+  # (2) **Eventual completion** releases every invocation-owned resource of
+  #     that worker, and only of that worker.
+  seamReportWorkerFinished(7001)
+  t.check("the reclamation of a finished worker succeeds",
+          reclaimUnresolvedProbe(7001))
+  t.checkEq("the completed worker left the custody", unresolvedProbeCount(), 1)
+  t.check("the descriptor of the completed worker was released",
+          posix.fcntl(first, F_GETFD) < 0)
+  t.check("the custody of the other worker is untouched",
+          descriptorInCustody(second))
+
+  # (3) An **unknown token** is refused and changes nothing: the custodian
+  #     never releases a job it did not start.
+  t.check("the reclamation of a token this process does not hold is refused",
+          not reclaimUnresolvedProbe(9999))
+  t.checkEq("the refused unknown token changed no custody",
+            unresolvedProbeCount(), 1)
+
+  # (4) **Capacity exhaustion** refuses additional acquisitions through the
+  #     same decision the probe takes.
+  t.check("an acquisition is admitted while the bound is not reached",
+          admissionForUnresolvedAcquisition().len == 0)
+  var extras: seq[cint] = @[]
+  while unresolvedProbeCount() < unresolvedCapacity():
+    let fd = posix.dup(0)
+    extras.add fd
+    seamRegisterUnresolvedWorker(8000'u64 + uint64(extras.len), fd)
+  t.checkEq("the custody reached its bound",
+            unresolvedProbeCount(), unresolvedCapacity())
+  t.check("an acquisition beyond the bound is refused",
+          admissionForUnresolvedAcquisition().len > 0)
+  t.check("the refusal of an acquisition beyond the bound states why",
+          admissionForUnresolvedAcquisition().contains("unresolved libblkid worker"))
+
+  # (5) The **failure paths conserve custody**: releasing only the workers
+  #     observed to have finished leaves every other worker's descriptor open,
+  #     and the eventual completion of all of them releases all of them.
+  let releasedWhileRunning = releaseUnresolvedCustody()
+  t.checkEq("a release over running workers releases none",
+            releasedWhileRunning, 0)
+  t.checkEq("the release over running workers changed no custody",
+            unresolvedProbeCount(), unresolvedCapacity())
+  for index in 0 ..< extras.len:
+    seamReportWorkerFinished(8000'u64 + uint64(index + 1))
+  seamReportWorkerFinished(7002)
+  let releasedAtCompletion = releaseUnresolvedCustody()
+  t.checkEq("the eventual completion releases every held worker",
+            releasedAtCompletion, unresolvedCapacity())
+  t.checkEq("the custody is empty after every worker finished",
+            unresolvedProbeCount(), 0)
+  t.check("the released descriptor is closed after the completion",
+          posix.fcntl(second, F_GETFD) < 0)
+  seamClearCustody()
+  echo "custody-witness: bound=", unresolvedCapacity(),
+       " released-at-completion=", releasedAtCompletion
+
 proc runSuite*(): int =
   var t = newTestSuite("storage-blkid-native")
   var config = BlkidConfiguration()
@@ -560,6 +652,7 @@ proc runSuite*(): int =
        (if config.reason.len > 0: " reason=" & config.reason else: "")
   absentBackendWitnesses(t, config)
   descriptorAuthorityWitnesses(t)
+  custodyWitnesses(t)
 
   if not config.available:
     if mandatoryQualification():

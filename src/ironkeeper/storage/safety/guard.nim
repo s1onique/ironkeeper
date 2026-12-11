@@ -57,6 +57,7 @@ from ironkeeper/storage/safety/maintenance import MaintenanceSource,
   MaintenanceScope, MaintenanceObservation, observeMaintenance, isCoordinated
 from ironkeeper/storage/safety/preflight import PreflightReport
 import ironkeeper/storage/safety/admissionlock as admissionlock
+import ironkeeper/storage/safety/blkidapi as blkid
 
 type
   GuardContext* = object
@@ -155,6 +156,14 @@ type
       ## **single use**: entering it ends it.
     revoked*: bool
       ## True when the capability was revoked.
+    custodyRetained*: bool
+      ## True when the revocation kept the descriptor and the reservation
+      ## because an unresolved library worker is still reading the medium.
+      ##
+      ## The custody of the descriptor then belongs to the unresolved probe
+      ## record of the process, which releases it only once the worker is
+      ## observed to have finished. A revocation that closed the descriptor
+      ## here would pull the medium out from under an I/O in flight.
     reservation*: admissionlock.AdmissionLock
       ## The admission reservation this capability holds.
       ##
@@ -182,15 +191,34 @@ type
       ## The decision of the advisory evaluation the guard was based on.
 
 proc closeCapability*(capability: GuardCapability) =
-  ## Revoke a capability and close its descriptor.
-  if capability != nil and not capability.revoked:
-    close(capability.handle)
-    capability.revoked = true
-    # The admission reservation is released with the capability. It is the
-    # holder - and **only** the holder - that releases it, and no other
-    # invocation's reservation is ever touched.
-    if capability.reservation != nil:
-      discard admissionlock.releaseAdmissionLock(capability.reservation)
+  ## Revoke a capability and release the resources it owns.
+  ##
+  ## ## The descriptor and the reservation are released together
+  ##
+  ## A capability that is revoked while an unresolved library worker is still
+  ## reading its descriptor keeps **both** the descriptor and the admission
+  ## reservation. The worker is performing I/O on the medium through exactly
+  ## that descriptor: closing it would pull the medium out from under an I/O
+  ## that is in flight, and releasing the reservation would admit a
+  ## conflicting operation against a live reader. The custody of the
+  ## descriptor therefore transfers to the unresolved worker, which the
+  ## process owns until it is observed to have finished.
+  ##
+  ## A capability with no unresolved worker releases both, and it is the
+  ## holder - and **only** the holder - that releases the reservation, so no
+  ## other invocation's reservation is ever touched.
+  if capability == nil or capability.revoked:
+    return
+  capability.revoked = true
+  if blkid.descriptorInCustody(capability.handle.fd):
+    # The worker still reads the descriptor. The custody record of the
+    # unresolved probe owns it from here, and the reservation stays held so
+    # that the medium stays exclusive while it is being read.
+    capability.custodyRetained = true
+    return
+  close(capability.handle)
+  if capability.reservation != nil:
+    discard admissionlock.releaseAdmissionLock(capability.reservation)
 
 proc isAuthorized*(capability: GuardCapability): bool =
   ## True when the capability is an authorised, unrevoked capability.

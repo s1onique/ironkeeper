@@ -70,9 +70,13 @@
 ## that wants a bound must own an execution boundary of its own; see the W3D
 ## note in `metadataprobe.nim`.
 
-## This module deliberately imports nothing from the standard library: the
-## compiled boundary needs no string helpers, and a non-Linux build of it is
-## an empty refusal.
+## This module imports only the process-level close primitive of the standard
+## library: the custody of an unresolved worker releases the descriptor it
+## read once the worker is observed to have finished, and that is a `close` on
+## a descriptor this process owns. It needs no string helpers, and a non-Linux
+## build of the boundary is otherwise an empty refusal.
+
+import std/posix
 
 
 const
@@ -764,6 +768,21 @@ proc detectorSupported*(name: string): bool =
   else:
     false
 
+proc descriptorInCustody*(fd: cint): bool
+  ## Whether an unresolved libblkid worker still reads this descriptor.
+  ##
+  ## This is the question a **revocation** has to ask before it closes a
+  ## descriptor or releases the reservation that protects it. A worker that
+  ## is still inside the library is performing I/O on the medium through
+  ## exactly this descriptor: closing it would pull the medium out from under
+  ## an I/O that is in flight, and releasing the reservation would admit a
+  ## conflicting operation against a live reader.
+  ##
+  ## The answer is therefore about custody this process actually holds, never
+  ## about a caller's belief: a build that cannot start a worker holds no
+  ## custody, so it answers `false` - and it answers `false` because it has no
+  ## unresolved worker, not because the question was skipped.
+
 proc probeDescriptor*(fd: cint,
                       timeoutMilliseconds: int = BlkidProbeTimeoutMilliseconds):
     BlkidProbeOutcome
@@ -817,16 +836,67 @@ when BlkidBoundaryCompiled:
 
   var unresolvedCustody: seq[BlkidProbeCustody] = @[]
 
+  when defined(ironkeeperTestSeams):
+    # ---------------------------------------------------------------------
+    # The seam of the custody witnesses.
+    #
+    # An unresolved worker exists only while a real library call is still
+    # inside the library, so a witness that needs one cannot simply call
+    # `probeDescriptor` and expect the timing to cooperate. The seam lets a
+    # witness register a custody record and state, as the **boundary** would,
+    # whether that worker has finished - and nothing else. The records it
+    # registers go through the same `unresolvedCustody` list and the same
+    # `reclaimUnresolvedProbe`/`releaseUnresolvedCustody` procedures the
+    # production path uses, so the witness exercises the production code and
+    # not a reimplementation of it.
+    var seamFinishedJobs: seq[uint64] = @[]
+      ## The job tokens the seam reports as finished. A token that is absent
+      ## is a worker the boundary still considers running.
+
+    proc seamRegisterUnresolvedWorker*(jobToken: uint64, descriptor: cint) =
+      ## Register the custody record of one worker that is still running.
+      unresolvedCustody.add BlkidProbeCustody(jobToken: jobToken,
+                                             descriptor: descriptor)
+
+    proc seamReportWorkerFinished*(jobToken: uint64) =
+      ## State, as the boundary would, that one worker has finished.
+      if jobToken notin seamFinishedJobs:
+        seamFinishedJobs.add jobToken
+
+    proc seamWorkerFinished(jobToken: uint64): bool =
+      jobToken in seamFinishedJobs
+
+    proc seamClearCustody*() =
+      ## Remove every custody record and every finished marker.
+      unresolvedCustody.setLen(0)
+      seamFinishedJobs.setLen(0)
+
   proc unresolvedProbeCount*(): int =
-    ## How many probes this process started and could not reclaim. A probe is
-    ## unresolved when its execution bound expired while the worker was still
-    ## inside the library; the worker is neither cancelled nor detached, so
-    ## the process keeps the job and the descriptor it reads.
+    ## How many probes this process started and could not reclaim.
     unresolvedCustody.len
 
   proc unresolvedProbes*(): seq[BlkidProbeCustody] =
     ## The custody records of the probes that are still running.
     unresolvedCustody
+
+  proc descriptorInCustody*(fd: cint): bool =
+    ## Whether an unresolved worker still reads this descriptor.
+    for custody in unresolvedCustody:
+      if custody.descriptor == fd:
+        return true
+    false
+
+  # jobFinished
+  #
+  # The **one** observation of worker completion. A witness in a test-enabled
+  # build can state the completion it is exercising; a production build asks
+  # the boundary and nothing else. Both go through this procedure, so the
+  # reclamation logic below is the same code in both builds.
+  proc jobFinished(jobToken: uint64): bool =
+    when defined(ironkeeperTestSeams):
+      if seamWorkerFinished(jobToken):
+        return true
+    c_job_is_done(culonglong(jobToken)) != 0
 
   # -----------------------------------------------------------------------
   # The custodian of the unresolved workers.
@@ -850,6 +920,21 @@ when BlkidBoundaryCompiled:
     ## How many unresolved probes this process may hold at once.
     BlkidMaxUnresolvedProbes
 
+  proc admissionForUnresolvedAcquisition*(): string =
+    ## Whether this process may take **one more** unresolved acquisition, and
+    ## why it may not.
+    ##
+    ## This is the **single** place that answers the bound, so the refusal a
+    ## probe receives and the refusal a witness observes are the same decision
+    ## rather than two approximations of it. The empty text means the
+    ## acquisition may be taken.
+    if unresolvedCustody.len >= BlkidMaxUnresolvedProbes:
+      return "this process already holds " & $unresolvedCustody.len &
+        " unresolved libblkid worker(s), which is the bound it may hold; the " &
+        "acquisition was refused and the obligation it would have answered " &
+        "stays open"
+    ""
+
   proc unresolvedCustodian*(): seq[BlkidProbeCustody] =
     ## The custody this process holds over the workers that are still
     ## running.
@@ -861,23 +946,31 @@ when BlkidBoundaryCompiled:
     unresolvedCustody
 
   proc reclaimUnresolvedProbe*(jobToken: uint64): bool =
-    ## Observe that one unresolved worker has finished, and release what this
-    ## process owns of it.
+    ## Observe whether one unresolved worker has finished, and release what
+    ## this process owns of it **only** when it has.
     ##
-    ## The worker is **not cancelled**: it finished on its own, or the
-    ## library reported it done. This procedure observes that and then
-    ## releases the descriptor the worker read.
+    ## A job token identifies a worker. It does **not** establish that the
+    ## worker is done, and a caller that supplies a token is supplying an
+    ## identifier, not an observation. An earlier revision of this procedure
+    ## closed the descriptor of whichever worker the token named, which pulled
+    ## the medium out from under an I/O that was still in flight - the exact
+    ## defect the custody exists to prevent.
     ##
-    ## The descriptor is closed only **after** the worker is known to be
-    ## finished. A descriptor that is closed while the worker is still
-    ## reading it would pull the medium out from under an I/O that is in
-    ## flight.
+    ## The completion of the worker is therefore **observed** here, through
+    ## the boundary that started it, and the descriptor is closed only after
+    ## that observation says the worker is done. A worker that is still
+    ## running keeps its descriptor and its reservation, and the reclamation
+    ## is **refused** rather than performed.
     ##
     ## A job token this process does not hold is refused: the custodian never
     ## releases a job it did not start.
     for index, custody in unresolvedCustody:
       if custody.jobToken != jobToken:
         continue
+      if not jobFinished(custody.jobToken):
+        # The worker is still inside the library and still reading the
+        # descriptor. Its custody is retained.
+        return false
       # The worker is finished, so the descriptor it read may now be closed.
       discard posix.close(custody.descriptor)
       unresolvedCustody.delete(index)
@@ -897,7 +990,7 @@ when BlkidBoundaryCompiled:
     var released = 0
     var index = 0
     while index < unresolvedCustody.len:
-      if c_job_is_done(unresolvedCustody[index].jobToken) != 0:
+      if jobFinished(unresolvedCustody[index].jobToken):
         discard posix.close(unresolvedCustody[index].descriptor)
         unresolvedCustody.delete(index)
         inc released
@@ -993,12 +1086,10 @@ when BlkidBoundaryCompiled:
     # another one: the acquisition is refused, and the refusal is a
     # boundary error rather than an attempt that would open yet another
     # descriptor and yet another job that the process could not release.
-    if unresolvedCustody.len >= BlkidMaxUnresolvedProbes:
+    let capacityRefusal = admissionForUnresolvedAcquisition()
+    if capacityRefusal.len > 0:
       result.outcome = bkBoundaryError
-      result.reason = "this process already holds " & $unresolvedCustody.len &
-        " unresolved libblkid worker(s), which is the bound it may hold; the " &
-        "acquisition was refused and the obligation it would have answered " &
-        "stays open"
+      result.reason = capacityRefusal
       return
     var data: cstring = nil
     var length: cuint = 0
@@ -1102,9 +1193,113 @@ else:
     BlkidProbeOutcome(outcome: bkUnavailable, performed: false, records: @[],
                       reason: UnavailableBlkidReason)
 
-  proc unresolvedProbeCount*(): int = 0
+  # The custody procedures of a build that does not link the library.
+  #
+  # Such a build cannot start a worker, so it never holds custody: the list is
+  # empty, no reclamation can succeed and no descriptor is ever protected by a
+  # worker. The procedures exist so that the **production** custody code has
+  # one shape across builds and so that the witnesses of the custody contract
+  # - which a test-enabled build drives through the seam - compile and run
+  # everywhere. A build that cannot start a worker answering "no worker is in
+  # custody" is a fact about that build, not a skipped question.
+  var unresolvedCustody: seq[BlkidProbeCustody] = @[]
 
-  proc unresolvedProbes*(): seq[BlkidProbeCustody] = @[]
+  when defined(ironkeeperTestSeams):
+    var seamFinishedJobs: seq[uint64] = @[]
+
+    proc seamRegisterUnresolvedWorker*(jobToken: uint64, descriptor: cint) =
+      ## Register the custody record of one worker that is still running.
+      unresolvedCustody.add BlkidProbeCustody(jobToken: jobToken,
+                                             descriptor: descriptor)
+
+    proc seamReportWorkerFinished*(jobToken: uint64) =
+      ## State, as the boundary would, that one worker has finished.
+      if jobToken notin seamFinishedJobs:
+        seamFinishedJobs.add jobToken
+
+    proc seamWorkerFinished(jobToken: uint64): bool =
+      jobToken in seamFinishedJobs
+
+    proc seamClearCustody*() =
+      ## Remove every custody record and every finished marker.
+      unresolvedCustody.setLen(0)
+      seamFinishedJobs.setLen(0)
+
+  proc jobFinished(jobToken: uint64): bool =
+    # This build linked no library, so the only completion it can be told
+    # about is the one a witness states through the seam.
+    when defined(ironkeeperTestSeams):
+      return seamWorkerFinished(jobToken)
+    else:
+      return false
+
+  proc unresolvedProbeCount*(): int =
+    ## How many probes this process started and could not reclaim.
+    unresolvedCustody.len
+
+  proc unresolvedProbes*(): seq[BlkidProbeCustody] =
+    ## The custody records of the probes that are still running.
+    unresolvedCustody
+
+  proc descriptorInCustody*(fd: cint): bool =
+    ## Whether an unresolved worker still reads this descriptor.
+    for custody in unresolvedCustody:
+      if custody.descriptor == fd:
+        return true
+    false
+
+  proc unresolvedCapacity*(): int =
+    ## How many unresolved probes this process may hold at once.
+    BlkidMaxUnresolvedProbes
+
+  proc admissionForUnresolvedAcquisition*(): string =
+    ## Whether this process may take **one more** unresolved acquisition, and
+    ## why it may not.
+    ##
+    ## This is the **single** place that answers the bound, so the refusal a
+    ## probe receives and the refusal a witness observes are the same decision
+    ## rather than two approximations of it. The empty text means the
+    ## acquisition may be taken.
+    if unresolvedCustody.len >= BlkidMaxUnresolvedProbes:
+      return "this process already holds " & $unresolvedCustody.len &
+        " unresolved libblkid worker(s), which is the bound it may hold; the " &
+        "acquisition was refused and the obligation it would have answered " &
+        "stays open"
+    ""
+
+  proc unresolvedCustodian*(): seq[BlkidProbeCustody] =
+    ## The custody this process holds over the workers that are still running.
+    unresolvedCustody
+
+  proc reclaimUnresolvedProbe*(jobToken: uint64): bool =
+    ## Observe whether one unresolved worker has finished, and release what
+    ## this process owns of it **only** when it has.
+    ##
+    ## A job token identifies a worker; it does not establish completion. The
+    ## completion is observed here, and a worker that is still running keeps
+    ## its descriptor and its reservation.
+    for index, custody in unresolvedCustody:
+      if custody.jobToken != jobToken:
+        continue
+      if not jobFinished(custody.jobToken):
+        return false
+      discard posix.close(custody.descriptor)
+      unresolvedCustody.delete(index)
+      return true
+    false
+
+  proc releaseUnresolvedCustody*(): int =
+    ## Release the custody of every worker that has finished.
+    var released = 0
+    var index = 0
+    while index < unresolvedCustody.len:
+      if jobFinished(unresolvedCustody[index].jobToken):
+        discard posix.close(unresolvedCustody[index].descriptor)
+        unresolvedCustody.delete(index)
+        inc released
+        continue
+      inc index
+    released
 
 
 
