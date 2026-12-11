@@ -99,20 +99,23 @@ production-path exclusion. Production type-check without seams: no `Error`
 lines. The build was re-run with a writable `HOME` because this sandbox cannot
 create `$HOME/.cache/nim`; recorded as an environment limitation.
 
-### Native CI at the published subject — no terminal result
+### Native CI at the published subject — terminal failures observed
 
-| Workflow | Run id | State at hand-off |
-| --- | --- | --- |
-| `ci` | `48723729599` | in progress |
-| `kernel-qualification` | `48723729610` | in progress |
+| Workflow | Run id | State | Failing job / step |
+| --- | --- | --- | --- |
+| `ci` | `48723729599` | in progress at hand-off | `libblkid provider (amd64)` and `(arm64)` **failed** at step 10 "Compile the boundary against the target header"; `secret scan` and `validator qualification` succeeded; `build and test` both arches still in progress |
+| `kernel-qualification` | `48723729610` | **failure** | both `kernel device-handle ABI` jobs failed at step 10 "Run the native device-handle witnesses" |
 
-**No conclusion is claimed for either run.** A workflow that was submitted is
-not a workflow that succeeded. For the entry subject (`802e546`) the two runs
-`ci 48716292105` and `kernel-qualification 48716292134` failed at
-"Compile the boundary against the target header" and "Run the native
-device-handle witnesses" respectively; those failing steps are exactly the
-native obligations this continuation's source repairs are meant to let pass,
-and only a terminal run at `c908fe6` can establish that.
+**No success is claimed for any native job.** The two failures are the same two
+step classes that failed at the entry subject (`802e546`), so this continuation
+did **not** establish that its repairs let those steps pass. The `ci`
+build-and-test jobs were still in progress at hand-off and carry no verdict.
+
+The log bodies remain unavailable to this token (`gh run view --log-failed`
+answers `HTTP 403`, `gh run download` answers `HTTP 401`), so only the step
+names, the job conclusions and the annotations (`Process completed with exit
+code 1.`) were observed. No cause is inferred for either failure beyond the
+step that failed.
 
 ### Qualification that is still open
 

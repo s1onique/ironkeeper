@@ -929,17 +929,19 @@ storage device.
     at `466fb2d` reported `gate: PASS storage-non-vacuity`. That is a targeted
     PASS, **not** a complete-inventory PASS: the rest of the inventory was
     skipped by the selection and its verdict remains deferred to native CI.
-* **Terminal disposition of continuation E-C1:
-  `IMPLEMENTATION_READY_NATIVE_QUALIFICATION_PENDING`.** Published subject
-  `c908fe6`; CI runs `ci 48723729599` and
-  `kernel-qualification 48723729610` were **in progress** at hand-off and no
-  conclusion is claimed for either. The entry subject's native failures were
-  "Compile the boundary against the target header" and "Run the native
-  device-handle witnesses"; only a terminal run at the published subject can
-  establish that the repairs let them pass. `GO_OWNERSHIP_SAFETY` is not
-  claimed: native qualification, the complete mutation inventory, the ZFS
-  witness and the operator acceptance are all still open. `main` was not
-  advanced or pushed.
+* **Terminal disposition of continuation E-C1: `PARTIAL_OWNERSHIP_SAFETY`.**
+  Published subject `c908fe6`. The four source obligations are closed and
+  pinned, but the native qualification **did not pass**: at `c908fe6`
+  `kernel-qualification` run `48723729610` **failed** both arches at "Run the
+  native device-handle witnesses", and `ci` run `48723729599` had both
+  `libblkid provider` jobs **fail** at "Compile the boundary against the target
+  header" with `secret scan` and `validator qualification` green and both
+  `build and test` jobs still in progress at hand-off. Those are the same two
+  step classes that failed at the entry subject, so this continuation did not
+  establish that its repairs let them pass. No native success is claimed, the
+  complete mutation inventory has no terminal PASS, the ZFS witness does not
+  exist, and the operator acceptance has not been executed.
+  `GO_OWNERSHIP_SAFETY` is **not** claimed. `main` was not advanced or pushed.
 
 ### IRK-06 — Durable job engine and restart reconciliation
 
