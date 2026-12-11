@@ -1304,6 +1304,11 @@ echo "=== the shipped binaries are the restored ones ==="
 # the restored implementation is exactly what a targeted witness must leave
 # behind, and the restored artifacts must come from the **disposable** copy
 # rather than from whatever happened to be in the primary `build/`.
+# The C1 continuation registers its four phases **before** the selection is
+# validated. The `phase` helper appends a label when its phase runs, so a label
+# defined only further down would be refused as "not a phase of this gate" and
+# a targeted run could not name it.
+ALL_PHASES="${ALL_PHASES:-} admission-record-exact custody-completion-gate qualification-configuration-binding raw-consumer-exact-descriptor"
 assert_selection_is_real
 PHASE_ACTIVE=1
 build_unit
