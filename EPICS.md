@@ -891,6 +891,56 @@ storage device.
   W2–W5 unit-suite logs, the W6 gate logs, `w6-executable-identity.txt` and
   `w6-nonvacuity-raw-consumer-mutant.log`.
 
+* **Corrected by ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E-C1 (continuation
+  E, composition closure).** Four **production composition** gaps that the
+  E continuation's witnesses did not cover were closed at `f0f27a4`
+  (published at `c908fe6`), each with a production-path witness, a targeted
+  non-vacuity reversal, and a discriminator in the canonical mutation
+  inventory:
+  * **W1** — the production reservation namespace is resolved once per
+    invocation and the production entry point takes **no location**; the
+    caller-root opener and overload are compiled only under
+    `-d:ironkeeperTestSeams`; every owned directory descriptor is released on
+    ordinary early returns; the lock record is truncated, written and read back
+    under the held lock; persistent lock files are retained.
+    `storage-devicehandle` 47 → 78 checks.
+  * **W2** — a new custody owner (`safety/custody.nim`) **holds** the
+    unresolved worker, descriptor, admission reservation and device identity
+    after the revoked capability gives them up; reclamation requires the
+    boundary's terminal-completion observation and releases exactly once. The
+    replaced `custodyRetained` boolean described custody without holding it and
+    leaked both the descriptor and the reservation.
+  * **W3** — a new bounded, immutable, evidence-bound qualification record
+    (`ownership/qualificationrecord.nim`) binds each qualified detector to the
+    library version, date and effective probing configuration; a fresh process
+    that loads the record keeps a qualified detector qualified, and inheritance
+    across another version or configuration is refused. `zfs_member` stays
+    **explicitly** unqualified until producer-created native ZFS evidence
+    exists.
+  * **W4** — the exact-descriptor exclusion is threaded into the real
+    collection and guarded revalidation (`collectSubjectOwnership` /
+    `observePass`), supplied by the guard that owns the descriptor; a pass that
+    names nothing excludes nothing (fail-closed), and an unrelated descriptor
+    for the same device remains a blocker.
+  * **W5** — the four discriminators are canonical phases of
+    `tools/gate_storage_non_vacuity.sh` (`admission-record-exact`,
+    `custody-completion-gate`, `qualification-configuration-binding`,
+    `raw-consumer-exact-descriptor`). A **targeted** run of exactly those four
+    at `466fb2d` reported `gate: PASS storage-non-vacuity`. That is a targeted
+    PASS, **not** a complete-inventory PASS: the rest of the inventory was
+    skipped by the selection and its verdict remains deferred to native CI.
+* **Terminal disposition of continuation E-C1:
+  `IMPLEMENTATION_READY_NATIVE_QUALIFICATION_PENDING`.** Published subject
+  `c908fe6`; CI runs `ci 48723729599` and
+  `kernel-qualification 48723729610` were **in progress** at hand-off and no
+  conclusion is claimed for either. The entry subject's native failures were
+  "Compile the boundary against the target header" and "Run the native
+  device-handle witnesses"; only a terminal run at the published subject can
+  establish that the repairs let them pass. `GO_OWNERSHIP_SAFETY` is not
+  claimed: native qualification, the complete mutation inventory, the ZFS
+  witness and the operator acceptance are all still open. `main` was not
+  advanced or pushed.
+
 ### IRK-06 — Durable job engine and restart reconciliation
 
 * **Status:** planned

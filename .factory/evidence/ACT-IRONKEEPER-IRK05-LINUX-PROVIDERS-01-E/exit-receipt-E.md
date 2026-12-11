@@ -67,7 +67,75 @@ git push origin act/ironkeeper-device-ownership-safety-01
 
 ---
 
-## Continuation E-C1 — W0 reconciliation (superseding note)
+## Continuation E-C1 — final state (W6/W7)
+
+Added by ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E-C1. This section states what
+this continuation changed and what it did **not** establish.
+
+| Field | Value |
+| --- | --- |
+| **ENTRY_HEAD** | `802e5463dc948d4b3039e68171d390f8df28423c` — matched `git rev-parse HEAD` at entry |
+| **IMPLEMENTATION_SUBJECT** | `f0f27a4` (the four composition repairs), `466fb2d` (the corrected discriminator phrase) |
+| **FINAL_HEAD / published subject** | `c908fe6a922e145d539d1807334e63ed208bd3e7` — pushed to `origin/act/ironkeeper-device-ownership-safety-01` with `SSH_AUTH_SOCK` as instructed |
+| **`main`** | local `main = 802e546` (a pre-existing local fast-forward), `origin/main = 5b76462`. **Not advanced and not pushed by this ACT** |
+| **WORKTREE** | clean at `c908fe6` for every tracked path |
+
+### What was repaired
+
+| Item | Repair |
+| --- | --- |
+| W1 admission authority | production namespace resolved once per invocation and the production entry point takes **no location**; the caller-root opener and overload exist only under `-d:ironkeeperTestSeams`; every owned directory descriptor is released on ordinary early returns; the record is truncated, written and read back under the held lock; persistent lock files retained |
+| W2 unified custody | new `safety/custody.nim` owns the unresolved worker, descriptor, admission reservation and device identity after the capability **gives them up**; reclamation requires the boundary's terminal-completion observation and releases exactly once |
+| W3 residual qualification | new `ownership/qualificationrecord.nim`: bounded, immutable, evidence-bound record bound to the library version, date and both effective flag values; `zfs_member` stays explicitly unqualified; a fresh process loads the record and keeps a qualified detector qualified |
+| W4 raw-consumer composition | the exact-descriptor exclusion is threaded into the real collection and guarded revalidation, supplied by the guard that owns the descriptor; unknown ownership and an unnamed set are fail-closed |
+| W5 verification | the four discriminators are canonical inventory phases (`admission-record-exact`, `custody-completion-gate`, `qualification-configuration-binding`, `raw-consumer-exact-descriptor`) and a targeted run of exactly those four reported `gate: PASS storage-non-vacuity` |
+
+### Ordinary gates at the implementation subject
+
+`build` `==> build complete` exit 0; unit `ok unit-suites` (`storage-ownership`
+497 checks, `storage-devicehandle` 78, `storage-blkid-native` 36);
+`storage-ownership` covers the W2 eight-step custody lifecycle and the W4
+production-path exclusion. Production type-check without seams: no `Error`
+lines. The build was re-run with a writable `HOME` because this sandbox cannot
+create `$HOME/.cache/nim`; recorded as an environment limitation.
+
+### Native CI at the published subject — no terminal result
+
+| Workflow | Run id | State at hand-off |
+| --- | --- | --- |
+| `ci` | `48723729599` | in progress |
+| `kernel-qualification` | `48723729610` | in progress |
+
+**No conclusion is claimed for either run.** A workflow that was submitted is
+not a workflow that succeeded. For the entry subject (`802e546`) the two runs
+`ci 48716292105` and `kernel-qualification 48716292134` failed at
+"Compile the boundary against the target header" and "Run the native
+device-handle witnesses" respectively; those failing steps are exactly the
+native obligations this continuation's source repairs are meant to let pass,
+and only a terminal run at `c908fe6` can establish that.
+
+### Qualification that is still open
+
+* `NATIVE_AMD64_CI` / `NATIVE_ARM64_CI`: run identities recorded, **no terminal
+  result**.
+* `MUTATION_INVENTORY`: extended with four discriminators; **targeted PASS only**,
+  complete-inventory verdict deferred to native CI.
+* `NATIVE_ZFS_QUALIFICATION`: **pending** — no authorised ZFS-capable runner; no
+  pool was created or modified.
+* `OPERATOR_ACCEPTANCE`: **owed** (`LAB-IRK-OWNERSHIP-SAFETY-01`), not executed.
+* `IRK-06` (durable custody recovery across a restart): **not started**.
+
+### Final verdict of this continuation
+
+**IMPLEMENTATION_READY_NATIVE_QUALIFICATION_PENDING.**
+
+The four production composition gaps are closed, each is pinned by a witness
+that runs through the production path, each witness was shown non-vacuous by a
+targeted reversal, and the canonical mutation inventory now carries the four
+discriminators. No native qualification exists at the published subject and no
+terminal CI result is claimed; `GO_OWNERSHIP_SAFETY` is **not** claimed and
+requires the subsequent operator acceptance.
+
 
 Added by ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E-C1. The detail is in
 `.factory/evidence/ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E-C1/w0-reconcile.md`;
