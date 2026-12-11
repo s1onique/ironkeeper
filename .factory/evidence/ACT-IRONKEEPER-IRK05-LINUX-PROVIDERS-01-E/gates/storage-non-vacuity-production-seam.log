@@ -1,0 +1,5 @@
+ok   integration (102 checks, 1641 ms)
+FAIL storage-integration (1 of 179 checks failed)
+  - T: expected the production binary does not read the synthetic tree
+ok   storage-profiles (101 checks, 2883 ms)
+FAIL integration-suites (1 suite(s) failed)

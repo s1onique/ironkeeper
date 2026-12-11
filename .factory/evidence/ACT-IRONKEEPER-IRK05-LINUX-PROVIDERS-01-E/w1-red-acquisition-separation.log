@@ -1,0 +1,93 @@
+gate: ok   primary-tree-unchanged-before (the primary working tree is untouched)
+=== non-vacuity: identity conflict refusal ===
+=== phase identity-conflict: skipped (not selected) ===
+=== non-vacuity: exact counter precision ===
+=== phase exact-precision: skipped (not selected) ===
+=== non-vacuity: a missing counter is never a zero ===
+=== phase missing-counter: skipped (not selected) ===
+=== non-vacuity: the backend deadline is enforced ===
+=== phase backend-timeout: skipped (not selected) ===
+=== non-vacuity: the SMART exit bitmask is decoded ===
+=== phase smart-bitmask: skipped (not selected) ===
+=== non-vacuity: the SCSI protection mapping ===
+=== phase scsi-protection: skipped (not selected) ===
+=== non-vacuity: the health status is not an acquisition failure ===
+=== phase health-acquisition: skipped (not selected) ===
+=== non-vacuity: the ATA world-wide name is reconstructed ===
+=== phase ata-reconstruction: skipped (not selected) ===
+=== non-vacuity: the unit serial is protocol specific ===
+=== phase unit-serial: skipped (not selected) ===
+=== non-vacuity: the trust policy of the parent is enforced ===
+=== phase parent-trust: skipped (not selected) ===
+=== non-vacuity: the manifest is never overwritten ===
+=== phase manifest-no-overwrite: skipped (not selected) ===
+=== non-vacuity: the directory-only open refuses a regular file ===
+=== phase native-flags: skipped (not selected) ===
+=== non-vacuity: the extended scopes are separately bounded ===
+gate: ok   acquisition-separation (the witness failed as expected)
+=== non-vacuity: a scope that obtained no quantity is not complete ===
+=== phase scope-coverage: skipped (not selected) ===
+=== non-vacuity: the pending defect count is never fabricated ===
+=== phase pending-defect-count: skipped (not selected) ===
+=== non-vacuity: the production binary has no test seams ===
+=== phase production-seam: skipped (not selected) ===
+=== non-vacuity: the pipe stream identity is preserved ===
+=== phase pipe-stream-identity: skipped (not selected) ===
+=== non-vacuity: the trailing zero of a capacity is conserved ===
+=== phase capacity-trailing-zero: skipped (not selected) ===
+=== non-vacuity: a missing protection field is never Type 0 ===
+=== phase missing-protection: skipped (not selected) ===
+=== non-vacuity: the SMART exit bitmask of a combination is decoded ===
+=== phase smart-bitmask-2: skipped (not selected) ===
+=== non-vacuity: the transitive ownership propagation ===
+=== phase transitive-ownership: skipped (not selected) ===
+=== non-vacuity: a missing provider is never an absence ===
+=== phase missing-provider: skipped (not selected) ===
+=== non-vacuity: a missing required provider is never complete ===
+=== phase missing-required-provider: skipped (not selected) ===
+=== non-vacuity: the policy version is the exact one ===
+=== phase exact-policy-version: skipped (not selected) ===
+=== non-vacuity: the disk sequence mismatch is refused ===
+=== phase disk-sequence: skipped (not selected) ===
+=== non-vacuity: the descriptor lifecycle of the traversal ===
+=== phase descriptor-lifecycle: skipped (not selected) ===
+=== non-vacuity: the width of a native answer is mandatory ===
+=== phase native-width: skipped (not selected) ===
+=== non-vacuity: the geometry the operation requires is mandatory ===
+=== phase mandatory-geometry: skipped (not selected) ===
+=== non-vacuity: an absent maintenance declaration fails closed ===
+=== phase maintenance-scope-fail-closed: skipped (not selected) ===
+=== non-vacuity: a replayed collection does not revalidate ===
+=== phase replay-refusal: skipped (not selected) ===
+=== non-vacuity: an unissued collection identity is not evidence ===
+=== phase unissued-identity: skipped (not selected) ===
+=== non-vacuity: the maintenance authority is matched to the subject ===
+=== phase maintenance-subject-match: skipped (not selected) ===
+=== non-vacuity: the guard refuses a subject its maintenance authority does not cover ===
+=== phase maintenance-before-acquisition: skipped (not selected) ===
+=== non-vacuity: sealed evidence is bound to its own content digest ===
+=== phase evidence-digest: skipped (not selected) ===
+=== non-vacuity: the identity is bound to the observation interval ===
+=== phase observation-interval: skipped (not selected) ===
+=== non-vacuity: an additional provider never replaces an observation ===
+=== phase extra-provider-merge: skipped (not selected) ===
+=== non-vacuity: an MD consumer is attributed, not left unnamed ===
+=== phase md-attribution: skipped (not selected) ===
+=== non-vacuity: an unidentified stacked subsystem fails the stack obligations closed ===
+=== phase stack-unattributed-subsystem: skipped (not selected) ===
+=== non-vacuity: the pass performs the ZFS membership observation ===
+=== phase zfs-membership-observation: skipped (not selected) ===
+=== non-vacuity: a ZFS member name is never authority for a binding ===
+=== phase zfs-basename-fallback: skipped (not selected) ===
+=== non-vacuity: a recognised allocation class is accounted in any shape ===
+=== phase zfs-allocation-class-shape: skipped (not selected) ===
+=== non-vacuity: completeness is accounted per imported pool ===
+=== phase zfs-per-pool-completeness: skipped (not selected) ===
+=== non-vacuity: a member's registration comes from its own device ===
+=== phase zfs-member-registration: skipped (not selected) ===
+=== the shipped binaries are the restored ones ===
+gate: ok   restored-binaries (the shipped binaries are the restored ones)
+=== the restored implementation is green ===
+gate: ok   restored-implementation (the suite is green)
+gate: ok   primary-tree-unchanged-after (the primary working tree is untouched)
+gate: PASS storage-non-vacuity
