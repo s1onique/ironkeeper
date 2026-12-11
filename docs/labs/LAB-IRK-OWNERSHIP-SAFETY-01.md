@@ -13,6 +13,11 @@ authorises no intrusive operation at all — see *What must not happen*.
 1. Obtain the qualified Linux executable. The CI build publishes it as the
    artefact `build-evidence-<architecture>`, together with
    `executable-identity.txt`, which records the SHA-256 digest of the binary.
+   **No such artefact exists for ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E
+   yet**: this continuation was qualified on a macOS arm64 workstation only,
+   so the executable it produced is not the subject of this acceptance. Do not
+   substitute it. The acceptance starts when a native CI run of the ACT branch
+   publishes the artefact and its digest.
 
    ```sh
    # After downloading and unpacking the artefact:
@@ -185,22 +190,36 @@ what a `complete` answer does and does not mean.
 
 * The **kernel's exclusive claim** on the opened descriptor excludes the
   device's other users while the descriptor is held. This is the only
-  exclusion of an *external* consumer this build establishes.
+  exclusion of an *external* consumer this build establishes. It is **not** a
+  universal exclusion: it excludes a consumer that would have to open the
+  device, and says nothing about one that already holds it open elsewhere.
 * The **admission reservation** coordinates *this programme's own
   invocations*: two Ironkeeper runs cannot work on the same medium at the
-  same time. The reservation binds the canonical device number and the whole
-  disk, so a partition and its disk resolve to the same reservation.
+  same time. The reservation binds the **whole disk** as the observed
+  canonical dependency graph attributed it, so a partition and its disk
+  resolve to the same reservation, and a subject whose parent attribution the
+  graph could not resolve is **refused** rather than guessed at. The
+  reservation file is **kept** after release, so every invocation locks the
+  same inode; the lock directory comes from the trusted environment
+  (`IRONKEEPER_STATE_ROOT`, default `/var/lib/ironkeeper`), is verified to be
+  a directory owned by the invoking user and not writable by group or other,
+  and the reservation is **mandatory** for every guarded operation.
 
 **What is not established.**
 
 * A process that never opens the device is **not** excluded by the
   kernel's claim.
 * A process that never looks at the lock file is **not** excluded by the
-  reservation.
+  reservation. Neither the claim nor the reservation is a universal exclusion
+  of unrelated raw consumers.
 * The **operator's** exclusion of other consumers — stopping a service, for
   example — is outside this build entirely.
 * A **completed** raw-consumer observation is a point-in-time view of a
   moving host. It does not establish that a device has no consumer.
+* The raw-consumer provider excludes the **exact descriptors this invocation
+  opened**, and only those. Another descriptor in the same process on the same
+  device — an unrelated open, a leaked handle, another subsystem reading it —
+  is reported as a consumer and blocks.
 
 **The consequence.** An operation whose safety depends on excluding a
 consumer this build cannot reach stays **unavailable**. The operator's
