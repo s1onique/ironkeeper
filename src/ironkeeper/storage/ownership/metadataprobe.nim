@@ -219,6 +219,44 @@ func coverageStatusOf*(outcome: blkid.BlkidOutcomeKind): CoverageStatus =
   of bkIncomplete, bkLibraryError, bkUnresolved: covPartial
   of bkBoundaryError, bkUnavailable: covUnavailable
 
+var nativeQualifiedDetectors: seq[string] = @[]
+  ## The detectors **Ironkeeper itself** has qualified.
+  ##
+  ## A detector that the linked library carries is *available*; it is not
+  ## *qualified*. Qualification is a statement this programme makes about a
+  ## detector it has exercised with a medium produced by a real producer of
+  ## the format - `mkswap` for swap, `mdadm` for an MD member, `mkfs.ext4` for
+  ## a filesystem - and observed the library answer correctly about.
+  ##
+  ## The list starts empty on purpose. An entry is added only by a native
+  ## qualification that actually ran such a witness, so a build that has not
+  ## run one reports every residual obligation as unsupported and leaves it
+  ## open. That is the honest answer: the library may well be able to detect
+  ## the format, but this programme has not established that it does.
+
+proc qualifiedByNativeWitness*(detector: string): bool =
+  ## Whether this programme has qualified this detector with a producer-created
+  ## witness.
+  ##
+  ## This is deliberately **not** the library's opinion of itself. The library
+  ## reporting that it has a `zfs_member` detector says the code exists; it
+  ## does not say that the detector recognises a real ZFS label. Until a
+  ## medium produced by a real ZFS producer has been recognised, the ZFS
+  ## residual-label obligation stays open.
+  if detector.len == 0:
+    return false
+  detector in nativeQualifiedDetectors
+
+proc recordNativeDetectorWitness*(detector: string) =
+  ## Record that a producer-created witness for this detector succeeded.
+  ##
+  ## Called only by a native qualification that produced the medium with a
+  ## real producer of the format and observed the library recognise it. It is
+  ## never called from the probe path: a successful probe is evidence about a
+  ## medium, not a qualification of the detector.
+  if detector.len > 0 and detector notin nativeQualifiedDetectors:
+    nativeQualifiedDetectors.add detector
+
 proc addResidualObligations(contribution: var ProbeContribution,
                              probe: blkid.BlkidProbeOutcome,
                              configuration: blkid.BlkidConfiguration) =
@@ -277,17 +315,31 @@ proc addResidualObligations(contribution: var ProbeContribution,
       if candidate.category == obligation.category:
         recognised = true
         break
-    # The detector is qualified when the **linked library** has a detector
-    # for it. The qualification comes from the library's own detector list
-    # and not from what this one acquisition happened to produce: a negative
-    # acquisition produces no candidate at all, and a detector set derived
-    # from the acquisition would then declare every detector unqualified.
-    # The **aliases** the library publishes for the same physical format are
-    # qualified with it: `LVM1` and `LVM2_member` are the two names the
-    # library uses for the LVM physical volume.
-    let qualified = blkid.detectorSupported(obligation.detector) or
+    # Three different questions are answered here, and the predecessor
+    # conflated two of them:
+    #
+    #   1. **runtime detector availability** - does the linked library carry a
+    #      detector for this format at all? Answered by the library's own
+    #      public enumeration (`detectorSupported`), never by a list written
+    #      by hand.
+    #   2. **effective probing configuration** - was the qualified probing
+    #      configuration actually accepted for this acquisition? A detector
+    #      that exists in a probe whose configuration was refused was never
+    #      applied to the medium, so its absence proves nothing.
+    #   3. **Ironkeeper's native qualification** - has this project
+    #      established, with a witness produced by a real producer of the
+    #      format, that the detector recognises what it is supposed to
+    #      recognise? A detector's existence is not a qualification.
+    #
+    # A **qualified negative** needs all three plus a completed negative
+    # probe. Anything less leaves the obligation open, and an obligation
+    # nobody could answer is never reported as an absence of ownership.
+    let available = blkid.detectorSupported(obligation.detector) or
       (obligation.detector == "LVM2_member" and
         blkid.detectorSupported("LVM1"))
+    let configured = probe.configured
+    let nativelyQualified = qualifiedByNativeWitness(obligation.detector)
+    let qualified = available and configured and nativelyQualified
     var outcome: ProviderOutcome
     var reason: string
     if recognised:

@@ -198,33 +198,41 @@ when BlkidBoundaryCompiled:
    * one the library itself published. */
   static int irk_blkid_known_format(const char *name) {
     if (!name || !*name) return 0;
-    /* The vocabulary this project has established from the library's own
-     * published answers. It is the set of format names libblkid publishes
-     * in the `TYPE` tag of a candidate, as observed on the qualified
-     * runners. It is **not** a claim about this library version's whole
-     * detector set: it is the set of names this project has seen the
-     * library publish. A name outside it is treated as unqualified, which
-     * is the conservative direction - an unqualified detector leaves the
-     * obligation open rather than answering it.
+    /* The vocabulary is the **library's own**, read through its public
+     * interface. The predecessor kept a hand-written list of names "observed
+     * on the qualified runners", which is a claim about what this project had
+     * seen rather than a statement about what the linked library can detect:
+     * a name the list omitted was declared unqualified even though the
+     * library had a detector for it, and a name the list carried stayed
+     * "qualified" even in a library version that had dropped it.
      *
-     * The list is deliberately conservative and deliberately small. It
-     * names only the formats whose detectors the native qualification has
-     * observed the linked library publish, and it names them by the exact
-     * `TYPE` tag value the library published for them. */
-    static const char *const known[] = {
-      "LVM2_member", "LVM1", "linux_raid_member", "zfs_member", "swap",
-      "ext4", "ext3", "ext2", "xfs", "btrfs", "vfat", "ntfs", "exfat",
-      "f2fs", "reiserfs", "jfs", "ufs", "hfsplus", "iso9660", "udf",
-      "crypto_LUKS", "crypto_LUKS2", "ceph", "minix", "hfs", "gpt",
-      "dos", "atari", "dasd", "vmware", "xvd", "multipath", "LVM",
-      "lvm2_member", "mdraid_member", "linux_raid", "zfs", "zfs_member_1"
-    };
-    size_t len = strlen(name);
-    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
-      if (strlen(known[i]) == len && strncmp(known[i], name, len) == 0) return 1;
+     * Two public calls answer the question, and both are used:
+     *
+     *   * `blkid_superblocks_get_name(idx, &name, &usage)` enumerates the
+     *     **superblock** drivers this library version actually carries. The
+     *     enumeration ends when the call fails, so the detector set is read
+     *     from the runtime object rather than assumed.
+     *   * `blkid_known_fstype(name)` answers for a filesystem type the
+     *     superblock enumeration does not name - the filesystem types are
+     *     the library's second vocabulary, and a member format such as
+     *     `zfs_member` is only answerable through it.
+     *
+     * A name that neither call recognises is **unqualified**: the library has
+     * no detector for it, so the absence of a result is not an answer about
+     * the medium. That direction is the conservative one and it is unchanged;
+     * what changed is that the answer now comes from the library instead of
+     * from a list written by hand. */
+    const char *published = NULL;
+    int usage = 0;
+    for (int idx = 0; blkid_superblocks_get_name(idx, &published, &usage) == 0;
+         idx++) {
+      if (published && strcmp(published, name) == 0) return 1;
+      if (idx > 4096) break; /* a bound, so a misbehaving library cannot hang */
     }
+    if (blkid_known_fstype(name) == 1) return 1;
     return 0;
   }
+
 
   /* The boundary's own status codes, read back the same way, so that the
    * Nim side never hard-codes a value the C side is free to change. */

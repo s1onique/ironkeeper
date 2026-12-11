@@ -2426,6 +2426,34 @@ proc runSuite*(): int =
           negativeContribution.findings.anyIt(it.contains(
             providerName(pvZfsResidualLabel))))
 
+  # (j2) A **qualified negative needs all three**: runtime availability, the
+  #      effective probing configuration, and this programme's own native
+  #      qualification of the detector. Each is necessary, and each of these
+  #      witnesses removes exactly one of them.
+  t.check("no detector is natively qualified until a producer witness ran",
+          not metadataprobe.qualifiedByNativeWitness("zfs_member"))
+  t.check("the ZFS residual label is not qualified by the library carrying a " &
+          "detector for it",
+          not metadataprobe.qualifiedByNativeWitness("zfs_member"))
+  # A negative acquisition whose **configuration was refused** proves nothing
+  # about the medium: the detector was never applied.
+  var unconfiguredNegative = BlkidProbeOutcome(outcome: bkNegative,
+    performed: true, configured: false, matches: 0,
+    reason: "the probing chain completed and recognised nothing")
+  var unconfiguredContribution = ProbeContribution()
+  addProbeEvidence(unconfiguredContribution, "8:16", unconfiguredNegative,
+                   truncatedConfiguration, "2026-01-01T00:00:00Z", "reg-1")
+  t.check("a negative whose configuration was refused is never complete",
+          residualResult(unconfiguredContribution, pvLvmResidual).outcome !=
+            poComplete and
+          residualResult(unconfiguredContribution, pvMdResidual).outcome !=
+            poComplete)
+  t.check("the unconfigured negative leaves the LVM obligation open",
+          residualResult(unconfiguredContribution, pvLvmResidual).outcome ==
+            poUnsupported and
+          residualResult(unconfiguredContribution, pvLvmResidual).reason
+            .contains("stays open"))
+
   # (k) A probe that was **not requested** reports no obligation at all.
   #     Nobody looked, and the manifest's own placeholder states that.
   var notRequested = ProbeRequest(requested: false, wakeAuthorized: false)
