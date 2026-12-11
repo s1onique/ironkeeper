@@ -837,6 +837,60 @@ storage device.
   `w3-raw-consumers.md`, `w4-admission-lock.md`,
   `w5-zfs-artifact-custody.md`, `w6-guard-lifecycle.md`.
 
+* **Corrected by ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E (continuation E).**
+  Five bounded defects were repaired, each pinned by a witness that runs
+  through the production path, and each committed separately from the
+  evidence:
+  * **W1** (`9fa2a1f`) — the three failing integration mutation phases failed
+    because the gate produced the mutated executables under `$WORK` while the
+    compiled-CLI suites resolve them from `$SOURCE_TREE/build/`. The
+    executable-location contract is now written once, inside the disposable
+    copy. All three phases (`acquisition-separation`, `scope-coverage`,
+    `production-seam`) now fail for their intended behavioural reason and
+    `gate: PASS storage-non-vacuity`; zero logs contain
+    `expected the binary under test exists`.
+  * **W2** (`a690acd`) — the reservation keeps its lock file instead of
+    unlinking it, takes its location from the trusted environment, is
+    mandatory for every guarded operation, binds the whole disk derived from
+    the observed canonical graph (refusing an unresolved parent
+    attribution), verifies the trusted directory's owner and permissions,
+    opens the lock file with `O_NOFOLLOW` and verifies the opened object,
+    closes every intermediate descriptor, distinguishes contention from
+    other locking errors by errno, tolerates a concurrent `mkdirat`, refuses
+    an incomplete record, and releases what it acquired on every failure
+    path.
+  * **W3** (`ab4b6d2`) — `reclaimUnresolvedProbe` no longer treats a job token
+    as an observation of completion; a revoked capability keeps the
+    descriptor and the reservation while `descriptorInCustody` holds, and the
+    capacity bound is answered in one place.
+  * **W4** (`c80c548`) — the detector set comes from
+    `blkid_superblocks_get_name` and `blkid_known_fstype` rather than a
+    hand-written table; availability, effective probing configuration and
+    Ironkeeper's own native qualification are separate, and `zfs_member` is
+    not qualified by availability alone.
+  * **W5** (`c09a634`) — the raw-consumer provider excludes the **exact**
+    descriptor this invocation opened (`pid:deviceKey:descriptor`) instead of
+    every descriptor of the process that names an owned device; an unrelated
+    descriptor in the same process remains a consumer and blocks.
+* **Gates at `c09a634` (macOS arm64 only):** build, unit (20 suites),
+  contract (8 + 90 + 6 checks) and integration (102 + 179 + 101 checks) all
+  exit 0; `gate_production_authority` PASS; `gate_schema_drift` PASS.
+  Non-vacuity was demonstrated for W5 by reversing the exclusion in a
+  disposable copy, which failed exactly the three W5 witnesses (3 of 460
+  checks) while the primary tree stayed unchanged.
+* **Terminal disposition of continuation E:
+  `IMPLEMENTATION_READY_NATIVE_QUALIFICATION_PENDING`.** Not `GO`: no native
+  qualification exists for this continuation, the complete mutation inventory
+  has no terminal verdict, no secret scan was executed, no ZFS witness
+  exists, and the operator has not run the acceptance. The branch is
+  **unpublished** (`Permission denied (publickey)`; the `gh` token is
+  invalid), so no CI run and no run identifier exist for any commit here.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-IRK05-LINUX-PROVIDERS-01-E/` —
+  `exit-receipt-E.md`, `w8-background-discipline.md`, the W1 RED logs, the
+  W2–W5 unit-suite logs, the W6 gate logs, `w6-executable-identity.txt` and
+  `w6-nonvacuity-raw-consumer-mutant.log`.
+
 ### IRK-06 — Durable job engine and restart reconciliation
 
 * **Status:** planned
