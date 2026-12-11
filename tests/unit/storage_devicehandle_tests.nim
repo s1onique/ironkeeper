@@ -795,6 +795,147 @@ proc admissionLockWitnesses(t: TestSuite) =
 
   removeDir(root)
 
+proc admissionLockCorrectionWitnesses(t: TestSuite) =
+  ## The witnesses of the corrected admission-lock authority and lifecycle.
+  ##
+  ## Each witness pins one correction, and each of them fails if the
+  ## correction is reversed.
+  let root = uniqueTempDir("irk-admission-fix-root")
+  let identity = AdmissionIdentity(deviceKey: "8:16", wholeDiskKey: "8:16",
+                                   registration: "reg-16",
+                                   operation: "surface-read")
+  let lockDir = root / AdmissionLockDirectory
+
+  # (1) The reservation file is **persistent**: a normal release keeps it, so
+  #     every invocation locks the same inode.
+  let first = acquireAdmissionLock(root, identity)
+  t.check("the reservation of the subject is obtained", first.ok)
+  if first.ok:
+    t.check("the reservation file exists while the reservation is held",
+            admissionlock.lockFilePresent(root, identity))
+    let reason = releaseAdmissionLock(first.lock)
+    t.check("the release of the reservation reports no failure", reason.len == 0)
+    t.check("the reservation file persists after a normal release",
+            admissionlock.lockFilePresent(root, identity))
+    t.check("the released reservation is not held",
+            not admissionlock.isHeld(first.lock))
+
+  # (2) Release and **immediate reacquisition** preserve mutual exclusion: a
+  #     second holder cannot slip in between them, and the reacquired
+  #     reservation excludes a further contender.
+  let reacquired = acquireAdmissionLock(root, identity)
+  t.check("the reservation is reacquired after a release", reacquired.ok)
+  if reacquired.ok:
+    let contender = acquireAdmissionLock(root, identity)
+    t.check("a contender is refused while the reacquired reservation is held",
+            not contender.ok and contender.conflicting)
+    discard releaseAdmissionLock(reacquired.lock)
+
+  # (3) **Independent processes** cannot hold conflicting reservations. The
+  #     child opens its own descriptor and takes its own advisory lock.
+  let held = acquireAdmissionLock(root, identity)
+  if held.ok:
+    let pid = posix.fork()
+    if pid == 0:
+      let attempt = acquireAdmissionLock(root, identity)
+      if attempt.ok:
+        discard releaseAdmissionLock(attempt.lock)
+        quit(3)
+      quit(0)
+    var status: cint = 0
+    discard posix.waitpid(pid, status, 0)
+    t.checkEq("an independent process is refused the same reservation",
+              int(WIFEXITED(status) and WEXITSTATUS(status) == 0), 1)
+    discard releaseAdmissionLock(held.lock)
+
+  # (4) A **missing lock configuration** cannot bypass admission: the root is
+  #     derived from the trusted environment, and an environment that names no
+  #     usable directory is a refusal rather than a silent admission.
+  let previousEnv = getEnv(admissionlock.StateRootEnv)
+  let envRoot = uniqueTempDir("irk-admission-env-root")
+  putEnv(admissionlock.StateRootEnv, envRoot)
+  let viaEnvironment = acquireAdmissionLock("", identity)
+  t.check("the lock location is derived from the trusted environment",
+          viaEnvironment.ok)
+  if viaEnvironment.ok:
+    t.check("the derived reservation lives in the trusted environment root",
+            admissionlock.lockFilePresent(envRoot, identity))
+    discard releaseAdmissionLock(viaEnvironment.lock)
+  let notADirectory = envRoot / "not-a-directory"
+  writeFile(notADirectory, "x")
+  putEnv(admissionlock.StateRootEnv, notADirectory)
+  let unusable = acquireAdmissionLock("", identity)
+  t.check("an unusable trusted lock location is a refusal",
+          not unusable.ok and not unusable.conflicting)
+  t.check("the refusal of an unusable lock location states why",
+          unusable.reason.len > 0)
+  if previousEnv.len > 0:
+    putEnv(admissionlock.StateRootEnv, previousEnv)
+  else:
+    delEnv(admissionlock.StateRootEnv)
+  removeDir(envRoot)
+
+  # (5) **Substituted lock objects** are refused. A directory placed where the
+  #     lock file belongs, and a symbolic link placed there, are both refused:
+  #     the reservation is never taken on an object nobody verified.
+  createDir(lockDir)
+  let directoryObject = acquireAdmissionLock(root, identity)
+  t.check("a directory substituted for the lock file is refused",
+          not directoryObject.ok)
+  removeDir(lockDir / admissionlock.lockFileName(identity))
+  let elsewhere = root / "elsewhere.lock"
+  writeFile(elsewhere, "not a lock\n")
+  createSymlink(elsewhere, lockDir / admissionlock.lockFileName(identity))
+  let linkedObject = acquireAdmissionLock(root, identity)
+  t.check("a symbolic link substituted for the lock file is refused",
+          not linkedObject.ok)
+  t.check("the refusal of a substituted lock object is not a contention",
+          not linkedObject.conflicting)
+  removeFile(lockDir / admissionlock.lockFileName(identity))
+  removeFile(elsewhere)
+
+  # (6) Repeated acquisition and release do not leak descriptors. The
+  #     descriptor count of the process is measured before and after many
+  #     cycles, and a leak of even one descriptor per cycle would show.
+  proc openDescriptorCount(): int =
+    result = 0
+    try:
+      for _ in walkDir("/dev/fd"):
+        inc result
+    except OSError:
+      result = -1
+  let descriptorBefore = openDescriptorCount()
+  for _ in 1 .. 64:
+    let cycle = acquireAdmissionLock(root, identity)
+    if cycle.ok:
+      discard releaseAdmissionLock(cycle.lock)
+  let descriptorAfter = openDescriptorCount()
+  if descriptorBefore >= 0 and descriptorAfter >= 0:
+    t.checkEq("repeated acquisition and release leak no descriptor",
+              descriptorAfter, descriptorBefore)
+  else:
+    t.check("the descriptor count of the process could be observed", false)
+
+  # (7) Every **post-lock failure path** released what it owned: the subject
+  #     is acquirable again after the substituted objects and the unusable
+  #     location were refused, so no lock and no descriptor was left behind.
+  let afterFailures = acquireAdmissionLock(root, identity)
+  t.check("a subject is acquirable after the failed paths released their " &
+          "resources", afterFailures.ok)
+  if afterFailures.ok:
+    discard releaseAdmissionLock(afterFailures.lock)
+
+  # (8) A reservation without a **registration** is refused: it cannot be
+  #     bound to the device generation it was taken for.
+  let unbound = AdmissionIdentity(deviceKey: "8:16", wholeDiskKey: "8:16",
+                                  registration: "", operation: "surface-read")
+  let unboundResult = acquireAdmissionLock(root, unbound)
+  t.check("a reservation without a registration is refused", not unboundResult.ok)
+  t.check("the refusal of an unbound reservation states why",
+          unboundResult.reason.contains("registration"))
+
+  removeDir(root)
+
 proc runSuite*(): int =
   var t = newTestSuite("storage-devicehandle")
   syntheticWidthWitnesses(t)

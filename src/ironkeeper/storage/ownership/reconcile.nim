@@ -76,6 +76,19 @@ type
       ## The device number of the subject.
     kernelName*: string
       ## The kernel name of the subject, as a label.
+    wholeDiskKey*: string
+      ## The device number of the **whole disk** the subject belongs to, as
+      ## the observed canonical dependency graph attributed it. For a whole
+      ## disk this is the device itself.
+      ##
+      ## It is derived inside the collection from the graph the pass built,
+      ## never from a caller's statement, and it is the identity the admission
+      ## reservation binds. Empty when the attribution is unresolved.
+    wholeDiskAttributionResolved*: bool
+      ## True when the whole-disk attribution of the subject was established
+      ## from the observed graph. False means the graph could not attribute a
+      ## parent - a partition whose whole disk was not enumerated, for
+      ## example - and no exclusion covering the subject can then be derived.
     identityConfidence*: string
       ## The confidence of the identity of the subject.
     registration*: string
@@ -281,6 +294,29 @@ proc collectOwnership*(deviceKey: string, kernelName: string,
   result.providers = @[]
 
   let node = nodeOf(graph, deviceKey)
+
+  # ---- the whole-disk attribution of the observed graph --------------------
+  #
+  # The admission reservation excludes at the granularity of the **whole
+  # disk**. The identity it binds is derived here, from the canonical
+  # dependency graph this pass observed, and never from a statement a caller
+  # supplied. A subject whose node the graph does not contain, or a partition
+  # whose parent the graph did not enumerate, has an **unresolved**
+  # attribution: its whole-disk identity stays empty and the flag stays
+  # false, so no exclusion is derived from a parent that was never observed.
+  result.wholeDiskKey = ""
+  result.wholeDiskAttributionResolved = false
+  if node.key.len > 0:
+    if node.isPartition:
+      if node.parentKey.len > 0:
+        result.wholeDiskKey = node.parentKey
+        result.wholeDiskAttributionResolved = true
+      else:
+        result.findings.add "the whole disk of " & kernelName & " could not " &
+          "be attributed: the dependency graph does not state its parent"
+    else:
+      result.wholeDiskKey = deviceKey
+      result.wholeDiskAttributionResolved = true
 
   # ---- the graph itself ----------------------------------------------------
   if not graph.complete:

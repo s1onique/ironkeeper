@@ -1084,10 +1084,19 @@ proc runSuite*(): int =
                  deployment: DeploymentSource,
                  maintenance: MaintenanceSource,
                  path: string = missingDevice): GuardContext =
+    ## The guard context of one witness.
+    ##
+    ## The **admission reservation is mandatory**, so every context names the
+    ## trusted root the reservation is taken in. The root here is the
+    ## invocation-owned directory of this suite: the witnesses never take a
+    ## reservation in a location they do not own, and the mandatory path is
+    ## exercised rather than bypassed.
+    let lockRoot = temp / "locks"
+    createDir(lockRoot)
     GuardContext(intent: intent, major: major, minor: minor,
       registration: registration, path: path, subject: subject,
       request: request, geometry: geometry, deploymentSource: deployment,
-      maintenanceSource: maintenance)
+      maintenanceSource: maintenance, lockRoot: lockRoot)
 
   proc refused(what: string, context: GuardContext) =
     let outcome = acquireGuard(context)

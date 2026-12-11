@@ -634,21 +634,38 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   # The contention is **fail-closed**: a reservation already held by another
   # invocation is a refusal, never a wait and never a takeover.
   var reservation: admissionlock.AdmissionLock = nil
-  if context.lockRoot.len > 0:
-    let identity = admissionlock.AdmissionIdentity(
-      deviceKey: context.subject, wholeDiskKey: context.wholeDiskKey,
-      registration: context.registration,
-      operation: operationName(context.intent.operation))
-    let locked = admissionlock.acquireAdmissionLock(context.lockRoot, identity)
-    if not locked.ok:
-      # The reservation could not be taken, so the operation does not run.
-      # Every failure releases the resources this step acquired.
-      close(handle)
-      result.reasons.add "the admission reservation of the subject was not " &
-        "obtained: " & locked.reason
-      result.decision = (if locked.conflicting: dDenied else: dIndeterminate)
-      return
-    reservation = locked.lock
+  # The reservation is **mandatory**, not conditional. An earlier revision
+  # took it only when the caller happened to name a root, so a caller that
+  # named none performed the operation with no coordination at all - the
+  # omission silently disabled the exclusion. The root is now derived from
+  # the trusted environment when the caller names none, and a guard that
+  # cannot take a reservation refuses the operation.
+  #
+  # The **whole disk** is taken from the observed canonical dependency graph
+  # the collection built, never from a caller's statement, and a subject whose
+  # parent attribution the graph could not resolve is refused: an exclusion
+  # derived from an unresolved parent would exclude the wrong object.
+  if not report.wholeDiskAttributionResolved:
+    close(handle)
+    result.reasons.add "the whole disk of " & context.subject & " could not " &
+      "be attributed from the observed dependency graph, so no exclusion " &
+      "covering it can be established and the operation does not run"
+    result.decision = dIndeterminate
+    return
+  let identity = admissionlock.AdmissionIdentity(
+    deviceKey: context.subject, wholeDiskKey: report.wholeDiskKey,
+    registration: context.registration,
+    operation: operationName(context.intent.operation))
+  let locked = admissionlock.acquireAdmissionLock(context.lockRoot, identity)
+  if not locked.ok:
+    # The reservation could not be taken, so the operation does not run.
+    # Every failure releases the resources this step acquired.
+    close(handle)
+    result.reasons.add "the admission reservation of the subject was not " &
+      "obtained: " & locked.reason
+    result.decision = (if locked.conflicting: dDenied else: dIndeterminate)
+    return
+  reservation = locked.lock
 
   # ---- 11. the verification of the opened descriptor -------------------------
   handle.identity = identityOfDescriptor(handle.fd)

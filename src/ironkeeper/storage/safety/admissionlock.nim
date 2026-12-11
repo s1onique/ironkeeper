@@ -143,6 +143,13 @@ const
     ## a directory another user can write to.
   AdmissionLockNamePrefix* = "device-"
     ## The prefix of a lock file name.
+  StateRootEnv* = "IRONKEEPER_STATE_ROOT"
+    ## The trusted environment variable that names the state directory the
+    ## operator gave the programme. The **production** lock location is
+    ## derived from it; a caller cannot choose the location per call.
+  DefaultStateRoot* = "/var/lib/ironkeeper"
+    ## The fixed state directory used when the trusted environment names no
+    ## directory. It is a constant of the deployment, not a per-call choice.
 
 proc lockFileName*(identity: AdmissionIdentity): string =
   ## The name of the lock file of one identity.
@@ -176,6 +183,53 @@ proc lockFileName*(identity: AdmissionIdentity): string =
       safeDevice.add '_'
   AdmissionLockNamePrefix & safeDevice & ".lock"
 
+proc verifyTrustedDirectory(fd: cint): tuple[ok: bool, reason: string] =
+  ## Verify that a descriptor names a lock directory this invocation may use.
+  ##
+  ## The check is made on the **descriptor**, with `fstat`, not on a pathname:
+  ## the pathname could name another object by the time it is examined. Three
+  ## properties are established, and each of them refuses a specific
+  ## counterexample:
+  ##
+  ##   * the object is a directory - a regular file substituted for the lock
+  ##     directory is refused rather than used;
+  ##   * it is owned by the invoking effective user - a directory another
+  ##     user owns is not a directory this invocation may publish locks in,
+  ##     because that user could replace the files in it;
+  ##   * it is not writable by group or other - a directory whose contents
+  ##     anybody can replace gives no exclusion at all.
+  ##
+  ## A directory that fails the check is a **refusal**: no reservation is
+  ## taken, and no lock file is created in it.
+  var st: Stat
+  if posix.fstat(fd, st) != 0:
+    return (ok: false,
+            reason: "the lock directory handle could not be examined")
+  if not posix.S_ISDIR(st.st_mode):
+    return (ok: false, reason: "the lock directory is not a directory")
+  let uid = posix.geteuid()
+  if st.st_uid != uid:
+    return (ok: false, reason: "the lock directory is owned by uid " &
+            $st.st_uid & " and not by the invoking uid " & $uid)
+  if (st.st_mode and (Mode(0o022))) != 0:
+    return (ok: false,
+            reason: "the lock directory is writable by group or other")
+  (ok: true, reason: "")
+
+proc productionLockRoot*(): string =
+  ## The trusted root the **production** lock directory is derived from.
+  ##
+  ## The location is derived from the trusted execution environment, not from
+  ## a caller's argument: `IRONKEEPER_STATE_ROOT` names the state directory
+  ## the operator gave the programme, and the fixed default is used when it
+  ## is unset. A reservation that could be placed in an arbitrary directory a
+  ## caller chose would coordinate nothing, so there is no way to select the
+  ## lock location per call other than through this trusted environment.
+  let configured = getEnv(StateRootEnv)
+  if configured.len > 0:
+    return configured
+  DefaultStateRoot
+
 proc ensureLockDirectory*(root: string): tuple[ok: bool, fd: cint,
                                                 reason: string] =
   ## Open the trusted lock directory, creating it when it is absent.
@@ -187,6 +241,11 @@ proc ensureLockDirectory*(root: string): tuple[ok: bool, fd: cint,
   ##
   ## A directory that exists but cannot be opened, or that is not a
   ## directory, is a **refusal**: the reservation is not taken.
+  ##
+  ## Every intermediate descriptor is closed as soon as the component it
+  ## names has been used. The descriptor that is returned is the **only** one
+  ## this procedure leaves open, so repeated acquisition does not accumulate
+  ## descriptors.
   result.ok = false
   result.fd = -1
   result.reason = ""
@@ -206,39 +265,53 @@ proc ensureLockDirectory*(root: string): tuple[ok: bool, fd: cint,
     return
   # The directory is created one component at a time, relative to the
   # handle of its parent, so that no component can be a symbolic link.
-  var parentFd = rootFd.fd
-  var owned = false
-  for component in AdmissionLockDirectory.split('/'):
-    if component.len == 0:
-      continue
-    let existing = openAt(parentFd, component, O_RDONLY or ODirectory() or
-                           ONoFollow() or OCloseOnExec(), Mode(0o755))
-    if existing.ok:
-      parentFd = existing.fd
-      continue
-    let created = mkdirAt(parentFd, component, Mode(0o755))
-    if not created.ok:
-      if not owned:
-        discard posix.close(parentFd)
-      result.reason = "the lock directory " & AdmissionLockDirectory &
-        " could not be created: " & osErrorMsg(OSErrorCode(created.errorCode))
+  var current = rootFd.fd
+  try:
+    for component in AdmissionLockDirectory.split('/'):
+      if component.len == 0:
+        continue
+      let flags = O_RDONLY or ODirectory() or ONoFollow() or OCloseOnExec()
+      var nextFd: cint = -1
+      let existing = openAt(current, component, flags, Mode(0o755))
+      if existing.ok:
+        nextFd = existing.fd
+      else:
+        # The component is created, and a **concurrent** creator is not an
+        # error: two invocations racing to create the same directory is
+        # exactly what a shared lock directory sees on first use. Only
+        # `EEXIST` is tolerated, and the directory is then opened; every
+        # other failure is a refusal.
+        let created = mkdirAt(current, component, Mode(0o700))
+        if not created.ok and created.errorCode != OSErrorCode(EEXIST).cint:
+          result.reason = "the lock directory " & AdmissionLockDirectory &
+            " could not be created: " &
+            osErrorMsg(OSErrorCode(created.errorCode))
+          return
+        let opened = openAt(current, component, flags, Mode(0o755))
+        if not opened.ok:
+          result.reason = "the lock directory " & AdmissionLockDirectory &
+            " could not be opened: " &
+            osErrorMsg(OSErrorCode(opened.errorCode))
+          return
+        nextFd = opened.fd
+      # The descriptor of the component that was just traversed is released
+      # **before** the next one is traversed. The root descriptor is released
+      # on the first iteration: it is owned by this procedure like every
+      # other component descriptor, and it is never leaked.
+      discard posix.close(current)
+      current = nextFd
+    let verified = verifyTrustedDirectory(current)
+    if not verified.ok:
+      discard posix.close(current)
+      current = -1
+      result.reason = verified.reason
       return
-    let opened = openAt(parentFd, component, O_RDONLY or ODirectory() or
-                        ONoFollow() or OCloseOnExec(), Mode(0o755))
-    if not opened.ok:
-      if not owned:
-        discard posix.close(parentFd)
-      result.reason = "the lock directory " & AdmissionLockDirectory &
-        " could not be opened: " & osErrorMsg(OSErrorCode(opened.errorCode))
-      return
-    parentFd = opened.fd
-  if not isDirectoryDescriptor(parentFd):
-    discard posix.close(parentFd)
-    result.reason = "the lock directory " & AdmissionLockDirectory &
-      " is not a directory"
-    return
-  result.ok = true
-  result.fd = parentFd
+    result.ok = true
+    result.fd = current
+  except:
+    if current >= 0:
+      discard posix.close(current)
+    raise
 
 proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
                             AdmissionResult =
@@ -248,10 +321,13 @@ proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
   ## holds it, the attempt is refused and the operation must not run. The
   ## refusal is never a wait and never a takeover.
   ##
-  ## The lock file is opened **relative to the trusted directory handle**
-  ## and locked with the platform's advisory lock. The identity the
-  ## reservation is for is written into the file, so that an operator can
-  ## read which subject is reserved.
+  ## The lock file is opened **relative to the trusted directory handle**,
+  ## without following a symbolic link, and the **opened object** is verified
+  ## on its descriptor before it is locked: a substituted object - a link, or
+  ## a file that is not a regular file - is refused rather than locked.
+  ##
+  ## Every unsuccessful path releases what it acquired, and the reservation is
+  ## published only when the record naming its holder was written in full.
   result.ok = false
   result.lock = nil
   result.reason = ""
@@ -269,37 +345,83 @@ proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
     result.reason = "the reservation cannot be bound to the whole disk of " &
       identity.deviceKey & ": the non-canonical device number " & whole
     return
-  let directory = ensureLockDirectory(root)
+  if identity.registration.len == 0:
+    # The reservation is bound to the registration the pass observed. Without
+    # one, a device replaced under the same device number would inherit the
+    # reservation of its predecessor - the confusion the reservation exists to
+    # refuse.
+    result.reason = "the reservation of " & identity.deviceKey & " states no " &
+      "registration, so it cannot be bound to the device generation it was " &
+      "taken for"
+    return
+  # The lock location is derived from the **trusted environment** when the
+  # caller names no root. It is never a free per-call choice: an invocation
+  # that could pick its own lock directory would coordinate with nobody. A
+  # caller that names a root names the trusted root, which is what the
+  # witnesses exercise with an invocation-owned directory.
+  var trustedRoot = root
+  if trustedRoot.len == 0:
+    trustedRoot = productionLockRoot()
+  if trustedRoot.len == 0:
+    result.reason = "no trusted lock location was established, so the " &
+      "admission reservation cannot be taken and the operation does not run"
+    return
+  let directory = ensureLockDirectory(trustedRoot)
   if not directory.ok:
     result.reason = directory.reason
     return
   let name = lockFileName(identity)
-  # The lock file is opened for writing and **not** truncated: the file
-  # carries the identity of the holder, and truncating it would erase the
-  # evidence of who holds it.
-  let opened = openAt(directory.fd, name, O_WRONLY or O_CREAT or
-                      OCloseOnExec(), Mode(0o644))
+  # The lock file is opened **without following a symbolic link** and without
+  # truncation: the file carries the identity of the holder, and truncating it
+  # would erase the evidence of who holds it.
+  let opened = openAt(directory.fd, name, O_RDWR or O_CREAT or ONoFollow() or
+                      OCloseOnExec(), Mode(0o600))
   if not opened.ok:
     discard posix.close(directory.fd)
     result.reason = "the reservation file of " & identity.deviceKey &
       " could not be opened: " & osErrorMsg(OSErrorCode(opened.errorCode))
     return
-  # The advisory lock is taken **without blocking**. A held lock is a
-  # contention, and a contention is a refusal.
-  let locked = c_flock(opened.fd, c_lock_exclusive() or c_lock_nonblocking())
-  if locked != 0:
+  # The **opened object** is verified on its descriptor, so an object swapped
+  # in after the open cannot change the answer. A reservation taken on a
+  # substituted object would coordinate nothing.
+  var openedStat: Stat
+  if posix.fstat(opened.fd, openedStat) != 0:
     discard posix.close(opened.fd)
     discard posix.close(directory.fd)
-    result.conflicting = true
-    result.reason = "another invocation already holds the admission " &
-      "reservation of " & identity.deviceKey
+    result.reason = "the opened reservation file of " & identity.deviceKey &
+      " could not be examined"
     return
-  # The identity of the holder is written into the file, so that the
-  # reservation names its subject.
+  if not posix.S_ISREG(openedStat.st_mode):
+    discard posix.close(opened.fd)
+    discard posix.close(directory.fd)
+    result.reason = "the reservation of " & identity.deviceKey & " would be " &
+      "taken on an object that is not a regular file, so the object is refused"
+    return
+  # The advisory lock is taken **without blocking**. The errno distinguishes a
+  # **contention** from every other locking error: only `EWOULDBLOCK`/`EAGAIN`
+  # mean that another holder exists. Reporting a resource failure as a
+  # contention - or a contention as an environmental failure - would each
+  # misstate what happened.
+  if c_flock(opened.fd, c_lock_exclusive() or c_lock_nonblocking()) != 0:
+    let err = osLastError()
+    discard posix.close(opened.fd)
+    discard posix.close(directory.fd)
+    if err.cint == EWOULDBLOCK or err.cint == EAGAIN:
+      result.conflicting = true
+      result.reason = "another invocation already holds the admission " &
+        "reservation of " & identity.deviceKey
+    else:
+      result.reason = "the advisory lock of the reservation of " &
+        identity.deviceKey & " could not be taken: " & osErrorMsg(err)
+    return
+  # The record naming the holder is written **in full**. A short write is not
+  # repaired by publishing anyway: the reservation is released and refused, so
+  # no holder exists whose record does not name it.
   let body = "device=" & identity.deviceKey & "\n" &
              "whole_disk=" & whole & "\n" &
              "registration=" & identity.registration & "\n" &
-             "operation=" & identity.operation & "\n"
+             "operation=" & identity.operation & "\n" &
+             "pid=" & $posix.getpid() & "\n"
   var written = 0
   while written < body.len:
     let count = posix.write(opened.fd, body[written .. ^1].cstring,
@@ -307,6 +429,14 @@ proc acquireAdmissionLock*(root: string, identity: AdmissionIdentity):
     if count <= 0:
       break
     written += count
+  if written != body.len:
+    discard c_flock(opened.fd, c_lock_unlock())
+    discard posix.close(opened.fd)
+    discard posix.close(directory.fd)
+    result.reason = "the admission record of " & identity.deviceKey &
+      " was written only " & $written & " of " & $body.len &
+      " byte(s), so the reservation is not published"
+    return
   result.ok = true
   result.lock = AdmissionLock(directoryFd: directory.fd, lockFd: opened.fd,
                                identity: identity, lockName: name,
@@ -316,17 +446,22 @@ proc releaseAdmissionLock*(lock: AdmissionLock): string =
   ## Release one admission reservation.
   ##
   ## The release is **deterministic**: the invocation that took the
-  ## reservation releases it, and the lock file it created is unlinked by
-  ## that invocation alone.
+  ## reservation releases it, and only that one.
   ##
-  ## The unlink is performed **relative to the trusted directory handle**,
-  ## and only the file this invocation opened is unlinked. No other
-  ## invocation's lock is ever removed: a global cleanup of the lock
-  ## directory would release reservations whose holders are still running.
+  ## ## The reservation file stays
   ##
-  ## The advisory lock is released first, so that the file is unlocked
-  ## before it disappears, and the descriptor is closed afterwards. A
-  ## reservation that is released twice is a no-op.
+  ## The file is **not** unlinked during a normal release. Unlinking looks
+  ## like tidiness and is a correctness defect: two invocations that both
+  ## unlink and both recreate the same name can each hold a lock on a
+  ## *different* inode, and both would then believe they hold the
+  ## reservation. Keeping the file means every invocation locks the same
+  ## inode, so the mutual exclusion is the kernel's and not a convention. The
+  ## persistent file is also readable evidence: it names the last holder.
+  ##
+  ## The advisory lock is released first, the descriptor is closed afterwards,
+  ## and the directory descriptor is closed last. A reservation that is
+  ## released twice is a no-op, and no other invocation's reservation is ever
+  ## touched.
   if lock == nil or lock.released:
     return ""
   lock.released = true
@@ -334,19 +469,8 @@ proc releaseAdmissionLock*(lock: AdmissionLock): string =
   if lock.lockFd >= 0:
     if c_flock(lock.lockFd, c_lock_unlock()) != 0:
       reason = "the advisory lock of the admission reservation of " &
-        lock.identity.deviceKey & " could not be released"
-  # The file is unlinked only when this invocation is the holder that
-  # created it, which is established by the fact that this invocation
-  # holds its descriptor and its lock.
-  if lock.directoryFd >= 0:
-    let removed = unlinkAt(lock.directoryFd, lock.lockName)
-    if not removed.ok:
-      let message = "the reservation file of " & lock.identity.deviceKey &
-        " could not be removed: " & osErrorMsg(OSErrorCode(removed.errorCode))
-      if reason.len > 0:
-        reason.add "; " & message
-      else:
-        reason = message
+        lock.identity.deviceKey & " could not be released: " &
+        osErrorMsg(osLastError())
   if lock.lockFd >= 0:
     discard posix.close(lock.lockFd)
     lock.lockFd = -1
@@ -354,6 +478,26 @@ proc releaseAdmissionLock*(lock: AdmissionLock): string =
     discard posix.close(lock.directoryFd)
     lock.directoryFd = -1
   reason
+
+proc lockFilePresent*(root: string, identity: AdmissionIdentity): bool =
+  ## Whether the reservation file of one identity is present in the trusted
+  ## directory.
+  ##
+  ## The file is expected to be present after a release, because a release
+  ## keeps it. This is a **lifecycle** observation for the witnesses, never an
+  ## authority: presence does not mean the reservation is held, and absence
+  ## does not mean it is free.
+  let directory = ensureLockDirectory(root)
+  if not directory.ok:
+    return false
+  defer: discard posix.close(directory.fd)
+  let opened = openAt(directory.fd, lockFileName(identity),
+                      O_RDONLY or ONoFollow() or OCloseOnExec(), Mode(0o600))
+  if not opened.ok:
+    return false
+  discard posix.close(opened.fd)
+  true
+
 
 proc isHeld*(lock: AdmissionLock): bool =
   ## True when the reservation is still held.
