@@ -116,6 +116,30 @@ type
     limitProvenance*: string
       ## Where the approved limit comes from. Empty when there is none.
 
+  ReceiptThermalObservation* = object
+    ## One periodic thermal observation, as the receipt carries it.
+    ##
+    ## The observation carries the **exact** value the backend reported
+    ## and the status of the observation. An observation that could not
+    ## be obtained carries the empty value and its reason: an absent
+    ## temperature is never published as a safe temperature.
+    bytesRead*: uint64
+      ## The number of bytes that had been read when the observation was
+      ## taken.
+    value*: string
+      ## The exact temperature, in celsius. Empty when the observation was
+      ## not obtained.
+    status*: string
+      ## The stable wire name of the observation status.
+    reason*: string
+      ## Why the observation was not obtained, or why it was outside the
+      ## approved range.
+    withinLimit*: bool
+      ## True when the observation was obtained and it was inside the
+      ## approved limit.
+    elapsedMs*: int
+      ## The elapsed time of the scan when the observation was taken.
+
   AttestationReceipt* = object
     ## The versioned receipt of one device attestation.
     schemaVersion*: int
@@ -160,6 +184,43 @@ type
       ## qualification the kernel did not hold.
     manifestDigest*: string
       ## The digest of the frozen manifest the run was executed against.
+    binaryDigest*: string
+      ## The digest of the binary that executed the run.
+      ##
+      ## The digest is an **integrity check** over the exact bytes of the
+      ## executed executable. It says that the receipt belongs to this
+      ## binary; it is not a proof of provenance and not an
+      ## authentication of the binary.
+    binaryPath*: string
+      ## The path of the binary that executed the run.
+    thermalObservations*: seq[ReceiptThermalObservation]
+      ## The periodic thermal observations of the running scan.
+      ##
+      ## The observations are the evidence that the scan was thermally
+      ## safe while it ran. An observation that could not be obtained is
+      ## recorded as such: a missing temperature is never published as a
+      ## safe temperature.
+    thermalLimit*: string
+      ## The approved upper limit of the current temperature.
+      ##
+      ## The limit is published **with its provenance**: a threshold
+      ## without a provenance is an arbitrary number, and an arbitrary
+      ## number is not a policy.
+    thermalLimitProvenance*: string
+      ## Where the approved thermal limit comes from.
+    thermalFailure*: string
+      ## Why the thermal policy stopped the scan, when it did.
+    publicationFailure*: string
+      ## Why the publication of the progress snapshot failed, when it did.
+      ##
+      ## A failed progress publication is **observable**: it triggered the
+      ## approved stop policy.
+    finalRevalidation*: string
+      ## Why the final revalidation failed, when it did.
+      ##
+      ## The identity and the maintenance authority are revalidated
+      ## before a successful completion and after the final telemetry was
+      ## acquired. A failure of either revalidation stops the operation.
     admissionReasons*: seq[string]
       ## The reasons the guard published.
     baselineCollectedAt*: string
@@ -730,6 +791,53 @@ proc receiptJson*(receipt: AttestationReceipt): JsonNode =
     var frozen = newJObject()
     frozen["manifest_sha256"] = newJString(receipt.manifestDigest)
     node["frozen_manifest"] = frozen
+
+  # ---- the identity of the executed binary ------------------------------------
+  #
+  # The digest binds the receipt to the **bytes of the executable** that
+  # produced it. It is an integrity check, not a proof of provenance: it
+  # says that the receipt belongs to this binary, and nothing more.
+  if receipt.binaryDigest.len > 0:
+    var binary = newJObject()
+    binary["sha256"] = newJString(receipt.binaryDigest)
+    if receipt.binaryPath.len > 0:
+      binary["path"] = newJString(receipt.binaryPath)
+    node["executed_binary"] = binary
+
+  # ---- the thermal observations of the running scan ----------------------------
+  #
+  # The observations are published so that a reader of the receipt can see
+  # that the scan was thermally safe while it ran. A missing temperature is
+  # published as a missing temperature, with its reason: it is never
+  # published as a safe one.
+  if receipt.thermalObservations.len > 0 or receipt.thermalLimit.len > 0:
+    var thermal = newJObject()
+    if receipt.thermalLimit.len > 0:
+      thermal["approved_limit_celsius"] = newJString(receipt.thermalLimit)
+      if receipt.thermalLimitProvenance.len > 0:
+        thermal["approved_limit_provenance"] =
+          newJString(receipt.thermalLimitProvenance)
+    var observations = newJArray()
+    for observation in receipt.thermalObservations:
+      var entry = newJObject()
+      entry["bytes_read"] = newJInt(int64(observation.bytesRead))
+      entry["elapsed_ms"] = newJInt(observation.elapsedMs)
+      entry["status"] = newJString(observation.status)
+      entry["within_limit"] = newJBool(observation.withinLimit)
+      if observation.value.len > 0:
+        entry["value_celsius"] = newJString(observation.value)
+      if observation.reason.len > 0:
+        entry["reason"] = newJString(observation.reason)
+      observations.add entry
+    thermal["observations"] = observations
+    if receipt.thermalFailure.len > 0:
+      thermal["failure"] = newJString(receipt.thermalFailure)
+    node["thermal"] = thermal
+
+  if receipt.publicationFailure.len > 0:
+    node["evidence_publication_failure"] = newJString(receipt.publicationFailure)
+  if receipt.finalRevalidation.len > 0:
+    node["final_revalidation_failure"] = newJString(receipt.finalRevalidation)
 
   var coverage = newJObject()
   coverage["capacity_bytes"] = newJInt(int64(receipt.coverage.capacityBytes))

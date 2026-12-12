@@ -76,11 +76,19 @@ type
 
 proc openEvidenceDirectory(parent: string, name: string): tuple[ok: bool,
                                                                 fd: cint,
+                                                                directory: string,
                                                                 reason: string] =
   ## Create and open the evidence directory below the parent.
   ##
   ## The directory is created **exclusively**, so a name collision is
   ## resolved by the kernel and never by a check-then-create race.
+  ##
+  ## The **actual allocated** directory is returned. A collision makes the
+  ## kernel allocate a suffixed name, and the suffix is part of the
+  ## identity of the directory: the caller publishes the path the kernel
+  ## allocated, never the name it asked for. A caller that reported the
+  ## requested name would point an operator at a directory that belongs to
+  ## a different invocation.
   var attempt = 0
   while attempt < 16:
     let candidate = if attempt == 0: name
@@ -88,16 +96,17 @@ proc openEvidenceDirectory(parent: string, name: string): tuple[ok: bool,
     if posix.mkdir((parent / candidate).cstring, EvidenceDirectoryMode) == 0:
       let opened = openDirectoryComponents(parent / candidate)
       if opened.ok:
-        return (ok: true, fd: opened.fd, reason: "")
-      return (ok: false, fd: -1,
+        return (ok: true, fd: opened.fd, directory: parent / candidate,
+                reason: "")
+      return (ok: false, fd: -1, directory: "",
               reason: "the evidence directory could not be opened: " &
                 parent / candidate)
     if osLastError() != OSErrorCode(EEXIST):
-      return (ok: false, fd: -1,
+      return (ok: false, fd: -1, directory: "",
               reason: "the evidence directory could not be created below " &
                 parent & ": " & osErrorMsg(osLastError()))
     inc attempt
-  (ok: false, fd: -1,
+  (ok: false, fd: -1, directory: "",
    reason: "the evidence directory could not be created below " & parent &
      " after sixteen name collisions")
 
@@ -152,7 +161,12 @@ proc openDurableEvidence*(parent: string, name: string): DurableEvidence =
     result.failure = opened.reason
     return
   result.dirFd = opened.fd
-  result.directory = parent / name
+  # The **actual allocated** directory is published, including the
+  # collision suffix the kernel appended. The requested name is not the
+  # identity of the directory that was allocated, and an operator who
+  # follows the published path has to arrive at the directory that
+  # actually holds this run's evidence.
+  result.directory = opened.directory
 
 proc closeDurableEvidence*(evidence: var DurableEvidence) =
   ## Release the handle of the evidence directory.

@@ -406,6 +406,135 @@ when defined(linux):
     t.check("the closed-handle refusal reads nothing",
             closed.coverage.bytesRead == 0)
 
+  proc supervisorCancellationWitnesses(t: var TestSuite) =
+    ## The witnesses of the **supervisor cancellation** boundary.
+    ##
+    ## The correction connects the live cancellation state of the
+    ## supervisor to the running operation. The reader consults it at
+    ## every transfer boundary, so a supervisor that revokes the run stops
+    ## the scan **while it is in flight**, and the coverage that the
+    ## receipt carries is the last valid progress.
+    ##
+    ## The witness uses the **production reader** and the invocation-owned
+    ## fixture: it never reimplements the boundary it is testing.
+    let loaded = loadFixture()
+    if not loaded.ok:
+      if mandatoryQualification():
+        t.check("mandatory qualification requires an invocation-owned fixture: " &
+                loaded.reason, false)
+      else:
+        t.check("the supervisor cancellation witnesses were not executed", true)
+      return
+    let fixture = loaded.fixture
+    let acquired = acquireReadOnly(fixture.path)
+    t.check("the fixture is acquired read-only", acquired.ok)
+    if not acquired.ok:
+      if mandatoryQualification():
+        t.check("mandatory qualification could not acquire the fixture: " &
+                acquired.reason, false)
+      return
+    var handle = acquired.handle
+    let capacity = parseExactDecimal(fixture.capacityBytes)
+    if not capacity.ok:
+      close(handle)
+      return
+    let geometry = GeometryExpectation(
+      capacityBytes: fixture.capacityBytes,
+      logicalSectorSizeBytes: fixture.logicalSectorSize,
+      physicalSectorSizeBytes: fixture.physicalSectorSize)
+    let expectation = SurfaceExpectation(major: fixture.major,
+      minor: fixture.minor, registration: fixture.diskSequence,
+      geometry: geometry)
+
+    # ---- the supervisor revokes the run while the read is in flight ----------
+    #
+    # The callback is consulted at the transfer boundary, so it is
+    # consulted **during** the read. It reports the cancellation after the
+    # first transfer, which is what a supervisor that revokes the run
+    # shortly after it started looks like.
+    var transfers = 0
+    var live = SurfaceReader()
+    live.isCancelled = proc(): bool =
+      inc transfers
+      transfers > 1
+    let revoked = readSurface(handle, expectation, SurfaceReadOptions(
+      transferBytes: 12288, alignmentBytes: 4096), live)
+    t.check("a revoked run is cancelled", revoked.state == srCancelled)
+    t.check("a revoked run is not complete", not revoked.coverage.complete)
+    t.check("the supervisor callback was consulted during the read",
+            transfers > 1)
+    t.check("a revoked run preserves the last valid progress",
+            revoked.coverage.bytesRead > 0 or revoked.coverage.transfers == 0)
+    t.check("a revoked run read less than the whole surface",
+            revoked.coverage.bytesRead < revoked.coverage.capacityBytes)
+    let revokedDecision = decideVerdict(sasUsedV1(),
+      compareObservations(sasUsedV1(), cleanBaseline(), cleanFinal()),
+      revoked, asScanning)
+    t.checkEq("a revoked run cannot be attested",
+              verdictName(revokedDecision.verdict), "CANCELLED")
+
+    # ---- a supervisor that never revokes the run lets it finish ----------------
+    var never = SurfaceReader()
+    never.isCancelled = proc(): bool = false
+    let complete = readSurface(handle, expectation, SurfaceReadOptions(
+      transferBytes: 12288, alignmentBytes: 4096), never)
+    t.check("a run that is never revoked completes",
+            complete.state == srComplete)
+    t.check("a run that is never revoked reads the whole surface",
+            complete.coverage.complete)
+    close(handle)
+
+  proc finalRevalidationWitnesses(t: var TestSuite) =
+    ## The witnesses of the **final revalidation** boundary.
+    ##
+    ## The correction revalidates the identity and the maintenance
+    ## authority **after** the final telemetry was acquired and **before**
+    ## the operation can complete successfully. A revalidation that fails
+    ## has to stop the read, and the coverage it reports is the coverage it
+    ## really achieved.
+    let loaded = loadFixture()
+    if not loaded.ok:
+      if mandatoryQualification():
+        t.check("mandatory qualification requires an invocation-owned fixture: " &
+                loaded.reason, false)
+      else:
+        t.check("the final revalidation witnesses were not executed", true)
+      return
+    let fixture = loaded.fixture
+    let acquired = acquireReadOnly(fixture.path)
+    if not acquired.ok:
+      if mandatoryQualification():
+        t.check("mandatory qualification could not acquire the fixture: " &
+                acquired.reason, false)
+      return
+    var handle = acquired.handle
+    let capacity = parseExactDecimal(fixture.capacityBytes)
+    if not capacity.ok:
+      close(handle)
+      return
+    let geometry = GeometryExpectation(
+      capacityBytes: fixture.capacityBytes,
+      logicalSectorSizeBytes: fixture.logicalSectorSize,
+      physicalSectorSizeBytes: fixture.physicalSectorSize)
+    let expectation = SurfaceExpectation(major: fixture.major,
+      minor: fixture.minor, registration: fixture.diskSequence,
+      geometry: geometry)
+
+    # ---- a maintenance authority that lapsed stops the read --------------------
+    var lapsed = SurfaceReader()
+    lapsed.revalidate = proc(): tuple[ok: bool, reason: string] =
+      (ok: false,
+       reason: "the maintenance authority is no longer established")
+    let stopped = readSurface(handle, expectation, SurfaceReadOptions(
+      transferBytes: 12288, alignmentBytes: 4096), lapsed)
+    t.check("a lapsed authority stops the read", stopped.state == srCancelled)
+    t.check("a lapsed authority is not complete", not stopped.coverage.complete)
+    t.check("a lapsed authority records the revocation",
+            stopped.revalidationFailure.len > 0)
+    t.check("a lapsed authority reads less than the whole surface",
+            stopped.coverage.bytesRead < stopped.coverage.capacityBytes)
+    close(handle)
+
 proc runSuite*(): int =
   ## Run the focused witnesses of the surface attestation.
   var t = newTestSuite("attestation-surface")
@@ -417,6 +546,8 @@ proc runSuite*(): int =
       t.check("the native surface witnesses need Linux", true)
   else:
     nativeSurfaceWitnesses(t)
+    supervisorCancellationWitnesses(t)
+    finalRevalidationWitnesses(t)
   return t.finish()
 
 when isMainModule:

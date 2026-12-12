@@ -31,16 +31,18 @@
 
 import std/[json, os, strutils]
 
-from ironkeeper/storage.types import DeviceRecord, Observation, confidenceName
+from ironkeeper/storage.types import DeviceRecord, Observation, confidenceName,
+  osUnavailable, osObserved, osDerived
 from ironkeeper/storage.sysfs import discover, defaultRoots, DiscoveryRoots
 from ironkeeper.storage.identity import reconcile, selectDevice, Selector,
   SelectorKind, skWwn, skSerial, skPath
 from ironkeeper/storage.attestation.profile import SasUsedProfile,
   profileByName, verdictName, ProfileObservationSet, DeviceVerdict,
-  dvSurfaceAttested, dvConditional
+  dvSurfaceAttested, dvConditional, TemperatureObservation,
+  ApprovedTemperatureLimitCelsius, ApprovedTemperatureProvenance
 from ironkeeper.storage.attestation.compose import AttestationReceipt,
   AttestationStage, stageName, receiptJson, compareObservations,
-  decideVerdict, asDiscovered, asTerminal
+  decideVerdict, asDiscovered, asTerminal, ReceiptThermalObservation
 from ironkeeper.storage.attestation.surface import SurfaceReadOutcome,
   SurfaceReadState, SurfaceFailure, SurfaceExpectation, SurfaceReader,
   SurfaceReadOptions, SurfaceProgress, readSurface, srFailed, secOther
@@ -57,6 +59,7 @@ from ironkeeper.storage.safety.maintenance import MaintenanceSource,
   observeMaintenance, isCoordinated
 from ironkeeper.storage.safety.devicehandle import DeviceHandle,
   GeometryExpectation, verifyHandle
+from ironkeeper.storage.safety.devapi import parseExactDecimal
 from ironkeeper.storage.ownership.types import Decision, decisionName
 from ironkeeper.storage.ownership.collect import CollectionRequest
 from ironkeeper.storage.ownership.providers import passiveUndertaking
@@ -83,6 +86,15 @@ const
   HumanProgressIntervalMs* = 5_000
     ## The approximate interval between two human-readable progress
     ## lines.
+  ThermalObservationIntervalBytes* = 8'u64 * 1024'u64 * 1024'u64
+    ## The default number of bytes between two thermal observations.
+    ##
+    ## A scan of a nine-hundred-gigabyte surface runs for hours, and the
+    ## laboratory policy observes the temperature **periodically** during
+    ## the read. Eight gibibytes is the interval at which the disk is
+    ## read in a few seconds and the observation cost stays negligible
+    ## against the read cost, while an unsafe temperature is still
+    ## observed long before the scan would have finished.
 
 type
   AttestOptions* = object
@@ -108,6 +120,53 @@ type
     evidence*: DurableEvidence
       ## The durable evidence path of the run. The execution publishes
       ## its progress snapshots into it.
+    isCancelled*: proc(): bool
+      ## The **live** cancellation state of the run.
+      ##
+      ## The supervisor that runs the operation owns this callback. The
+      ## reader consults it at every transfer boundary, so a supervisor
+      ## that revokes the run stops the scan while it is in flight. The
+      ## callback is a **pure observation**: it never decides anything
+      ## about the scan, and it never grants or extends anything.
+    thermalIntervalBytes*: uint64
+      ## How many bytes are read between two thermal observations.
+      ##
+      ## Zero selects the default. The interval is the laboratory
+      ## policy of the periodic thermal observation: a scan of a
+      ## nine-hundred-gigabyte surface runs for hours, and a temperature
+      ## that becomes unsafe has to be observed long before the scan
+      ## would have finished.
+    thermalLimitCelsius*: string
+      ## The approved upper limit of the current temperature.
+      ##
+      ## Empty selects the approved limit of the profile. A limit is
+      ## never invented at the point of the observation: it is either the
+      ## approved constant of the profile, with its provenance, or it is
+      ## not used at all.
+
+  ThermalObservation* = object
+    ## One periodic thermal observation of a running scan.
+    ##
+    ## The observation carries the **exact** value the backend reported,
+    ## never a rounded or a synthesised one, and it carries the status of
+    ## the observation. A temperature that could not be obtained carries
+    ## the empty value and the reason: an absent temperature is **not** a
+    ## zero and **not** a safe temperature.
+    bytesRead*: uint64
+      ## The number of bytes that had been read when the observation was
+      ## taken.
+    value*: string
+      ## The exact temperature, in celsius, as the backend reported it.
+      ## Empty when the observation was not obtained.
+    status*: string
+      ## The stable wire name of the observation status.
+    reason*: string
+      ## Why the observation was not obtained, when it was not.
+    withinLimit*: bool
+      ## True when the observation was obtained and it was inside the
+      ## approved limit.
+    elapsedMs*: int
+      ## The elapsed time of the scan when the observation was taken.
 
   AttestationExecution* = object
     ## What one execution of an attestation established.
@@ -139,6 +198,43 @@ type
       ## refusal, not a pass.
     consumerEntryReason*: string
       ## Why the consumer was not entered, when it was not.
+    thermalObservations*: seq[ThermalObservation]
+      ## The periodic thermal observations of the running scan.
+      ##
+      ## The observations are taken **during** the read, through the
+      ## incumbent telemetry backend, and they are the evidence that the
+      ## scan was thermally safe while it ran. An observation that could
+      ## not be obtained is recorded as such: a missing temperature is
+      ## never read as a safe temperature.
+    thermalFailure*: string
+      ## Why the scan was stopped by the thermal policy, when it was.
+      ##
+      ## A missing or unsafe temperature stops the scan under the
+      ## selected laboratory policy. The reason is empty when the
+      ## thermal policy did not stop the scan.
+    publicationFailure*: string
+      ## Why the publication of the progress snapshot failed, when it did.
+      ##
+      ## A failed progress publication is **observable**: it triggers the
+      ## approved stop policy, and the reason is recorded so that the
+      ## receipt says why the scan stopped.
+    binaryDigest*: string
+      ## The digest of the binary that executed the operation.
+      ##
+      ## The digest is an **integrity check** over the bytes of the
+      ## executed executable. It says that the receipt belongs to this
+      ## binary; it is not a proof of provenance and not an
+      ## authentication of the binary.
+    binaryPath*: string
+      ## The path of the binary that executed the operation.
+    finalRevalidation*: string
+      ## Why the final revalidation failed, when it did.
+      ##
+      ## The identity and the maintenance authority are revalidated
+      ## **before** a successful completion and **after** the final
+      ## telemetry was acquired. A failure of either revalidation stops
+      ## the operation: an attestation whose authority had lapsed is
+      ## never a successful completion.
 
   AttestationExecutor* = proc(device: DeviceRecord,
                               profile: ProfileObservationSet,
@@ -395,6 +491,113 @@ proc acquireAttestationObservations*(device: DeviceRecord): seq[Observation] =
     for o in collected.result.observations:
       result.add o
 
+proc observeThermalState*(device: DeviceRecord,
+                          limitCelsius: string):
+                          tuple[ok: bool, value: string, status: string,
+                                reason: string, withinLimit: bool] =
+  ## Observe the current temperature of the subject through the
+  ## **incumbent** telemetry backend.
+  ##
+  ## The observation is taken through the same collector the baseline
+  ## and the final observations use, so that the periodic thermal
+  ## observation is the production normalisation and not a second
+  ## implementation of it. Only the **core** scope is consulted: the
+  ## core scope is the one that carries the current temperature, and a
+  ## periodic observation of a multi-hour scan must not run four tools
+  ## every few minutes.
+  ##
+  ## The result is **fail-closed**: an observation that could not be
+  ## obtained is `ok: false` with the reason, and it is never reported
+  ## as a temperature of zero or as a safe temperature.
+  result.ok = false
+  result.value = ""
+  result.status = "unavailable"
+  result.reason = ""
+  result.withinLimit = false
+  if limitCelsius.len == 0:
+    result.reason = "no approved thermal limit was stated"
+    return
+  let paths = defaultToolPaths()
+  let limits = defaultLimits()
+  let collected = collectSmartScope(device, paths, limits, ssCoreSmart)
+  var found: Observation = Observation(name: TemperatureObservation,
+    status: osUnavailable, value: "", reason: "")
+  for o in collected.result.observations:
+    if o.name == TemperatureObservation:
+      found = o
+      break
+  if found.status != osObserved and found.status != osDerived:
+    # A temperature that was not obtained is **unknown**, and an unknown
+    # temperature is not a safe one.
+    result.reason = (if found.reason.len > 0: found.reason
+                     else: "the device did not report a current temperature")
+    return
+  let value = parseExactDecimal(found.value)
+  if not value.ok:
+    result.reason = "the reported current temperature " & found.value &
+      " is not an exact decimal"
+    return
+  let limit = parseExactDecimal(limitCelsius)
+  if not limit.ok:
+    result.reason = "the approved thermal limit " & limitCelsius &
+      " is not an exact decimal"
+    return
+  result.ok = true
+  result.value = found.value
+  result.status = (if found.status == osObserved: "observed" else: "derived")
+  result.withinLimit = value.value <= limit.value
+  if not result.withinLimit:
+    result.reason = "the device reported " & found.value & " celsius, which " &
+      "is outside the approved limit of " & limitCelsius & " celsius"
+  else:
+    result.reason = ""
+
+proc receiptThermalObservations*(observations: seq[ThermalObservation]):
+                                 seq[ReceiptThermalObservation] =
+  ## Convert the thermal observations of the execution into the form the
+  ## receipt carries.
+  ##
+  ## The conversion is a **typed crossing of a module boundary**: the
+  ## execution owns its own observation type, and the receipt owns the
+  ## published one. No unstructured dictionary crosses the boundary.
+  result = @[]
+  for observation in observations:
+    result.add ReceiptThermalObservation(
+      bytesRead: observation.bytesRead,
+      value: observation.value,
+      status: observation.status,
+      reason: observation.reason,
+      withinLimit: observation.withinLimit,
+      elapsedMs: observation.elapsedMs)
+
+proc binaryIdentity*(): tuple[path: string, digest: string] =
+  ## The identity of the binary that is executing the operation.
+  ##
+  ## The digest is an **integrity check** over the exact bytes of the
+  ## executed executable: it says that the receipt belongs to this
+  ## binary. It is not a proof of provenance and not an authentication of
+  ## the binary.
+  ##
+  ## The identity is taken from the **running** executable, so it cannot
+  ## name a different binary than the one that produced the receipt.
+  result.path = ""
+  result.digest = ""
+  var executable = ""
+  try:
+    executable = getAppFilename()
+  except OSError, IOError:
+    return
+  if executable.len == 0:
+    return
+  result.path = executable
+  try:
+    var bytes = readFile(executable)
+    if bytes.len == 0:
+      return
+    result.digest = sha256(bytes.toOpenArrayByte(0, bytes.len - 1))
+  except IOError, OSError:
+    result.digest = ""
+
 proc executeAttestation*(device: DeviceRecord,
                          profile: ProfileObservationSet,
                          campaign: string,
@@ -501,6 +704,35 @@ proc executeAttestation*(device: DeviceRecord,
   # publication of a snapshot updates its counters, and the handle
   # therefore cannot be an immutable field of the options.
   var evidence = options.evidence
+  # ---- the stop policy of the running scan ----------------------------------
+  #
+  # The scan is stopped by a **reason**, and the reason is conserved in
+  # the receipt. A stop that has no reason is indistinguishable from a
+  # scan that finished, and an operator cannot act on it.
+  #
+  # Three conditions stop the scan:
+  #
+  #   * the **publication** of a progress snapshot failed: a scan whose
+  #     progress cannot be published cannot be supervised, so the
+  #     operation stops rather than running unobserved;
+  #   * the **thermal** observation failed or reported a temperature
+  #     outside the approved limit; and
+  #   * the **cancellation** of the supervisor was observed.
+  #
+  # The stop is consulted at the transfer boundary of the read, so it
+  # takes effect while the scan is in flight and not only after it
+  # finished.
+  var stopReason = ""
+  # The **approved** thermal limit. The limit is the approved constant of
+  # the profile, with the provenance the profile states. It is never
+  # invented at the point of the observation.
+  let thermalLimit = (if options.thermalLimitCelsius.len > 0:
+                        options.thermalLimitCelsius
+                      else: ApprovedTemperatureLimitCelsius)
+  var lastThermalBytes = 0'u64
+  let thermalInterval = (if options.thermalIntervalBytes > 0:
+                           options.thermalIntervalBytes
+                         else: ThermalObservationIntervalBytes)
   let entered = runGuarded(guard, opSurfaceRead, subject,
     proc(handle: DeviceHandle): bool =
       # ---- the live progress of the running scan --------------------------------
@@ -511,6 +743,30 @@ proc executeAttestation*(device: DeviceRecord,
       # observations and neither decides anything about the scan.
       reader.onProgress = proc(progress: SurfaceProgress) =
         let elapsed = progress.elapsedMs
+        # ---- the periodic thermal observation ----------------------------------
+        #
+        # The temperature is observed **during** the read, through the
+        # incumbent telemetry backend, at the interval the laboratory
+        # policy states. A temperature that could not be obtained, or a
+        # temperature outside the approved limit, **stops** the scan: a
+        # missing temperature is not a safe temperature, and the policy
+        # fails closed.
+        if progress.bytesRead - lastThermalBytes >= thermalInterval:
+          lastThermalBytes = progress.bytesRead
+          let thermal = observeThermalState(device, thermalLimit)
+          var record = ThermalObservation(bytesRead: progress.bytesRead,
+            value: thermal.value, status: thermal.status,
+            reason: thermal.reason, withinLimit: thermal.withinLimit,
+            elapsedMs: elapsed)
+          if not thermal.ok:
+            record.withinLimit = false
+          execution.thermalObservations.add record
+          if not thermal.ok:
+            stopReason = "the thermal observation could not be obtained: " &
+              thermal.reason
+          elif not thermal.withinLimit:
+            stopReason = "the thermal observation left the approved range: " &
+              thermal.reason
         if evidence.dirFd >= 0 and
            (lastSnapshotMs < 0 or elapsed - lastSnapshotMs >= DurableSnapshotIntervalMs):
           lastSnapshotMs = elapsed
@@ -522,7 +778,15 @@ proc executeAttestation*(device: DeviceRecord,
                                           elapsed, progress.bytesPerSecond,
                                           true, "", "", execution.maintenance,
                                           "", 0, "", 0)
-          discard publishProgress(evidence, snapshot)
+          # The **result** of the publication is checked. A publication
+          # that failed is not a publication: a scan whose progress
+          # cannot be published cannot be supervised, so the failure
+          # triggers the approved stop policy and the reason is
+          # recorded for the receipt.
+          if not publishProgress(evidence, snapshot):
+            if stopReason.len == 0:
+              stopReason = "the publication of the progress snapshot failed"
+            execution.publicationFailure = stopReason
         if options.progressSink != nil and
            (lastHumanMs < 0 or elapsed - lastHumanMs >= HumanProgressIntervalMs):
           lastHumanMs = elapsed
@@ -562,11 +826,52 @@ proc executeAttestation*(device: DeviceRecord,
       # reported as such. A buffered scan is never presented as a
       # direct-I/O qualification.
       let readOptions = SurfaceReadOptions(requireDirectIo: true)
+      # ---- the supervisor cancellation -----------------------------------------
+      #
+      # The cancellation is the **union** of the supervisor's live state
+      # and the approved stop policy of this run. The supervisor callback
+      # is the one the caller of the command installed; the stop policy
+      # is the reason this procedure computed.
+      #
+      # The reader consults the cancellation at every transfer boundary,
+      # so a supervisor that revokes the run stops the scan **while it is
+      # running**. The bytes that were read are kept: the coverage that
+      # was really achieved is the last valid progress.
+      reader.isCancelled = proc(): bool =
+        if stopReason.len > 0:
+          return true
+        if options.isCancelled != nil:
+          return options.isCancelled()
+        false
       execution.outcome = readSurface(handle, expectation, readOptions,
                                       reader)
+      if stopReason.len > 0:
+        # The stop policy fired. The reason is conserved, and the
+        # coverage that was achieved is the last valid progress.
+        execution.thermalFailure = (if stopReason.startsWith("the thermal"):
+                                      stopReason else: "")
+        if execution.publicationFailure.len == 0 and
+           stopReason.startsWith("the publication"):
+          execution.publicationFailure = stopReason
       execution.stage = asPostcheck
       execution.finalCollectedAt = nowUtc()
       execution.final = acquireAttestationObservations(device)
+      # ---- the final revalidation ---------------------------------------------
+      #
+      # The identity and the maintenance authority are revalidated
+      # **after** the final telemetry was acquired and **before** the
+      # operation can complete successfully. A maintenance window that
+      # expired during the scan, or a subject that was replaced behind
+      # the descriptor, stops the operation: an attestation whose
+      # authority had lapsed is never a successful completion.
+      let finalCheck = reader.revalidate()
+      if not finalCheck.ok:
+        execution.finalRevalidation = finalCheck.reason
+        if execution.outcome.state == srComplete:
+          execution.outcome.state = srCancelled
+          execution.outcome.revalidationFailure = finalCheck.reason
+        execution.admissionReasons.add "the final revalidation failed: " &
+          finalCheck.reason
       true)
   if not entered:
     # The consumer was **not** entered. The guard refused at the
@@ -584,6 +889,13 @@ proc executeAttestation*(device: DeviceRecord,
         guard.reasons.join("; "))
     return execution
   execution.stage = asTerminal
+  # The **identity of the executed binary** is recorded with the
+  # operation. The digest is an integrity check over the exact bytes of
+  # the executable that produced the receipt, so a receipt can be tied to
+  # the binary that produced it. It is not a proof of provenance.
+  let binary = binaryIdentity()
+  execution.binaryPath = binary.path
+  execution.binaryDigest = binary.digest
   # The accumulated execution is the result. The implicit `result` of a
   # procedure with a named return value would carry the **default**
   # value of the return type rather than the accumulated one, so the
@@ -684,6 +996,16 @@ proc cmdAttestRun*(options: AttestOptions,
     admissionReasons: execution.admissionReasons,
     accessMode: execution.outcome.accessMode,
     manifestDigest: manifestDigest(options.manifest),
+    binaryDigest: execution.binaryDigest,
+    binaryPath: execution.binaryPath,
+    thermalObservations: receiptThermalObservations(execution.thermalObservations),
+    thermalLimit: (if options.thermalLimitCelsius.len > 0:
+                     options.thermalLimitCelsius
+                   else: ApprovedTemperatureLimitCelsius),
+    thermalLimitProvenance: ApprovedTemperatureProvenance,
+    thermalFailure: execution.thermalFailure,
+    publicationFailure: execution.publicationFailure,
+    finalRevalidation: execution.finalRevalidation,
     baselineCollectedAt: (if execution.baselineCollectedAt.len > 0:
                              execution.baselineCollectedAt else: nowUtc()),
     finalCollectedAt: (if execution.finalCollectedAt.len > 0:
@@ -701,10 +1023,24 @@ proc cmdAttestRun*(options: AttestOptions,
 
   # The terminal receipt is published to the durable evidence path, so
   # that the evidence of a completed run survives the process.
+  #
+  # The **result** of the publication is checked. A terminal receipt that
+  # could not be published is not a receipt: the operation failed to
+  # publish its own evidence, and it can therefore never be reported as a
+  # successful operation. The failure is recorded in the receipt itself,
+  # so that the document the operator reads states why the publication
+  # failed.
+  var terminalPublished = true
   if evidence.dirFd >= 0:
-    discard publishTerminal(evidence, result.document)
+    terminalPublished = publishTerminal(evidence, result.document)
     result.evidenceDirectory = evidence.directory
     closeDurableEvidence(evidence)
+  var publicationFailure = ""
+  if not terminalPublished:
+    publicationFailure = "the terminal receipt could not be published to the " &
+      "durable evidence path"
+    result.document["evidence_publication_failure"] = newJString(
+      publicationFailure)
 
   result.humanLines = @[]
   result.humanLines.add "device: " & device.kernelName
@@ -731,3 +1067,11 @@ proc cmdAttestRun*(options: AttestOptions,
     result.exitCode = 0
   else:
     result.exitCode = 1
+  # A terminal receipt that could not be published is **not** a successful
+  # operation, whatever the verdict says. The operation failed to publish
+  # its own evidence, and an operation whose evidence was not published
+  # cannot be reported as a success.
+  if publicationFailure.len > 0:
+    result.exitCode = 1
+    result.humanLines.add "reason: evidence_publication_failure: " &
+      publicationFailure

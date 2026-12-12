@@ -44,7 +44,8 @@ from ironkeeper.storage.attestation.profile import sasUsedV1,
 from ironkeeper.storage.attestation.compose import compareObservations,
   decideVerdict, ObservationComparison, ObservationDelta, odUnknown,
   odUnchanged, odIncreased, odReset, odIncomparable, asDiscovered, asAdmitted,
-  asBaselined, asScanning, asPostcheck, asTerminal, stageName
+  asBaselined, asScanning, asPostcheck, asTerminal, stageName,
+  AttestationReceipt, ReceiptThermalObservation, receiptJson
 from ironkeeper.storage.attestation.surface import SurfaceReadOutcome,
   SurfaceReadState, SurfaceCoverage, SurfaceFailure, srComplete, srFailed,
   srInterrupted, srCancelled, secIoError, secOther
@@ -53,8 +54,10 @@ from ironkeeper.storage.attestation.evidence import openDurableEvidence,
   ProgressName, TerminalName
 from ironkeeper.storage.ownership.mounts import enumerateNamespaces,
   isProcessDirectoryName
-from ironkeeper.cli.attest import cmdAttestRun, AttestOptions, executeAttestation
-from ironkeeper.storage.attestation.profile import SasUsedProfile
+from ironkeeper.cli.attest import cmdAttestRun, AttestOptions, executeAttestation,
+  AttestationExecution
+from ironkeeper.storage.attestation.profile import SasUsedProfile,
+  ProfileObservationSet
 from ironkeeper.storage.identity import Selector, skPath
 from ironkeeper.storage.sysfs import defaultRoots, discover
 from ironkeeper.storage.identity import reconcile, selectDevice
@@ -297,6 +300,15 @@ proc evaluatorDiscriminators(t: var TestSuite) =
 
 proc durableEvidenceWitnesses(t: var TestSuite) =
   ## The witnesses of the durable evidence path.
+  ##
+  ## ## The allocated directory is the published directory
+  ##
+  ## A name collision makes the kernel allocate a **suffixed** directory.
+  ## The evidence path has to publish the directory that was actually
+  ## allocated, because the requested name is the identity of a
+  ## *request*, not the identity of the directory that holds the evidence.
+  ## A caller that published the requested name would point an operator at
+  ## a directory that belongs to a different invocation.
   let parent = uniqueTempDir("ironkeeper-attestation-evidence")
   var evidence = openDurableEvidence(parent, "attestation-campaign-8:144")
   t.check("the durable evidence path is established", evidence.failure.len == 0)
@@ -374,6 +386,43 @@ proc durableEvidenceWitnesses(t: var TestSuite) =
           refused.failure.len > 0)
   t.check("the refused evidence path owns no descriptor", refused.dirFd < 0)
   removeDir(parent)
+
+  # ---- the allocated directory is published, collision suffix included ------
+  #
+  # The witness allocates the **same** name twice. The second allocation
+  # has to receive a suffixed directory, and the published path has to be
+  # that suffixed directory. The witness fails against the previous
+  # behaviour, which published the requested name in both cases.
+  let collisionParent = uniqueTempDir("ironkeeper-attestation-collision")
+  let wanted = "attestation-campaign-8:144"
+  var first = openDurableEvidence(collisionParent, wanted)
+  t.check("the first evidence path is established", first.failure.len == 0)
+  var second = openDurableEvidence(collisionParent, wanted)
+  t.check("the colliding evidence path is established", second.failure.len == 0)
+  t.check("the colliding evidence path is a different directory",
+          second.directory != first.directory)
+  t.check("the colliding evidence path publishes the allocated directory",
+          second.directory == collisionParent / (wanted & "-1"))
+  t.check("the allocated directory exists on the filesystem",
+          dirExists(second.directory))
+  # The published directory has to be the one that **holds** the evidence,
+  # not merely the one that is named: the receipt is published into it.
+  let collisionTerminal = progressDocument("8:144", "18", "campaign",
+                                           "sas-used-v1", "TERMINAL",
+                                           900185481216'u64,
+                                           900185481216'u64, 900, 90000,
+                                           1048576'u64, true,
+                                           "read-only, direct", "abc123",
+                                           "operator", "", 0, "", 0)
+  t.check("the terminal receipt is published into the allocated directory",
+          publishTerminal(second, collisionTerminal))
+  t.check("the allocated directory holds the terminal receipt",
+          fileExists(second.directory / TerminalName))
+  t.check("the requested name does not hold the second receipt",
+          not fileExists(collisionParent / wanted / TerminalName))
+  closeDurableEvidence(first)
+  closeDurableEvidence(second)
+  removeDir(collisionParent)
 
 proc namespaceDiscriminators(t: var TestSuite) =
   ## The witnesses of the corrected mount-namespace provider.
@@ -482,6 +531,240 @@ proc resolveGeometry(options: AttestOptions): GeometryExpectation =
     (if device.logicalBlockSize > 0: $device.logicalBlockSize else: "")
   result.physicalSectorSizeBytes =
     (if device.physicalBlockSize > 0: $device.physicalBlockSize else: "")
+
+
+proc launchBoundaryWitnesses(t: var TestSuite) =
+  ## The witnesses of the launch-critical boundaries that were corrected.
+  ##
+  ## These are **focused** witnesses: each one isolates exactly one of the
+  ## corrected boundaries, so that a failure names the boundary that
+  ## broke. They exercise the **production** modules; they never
+  ## reimplement the logic they are testing.
+  ##
+  ## ## The receipt publishes what the run established
+  ##
+  ## The corrected boundaries are **visible** in the receipt: the thermal
+  ## observations with their approved limit and provenance, the identity of
+  ## the executed binary, the publication failure and the final
+  ## revalidation failure. A receipt that omits them cannot be audited.
+  let thermalReceipt = AttestationReceipt(
+    schemaVersion: 1,
+    campaignId: "campaign",
+    profile: SasUsedProfile,
+    policyVersion: "policy",
+    sourceVersion: "version",
+    buildVariant: "production",
+    stage: asTerminal,
+    subject: "8:144",
+    registration: "18",
+    kernelName: "sdj",
+    capacityBytes: "900185481216",
+    maintenanceAuthority: "operator / 8:144 / expiry",
+    admissionDecision: "granted",
+    thermalObservations: @[
+      ReceiptThermalObservation(bytesRead: 8589934592'u64, value: "29",
+        status: "observed", reason: "", withinLimit: true, elapsedMs: 4000),
+      ReceiptThermalObservation(bytesRead: 17179869184'u64, value: "",
+        status: "unavailable",
+        reason: "the device did not report a current temperature",
+        withinLimit: false, elapsedMs: 8000)],
+    thermalLimit: ApprovedTemperatureLimitCelsius,
+    thermalLimitProvenance: "the device's own trip temperature, less a margin",
+    verdict: dvSurfaceAttested)
+  let thermalJson = receiptJson(thermalReceipt)
+  t.check("the receipt publishes the thermal observations",
+          thermalJson.hasKey("thermal"))
+  if thermalJson.hasKey("thermal"):
+    let thermal = thermalJson["thermal"]
+    t.checkEq("the receipt publishes the approved thermal limit",
+              thermal["approved_limit_celsius"].getStr,
+              ApprovedTemperatureLimitCelsius)
+    t.check("the receipt publishes the provenance of the approved limit",
+            thermal.hasKey("approved_limit_provenance"))
+    t.checkEq("the receipt publishes both thermal observations",
+              thermal["observations"].len, 2)
+    let observed = thermal["observations"][0]
+    t.checkEq("the observed temperature is published exactly",
+              observed["value_celsius"].getStr, "29")
+    t.check("the observed temperature is published as within the limit",
+            observed["within_limit"].getBool)
+    let missing = thermal["observations"][1]
+    t.check("the missing temperature carries no value",
+            not missing.hasKey("value_celsius"))
+    t.check("the missing temperature is not within the limit",
+            not missing["within_limit"].getBool)
+    t.check("the missing temperature states why it is missing",
+            missing.hasKey("reason"))
+
+  # ---- the receipt publishes the identity of the executed binary ------------
+  #
+  # The digest binds the receipt to the bytes of the executable that
+  # produced it. It is an integrity check, and the receipt has to carry
+  # it for the check to be of any use.
+  let binaryReceipt = AttestationReceipt(
+    schemaVersion: 1, campaignId: "campaign", profile: SasUsedProfile,
+    policyVersion: "policy", sourceVersion: "version",
+    buildVariant: "production", stage: asTerminal, subject: "8:144",
+    registration: "18", kernelName: "sdj",
+    admissionDecision: "granted",
+    binaryDigest: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    binaryPath: "/usr/local/bin/ironkeeper",
+    verdict: dvSurfaceAttested)
+  let binaryJson = receiptJson(binaryReceipt)
+  t.check("the receipt publishes the executed binary",
+          binaryJson.hasKey("executed_binary"))
+  if binaryJson.hasKey("executed_binary"):
+    t.checkEq("the receipt publishes the digest of the executed binary",
+              binaryJson["executed_binary"]["sha256"].getStr,
+              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    t.checkEq("the receipt publishes the path of the executed binary",
+              binaryJson["executed_binary"]["path"].getStr,
+              "/usr/local/bin/ironkeeper")
+
+  # ---- the receipt publishes a failed publication and a failed revalidation --
+  let failureReceipt = AttestationReceipt(
+    schemaVersion: 1, campaignId: "campaign", profile: SasUsedProfile,
+    policyVersion: "policy", sourceVersion: "version",
+    buildVariant: "production", stage: asTerminal, subject: "8:144",
+    registration: "18", kernelName: "sdj",
+    admissionDecision: "granted",
+    publicationFailure: "the publication of the progress snapshot failed",
+    finalRevalidation: "the maintenance authority is no longer established",
+    verdict: dvSurfaceAttested)
+  let failureJson = receiptJson(failureReceipt)
+  t.check("the receipt publishes a failed publication",
+          failureJson.hasKey("evidence_publication_failure"))
+  t.check("the receipt publishes a failed final revalidation",
+          failureJson.hasKey("final_revalidation_failure"))
+
+  # ---- a receipt without the corrected boundaries carries none of them ------
+  #
+  # The corrected fields are **absent**, not empty, when the run did not
+  # establish them. A receipt that always carried the keys would make an
+  # empty value indistinguishable from a missing observation.
+  let plainReceipt = AttestationReceipt(
+    schemaVersion: 1, campaignId: "campaign", profile: SasUsedProfile,
+    policyVersion: "policy", sourceVersion: "version",
+    buildVariant: "production", stage: asTerminal, subject: "8:144",
+    registration: "18", kernelName: "sdj",
+    admissionDecision: "granted", verdict: dvSurfaceAttested)
+  let plainJson = receiptJson(plainReceipt)
+  t.check("a receipt without a binary carries no binary",
+          not plainJson.hasKey("executed_binary"))
+  t.check("a receipt without thermal observations carries no thermal section",
+          not plainJson.hasKey("thermal"))
+  t.check("a receipt without a publication failure carries none",
+          not plainJson.hasKey("evidence_publication_failure"))
+  t.check("a receipt without a final revalidation failure carries none",
+          not plainJson.hasKey("final_revalidation_failure"))
+
+  # ---- a failed terminal publication is not a successful operation ---------
+  #
+  # The witness drives the **production command** (`cmdAttestRun`) with an
+  # injected execution that reports a complete, attested scan, and with an
+  # evidence path whose **directory is removed** between the establishment
+  # of the path and the publication of the receipt. The publication then
+  # fails at the kernel.
+  #
+  # The command has to report the failure: the exit status must not be
+  # zero, and the receipt must state why. The command is the **only**
+  # place the publication result is checked, so the witness exercises the
+  # command itself rather than a reimplementation of its check.
+  let brokenParent = uniqueTempDir("ironkeeper-attestation-broken")
+  let brokenManifest = brokenParent / "manifest.json"
+  writeFile(brokenManifest, """{
+  "subject": "8:144",
+  "registration": "18",
+  "campaign_id": "broken-campaign",
+  "profile": "sas-used-v1",
+  "authorized": "true"
+}
+""")
+  # The execution is the production seam: the command owns the manifest,
+  # the selection, the receipt and the evidence export, and the execution
+  # boundary owns the guard and the read. The witness supplies an
+  # execution that **reports** a complete scan, so that the only thing
+  # that can make the command unsuccessful is the publication failure.
+  let injecting = proc(device: DeviceRecord,
+                       profile: ProfileObservationSet,
+                       campaign: string, subject: string,
+                       registration: string,
+                       geometry: GeometryExpectation,
+                       options: AttestOptions): AttestationExecution =
+    result.outcome = SurfaceReadOutcome(state: srComplete)
+    result.outcome.coverage = SurfaceCoverage(
+      capacityBytes: 900185481216'u64, bytesRead: 900185481216'u64,
+      bytesRequested: 900185481216'u64, complete: true,
+      coverageBasisPoints: 10000, transfers: 900)
+    result.outcome.directIo = true
+    result.outcome.accessMode = "read-only, direct"
+    result.stage = asTerminal
+    result.admission = "granted"
+    result.consumerEntered = true
+    result.maintenance = "operator / 8:144 / expiry"
+    result.baseline = cleanBaseline()
+    result.final = cleanBaseline()
+  # The subject has to resolve for the command to reach the publication.
+  # The subject is resolved from the **live inventory** by the same
+  # production procedure the command uses, so the witness does not depend
+  # on a device that the campaign happens to own.
+  var inventory = discover(defaultRoots())
+  reconcile(inventory)
+  if inventory.devices.len == 0:
+    t.check("the terminal publication witness was not executed", true)
+    removeDir(brokenParent)
+    return
+  let subject = inventory.devices[0].major & ":" & inventory.devices[0].minor
+  let registration = inventory.devices[0].diskSequence
+  # The manifest has to name the subject that the inventory publishes, or
+  # the command refuses it before it reaches the publication.
+  writeFile(brokenManifest,
+    "{\n" &
+    "  \"subject\": \"" & subject & "\",\n" &
+    "  \"registration\": \"" & registration & "\",\n" &
+    "  \"campaign_id\": \"broken-campaign\",\n" &
+    "  \"profile\": \"sas-used-v1\",\n" &
+    "  \"authorized\": \"true\"\n" &
+    "}\n")
+  let brokenOptions = AttestOptions(
+    selector: Selector(kind: skPath, value: ""),
+    profile: SasUsedProfile,
+    manifest: brokenManifest,
+    evidenceDir: brokenParent,
+    roots: defaultRoots())
+  # The evidence directory is made **unpublishable** while the command
+  # holds it open: a **directory** is created under the name the terminal
+  # receipt is published to. The kernel then refuses to create the file
+  # under that name, and the publication of the receipt fails.
+  #
+  # The failure is **privilege independent**: a mode change would not do
+  # it, because a process with the capability to override the permissions
+  # of a directory may still create a file in it. A name that is a
+  # directory is refused by the kernel for every process, which is what
+  # makes this a witness of the boundary rather than of the privilege.
+  let removing = proc(device: DeviceRecord,
+                      profile: ProfileObservationSet,
+                      campaign: string, subject: string,
+                      registration: string,
+                      geometry: GeometryExpectation,
+                      options: AttestOptions): AttestationExecution =
+    let execution = injecting(device, profile, campaign, subject,
+                              registration, geometry, options)
+    if options.evidence.dirFd >= 0:
+      createDir(options.evidence.directory / TerminalName)
+    execution
+  let outcome = cmdAttestRun(brokenOptions, removing)
+  t.check("the command reached the terminal publication",
+          outcome.document.hasKey("verdict"))
+  t.check("a failed terminal publication is reported",
+          outcome.document.hasKey("evidence_publication_failure"))
+  t.check("a failed terminal publication is not a successful operation",
+          outcome.exitCode != 0)
+  t.check("the receipt states the verdict of the scan",
+          outcome.document["verdict"].getStr.len > 0)
+  # The temporary directory is removed with the directory that was created
+  # under the receipt name inside it.
+  removeDir(brokenParent)
 
 
 proc compositionWitness(t: var TestSuite) =
@@ -628,6 +911,7 @@ proc runSuite*(): int =
   evaluatorDiscriminators(t)
   durableEvidenceWitnesses(t)
   namespaceDiscriminators(t)
+  launchBoundaryWitnesses(t)
   compositionWitness(t)
   return t.finish()
 
