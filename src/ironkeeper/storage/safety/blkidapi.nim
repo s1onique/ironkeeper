@@ -247,6 +247,25 @@ when BlkidBoundaryCompiled:
   static int irk_blkid_job_unresolved(void) { return IRK_BLKID_JOB_UNRESOLVED; }
   static int irk_blkid_job_failed(void) { return IRK_BLKID_JOB_FAILED; }
 
+  typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+    int truncated;
+  } irk_sink;
+
+  typedef struct {
+    int fd;
+    int rc;
+    int err;
+    int boundary;
+    int configured;
+    int truncated;
+    unsigned int matches;
+    irk_sink sink;
+    sem_t done;
+  } irk_probe_job;
+
   /* Whether an unresolved worker has finished.
    *
    * The worker posts its semaphore when it leaves the library, so a
@@ -318,13 +337,6 @@ when BlkidBoundaryCompiled:
    * a value line is 'V' then NAME '=' TEXT. NUL cannot appear inside a  *
    * line, so the framing is unambiguous whatever the library answers.   *
    * ------------------------------------------------------------------ */
-  typedef struct {
-    char *data;
-    size_t len;
-    size_t cap;
-    int truncated;
-  } irk_sink;
-
   static void irk_sink_init(irk_sink *sink) {
     sink->data = NULL;
     sink->len = 0u;
@@ -400,14 +412,14 @@ when BlkidBoundaryCompiled:
       count = (int)IRK_BLKID_MAX_VALUES;
     }
     for (int i = 0; i < count; i++) {
-      /* The target header declares these out-parameters as `char **`, not
-       * `const char **` (util-linux `blkid.h`, blkid_probe_get_value), so the
-       * locals are `char *`: matching the header is what lets this compile
-       * without a qualifier warning on the target. The copy into `text` below
-       * is what makes the bytes ours, because the library owns the storage
+      /* The out-parameters of `blkid_probe_get_value` are declared as
+       * `const char **` by the util-linux header of the target, so the
+       * locals are `const char *`: matching the header of the target is
+       * what lets this compile against it. The copy into `text` below is
+       * what makes the bytes ours, because the library owns the storage
        * only until the probe is released. */
-      char *name = NULL;
-      char *value = NULL;
+      const char *name = NULL;
+      const char *value = NULL;
       size_t len = 0u;
       if (blkid_probe_get_value(pr, i, &name, &value, &len) != 0 || !name) {
         sink->truncated = 1;
@@ -547,18 +559,6 @@ when BlkidBoundaryCompiled:
    * The worker inherits the already verified descriptor. It never       *
    * resolves a pathname and never opens a device of its own.            *
    * ------------------------------------------------------------------ */
-  typedef struct {
-    int fd;
-    int rc;
-    int err;
-    int boundary;
-    int configured;
-    int truncated;
-    unsigned int matches;
-    irk_sink sink;
-    sem_t done;
-  } irk_probe_job;
-
   static void *irk_probe_worker(void *arg) {
     irk_probe_job *job = (irk_probe_job *)arg;
     job->boundary = irk_blkid_probe_into(job->fd, &job->sink, &job->rc,

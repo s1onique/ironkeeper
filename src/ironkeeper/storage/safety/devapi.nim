@@ -54,17 +54,17 @@ when defined(linux):
   /* Every wrapper writes its output through an explicit pointer and
    * reports the width, in bytes, of the native output type it wrote.
    * On failure nothing is written and the reported width is zero. */
-  static int irk_blkgetsize64(int fd, unsigned long long *out,
+  static int irk_blkgetsize64(int fd, uint64_t *out,
                               unsigned int *written) {
-    unsigned long long value = 0;
+    uint64_t value = 0;
     if (ioctl(fd, BLKGETSIZE64, &value) != 0) { *written = 0u; return errno; }
     *out = value;
     *written = (unsigned int)sizeof(value);
     return 0;
   }
-  static int irk_blkgetdiskseq(int fd, unsigned long long *out,
+  static int irk_blkgetdiskseq(int fd, uint64_t *out,
                                unsigned int *written) {
-    unsigned long long value = 0;
+    uint64_t value = 0;
     if (ioctl(fd, BLKGETDISKSEQ, &value) != 0) { *written = 0u; return errno; }
     *out = value;
     *written = (unsigned int)sizeof(value);

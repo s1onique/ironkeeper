@@ -4,6 +4,8 @@
 ## and returns a process exit code. The aggregator runs them all and fails
 ## if any of them fails.
 
+import attestation_qualification_tests
+import attestation_surface_tests
 import boundedread_tests
 import cli_args_tests
 import config_semantics_tests
@@ -27,6 +29,8 @@ import validator_tests
 
 proc main(): int =
   var failures = 0
+  failures += attestation_qualification_tests.runSuite()
+  failures += attestation_surface_tests.runSuite()
   failures += boundedread_tests.runSuite()
   failures += cli_args_tests.runSuite()
   failures += config_semantics_tests.runSuite()

@@ -31,6 +31,7 @@ from ironkeeper/json/boundedread import openDocument, closeDocument, readDocumen
 from ironkeeper/config/semantics import validateConfigSemantics
 import ironkeeper/cli/args as argmod
 import ironkeeper/cli/storage as storagemod
+import ironkeeper/cli/attest as attestmod
 import ironkeeper/cli/ownership as ownershipmod
 import ironkeeper/storage/identity as identitymod
 
@@ -66,6 +67,9 @@ Usage:
                      [--json]
   ironkeeper device preflight (--wwn <wwn> | --serial <serial> | --path <path>)
                      --operation <name> [--json]
+  ironkeeper attest plan (--wwn <wwn> | --serial <serial> | --path <path>)
+                     [--profile <name>] [--json]
+  ironkeeper attest run --manifest <path> [--evidence-dir <parent>] [--json]
 
 Exit codes:
   0   success
@@ -163,6 +167,29 @@ The metadata probe is an active, read-only operation. It requires both
 --probe-metadata and --allow-wake: without the explicit wake
 authorisation the probe is refused and the residual-metadata coverage
 stays incomplete.
+"""
+
+  AttestUsage = """
+Usage: ironkeeper attest plan (--wwn <wwn> | --serial <serial> | --path <path>)
+                     [--profile <name>] [--json]
+       ironkeeper attest run --manifest <path> [--evidence-dir <parent>] [--json]
+
+The plan command states the plan of one surface attestation of one
+explicitly selected device: its identity, its geometry, the profile, the
+policy version and the observations the profile requires. It opens no
+device and it reads no sector.
+
+The run command executes the plan that a frozen manifest names. The
+manifest names the device, its registration, the campaign, the profile
+and the explicit operator authorisation. The command resolves the device
+again and refuses the operation when the resolved device is not the one
+the manifest froze.
+
+A surface attestation reads the whole addressable surface of the device
+under the guard. It is an intrusive operation: it needs the maintenance
+authority, the ownership evidence and the exclusive claim on the device.
+A successful surface read alone is a surface attestation and not a full
+SAS attestation; the verdict says which of the two it is.
 """
 
 type
@@ -572,6 +599,74 @@ proc selectorFromArgs(args: argmod.ParsedArgs): identitymod.Selector =
                                 value: args.requireOption("serial"))
   identitymod.Selector(kind: identitymod.skPath, value: args.requireOption("path"))
 
+proc cmdAttestPlan(ctx: var CliContext, args: argmod.ParsedArgs) =
+  ## `ironkeeper attest plan`
+  ctx.json = args.json
+  let roots = storagemod.requireRoots()
+  let options = attestmod.AttestOptions(
+    selector: selectorFromArgs(args),
+    profile: args.optionalOption("profile"),
+    manifest: "",
+    evidenceDir: args.optionalOption("evidence-dir"),
+    roots: roots)
+  let result = attestmod.cmdAttestPlan(options)
+  if ctx.json:
+    ctx.emitJson(result.document)
+  else:
+    for line in result.humanLines:
+      ctx.writeOut(line)
+
+proc optionalSelectorFromArgs(args: argmod.ParsedArgs): identitymod.Selector =
+  ## The selector of a command whose target may be named by its manifest.
+  ##
+  ## The `attest run` command names its subject in the frozen manifest, and
+  ## the manifest is the authority of the operation. A selector is therefore
+  ## optional there: when the operator supplies one, it is an additional
+  ## constraint that the resolved device has to satisfy, and when it supplies
+  ## none, the manifest alone names the subject.
+  let hasWwn = args.options.hasKey("wwn")
+  let hasSerial = args.options.hasKey("serial")
+  let hasPath = args.options.hasKey("path")
+  let selected = (if hasWwn: 1 else: 0) + (if hasSerial: 1 else: 0) +
+                 (if hasPath: 1 else: 0)
+  if selected == 0:
+    return identitymod.Selector(kind: identitymod.skPath, value: "")
+  if selected > 1:
+    failInvocation("the command accepts exactly one of --wwn, --serial or --path")
+  if hasWwn:
+    return identitymod.Selector(kind: identitymod.skWwn,
+                                value: args.requireOption("wwn"))
+  if hasSerial:
+    return identitymod.Selector(kind: identitymod.skSerial,
+                                value: args.requireOption("serial"))
+  identitymod.Selector(kind: identitymod.skPath, value: args.requireOption("path"))
+
+proc cmdAttestRun(ctx: var CliContext, args: argmod.ParsedArgs) =
+  ## `ironkeeper attest run`
+  ctx.json = args.json
+  let roots = storagemod.requireRoots()
+  let options = attestmod.AttestOptions(
+    selector: optionalSelectorFromArgs(args),
+    profile: args.optionalOption("profile"),
+    manifest: args.requireOption("manifest"),
+    evidenceDir: args.optionalOption("evidence-dir"),
+    roots: roots)
+  let result = attestmod.cmdAttestRun(options)
+  if ctx.json:
+    ctx.emitJson(result.document)
+  else:
+    for line in result.humanLines:
+      ctx.writeOut(line)
+  # The terminal status of the operation is propagated through the exit
+  # status of the command. A refused, cancelled, incomplete or rejected
+  # attestation produced a receipt, so the receipt is still published, but
+  # the operation did not succeed and the command says so: a failed
+  # operation never masquerades as a successful execution.
+  if result.exitCode != ExitOk:
+    raise newIrkError(EInputUnavailable,
+      "the surface attestation did not succeed: the receipt states the " &
+        "terminal disposition of the operation")
+
 proc cmdDeviceOwnership(ctx: var CliContext, args: argmod.ParsedArgs) =
   ## `ironkeeper device ownership`
   ctx.json = args.json
@@ -714,6 +809,25 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
       ctx.writeOut(InspectUsage.strip())
       return
     cmdDeviceInspect(ctx, sub)
+  of "attest":
+    if command.len < 2:
+      failInvocation("attest requires a subcommand: plan or run")
+    if command[1] notin ["plan", "run"]:
+      failInvocation("unknown attest subcommand: " & command[1])
+    if command[1] == "plan":
+      let sub = argmod.parseArgs(argv[2 .. ^1],
+        @["wwn", "serial", "path", "profile", "evidence-dir"], @[])
+      if sub.help:
+        ctx.writeOut(AttestUsage.strip())
+        return
+      cmdAttestPlan(ctx, sub)
+      return
+    let sub = argmod.parseArgs(argv[2 .. ^1],
+      @["wwn", "serial", "path", "profile", "manifest", "evidence-dir"], @[])
+    if sub.help:
+      ctx.writeOut(AttestUsage.strip())
+      return
+    cmdAttestRun(ctx, sub)
   of "daemon":
     # The daemon is not implemented. It is named explicitly so that the
     # failure is honest rather than "unknown command".
