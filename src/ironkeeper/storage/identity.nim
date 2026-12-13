@@ -282,6 +282,14 @@ proc namespaceIdentifierOf*(raw: string): tuple[ok: bool,
     return
   result.ok = true
 
+when defined(ironkeeperTestSeams):
+  proc fixtureAuthorityAllows*(device: DeviceRecord): bool
+    ## Forward declaration of the invocation-owned fixture authority.
+    ##
+    ## The identity classification inside `reconcile` consults it, and its
+    ## body is defined below with the rest of the test seam. A production
+    ## build has neither this declaration nor a body.
+
 proc reconcile*(inv: var Inventory) =
   ## Reconcile the identities of every discovered device.
   ##
@@ -448,6 +456,22 @@ proc reconcile*(inv: var Inventory) =
       elif id.namespace == inLogicalUnit and id.kind == ikScsiWwn and
            isUsableWwn(id.value):
         authoritative = true
+    # A **test build** may name one invocation-owned block fixture as the
+    # subject of a composition witness. Such a fixture carries no world-wide
+    # name of its own, and inventing one that looked like a real device's would
+    # be exactly the conflation this subsystem exists to prevent - so the seam
+    # supplies a **synthetic, explicitly labelled** identity for exactly the
+    # kernel name the invocation named, and never for a class of devices. The
+    # identifier states its own provenance, and the receipt carries it. A
+    # production binary does not contain this branch at all.
+    when defined(ironkeeperTestSeams):
+      if fixtureAuthorityAllows(d):
+        identity.identifiers.add Identifier(kind: ikSerial,
+          namespace: inLogicalUnit,
+          value: "fixture:" & d.kernelName,
+          original: d.kernelName,
+          source: "test-seam:fixture-authority")
+        authoritative = true
     if authoritative:
       identity.confidence = icAuthoritative
     elif d.serial.len > 0:
@@ -480,6 +504,43 @@ proc identityFingerprint*(device: DeviceRecord): string =
   for a in device.aliases:
     result.add "|alias:" & a
 
+when defined(ironkeeperTestSeams):
+  var fixtureAuthorityDevice = ""
+    ## The **one** device the invocation owns and may qualify.
+    ##
+    ## The fixture authority is deliberately narrow. It names a single device
+    ## by its kernel name, and it is installed by the invocation that
+    ## allocated the fixture. A production binary has no such variable at
+    ## all: the branch that reads it is compiled out, so the shipped
+    ## artefact cannot be talked into qualifying a loop device, a RAM disk
+    ## or any other non-physical class.
+    ##
+    ## The name is **not** an assertion that the device is a physical disk.
+    ## It says that this invocation owns the device and may exercise the
+    ## production admission composition over it. The identity confidence,
+    ## the registration and the geometry of the device are still established
+    ## by the production discovery and the production guard.
+
+  proc installFixtureAuthority*(kernelName: string) =
+    ## Name the invocation-owned fixture this build may qualify.
+    ##
+    ## Only a build compiled with the isolated test seam of ADR-0011 has
+    ## this procedure, and only such a build may name a fixture at all.
+    fixtureAuthorityDevice = kernelName
+
+  proc clearFixtureAuthority*() =
+    ## Remove the named fixture again.
+    fixtureAuthorityDevice = ""
+
+  proc fixtureAuthorityAllows*(device: DeviceRecord): bool =
+    ## Whether the named invocation-owned fixture is the device in question.
+    ##
+    ## The answer is about the **exact** kernel name the invocation named,
+    ## and about nothing else: no class of devices is admitted, and a device
+    ## that merely resembles the fixture is not the fixture.
+    fixtureAuthorityDevice.len > 0 and
+      device.kernelName == fixtureAuthorityDevice
+
 proc selectDevice*(inv: Inventory, selector: Selector): SelectionResult =
   ## Resolve an explicit selector against the discovered inventory.
   ##
@@ -489,7 +550,6 @@ proc selectDevice*(inv: Inventory, selector: Selector): SelectionResult =
   result.ok = false
   result.found = false
   result.ambiguous = false
-
   var matches: seq[DeviceRecord] = @[]
   case selector.kind
   of skWwn:
@@ -541,6 +601,30 @@ proc selectDevice*(inv: Inventory, selector: Selector): SelectionResult =
       " is ambiguous: " & device.identity.conflicts.join("; ")
     return
   if device.deviceClass != dcPhysical:
+    # The device-class restriction is a **production** restriction and it is
+    # not weakened here. A loop device, a RAM disk, a mapper or a raid
+    # member is not a physical disk candidate, and the production binary
+    # refuses it.
+    #
+    # A **test build** may however name an **invocation-owned fixture** as a
+    # media-qualification subject. The seam exists because the laboratory
+    # witness has to exercise the production admission composition over a
+    # medium that is not a physical disk, and the composition -- the staged
+    # guard, the reservation, the verified descriptor, the bounded residual
+    # probe through the held descriptor, the reconciliation and the consumer
+    # entry -- is the thing the witness has to demonstrate.
+    #
+    # The seam is a **compile-time** property of ADR-0011: it exists only in a
+    # binary compiled with `ironkeeperTestSeams`, and the production binary
+    # does not contain the branch at all. It is also **narrow**: it admits
+    # exactly one named fixture device, never a class of devices, and the
+    # named fixture is the one the invocation owns.
+    when defined(ironkeeperTestSeams):
+      if fixtureAuthorityAllows(device):
+        result.device = device
+        result.ok = true
+        result.message = ""
+        return
     result.message = device.kernelName & " is not a physical disk candidate (" &
       $device.deviceClass & ") and is not an active-interrogation target"
     return

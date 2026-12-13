@@ -40,6 +40,7 @@ from ironkeeper/storage/types import DeviceRecord, Inventory, IdentityConfidence
   icAuthoritative, icProbable, icAmbiguous, icUnresolved, confidenceName,
   identifierKindName, Identifier, IdentifierKind, ikScsiWwn, ikAtaWwn, ikNguid,
   ikEui64, ikNvmeUuid, ikSerial, ikDiskSeq, inLogicalUnit
+from ironkeeper/storage/safety.devicehandle import DeviceHandle
 
 
 from ironkeeper/storage/documents import nowUtc
@@ -853,7 +854,8 @@ proc observePass(request: CollectionRequest, collectedAt: string,
                  authority: SubjectAuthority,
                  inventory: Inventory, device: DeviceRecord,
                  ownedDescriptorsNamed:
-                   seq[rawconsumers.OwnedDescriptor] = @[]): OwnershipReport =
+                   seq[rawconsumers.OwnedDescriptor] = @[],
+                 heldDescriptor: DeviceHandle = nil): OwnershipReport =
   ## Run the observation of one pass and reconcile it.
   ##
   ## Every observation - the sysfs block graph, the discovered inventory, the
@@ -920,10 +922,65 @@ proc observePass(request: CollectionRequest, collectedAt: string,
   # device the pass resolved and the registration the pass observed. Its
   # records join the pass before the pass is finalised, so the identity of the
   # pass binds them like any other observation.
-  let probe = metadataprobe.runMetadataProbe(device, request.probe,
-    request.subjectKey, authority.registration, collectedAt)
+  # The operator-authorised metadata probe runs **inside** the pass, over the
+  # device the pass resolved and the registration the pass observed. Its
+  # records join the pass before the pass is finalised, so the identity of the
+  # pass binds them like any other observation.
+  #
+  # When the caller holds a **verified descriptor** for the subject, the probe
+  # reads through **that** descriptor and does not reopen a pathname. The
+  # staged admission path acquires the descriptor in stage B and keeps it, so
+  # the probe of stage C reads exactly the object the guard verified and the
+  # reservation covers. A pathname reopen between the stages would be a
+  # substitution hazard: the pathname may name a different object by the time
+  # it is opened.
+  let probe = metadataprobe.runMetadataProbeOver(device, request.probe,
+    request.subjectKey, authority.registration, collectedAt, heldDescriptor)
   for provider in probe.providers:
     providers.add provider
+  # ---- the raw consumers ----------------------------------------------------
+  #
+  # The raw-consumer observation runs **before** the reconciliation, so that
+  # its provider result is part of the content the reconciliation merges and
+  # the digest of the pass binds.
+  #
+  # It ran **after** the reconciliation in the predecessor, so the provider
+  # result was added to the pass's own provider list while the report had
+  # already been built from that list: the raw-consumer obligation was never
+  # in the report, the reconciliation published it as `not_reported`, and the
+  # intrusive prerequisite set could therefore never be complete. The
+  # observation was performed and its answer discarded, which is the same
+  # defect as never having performed it.
+  #
+  # The observation is **passive**: it reads procfs and never opens a device.
+  # It is the only observation that names the **processes** that hold the
+  # subject open, and the kernel block graph does not name them.
+  #
+  # The observation is only run when the pass **undertook** the raw-consumer
+  # obligation. A pass that did not undertake it reports no such obligation,
+  # and a pass that undertook it reports what it saw.
+  #
+  # The **exact descriptors this invocation opened** are named by the code
+  # that opened them - the guard, from the handle it verified - and passed
+  # into the pass. They are not taken from the request, because a caller that
+  # could name arbitrary descriptors could hide a consumer. A pass with no
+  # such descriptor (every ordinary CLI collection) excludes nothing and is
+  # therefore fail-closed: anything that holds the subject open blocks.
+  var observedConsumers: seq[rawconsumers.RawConsumer] = @[]
+  var rawCoverageEntries: seq[SourceCoverage] = @[]
+  var rawEvidence: seq[OwnershipEvidence] = @[]
+  var rawFindings: seq[string] = @[]
+  if request.undertaken.anyIt(it == pvRawConsumers):
+    let owned = rawconsumers.ownedDescriptorKeys(ownedDescriptorsNamed)
+    let raw = rawconsumers.observeRawConsumers(roots.procRoot, passGraph,
+      request.subjectKey, authority.registration, collectedAt, owned,
+      $getCurrentProcessId())
+    for provider in raw.providers:
+      providers.add provider
+    observedConsumers = raw.consumers
+    rawCoverageEntries = raw.coverageEntries
+    rawEvidence = raw.evidence
+    rawFindings = raw.findings
   # The mapping of a kernel path to a device number is built from the inventory
   # of this pass. A caller never states which path names which device.
   var pathToKey = devicePathMap(inventory)
@@ -978,45 +1035,35 @@ proc observePass(request: CollectionRequest, collectedAt: string,
     result.blockers.add blocker
   for finding in probe.findings:
     result.findings.add finding
-  # The raw-consumer observation runs inside the pass, over the same
-  # observation environment the pass already reads, and its records join the
-  # pass before it is finalised like every other observation.
+  # The raw consumers that were observed **before** the reconciliation are
+  # published as **blockers**: a process that holds the subject open is an
+  # **owner** of it, and it blocks an intrusive operation the way a mount or
+  # a swap area does.
   #
-  # The provider is **passive**: it reads procfs and never opens a device. It
-  # is the only observation that names the **processes** that hold the
-  # subject open, and the kernel block graph does not name them.
+  # The provider result itself already reached the report, through the pass's
+  # provider list that the reconciliation merged; what remains here is the
+  # positive finding, which the reconciliation cannot derive on its own
+  # because it is a fact about a **process** and not about a device.
+  for consumer in observedConsumers:
+    result.blockers.add "the process " & consumer.pid &
+      (if consumer.command.len > 0: " (" & consumer.command & ")" else: "") &
+      " holds the subject open through the descriptor " & consumer.descriptor
+  # The **coverage**, the **evidence** and the **findings** of the raw-consumer
+  # observation join the report here, after the reconciliation, exactly as the
+  # records of the bounded probe join it. The provider **result** reached the
+  # report through the pass's provider list that the reconciliation merged;
+  # what joins it here is what the reconciliation cannot derive on its own.
   #
-  # The observation is only run when the pass **undertook** the raw-consumer
-  # obligation. A passive collection undertakes the active assessment, and
-  # the raw-consumer obligation is a prerequisite of an intrusive operation;
-  # a passive pass that ran it would report an obligation it never
-  # undertook, and an intrusive pass that did not run it would report one
-  # it promised.
-  if request.undertaken.anyIt(it == pvRawConsumers):
-    # The **exact descriptors this invocation opened** are named by the code
-    # that opened them - the guard, from the handle it verified - and passed
-    # into the pass. They are not taken from the request, because a caller that
-    # could name arbitrary descriptors could hide a consumer. A pass with no
-    # such descriptor (every ordinary CLI collection) excludes nothing and is
-    # therefore fail-closed: anything that holds the subject open blocks.
-    let owned = rawconsumers.ownedDescriptorKeys(ownedDescriptorsNamed)
-    let raw = rawconsumers.observeRawConsumers(roots.procRoot, passGraph,
-      request.subjectKey, authority.registration, collectedAt, owned,
-      $getCurrentProcessId())
-    for provider in raw.providers:
-      providers.add provider
-    for record in raw.evidence:
-      result.evidence.add record
-    for record in raw.coverageEntries:
-      result.coverage.add record
-    for finding in raw.findings:
-      result.findings.add finding
-    # A process that holds the subject open is an **owner** of it, and it
-    # blocks an intrusive operation the way a mount or a swap area does.
-    for consumer in raw.consumers:
-      result.blockers.add "the process " & consumer.pid &
-        (if consumer.command.len > 0: " (" & consumer.command & ")" else: "") &
-        " holds the subject open through the descriptor " & consumer.descriptor
+  # Without them the report carried the outcome of the observation and none of
+  # its coverage: a reader saw that the obligation was covered and could not
+  # see how completely the scope was read, which is the very distinction the
+  # observation exists to make.
+  for record in rawEvidence:
+    result.evidence.add record
+  for record in rawCoverageEntries:
+    result.coverage.add record
+  for finding in rawFindings:
+    result.findings.add finding
   when defined(ironkeeperTestSeams):
     # A seam witness may add the result of a bounded observation that the same
     # pass performed outside the passive reading. The seam is compiled only into
@@ -1061,7 +1108,8 @@ proc observePass(request: CollectionRequest, collectedAt: string,
 
 proc collectSubjectOwnership*(request: CollectionRequest,
                               ownedDescriptorsNamed:
-                                seq[rawconsumers.OwnedDescriptor] = @[]):
+                                seq[rawconsumers.OwnedDescriptor] = @[],
+                              heldDescriptor: DeviceHandle = nil):
                                 CollectedOwnership =
   ## Run one ownership collection pass and **finalise** its evidence.
   ##
@@ -1177,7 +1225,8 @@ proc collectSubjectOwnership*(request: CollectionRequest,
     return CollectedOwnership(finalised: false, failure: intervalConflict)
   let device = resolveSubjectRecord(inventory, request.subjectKey)
   let report = observePass(request, collectedAt, roots, environment, authority,
-                           inventory, device, ownedDescriptorsNamed)
+                           inventory, device, ownedDescriptorsNamed,
+                           heldDescriptor)
   # The interval of the pass closes with a reconciliation of its subject, and it
   # closes **before** any authority is sealed. The observation that opened the
   # interval and the observation inside it can both agree and still be stale by

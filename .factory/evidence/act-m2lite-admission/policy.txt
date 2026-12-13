@@ -1,0 +1,86 @@
+=== MEDIA QUALIFICATION POLICY: EVIDENCE ===
+date_utc: 2026-12-12T09:38:12Z
+source_identity: git HEAD eefac35e8ad0450fb244461293e230fb26fbb80b on act/ironkeeper-device-ownership-safety-01
+policy_version: irk-media-qualification-policy-1 (separate from irk-ownership-policy-1)
+adr: docs/adr/0018-media-qualification-as-a-separate-policy.md (status: proposed - operator approval required before activation)
+
+--- the nine requirements, each with its implementation site ---
+
+R1 explicitly selected and separately versioned:
+   safety/policy.nim: MediaQualificationPolicyVersion* = "irk-media-qualification-policy-1";
+   policyVersionOf(op) derives it FROM THE OPERATION (opMediaQualification -> media version,
+   every other intent -> irk-ownership-policy-1). guard.nim enforces the derived version at
+   every boundary (assessEligibility and acquireGuard both compare intent.policyVersion
+   against policyVersionOf(intent.operation)), so an intent naming the wrong policy is
+   refused at the first boundary and never reaches an acquisition.
+   mediapolicy.mediaPolicyVersionAgrees() states that the two declarations of the version agree.
+
+R2 valid operator maintenance authority:
+   mediapolicy.mrOperatorMaintenanceAuthority; the declaration is READ FROM THE HOST by
+   safety/maintenance.observeMaintenance at cli/mediaqual.nim:340 (never supplied by a caller).
+   A missing window yields dIndeterminate, which prevents the operation exactly as a denial does.
+
+R3 verified read-only descriptor:
+   mediapolicy.mrVerifiedReadOnlyDescriptor; the descriptor is verified against device number,
+   registration and geometry by the SAME guard (safety/devicehandle.verifyHandle), through the
+   held descriptor - no pathname reopen between stages.
+
+R4 appropriate reservation:
+   mediapolicy.mrAppropriateReservation; the whole-disk admission reservation must be held
+   and bound to the observed registration. safety/admissionlock coordinates this programme's
+   own invocations only - it is not a universal lock, and the ADR says so.
+
+R5 known active conflict refused:
+   mediapolicy.mrNoKnownActiveConflict: any POSITIVE blocker (active swap, active ZFS membership,
+   active filesystem or device-mapper relationship, observed raw consumer) -> dDenied, and
+   every blocker is retained whatever else the evaluation found.
+
+R6 operational isolation for unresolved concurrent access:
+   mediapolicy.mrOperationalIsolation; where the exclusion could NOT be established, the policy
+   returns the PRECISE IsolatedLaboratoryRequirement constant rather than proceeding. The kernel's
+   exclusive claim excludes the device's other users WHILE the descriptor is held; the admission
+   reservation coordinates this programme's own invocations; a successful O_EXCL is NOT a universal
+   absence. These limits are stated in ADR-0018 and in the module's own documentation.
+
+R7 residual metadata findings and coverage uncertainty preserved:
+   mediapolicy.mrResidualFindingsPreserved; result.blockers/coverage/findings are carried from the
+   ownership report unchanged (mediapolicy.nim:240-242), and the media document publishes every
+   finding and every coverage entry with its reason. Nothing is filtered on the way to the document.
+
+R8 media evidence only / no write, discard, format, firmware or pool operation:
+   cli/mediaqual.nim publishes storage_admission: "not_granted", pool_approval: "not_granted" and
+   an authority_note stating it is media evidence, that it does not claim the device is unowned,
+   that it does not approve the device for pool creation, and that it authorises no write,
+   discard, format, firmware update or pool operation. The consumer performs ONE bounded read
+   of 512 bytes through the held descriptor - it is deliberately NOT a surface scan, and the
+   bounded probe capability grants no surface-scan authority.
+
+R9 no generic force flag:
+   VERIFIED BY SEARCH: no flag, option or environment variable names one policy while being
+   judged against the other, and none waives an obligation of either. The only force-like
+   matches in safety/ are the guard's own policy-version COMPARISON strings.
+
+--- the strict storage-operation policy is UNCHANGED ---
+
+git diff of src/ironkeeper/storage/safety/policy.nim shows ONLY ADDITIONS: the opMediaQualification
+   member of the operation vocabulary, the MediaQualificationPolicyVersion constant, and the
+   policyVersionOf/operationName cases for it. No line of the irk-ownership-policy-1 matrix,
+   of PolicyDecisionFor, or of the conservative outcomes was modified. The media qualification
+   is not a mode of the storage-operation policy and does not relax it.
+
+--- not activated on physical hardware ---
+
+ADR-0018 status is "proposed (operator approval required before activation)". The command
+   requires an explicit operator selection of the device and the explicit --allow-wake
+   authorisation for the bounded residual probe. This ACT did not launch a physical operation
+   to improve the terminal disposition.
+
+--- test results backing the policy assertions ---
+
+ok   storage-witness (82 checks, 3375 ms)
+ok   strictjson (82 checks, 65 ms)
+ok   validator-adapter (51 checks, 27 ms)
+ok   unit-suites
+ok   contracts (90 checks, 509 ms)
+ok   version-contract (6 checks, 0 ms)
+ok   contract-suites

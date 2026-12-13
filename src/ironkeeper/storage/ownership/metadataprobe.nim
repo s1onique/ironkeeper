@@ -46,13 +46,14 @@ from ironkeeper/storage/ownership.providers import ProviderResult,
 from ironkeeper/storage/ownership.reconcile import SourceCoverage,
   CoverageStatus, covComplete, covPartial, covUnavailable
 from ironkeeper/storage/safety/devicehandle import acquireReadOnly, close,
-  verifyHandle, GeometryExpectation
+  verifyHandle, GeometryExpectation, DeviceHandle
 import ironkeeper/storage/safety/blkidapi as blkid
 from ironkeeper/storage/safety/admissionlock import StateRootEnv, DefaultStateRoot
-from ironkeeper/storage/ownership/qualificationrecord import
+from ironkeeper/storage/ownership.qualificationrecord import
   QualificationRecord, DetectorQualification, emptyQualificationRecord,
   loadQualificationRecord, saveQualificationRecord, withQualification,
-  qualificationFor, qbProducerWitness
+  qualificationFor, qbProducerWitness, UnqualifiedUntilNativeEvidence
+import ironkeeper/storage/ownership.qualificationrecord as qualificationrecord
 # The one residual-signature backend of this project: a thin boundary over
 # libblkid's low-level probe, bound to the descriptor this probe already
 # opened and verified. It is compiled only where the library is linked, and
@@ -425,9 +426,42 @@ proc addResidualObligations(contribution: var ProbeContribution,
     # A **qualified negative** needs all three plus a completed negative
     # probe. Anything less leaves the obligation open, and an obligation
     # nobody could answer is never reported as an absence of ownership.
-    let available = blkid.detectorSupported(obligation.detector) or
-      (obligation.detector == "LVM2_member" and
-        blkid.detectorSupported("LVM1"))
+    # The **detector availability** is answered through the library's own
+    # public enumeration, and the answer is kept **together with** the fact
+    # that the backend is linked at all. The two are different facts about
+    # different objects:
+    #
+    #   * a build that **links** the backend and whose library enumerates no
+    #     detector for the format has established that the **library** has no
+    #     means to answer - the obligation is `unsupported` and stays open;
+    #   * a build that does **not** link the backend has established nothing
+    #     about the host's library. It never looked. The obligation is
+    #     `unavailable`, and the format is **not** named as unsupported -
+    #     the runtime library may well carry the detector.
+    #
+    # Reporting the second case as the first is what made this project
+    # declare `zfs_member`, `btrfs` and `f2fs` unsupported on a host whose
+    # runtime libblkid demonstrably enumerates all three: the answer was
+    # about the **build**, and it was published as a statement about the
+    # **library**.
+    let availability = blkid.detectorAvailability(obligation.detector)
+    # The **alias** of a detector is answered by the **library**, never by a
+    # name this file wrote down. The predecessor carried the literal
+    # `"LVM2_member"` and asked about `"LVM1"`, which is a statement about
+    # the detector names of one library version: a library that published the
+    # alias under another name, or that dropped it, was answered wrongly.
+    #
+    # So the alias list is a **property of the library**, read back through
+    # the library's own public enumeration, and an alias the library does
+    # not publish is simply not an alias of anything. The obligation's own
+    # detector name is what the library is asked about first; the aliases
+    # are what the library itself publishes for it.
+    let aliases = blkid.detectorAliases(obligation.detector)
+    var available = availability.supported
+    for alias in aliases:
+      if blkid.detectorSupported(alias):
+        available = true
+        break
     let configured = probe.configured
     let nativelyQualified = qualifiedByNativeWitness(obligation.detector,
                                                      configuration)
@@ -454,6 +488,50 @@ proc addResidualObligations(contribution: var ProbeContribution,
           " recognised no " & obligation.detector & " on the probed object; this is " &
           "an absence inside the qualified detector set of that library version " &
           "and establishes no absence of residual ownership outside it"
+      elif not availability.linked:
+        # This build never asked the library. The absence that was observed
+        # is an absence **inside an acquisition this build did not perform**,
+        # so it says nothing about the medium at all.
+        #
+        # The obligation is **unsupported** rather than unavailable, and the
+        # reason says why: an unsupported obligation is one that no build of
+        # this project could have answered, and an unavailable one is one
+        # that could not be read **now**. What the build could not do is
+        # answer the question at all, so the obligation is unsupported.
+        #
+        # What the reason must **not** say is that the host's library lacks
+        # the detector: the host's runtime library may well carry it, and
+        # this build simply never asked. The reason therefore names the
+        # backend, and not the library.
+        outcome = poUnsupported
+        reason = "the residual-signature backend is not linked into this " &
+          "build, so the residual " & obligation.detector &
+          " metadata of this medium was not examined; this build cannot " &
+          "establish that obligation, and it is not a statement that the " &
+          "host's libblkid lacks a detector for " & obligation.detector &
+          "; the obligation stays open"
+      elif obligation.detector in UnqualifiedUntilNativeEvidence and
+           not qualificationrecord.producerEvidenceExists(
+             qualificationAuthority(), obligation.detector):
+        # This detector is **deliberately** unqualified: the absence of a
+        # candidate of this format is not evidence about the medium, because
+        # no producer-created witness of the format exists yet. That is a
+        # fact about the **detector**, not about the backend, and it holds
+        # whether or not the backend is linked. The obligation is therefore
+        # unsupported and stays open.
+        #
+        # The restriction is **conditional**, and the condition is the
+        # producer-created evidence itself: when the record carries a witness
+        # for this format, the detector is qualified by that witness and the
+        # obligation is answered by the acquisition like any other. The
+        # restriction is lifted by the evidence and never by removing the
+        # name from the list.
+        outcome = poUnsupported
+        reason = "the detector " & obligation.detector &
+          " stays unqualified until producer-created native evidence for " &
+          "its format exists, so this build cannot establish the residual " &
+          obligation.detector & " metadata of this medium; the obligation " &
+          "stays open"
       else:
         # The library had no detector for this obligation. The answer is
         # not a negative: it is the statement that this build cannot answer
@@ -573,6 +651,11 @@ when defined(ironkeeperTestSeams):
     ## it ran itself.
     probeInvocations = 0
 
+proc runMetadataProbeOver*(device: DeviceRecord, request: ProbeRequest,
+                           subjectKey: string, registration: string,
+                           collectedAt: string,
+                           held: DeviceHandle): ProbeContribution
+
 proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
                        subjectKey: string, registration: string,
                        collectedAt: string): ProbeContribution =
@@ -582,6 +665,34 @@ proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
   ## `device` is the device the **pass** resolved and `registration` the
   ## registration the pass observed for it: the probe never runs over a device
   ## its caller chose to name, and it never runs without both authorisations.
+  runMetadataProbeOver(device, request, subjectKey, registration, collectedAt,
+                       nil)
+
+proc runMetadataProbeOver*(device: DeviceRecord, request: ProbeRequest,
+                           subjectKey: string, registration: string,
+                           collectedAt: string,
+                           held: DeviceHandle): ProbeContribution =
+  ## Perform the bounded metadata probe **through an already held descriptor**.
+  ##
+  ## ## Why the held descriptor exists
+  ##
+  ## The **staged** admission path acquires the verified descriptor in stage B
+  ## and keeps it for every later stage. The residual metadata probe of stage C
+  ## therefore runs through **that** descriptor and not through a descriptor
+  ## opened from a pathname again.
+  ##
+  ## A pathname reopen between the stages is a **substitution hazard**: the
+  ## pathname may name a different object by the time it is opened, and the
+  ## authority the guard established was established over the descriptor it
+  ## holds. A probe that reopened the pathname would read an object the guard
+  ## never verified, and the evidence it produced would be bound to a
+  ## descriptor that is not the one the reservation covers.
+  ##
+  ## When `held` is a descriptor with a valid file number, the probe runs
+  ## through it and the descriptor is **not** closed by the probe: the caller
+  ## that holds it remains its owner, and the guard's custody and the
+  ## admission reservation stay with it. When no descriptor is held, the probe
+  ## opens one itself, exactly as the single-stage path always did.
   if not request.requested:
     return
   if not request.wakeAuthorized:
@@ -602,24 +713,40 @@ proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
     # refusal behind it are not the same safety outcome, and this is the
     # instrument that tells them apart.
     probeInvocations += 1
-  let path = accessPathOf(device)
-  if path.len == 0:
-    result.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-      reason: "the selected device has no access path")
-    result.providers.add ProviderResult(provider: pvResidualSignature,
-      outcome: poUnavailable, reason: "the selected device has no access path",
-      source: "metadata_probe")
-    return
-  let acquired = acquireReadOnly(canonicalPath(path))
-  if not acquired.ok:
-    result.coverage.add SourceCoverage(name: "signatures", status: covPartial,
-      reason: acquired.reason)
-    result.providers.add ProviderResult(provider: pvResidualSignature,
-      outcome: poUnavailable, reason: acquired.reason,
-      source: "metadata_probe")
-    result.findings.add acquired.reason
-    return
-  var handle = acquired.handle
+  # ---- the descriptor the probe runs through ----------------------------------
+  #
+  # The **held** descriptor is used when the caller has one. The staged
+  # admission path acquires the descriptor in stage B and keeps it, so the
+  # probe of stage C reads through exactly that descriptor: no descriptor is
+  # released and no pathname is reopened between the stages.
+  #
+  # Without a held descriptor the probe opens one itself, which is the
+  # single-stage path: the probe is then the only reader of the medium and it
+  # owns the descriptor it opened.
+  var ownsHandle = false
+  var handle: DeviceHandle
+  if held != nil and held.fd >= 0:
+    handle = held
+  else:
+    let path = accessPathOf(device)
+    if path.len == 0:
+      result.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+        reason: "the selected device has no access path")
+      result.providers.add ProviderResult(provider: pvResidualSignature,
+        outcome: poUnavailable, reason: "the selected device has no access path",
+        source: "metadata_probe")
+      return
+    let acquired = acquireReadOnly(canonicalPath(path))
+    if not acquired.ok:
+      result.coverage.add SourceCoverage(name: "signatures", status: covPartial,
+        reason: acquired.reason)
+      result.providers.add ProviderResult(provider: pvResidualSignature,
+        outcome: poUnavailable, reason: acquired.reason,
+        source: "metadata_probe")
+      result.findings.add acquired.reason
+      return
+    handle = acquired.handle
+    ownsHandle = true
   # The opened descriptor is verified against the device the pass resolved
   # before a single byte is read. The geometry of that device is **mandatory**:
   # a probe that does not know the capacity and the sector sizes of the device
@@ -635,7 +762,8 @@ proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
   let verified = verifyHandle(handle, device.major, device.minor, registration,
                               expectedGeometry)
   if not verified.ok:
-    close(handle)
+    if ownsHandle:
+      close(handle)
     result.coverage.add SourceCoverage(name: "signatures", status: covPartial,
       reason: "the opened descriptor does not name the device the pass " &
               "resolved: " & verified.reason)
@@ -670,7 +798,11 @@ proc runMetadataProbe*(device: DeviceRecord, request: ProbeRequest,
     result.findings.add "the worker is still reading the medium, so the " &
       "admission reservation of the subject is kept and a conflicting " &
       "operation on it is refused until the worker finishes"
-  else:
+  elif ownsHandle:
+    # Only a descriptor the probe opened itself is closed by the probe. A
+    # **held** descriptor belongs to the caller that holds it: the guard keeps
+    # it, and the guard's custody of it and of the admission reservation are
+    # unaffected by the probe.
     close(handle)
   result.performed = probe.performed
   result.ok = probe.outcome == bkCompleted or probe.outcome == bkNegative or

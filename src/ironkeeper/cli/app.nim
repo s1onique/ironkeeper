@@ -33,6 +33,7 @@ import ironkeeper/cli/args as argmod
 import ironkeeper/cli/storage as storagemod
 import ironkeeper/cli/attest as attestmod
 import ironkeeper/cli/ownership as ownershipmod
+import ironkeeper/cli/mediaqual as mediaqualmod
 import ironkeeper/storage/identity as identitymod
 
 const
@@ -167,6 +168,25 @@ The metadata probe is an active, read-only operation. It requires both
 --probe-metadata and --allow-wake: without the explicit wake
 authorisation the probe is refused and the residual-metadata coverage
 stays incomplete.
+"""
+
+  MediaQualifyUsage = """
+Usage: ironkeeper device media qualify (--wwn <wwn> | --serial <serial> | --path <path>)
+                                 [--allow-wake] [--json]
+
+Qualifies one explicitly selected medium under the media-qualification policy
+(irk-media-qualification-policy-1). The command reports what the medium
+carries: the residual metadata the bounded probe recognised, the residual
+labels, the coverage of every obligation and the uncertainties that remain.
+
+The command produces MEDIA EVIDENCE ONLY. It is not a storage admission, it
+does not claim that the device is unowned, it does not approve the device for
+pool creation, and it authorises no write, discard, format, firmware update
+or pool operation of any kind.
+
+The bounded residual probe needs the explicit wake authorisation
+(--allow-wake): it may bring a sleeping medium out of its low-power state,
+and that authorisation is not implied by the qualification itself.
 """
 
   AttestUsage = """
@@ -645,12 +665,24 @@ proc cmdAttestRun(ctx: var CliContext, args: argmod.ParsedArgs) =
   ## `ironkeeper attest run`
   ctx.json = args.json
   let roots = storagemod.requireRoots()
-  let options = attestmod.AttestOptions(
+  var options = attestmod.AttestOptions(
     selector: optionalSelectorFromArgs(args),
     profile: args.optionalOption("profile"),
     manifest: args.requireOption("manifest"),
     evidenceDir: args.optionalOption("evidence-dir"),
+    # The **operation selects the policy**, and this flag is the explicit
+    # selection of the media qualification. Without it the run executes the
+    # storage operation it always did, under the storage-operation policy.
+    mediaQualification: args.hasFlag("media-qualification"),
+    allowWake: args.hasFlag("allow-wake"),
     roots: roots)
+  # The **fixture authority** is a test-build-only input. It names the one
+  # invocation-owned fixture this run may attest, and only a build compiled
+  # with the isolated test seam of ADR-0011 reads it. A production binary does
+  # not contain the field at all, so the shipped artefact cannot name a loop
+  # device or any other non-physical class as its subject.
+  when defined(ironkeeperTestSeams):
+    options.fixtureAuthority = args.optionalOption("fixture-authority")
   let result = attestmod.cmdAttestRun(options)
   if ctx.json:
     ctx.emitJson(result.document)
@@ -680,6 +712,28 @@ proc cmdDeviceOwnership(ctx: var CliContext, args: argmod.ParsedArgs) =
     ownershipRoots: ownershipmod.requireOwnershipRoots(roots),
     evidenceDir: args.optionalOption("evidence-dir"))
   let result = ownershipmod.cmdDeviceOwnership(options)
+  if ctx.json:
+    ctx.emitJson(result.document)
+  else:
+    for line in result.humanLines:
+      ctx.writeOut(line)
+
+proc cmdDeviceMediaQualify(ctx: var CliContext, args: argmod.ParsedArgs) =
+  ## `ironkeeper device media qualify`
+  ctx.json = args.json
+  let roots = storagemod.requireRoots()
+  var options = mediaqualmod.MediaQualifyOptions(
+    selector: selectorFromArgs(args),
+    allowWake: args.hasFlag("allow-wake"),
+    roots: roots)
+  # The **fixture authority** is a test-build-only input. It names the one
+  # invocation-owned fixture this invocation may qualify, and only a build
+  # compiled with the isolated test seam of ADR-0011 reads it. A production
+  # binary does not contain the field at all, so the shipped artefact cannot
+  # qualify a loop device or any other non-physical class.
+  when defined(ironkeeperTestSeams):
+    options.fixtureAuthority = args.optionalOption("fixture-authority")
+  let result = mediaqualmod.cmdDeviceMediaQualify(options)
   if ctx.json:
     ctx.emitJson(result.document)
   else:
@@ -781,9 +835,22 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
     cmdInventoryList(ctx, sub)
   of "device":
     if command.len < 2:
-      failInvocation("device requires a subcommand: inspect, ownership or preflight")
-    if command[1] notin ["inspect", "ownership", "preflight"]:
+      failInvocation("device requires a subcommand: inspect, ownership, " &
+        "preflight or media")
+    if command[1] notin ["inspect", "ownership", "preflight", "media"]:
       failInvocation("unknown device subcommand: " & command[1])
+    if command[1] == "media":
+      if command.len < 3:
+        failInvocation("device media requires a subcommand: qualify")
+      if command[2] != "qualify":
+        failInvocation("unknown device media subcommand: " & command[2])
+      let sub = argmod.parseArgs(argv[3 .. ^1],
+        @["wwn", "serial", "path", "fixture-authority"], @["allow-wake"])
+      if sub.help:
+        ctx.writeOut(MediaQualifyUsage.strip())
+        return
+      cmdDeviceMediaQualify(ctx, sub)
+      return
     if command[1] == "ownership":
       let sub = argmod.parseArgs(argv[2 .. ^1],
         @["wwn", "serial", "path", "evidence-dir"],
@@ -823,7 +890,9 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
       cmdAttestPlan(ctx, sub)
       return
     let sub = argmod.parseArgs(argv[2 .. ^1],
-      @["wwn", "serial", "path", "profile", "manifest", "evidence-dir"], @[])
+      @["wwn", "serial", "path", "profile", "manifest", "evidence-dir",
+        "fixture-authority"],
+      @["media-qualification", "allow-wake"])
     if sub.help:
       ctx.writeOut(AttestUsage.strip())
       return

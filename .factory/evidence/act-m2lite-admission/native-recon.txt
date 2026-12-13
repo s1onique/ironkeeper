@@ -1,0 +1,238 @@
+=== NATIVE RECONNAISSANCE: root@192.168.50.201 ===
+date_utc: 2026-12-12T08:51:03Z
+
+--- blkid --version ---
+blkid from util-linux 2.41.5  (libblkid 2.41.5, 16-Jun-2026)
+
+--- blkid -k (detector vocabulary) ---
+crypto_LUKS
+linux_raid_member
+ddf_raid_member
+isw_raid_member
+lsi_mega_raid_member
+via_raid_member
+silicon_medley_raid_member
+nvidia_raid_member
+promise_fasttrack_raid_member
+hpt45x_raid_member
+hpt37x_raid_member
+adaptec_raid_member
+jmicron_raid_member
+bcache
+bcachefs
+ceph_bluestore
+drbd
+drbdmanage_control_volume
+drbdproxy_datalog
+LVM2_member
+LVM1_member
+DM_snapshot_cow
+DM_verity_hash
+DM_integrity
+crypto_LUKS
+VMFS_volume_member
+ubi
+vdo
+stratis
+BitLocker
+cs_fvault2
+vfat
+swsuspend
+swap
+xfs
+xfs_external_log
+exfs
+ext4dev
+ext4
+ext3
+ext2
+jbd
+reiserfs
+reiser4
+jfs
+udf
+iso9660
+zfs_member
+hfsplus
+hfs
+ufs
+hpfs
+sysv
+xenix
+ntfs
+ReFS
+cramfs
+romfs
+minix
+gfs
+
+--- runtime library ---
+lrwxrwxrwx 1 root root     17 Jul 31 18:34 /usr/lib/x86_64-linux-gnu/libblkid.so -> libblkid.so.1.1.0
+lrwxrwxrwx 1 root root     17 Jul 31 18:34 /usr/lib/x86_64-linux-gnu/libblkid.so.1 -> libblkid.so.1.1.0
+-rw-r--r-- 1 root root 396256 Jul 31 18:34 /usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0
+ii  libblkid-dev:amd64                   2.41.5-0+deb13u1                     amd64        block device ID library - headers
+ii  libblkid1:amd64                      2.41.5-0+deb13u1                     amd64        block device ID library
+	libblkid.so.1 (libc6,x86-64) => /lib/x86_64-linux-gnu/libblkid.so.1
+	libblkid.so (libc6,x86-64) => /lib/x86_64-linux-gnu/libblkid.so
+
+--- kernel ---
+Linux pve 7.0.2-6-pve #1 SMP PREEMPT_DYNAMIC PMX 7.0.2-6 (2026-05-20T08:55Z) x86_64 GNU/Linux
+
+--- candidate identity (live) ---
+wwid: naa.5000c50059ad07db
+devno: 8:144
+diskseq: 18
+size_sectors: 1758174768
+capacity_bytes: 900185481216
+vendor: IBM-ESXS
+model: ST9900805SS     
+rotational: 1
+by-id:
+lrwxrwxrwx  1 root root    9 Dec  8 02:41 scsi-35000c50059ad07db -> ../../sdj
+lrwxrwxrwx  1 root root    9 Dec  8 02:41 wwn-0x5000c50059ad07db -> ../../sdj
+
+=== MOUNT NAMESPACE ACQUISITION CAPABILITY (kernel 7.0.2-6-pve) ===
+--- nsenter present ---
+/usr/bin/nsenter
+/usr/bin/unshare
+--- softflowd pid and its pinned mnt ns ---
+pid=3034844
+mnt:[4026534819]
+--- softflowd own mountinfo line count (chrooted representative) ---
+0
+--- pinned-namespace observation via nsenter -t (setns on pinned ns fd) ---
+53
+--- our own mountinfo line count ---
+34
+
+=== LIBBLKID EXPORTED SYMBOLS (detector vocabulary source) ===
+00000000000259d0 T blkid_known_fstype@@BLKID_1.0
+0000000000025a20 T blkid_superblocks_get_name@@BLKID_2.20
+--- format name strings in the runtime object ---
+bcache
+btrfs
+ceph_bluestore
+cramfs
+crypto_LUKS
+exfat
+ext4
+f2fs
+iso9660
+linux_raid_member
+LVM2_member
+ntfs
+reiserfs
+squashfs
+swap
+vfat
+zfs_member
+
+=== IRONKEEPER BINARY LINKAGE ON HOST ===
+--- /root/ironkeeper ---
+82c6fe8d994a95f25e74e109affd3188224cdd5b0bc82104aa6b0fb6edaf139a  /root/ironkeeper
+(no libblkid linkage)
+--- /root/ironkeeper-50643cc ---
+1c00bd4e7393b311824b99ef93a83f1d946a9502c637c0d2f0db39fd9caf5891  /root/ironkeeper-50643cc
+(no libblkid linkage)
+--- /root/ironkeeper-e972c3a ---
+f18ba21085ba5c17dc3b98dd43682762d14fa92cee5b93d982e59626d91a68a9  /root/ironkeeper-e972c3a
+(no libblkid linkage)
+
+=== DETECTOR NAMES IRONKEEPER REFUSES (from qualification record + probe backend) ===
+--- host qualification record state (trusted state root) ---
+/var/lib/ironkeeper/qualification/residual-detectors.record
+--- content if present ---
+== /var/lib/ironkeeper/qualification/residual-detectors.record ==
+ironkeeper-qualification-record	1
+qualification	linux_raid_member	2.41.5??????????????????????????????????????????????????????????	16-Jun-2026?????????????????????????????????????????????????????	480	4	0	sha256:3cca5c5159f846e77054401b0618d6fff7f67d6b6d774c4aff3ba39514d3f960
+qualification	zfs_member	2.41.5??????????????????????????????????????????????????????????	16-Jun-2026?????????????????????????????????????????????????????	480	4	0	sha256:e918f6fc20ff92e8250be49bdb5412637e85e958a51a64c79dd07935197dda3e
+qualification	LVM2_member	2.41.5??????????????????????????????????????????????????????????	16-Jun-2026?????????????????????????????????????????????????????	480	4	0	sha256:42dd43729092fa5b17a62fb96825f193e5a9e1a437b421cf63ff6ad53b00960d
+
+=== SIGSEGV DEFECT: libblkid probe path on this host ===
+--- blkid probe of the candidate whole disk (read-only, no writes) ---
+exit=2
+--- blkid -p on a known-good disk for contrast ---
+/dev/sda: PTUUID="d3248386-6982-d44b-9efe-3840a2fdbafb" PTTYPE="gpt"
+exit=0
+
+=== LIBBLKID DIRECT DETECTOR OBSERVATION (known_fstype / superblocks_get_name) ===
+--- blkid_superblocks_get_name enumeration ---
+  sb[0]=crypto_LUKS usage=8
+  sb[1]=linux_raid_member usage=4
+  sb[2]=ddf_raid_member usage=4
+  sb[3]=isw_raid_member usage=4
+  sb[4]=lsi_mega_raid_member usage=4
+  sb[5]=via_raid_member usage=4
+  sb[6]=silicon_medley_raid_member usage=4
+  sb[7]=nvidia_raid_member usage=4
+  sb[8]=promise_fasttrack_raid_member usage=4
+  sb[9]=hpt45x_raid_member usage=4
+  sb[10]=hpt37x_raid_member usage=4
+  sb[11]=adaptec_raid_member usage=4
+  sb[12]=jmicron_raid_member usage=4
+  sb[13]=bcache usage=16
+  sb[14]=bcachefs usage=2
+  sb[15]=ceph_bluestore usage=16
+  sb[16]=drbd usage=4
+  sb[17]=drbdmanage_control_volume usage=16
+  sb[18]=drbdproxy_datalog usage=2
+  sb[19]=LVM2_member usage=4
+  sb[20]=LVM1_member usage=4
+  sb[21]=DM_snapshot_cow usage=16
+  sb[22]=DM_verity_hash usage=8
+  sb[23]=DM_integrity usage=8
+  sb[24]=crypto_LUKS usage=8
+  sb[25]=VMFS_volume_member usage=4
+  sb[26]=ubi usage=4
+  sb[27]=vdo usage=16
+  sb[28]=stratis usage=4
+  sb[29]=BitLocker usage=8
+  sb[30]=cs_fvault2 usage=8
+  sb[31]=vfat usage=2
+  sb[32]=swsuspend usage=16
+  sb[33]=swap usage=16
+  sb[34]=xfs usage=2
+  sb[35]=xfs_external_log usage=16
+  sb[36]=exfs usage=2
+  sb[37]=ext4dev usage=2
+  sb[38]=ext4 usage=2
+  sb[39]=ext3 usage=2
+  sb[40]=ext2 usage=2
+  sb[41]=jbd usage=16
+  sb[42]=reiserfs usage=2
+  sb[43]=reiser4 usage=2
+  sb[44]=jfs usage=2
+  sb[45]=udf usage=2
+  sb[46]=iso9660 usage=2
+  sb[47]=zfs_member usage=2
+  sb[48]=hfsplus usage=2
+  sb[49]=hfs usage=2
+  sb[50]=ufs usage=2
+  sb[51]=hpfs usage=2
+  sb[52]=sysv usage=2
+  sb[53]=xenix usage=2
+  sb[54]=ntfs usage=2
+  sb[55]=ReFS usage=2
+  sb[56]=cramfs usage=2
+  sb[57]=romfs usage=2
+  sb[58]=minix usage=2
+  sb[59]=gfs usage=2
+  sb[60]=gfs2 usage=2
+  sb[61]=ocfs usage=2
+  sb[62]=ocfs2 usage=2
+  sb[63]=oracleasm usage=2
+  sb[64]=vxfs usage=2
+  sb[65]=squashfs usage=2
+  sb[66]=squashfs3 usage=2
+  sb[67]=nss usage=2
+  sb[68]=btrfs usage=2
+  sb[69]=ubifs usage=2
+  sb[70]=bfs usage=2
+  sb[71]=VMFS usage=2
+  sb[72]=befs usage=2
+  sb[73]=nilfs2 usage=2
+  sb[74]=exfat usage=2
+  sb[75]=f2fs usage=2
+  sb[76]=mpool usage=2
+  sb[77]=apfs usage=2
+  sb[78]=zonefs usage=2

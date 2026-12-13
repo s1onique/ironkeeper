@@ -1,0 +1,68 @@
+=== STAGED ADMISSION PATH: EVIDENCE ===
+date_utc: 2026-12-12T09:36:47Z
+source_identity: git HEAD eefac35e8ad0450fb244461293e230fb26fbb80b on act/ironkeeper-device-ownership-safety-01
+
+--- the six production changes that repair the path ---
+
+1. providers.nim evaluateCompleteness: results that agree EXACTLY are not a contradiction.
+   (removed the "or outcomes.len > 1" clause; the module's own outcomeCounts docstring already stated
+    "More than one is a contradiction unless they agree exactly")
+
+2. providers.nim (NEW): selfObservedObligations and selfObservationSources.
+   selfObservedObligations = {pvResidualSignature, pvZfsResidualLabel, pvLvmResidual,
+                               pvMdResidual, pvRawConsumers}
+   selfObservationSources = ["procfs", "metadata_probe"]
+   The obligations a pass answers from its OWN observation, and the source strings
+   those observations carry.
+
+3. reconcile.nim additional-provider merge: the pass's own observation REPLACES the caller's
+   claim for a self-observed obligation; the caller's claim is recorded as a finding and
+   does not make the obligation contradictory. Two claims by ONE caller about one
+   obligation stay a contradiction (both carried, obligation stays open).
+
+4. reconcile.nim duplicate-count marker: suppressed per provider when the pass itself
+   observed THAT provider; otherwise it still fires.
+
+5. rawconsumers.nim: readDescriptorNames gained a fourth outcome noInventory (a process
+   that publishes NO descriptor directory) - neither an access failure nor an exit;
+   coverage.processesWithoutInventory counts them.
+   scopeComplete = (processesUnreadable == 0 and not truncated): an access failure is
+   the only gap; an exited process and a process with no descriptor directory are not.
+   The provider outcome is poComplete only when the declared scope was read completely
+   AND no consumer was observed; otherwise poPartial. universalAbsenceEstablished
+   stays false, and the reason states the point-in-time limit.
+
+6. qualificationrecord.nim withQualification: the restriction on a detector that stays
+   unqualified until producer-created evidence exists is lifted ONLY by PRE-EXISTING
+   producer evidence - the incoming entry's own digest cannot be its own evidence.
+
+--- the revised admission sequence (stages A-E) ---
+
+A. Initial identity, deployment, operator authority and passive conflict assessment.
+   guard.nim assessEligibility at ebInitialEvaluation: the residual-metadata obligation is
+   NAMED (a finding) but not yet DUE, so stage A does not require evidence that only
+   stage C can produce. The raw-consumer obligation is attempted in stage A because it
+   is a PASSIVE observation (procfs only).
+B. Acquisition: the whole-device admission reservation and the verified read-only kernel
+   claim, bound to the observed registration.
+C. The explicitly authorised bounded residual metadata probe, run THROUGH THE HELD
+   DESCRIPTOR (metadataprobe.runMetadataProbeOver with held descriptor) - no pathname
+   reopen between the stages.
+D. Post-acquisition reconciliation: the refreshed sealed pass is re-evaluated by the SAME
+   evaluator at ebPostAcquisitionRevalidation; the residual obligation is now DUE.
+E. Consumer entry: runGuarded at ebConsumerEntry; the capability is single-use and its
+   revocation keeps the descriptor and the reservation while an unresolved worker reads.
+
+--- observed test results (the authoritative gate) ---
+
+ok   storage-witness (82 checks, 3373 ms)
+ok   strictjson (82 checks, 73 ms)
+ok   validator-adapter (51 checks, 27 ms)
+ok   unit-suites
+ok   contracts (90 checks, 512 ms)
+ok   version-contract (6 checks, 0 ms)
+ok   contract-suites
+ok   integration (102 checks, 1334 ms)
+ok   storage-integration (179 checks, 3313 ms)
+ok   storage-profiles (101 checks, 1413 ms)
+ok   integration-suites

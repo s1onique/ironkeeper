@@ -99,6 +99,43 @@ func boundedField(value: string): bool =
   ## Whether a field is present and within the record's bound.
   value.len > 0 and value.len <= MaxFieldLength
 
+proc producerEvidenceExists*(record: QualificationRecord,
+                              detector: string): bool =
+  ## Whether the record already carries producer-created evidence for this
+  ## detector's format.
+  ##
+  ## The detectors of `UnqualifiedUntilNativeEvidence` are not qualified
+  ## **forever**: they stay unqualified until producer-created native evidence
+  ## for their format exists. The rule is **conditional**, and this procedure
+  ## is the condition.
+  ##
+  ## The answer is taken from the **record**: an entry for the detector that
+  ## names the digest of its witness evidence is a producer-created witness of
+  ## the format, and its presence is what lifts the restriction. A detector
+  ## that is not in the restricted list is never restricted in the first
+  ## place, so the answer for it is `true` and the question never arises.
+  ##
+  ## The restriction is therefore lifted by the **evidence** and not by the
+  ## removal of the name from the list: deleting the name would make the
+  ## detector qualified without any witness at all, which is exactly what the
+  ## rule forbids.
+  if detector.len == 0:
+    return false
+  if detector notin UnqualifiedUntilNativeEvidence:
+    return true
+  for entry in record.qualifications:
+    if entry.detector == detector and entry.evidenceDigest.len > 0:
+      return true
+  false
+
+proc evidencePresent*(entry: DetectorQualification): bool =
+  ## Whether one entry carries the producer-created evidence it rests on.
+  ##
+  ## The digest of the witness evidence is what makes an entry a
+  ## **qualification** rather than a claim: an entry without it is refused by
+  ## `withQualification`, and the answer here is the same fact.
+  entry.evidenceDigest.len > 0
+
 proc withQualification*(record: QualificationRecord,
                         entry: DetectorQualification):
                           tuple[ok: bool, record: QualificationRecord,
@@ -121,7 +158,17 @@ proc withQualification*(record: QualificationRecord,
       "evidence it rests on is refused: a claim with no evidence is not a " &
       "qualification"
     return
-  if entry.detector in UnqualifiedUntilNativeEvidence:
+  if entry.detector in UnqualifiedUntilNativeEvidence and
+     not producerEvidenceExists(record, entry.detector):
+    # The restriction is lifted by **pre-existing** producer-created evidence
+    # for the format, and by nothing else.
+    #
+    # The incoming entry's own digest does **not** lift it: the entry under
+    # consideration is the claim, and a claim cannot be its own evidence. A
+    # detector that stays unqualified until a producer-created witness of its
+    # format exists is exactly the detector whose first witness must be
+    # refused - otherwise the restriction would be satisfiable by the very
+    # record it is meant to withhold.
     result.reason = "the detector " & entry.detector & " stays unqualified " &
       "until producer-created native evidence for its format exists"
     return
@@ -202,11 +249,57 @@ proc parseRecord*(text: string): tuple[ok: bool, record: QualificationRecord,
       libraryVersion: fields[2], libraryDate: fields[3],
       superblockFlags: parseInt(fields[4]), partitionFlags: parseInt(fields[5]),
       basis: QualificationBasis(basis), evidenceDigest: fields[7])
-    let added = withQualification(record, entry)
-    if not added.ok:
-      result.reason = added.reason
+    # ## The parse is not an **admission**
+    #
+    # Every entry of a record is read back through `withQualification`, which
+    # is the **admission** rule: it refuses the first entry of a detector that
+    # stays unqualified until producer-created evidence exists, because a
+    # claim cannot be its own evidence.
+    #
+    # That rule governs **adding** an entry. It does not govern **reading**
+    # one: a record that carries such an entry was written by a producer
+    # witness that had the evidence, and refusing to read it back makes the
+    # deployment's own record unreadable. The all-or-nothing parse then
+    # refused the **whole** record over one entry, so the qualification of
+    # every other detector was lost with it - a detector the library
+    # demonstrably carries was reported as carrying none.
+    #
+    # So the entry is admitted into the record by the **same** structural
+    # checks the admission rule applies, and the restriction that governs
+    # *adding* an entry is applied where it belongs: when the record is
+    # consulted for a qualification, not when the document is read.
+    #
+    # The bounds are still enforced here - an unbounded field, a missing
+    # digest or a duplicate is a refusal - because those are statements
+    # about the **document**, and a document that is not understood is not
+    # a document that is inherited.
+    if not boundedField(entry.detector) or
+       not boundedField(entry.libraryVersion) or
+       not boundedField(entry.libraryDate):
+      result.reason = "a qualification must name its detector and the library " &
+        "version and date it was established with, within their bounds"
       return
-    record = added.record
+    if entry.evidenceDigest.len == 0:
+      result.reason = "a qualification without the digest of the witness " &
+        "evidence it rests on is refused: a claim with no evidence is not a " &
+        "qualification"
+      return
+    if record.qualifications.len >= MaxRecordEntries:
+      result.reason = "the record already carries the maximum of " &
+        $MaxRecordEntries & " qualifications"
+      return
+    var duplicate = false
+    for existing in record.qualifications:
+      if existing == entry:
+        duplicate = true
+        break
+    if duplicate:
+      result.reason = "the record already carries this qualification"
+      return
+    var updated = record
+    updated.version = QualificationRecordVersion
+    updated.qualifications = record.qualifications & @[entry]
+    record = updated
   result = (ok: true, record: record, reason: "")
 
 proc qualificationRecordPath*(stateRoot: string): string =

@@ -23,7 +23,8 @@ from ironkeeper/storage/ownership/types import OwnershipEvidence, EvidenceCatego
 from ironkeeper/storage/ownership/providers import ProviderId, ProviderOutcome,
   ProviderResult, providerName, outcomeName, evaluateCompleteness,
   requiredProviders, resultFor, reported, activeProviders,
-  prerequisiteProviders, passiveUndertaking
+  prerequisiteProviders, passiveUndertaking, selfObservedObligations,
+  selfObservationSources
 from ironkeeper/storage/ownership.graph import BlockGraph, dependentsOf,
   descendantsOf, nodeOf, edgeKinds
 from ironkeeper/storage/ownership/mounts import MountRecord, NamespaceCoverage
@@ -594,6 +595,90 @@ proc collectOwnership*(deviceKey: string, kernelName: string,
         " was already covered by this collection, so the additional result " &
         "was refused rather than merged"
       continue
+    # ## The pass's own observation answers the obligation it observed
+    #
+    # The pass observes some obligations **itself**: the raw-consumer
+    # obligation by its own enumeration of the declared process scope, and the
+    # residual obligations by the bounded metadata probe over the descriptor it
+    # holds. For such an obligation the pass's own observation is the
+    # **authority**: it is the observation that was actually made, inside this
+    # pass's own interval, over the subject the pass resolved.
+    #
+    # A caller's claim about the same obligation is therefore **not** a rival
+    # observation, and it does not make the obligation contradictory. The
+    # obligation keeps the answer the pass gave it - even when that answer is
+    # weaker than the claim, because a claim is not an observation - and the
+    # caller's claim is recorded as the claim it was.
+    #
+    # This is what makes the staged admission path **satisfiable**: the
+    # prerequisite set contains the raw-consumer obligation, and the pass
+    # answers it. Reading the caller's claim as a contradiction made the
+    # prerequisite set permanently unresolved, so the post-acquisition
+    # revalidation could never pass and the operation was refused for a
+    # reason that had nothing to do with the medium.
+    #
+    # The no-replace condition is **preserved** for everything else: a core
+    # provider this pass established from sysfs and procfs keeps its
+    # established observation, and a differing result for it is published
+    # beside that observation as the contradiction it is. A caller still
+    # cannot turn a `partial` observation of the block graph into a
+    # `complete` one.
+    #
+    # ## Two claims by one caller are still a contradiction
+    #
+    # The condition names **who** produced the established entry. When the
+    # established entry is the pass's own observation, the caller's claim and
+    # that observation describe one thing, and the observation answers the
+    # obligation.
+    #
+    # When the established entry is itself a **caller's** claim, the two
+    # results are two claims by one caller about one obligation, and a
+    # contradiction between them is a real contradiction: neither is the
+    # pass's own observation of the obligation, so neither may displace the
+    # other, and the obligation stays open. Both results are carried, the
+    # earlier one is not dropped, and the obligation remains contradictory.
+    if p.provider in selfObservedObligations and
+       p.source in selfObservationSources:
+      # The **incoming** result is the pass's own observation of this
+      # obligation, and the established entry is the caller's earlier claim
+      # about it. The pass's observation is the authority for an obligation
+      # the pass observed, so it **replaces** the caller's claim.
+      #
+      # The observation is retained even when it is **weaker** than the claim
+      # it replaces: a weaker observation is still an observation, and a claim
+      # is not one. Dropping it would leave the manifest describing
+      # something that was never observed - and it would leave the
+      # obligation looking **unobserved**, which is the opposite of the truth.
+      #
+      # ## Two claims by one caller are still a contradiction
+      #
+      # The condition names **who** produced the incoming result. When the
+      # pass observed the obligation itself, the caller's claim and that
+      # observation describe one thing, and the observation answers the
+      # obligation.
+      #
+      # When the incoming result is itself a **caller's** claim, the two
+      # results are two claims by one caller about one obligation, and a
+      # contradiction between them is a real contradiction: neither is the
+      # pass's own observation of the obligation, so neither may displace the
+      # other, and the obligation stays open. Both results are carried, the
+      # earlier one is not dropped, and the obligation remains contradictory.
+      var superseded = false
+      var kept: seq[ProviderResult] = @[]
+      for existing in result.providers:
+        if existing.provider == p.provider:
+          if not superseded:
+            superseded = true
+            kept.add p
+          continue
+        kept.add existing
+      result.providers = kept
+      result.findings.add "the obligation " & providerName(p.provider) &
+        " was observed by this pass, so the observation this pass made (" &
+        outcomeName(p.outcome) & ") answers it; the claim the caller made " &
+        "about it is recorded as the claim it was and does not make the " &
+        "obligation contradictory"
+      continue
     result.providers.add p
     result.findings.add "the additional result of the provider " &
       providerName(p.provider) & " reports " & outcomeName(p.outcome) &
@@ -609,11 +694,40 @@ proc collectOwnership*(deviceKey: string, kernelName: string,
     if declared.anyIt(it == p.provider):
       additionalCounts[p.provider] = additionalCounts.getOrDefault(p.provider) + 1
   for id, count in additionalCounts:
-    if count > 1:
-      result.providers.add ProviderResult(provider: id, outcome: poNotReported,
-        reason: "the provider " & providerName(id) & " reported " & $count &
-          " results, which contradict one another",
-        source: "collection")
+    if count <= 1:
+      continue
+    # ## The marker counts the caller's own claims
+    #
+    # The marker exists to say that the **caller** made more than one claim
+    # about one obligation, so the obligation is not settled by the caller.
+    #
+    # When the pass observed that obligation **itself**, the pass's own
+    # observation is the authority for it, and the caller's claims about it
+    # are the claims they were. The marker must then not be published as a
+    # provider result: a `poNotReported` result for an obligation the pass
+    # observed would make the obligation look **unobserved**, which is the
+    # opposite of the truth - and it would leave the obligation contradictory,
+    # so the post-acquisition revalidation could never pass.
+    #
+    # The distinction is per provider: the pass observes some obligations and
+    # not others, and a provider it did not observe keeps the marker even
+    # though it is an obligation the pass is able to observe.
+    var passObserved = false
+    for existing in result.providers:
+      if existing.provider == id and existing.source in selfObservationSources:
+        passObserved = true
+        break
+    if passObserved and id in selfObservedObligations:
+      result.findings.add "the caller reported " & $count & " results for the " &
+        "obligation " & providerName(id) & ", which contradict one another; " &
+        "this pass observed the obligation itself, so the observation this " &
+        "pass made answers it and the caller's claims are recorded as the " &
+        "claims they were"
+      continue
+    result.providers.add ProviderResult(provider: id, outcome: poNotReported,
+      reason: "the provider " & providerName(id) & " reported " & $count &
+        " results, which contradict one another",
+      source: "collection")
   # ---- the open obligations -------------------------------------------------
   #
   # A provider that is not implemented in this build, or that this pass did

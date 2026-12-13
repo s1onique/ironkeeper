@@ -637,6 +637,10 @@ proc readSurface*(handle: DeviceHandle, expected: SurfaceExpectation,
   var failure = SurfaceFailure()
   var state = srFailed
   var revalidationFailure = ""
+  # The reason a stop condition fired, when one did. A stop that fired
+  # **after** the last transfer still dominates the successful completion:
+  # a scan that was stopped is not a scan that finished.
+  var stopRequested = ""
 
   try:
     let progressInterval = if options.progressEveryBytes > 0:
@@ -659,6 +663,7 @@ proc readSurface*(handle: DeviceHandle, expected: SurfaceExpectation,
       if reader.cancelled or (reader.isCancelled != nil and
                               reader.isCancelled()):
         state = srCancelled
+        stopRequested = "the read was cancelled"
         break
 
       # ---- the identity is revalidated during the read ------------------------
@@ -672,6 +677,8 @@ proc readSurface*(handle: DeviceHandle, expected: SurfaceExpectation,
         if not check.ok:
           revalidationFailure = check.reason
           state = srCancelled
+          stopRequested = "the identity or the authority was not revalidated: " &
+            check.reason
           break
         sinceRevalidation = 0'u64
 
@@ -755,8 +762,28 @@ proc readSurface*(handle: DeviceHandle, expected: SurfaceExpectation,
                           1_000_000'i64)
         addProgress(reader.outcome.progress, progressOf(coverage, elapsed))
 
+    # ---- the terminal state --------------------------------------------------
+    #
+    # A read that covered the whole device is **complete** - but only if
+    # nothing stopped it. A stop condition that fired **after** the last
+    # transfer, and a failure on the **final** transfer itself, dominate the
+    # successful completion: a scan that was stopped is not a scan that
+    # finished, and the receipt must not say otherwise.
+    #
+    # The predecessor of this code set `srComplete` whenever the coverage
+    # reached the capacity and the state was neither cancelled nor
+    # interrupted. A failure on the final transfer set the state to
+    # `srFailed` and broke out of the loop with the coverage already at
+    # the capacity - so the terminal assignment **overwrote** the failure
+    # with a success, and a scan that failed on its last transfer was
+    # published as a complete attestation.
+    #
+    # The state therefore only becomes `srComplete` when no failure was
+    # recorded at all. A recorded failure dominates, whatever the
+    # coverage says.
     if state != srCancelled and state != srInterrupted and
-       coverage.bytesRead == coverage.capacityBytes:
+       coverage.bytesRead == coverage.capacityBytes and
+       not failure.occurred and stopRequested.len == 0:
       state = srComplete
   finally:
     # The buffer was allocated by the C allocator, so it is released by the

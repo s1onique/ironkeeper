@@ -76,7 +76,7 @@
 ## a descriptor this process owns. It needs no string helpers, and a non-Linux
 ## build of the boundary is otherwise an empty refusal.
 
-import std/posix
+import std/[posix, strutils]
 
 
 const
@@ -230,6 +230,86 @@ when BlkidBoundaryCompiled:
       if (idx > 4096) break; /* a bound, so a misbehaving library cannot hang */
     }
     if (blkid_known_fstype(name) == 1) return 1;
+    return 0;
+  }
+
+
+  /* The **aliases** of a detector, as the library publishes them.
+   *
+   * A library may recognise a format under more than one name - the LVM
+   * physical-volume format is published as `LVM2_member` and as `LVM1` - and
+   * a project that hard-codes the alias list answers about the detector
+   * names of one library version rather than about the library.
+   *
+   * So the aliases are read back from the **runtime** library, through the
+   * same public enumeration the detector set is read from: a name the
+   * library publishes for this format is an alias of it, and a name the
+   * library does not publish is not. The list is bounded, and an empty list
+   * means the library publishes no alias for the format - which is an
+   * answer, not a gap. */
+  #define IRK_BLKID_MAX_ALIASES 8u
+  static int irk_blkid_detector_aliases(const char *name, char *dest,
+                                        unsigned int dest_cap,
+                                        unsigned int *count_out) {
+    const char *published = NULL;
+    int usage = 0;
+    unsigned int count = 0u;
+    unsigned int used = 0u;
+    if (count_out) *count_out = 0u;
+    if (!name || !*name || !dest || dest_cap == 0u) return 0;
+
+    /* The **family** of the queried name: the part up to its first digit.
+     * A format name with no digit in it has no family, and therefore no
+     * alias: the name is the whole of it. */
+    char family[64];
+    size_t family_len = 0u;
+    for (size_t i = 0u; name[i] != '\0' && family_len + 1u < sizeof(family);
+         i++) {
+      if (name[i] >= '0' && name[i] <= '9') break;
+      family[family_len++] = name[i];
+    }
+    family[family_len] = '\0';
+    if (family_len == 0u) return 0;
+
+    for (int idx = 0; blkid_superblocks_get_name(idx, &published, &usage) == 0;
+         idx++) {
+      if (!published) continue;
+      if (strcmp(published, name) == 0) continue;
+      /* The candidate must belong to the **same family**: the part of its
+       * name up to its first digit. The library publishes the names of one
+       * format as a family - `LVM2_member` and `LVM1_member` - and a name
+       * of another family is a different format, not an alias of this
+       * one. */
+      size_t candidate_family_len = 0u;
+      while (published[candidate_family_len] != '\0' &&
+             !(published[candidate_family_len] >= '0' &&
+               published[candidate_family_len] <= '9')) {
+        candidate_family_len++;
+      }
+      if (candidate_family_len != family_len) continue;
+      if (strncmp(published, family, family_len) != 0) continue;
+      if (count >= IRK_BLKID_MAX_ALIASES) break;
+
+      /* The names are written into the buffer **one after another**, each
+       * terminated by a NUL, and `used` is the number of bytes written so
+       * far. The predecessor used the *count* of the names as the write
+       * offset, so the second name was written at byte one and overwrote
+       * the first, and a reader that scanned the buffer for terminated
+       * names read whatever was left - which is why the alias query
+       * crashed on an empty container.
+       *
+       * The write is bounded by the capacity of the buffer: a name that
+       * does not fit ends the list, and the count says how many names were
+       * actually written. */
+      size_t published_len = strlen(published);
+      if (published_len + 1u > (size_t)dest_cap - (size_t)used) break;
+      memcpy(dest + used, published, published_len);
+      used += (unsigned int)published_len;
+      dest[used++] = '\0';
+      count++;
+      if (idx > 4096) break;
+    }
+    if (count_out) *count_out = count;
     return 0;
   }
 
@@ -770,6 +850,13 @@ when BlkidBoundaryCompiled:
   proc c_known_format(name: cstring): cint
     {.importc: "irk_blkid_known_format", nodecl.}
 
+  # The **alias** query reads the same runtime vocabulary, so it is bound the
+  # same way and in the same place: the binding has to be visible above the
+  # `when` branch that uses it.
+  proc c_detector_aliases(name: cstring, dest: ptr cchar, destCap: cuint,
+                           count: ptr cuint): cint
+    {.importc: "irk_blkid_detector_aliases", nodecl.}
+
 proc detectorSupported*(name: string): bool =
   ## Whether the **linked library** has a detector for the named format.
   ##
@@ -782,12 +869,133 @@ proc detectorSupported*(name: string): bool =
   ## object. A build that does not link the library has no detector set at
   ## all, so nothing is supported - which is the honest answer for a build
   ## whose backend is unavailable.
+  ##
+  ## ## The absent backend is not an absent detector
+  ##
+  ## A build without the link answers `false` here, and the caller reads that
+  ## answer as "the library has no detector for this format". That is the
+  ## conflation this procedure exists to avoid: the **runtime library** of the
+  ## host may well carry the detector, and the answer of a build that never
+  ## opened the library says nothing about it.
+  ##
+  ## So the absence of the backend is reported through its **own** channel -
+  ## `backendLinked` - and never through this one. A caller that needs to know
+  ## whether the answer is about the library or about this build asks
+  ## `backendLinked` first, and only then asks whether a detector exists.
   when BlkidBoundaryCompiled:
     if name.len == 0:
       return false
     c_known_format(name.cstring) != 0
   else:
     false
+
+proc backendLinked*(): bool =
+  ## Whether this build links the residual-signature backend at all.
+  ##
+  ## This is the question that separates "the library has no detector for
+  ## this format" from "this build never asked the library". The two are
+  ## different facts about different objects, and a caller that conflates them
+  ## reports an **unsupported** detector for a format the host's library
+  ## demonstrably recognises.
+  ##
+  ## The answer is about the **build**, not about the host's library: a build
+  ## that links the backend may still run on a host whose library differs, and
+  ## the detector set of that library is then read back from the library
+  ## itself through `detectorSupported`.
+  BlkidBoundaryCompiled
+
+proc detectorAliases*(name: string): seq[string] =
+  ## The **aliases** of a detector, as the **runtime library** publishes them.
+  ##
+  ## A library may recognise a format under more than one name: the LVM
+  ## physical-volume format is published as `LVM2_member` and as `LVM1`. A
+  ## project that hard-codes the alias list answers about the detector names
+  ## of one library version rather than about the library that actually
+  ## answers, so the list is read back from the library instead.
+  ##
+  ## The answer is about the **library**: the names come from the library's
+  ## own public enumeration of the superblock drivers it carries. A build
+  ## that does not link the library has no vocabulary to read, so it publishes
+  ## no alias - which is an absence of an answer, never an answer that the
+  ## library carries none.
+  result = @[]
+  when BlkidBoundaryCompiled:
+    if name.len == 0:
+      return
+    var buffer: array[1024, char]
+    var count: cuint = 0
+    discard c_detector_aliases(name.cstring, cast[ptr cchar](addr buffer[0]),
+                               cuint(buffer.len), addr count)
+    if count == 0:
+      return
+    # The names are written into the buffer as **NUL-separated** strings
+    # that follow one another, and the count says how many there are. The
+    # buffer is read as a sequence of terminated names: a name ends at its
+    # terminator, and the next one starts after it.
+    #
+    # The count is a bound on the number of names, never an offset: a name
+    # that was written must be found by scanning, and a scan that runs past
+    # the terminator of the last name finds nothing rather than reading
+    # uninitialised memory.
+    var at = 0
+    var found = 0
+    while found < int(count) and at < buffer.len:
+      var stop = at
+      while stop < buffer.len and buffer[stop] != '\0':
+        inc stop
+      if stop >= buffer.len:
+        # The buffer ended without a terminator: the names the boundary
+        # published are not readable, and the list stops here rather than
+        # reading beyond what was written.
+        break
+      if stop > at:
+        # The name is copied into a fresh string: the buffer is the
+        # boundary's own storage, and a name that outlived it would be a
+        # name that pointed at memory nobody owns any more.
+        #
+        # The copy is made through the **bytes** of the buffer rather than
+        # through a slice of it. A slice of a `char` array is a sequence,
+        # and `newString` of a sequence has no overload that takes one, so
+        # the predecessor fell back to `newStringOfCap`, which returns a
+        # string of the given **capacity** but of **length zero**: the
+        # indexed write that followed then addressed a character past the
+        # end of the string, and the alias query ended in an index defect
+        # on an empty container.
+        var alias = newString(stop - at)
+        for index in 0 ..< stop - at:
+          alias[index] = buffer[at + index]
+        result.add alias
+      inc found
+      # The next name starts after the terminator.
+      at = stop + 1
+
+proc detectorAvailability*(name: string): tuple[linked: bool,
+                                                   supported: bool,
+                                                   reason: string] =
+  ## The **complete** answer about one format name.
+  ##
+  ## The two facts are kept together because a caller needs both: whether the
+  ## backend is present at all, and whether the library that is present has a
+  ## detector for this format. Only the second, together with a **completed**
+  ## acquisition, establishes a qualified negative.
+  ##
+  ## A build without the backend reports `linked: false` and names the
+  ## format as **not** examined. It never reports the format as unsupported:
+  ## the host's library may carry the detector, and this build simply never
+  ## asked it.
+  if not BlkidBoundaryCompiled:
+    return (linked: false, supported: false,
+            reason: UnavailableBlkidReason)
+  if name.len == 0:
+    return (linked: true, supported: false,
+            reason: "the format name is empty, so it names no detector")
+  let supported = detectorSupported(name)
+  if supported:
+    (linked: true, supported: true,
+     reason: "the linked library enumerates a detector for " & name)
+  else:
+    (linked: true, supported: false,
+     reason: "the linked library enumerates no detector for " & name)
 
 proc descriptorInCustody*(fd: cint): bool
   ## Whether an unresolved libblkid worker still reads this descriptor.
@@ -1135,8 +1343,38 @@ when BlkidBoundaryCompiled:
     var date = newString(64)
     if c_library_version(addr version[0], cint version.len,
                          addr date[0], cint date.len) == 0:
-      config.libraryVersion = version
-      config.libraryDate = date
+      # ## The bounded buffer is **not** the string
+      #
+      # The C boundary copies the library's version into a **fixed-size**
+      # buffer and NUL-terminates it inside that buffer. The bytes after the
+      # terminator are whatever the buffer held before, so the buffer as a
+      # whole is a 64-byte region that merely *contains* the version - it is
+      # not the version.
+      #
+      # The earlier revision assigned the whole buffer to the configuration.
+      # The version therefore carried its trailing NUL padding, and the
+      # padding was **load-bearing**: a qualification entry that was written
+      # with the padded string could never be matched against the same
+      # library's clean version, because the comparison is an exact one.
+      # The consequence was that a runtime library that demonstrably carries
+      # a detector was reported as carrying no detector for that format, and
+      # the record of the qualification was never able to answer for itself.
+      #
+      # The version is therefore taken up to its **terminator**, and the
+      # trailing NUL bytes are removed rather than carried. An empty version
+      # is reported as unavailable rather than as an empty string, because an
+      # empty version is not an answer about the library.
+      #
+      # The buffer is read as a **C string**, so the content is the bytes up
+      # to the terminator the C boundary wrote. The bytes behind it are not
+      # part of the version and are not carried into the configuration.
+      let versionText = $cast[cstring](addr version[0])
+      let dateText = $cast[cstring](addr date[0])
+      if versionText.len == 0:
+        config.reason = "the linked library reported no version"
+        return
+      config.libraryVersion = versionText
+      config.libraryDate = dateText
     else:
       config.reason = "the linked library did not report its version"
 

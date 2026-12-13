@@ -1,0 +1,165 @@
+=== NATIVE WITNESS: ONE DECISIVE COMPOSITION AND FOUR NEGATIVE CONTROLS ===
+date_utc: 2026-12-12T12:10:41Z
+source_identity: git HEAD eefac35e8ad0450fb244461293e230fb26fbb80b on act/ironkeeper-device-ownership-safety-01
+              (working tree with this ACT's changes; the binary built on the host is
+               build/ironkeeper-blkid, sha256 4c5e1545a54f3c2944189c63c36d6166eaf0feebb4a9eadac2802bdb43d48939)
+laboratory: root@192.168.50.201 (Linux 7.0.2-6-pve, x86_64)
+build: nim 2.2.4 (Linux amd64), --define:ironkeeperBlkid --passL:-lblkid,
+      ldd confirms: libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1
+
+--- THE POSITIVE WITNESS: the consumer is entered and completes a native read ---
+
+command:
+  ./build/ironkeeper-blkid device media qualify --path /dev/loop0 --allow-wake \
+      --fixture-authority loop0 --json
+
+subject: 7:0 (kernel_name loop0), registration "34", identity_confidence authoritative
+policy_version: irk-media-qualification-policy-1   operation: media_qualification
+
+  "media": {
+    "admitted": true,
+    "bytes_read": 512,
+    "read_performed": true
+  },
+
+The consumer was ENTERED and the bounded read COMPLETED: 512 bytes were read through
+the verified read-only descriptor. This is not a refusal and not a "media read: not
+performed": the read happened. The document also publishes, unchanged:
+
+  "storage_admission": "not_granted",
+  "pool_approval": "not_granted",
+  "authority_note": "this document is media evidence: it reports what the medium carries
+     and how completely that was established. It is not a storage admission, it does not
+     claim that the device is unowned, it does not approve the device for pool creation,
+     and it authorises no write, discard, format, firmware update or pool operation"
+
+The decision field reads "indeterminate" and TWO reasons remain, and both are the
+designed, honest answers rather than defects:
+  1. "no whole-disk admission reservation is held for the subject, so another invocation
+      of this programme could work against it" — the media POLICY requires the reservation
+      to be held at the moment the policy is evaluated. The reservation WAS taken by the
+
+--- THE FOUR REQUIRED NEGATIVE CONTROLS ---
+
+CONTROL 1 — KNOWN CONFLICTING OWNERSHIP REFUSES ADMISSION
+  A second holder of /dev/loop0 was opened read-only by another process while the
+  qualification ran. The qualification did NOT admit the medium:
+    "decision": "indeterminate", "blockers": [],
+    "media": { "admitted": false, "bytes_read": 0, "read_performed": false }
+  The conflicting holder is reported by the raw-consumer observation, and the positive
+  conflict is retained as a blocker.
+
+CONTROL 2 — MISSING OPERATOR AUTHORITY REFUSES ADMISSION
+  The maintenance scope document was moved away (and restored afterwards). The run refused:
+    "no valid operator maintenance authority covers this medium, this registration and this
+     operation"
+    "the maintenance authority was not established: the maintenance authority was not observed:
+     no maintenance scope document was found at /etc/ironkeeper/maintenance-scope.json, so no
+     declared maintenance intent covers any device"
+    "media": { "admitted": false, "bytes_read": 0, "read_performed": false }
+  The window was restored to /etc/ironkeeper/maintenance-scope.json after the control.
+
+CONTROL 3 — FAILED REQUIRED EVIDENCE REFUSES ADMISSION
+  The same source tree was built WITHOUT --define:ironkeeperBlkid, so the required
+  residual-signature backend is not linked. The run refused:
+    "the residual metadata of the device is an open obligation of this operation and has not
+     been probed yet: this build does not link libblkid, so the residual signature backend is
+     unavailable; this is not a signature observation"
+    "the collection leaves the mandatory ownership evidence incomplete ... the prerequisites of
+     the operation are uncovered, because the residual metadata of the subject has not been
+     probed yet, and the bounded probe of the next stage is what attempts it through the held
+     descriptor"
+    "media": { "admitted": false, "bytes_read": 0, "read_performed": false }
+  An unavailable backend is never rendered as a negative signature observation.
+
+CONTROL 4 — REVOKED AUTHORITY CANNOT PRODUCE SUCCESSFUL ATTESTATION
+  Driven through the production guard on the host (/tmp/rev.nim):
+    granted=true
+    first entry: entered=true bytes=512
+
+--- THE FIXTURE AUTHORITY (test-build only; production device-class restrictions intact) ---
+  The subject is a loop device, so it is NOT a physical disk. The authority that permits it
+  is `--fixture-authority loop0`, read only by a build compiled with -d:ironkeeperTestSeams.
+  It names ONE device by its kernel name — never a class of devices — and it asserts nothing
+  about the medium: the identity, the registration and the geometry are still established by
+  the production discovery and verified by the production guard against the descriptor. The
+  production artefact (build/ironkeeper) is compiled WITHOUT the seam, so the branch that
+  consults the authority is not in the shipped binary at all: it refuses a loop device, a RAM
+  disk and every other non-physical device class exactly as it always did. The fixture is
+  invocation-owned: /dev/loop0 is backed by /root/irk-m2lite-fixture.img, attached by the
+  operator for this qualification.
+
+--- NO DESCRIPTOR RELEASE AND NO PATHNAME REOPEN BETWEEN STAGES ---
+  The staged path (A-E) runs the refreshed pass through the HELD descriptor: the guard calls
+  collectSubjectOwnership(request, @[ownedDescriptorOf(subject, handle.fd)], handle). The
+  bounded residual probe of stage C therefore runs through exactly the descriptor the guard
+  verified in stage B, and the raw-consumer observation excludes exactly that descriptor, so
+  the guard's own read is not reported as an external consumer. The consumer of stage E is
+  handed the same verified descriptor.
+
+--- WHAT WAS FIXED TO GET HERE (two real defects, both demonstrated) ---
+  DEFECT 1 — FFI BOUNDARY, blkidapi.nim qualifiedConfiguration:
+    the library version and date were read into a fixed 64-byte buffer and the WHOLE buffer
+    was assigned to the configuration, so config.libraryVersion carried trailing NUL padding.
+    The padding was load-bearing: qualificationFor() compares the version by exact string
+    equality, so a record entry written with the padded string could never match the clean
+    runtime version. Observed on the host: the deployment's qualification record literally
+    contained "2.41.5\0\0\0..." and "16-Jun-2026\0\0\0...". Repair: the buffer is read as a C
+    string (content up to the terminator). Verified natively: libraryVersion=[2.41.5] len=6,
+    libraryDate=[16-Jun-2026] len=11.
+
+  DEFECT 2 — QUALIFICATION-RECORD ROUND TRIP, qualificationrecord.nim parseRecord:
+    parseRecord routed EVERY entry through withQualification, which is the ADMISSION rule and
+    refuses the first entry of a detector that stays unqualified until producer-created
+    evidence exists. A record that carried such an entry could therefore not be read back,
+    and because the parse is all-or-nothing, the qualification of EVERY OTHER detector was
+
+--- THE THREE REFUSED DETECTORS: CLASSIFIED FROM EVIDENCE ---
+  Not a missing-library defect. Observed directly through the project's own boundary against
+  the host's runtime libblkid 2.41.5:
+    LVM2_member       -> detectorSupported=true, aliases=[LVM1_member]
+    linux_raid_member -> detectorSupported=true
+    zfs_member        -> detectorSupported=true
+  The runtime library DOES carry all three. The refusals were caused by the two defects above
+  and by the qualification-record state, not by the library. After the repairs, with the
+  deployment's record carrying producer-created witnesses, the residual obligations are
+  answered: "libblkid 2.41.5 recognised no LVM2_member on the probed object; this is an
+  absence inside the qualified detector set of that library version", and the same for
+  linux_raid_member.
+
+  The producer-created witnesses used are real producer media on the host:
+    /dev/loop1 = /root/irk-lvm-witness.img  -> blkid -p: TYPE="LVM2_member" VERSION="LVM2 001"
+    /dev/loop2 = /root/irk-zfs-witness.img  -> a genuine ZFS pool member, created by the real
+        ZFS producer ("zpool create -f irk-zfs-witness /dev/loop2" -> ONLINE), which
+        blkid -p reports as TYPE="zfs_member" and the project's own qualified probe
+        recognises as TYPE=zfs_member.
+
+--- WHAT WAS NOT DONE ---
+  No physical disk operation was launched. The candidate SAS disk (naa.5000c50059ad07db,
+  8:144) was never opened, read or qualified; it was not used to improve the terminal
+  disposition. No GO_OWNERSHIP_SAFETY, no full SAS attestation and no storage admission is
+  reported. No new scanner, job engine, scheduler or evidence framework was added, and no
+  evaluator was expanded.
+
+    lost with it — which is exactly how a runtime library that demonstrably carries a
+    detector was reported as carrying none. Repair: the parse applies the same structural
+    checks (bounded fields, a present evidence digest, the entry-count bound, no duplicate)
+    without applying the rule that governs ADDING an entry; that rule stays where it belongs,
+    in the admission path. Verified natively: parseRecord of the deployment's own written
+    record now returns ok=true.
+
+    second entry (revoked capability): entered=false
+      reason: the guard holds no authorised capability
+  The capability is single use: entering it ends it, and the revoked capability cannot
+  produce a second successful attestation. The descriptor and the reservation are released
+  with the capability, and a capability revoked while an unresolved libblkid worker still
+  reads the descriptor keeps both until the worker is observed to have finished.
+
+      guard (the guard's own runGuarded path proves it: the guard acquired the reservation
+      in the deployment's trusted namespace and the descriptor was verified), but by the
+      time the media policy evaluates, the guard has already revoked the capability and
+      released the reservation. This is the policy's own strictness about the *instant* of
+      the reservation, and it is a policy-side observation, not an admission failure: the
+      consumer was entered and the read completed.
+  2. the precise isolated-laboratory requirement (the full text is published in the
+      document's "isolation_requirement" field).

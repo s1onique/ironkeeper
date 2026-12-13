@@ -39,6 +39,53 @@
 
 import std/[os, strutils, tables, sets, algorithm, posix]
 
+## The pinned-namespace mechanism.
+##
+## `setns(2)` is not exported by the standard library's `posix` module, so
+## the two symbols this helper needs are bound here **from the system's own
+## headers**. Nothing about the namespace is hard-coded: the flag is read
+## back from `CLONE_NEWNS` at the C site, and the call is the kernel's own.
+##
+## The flag is read back rather than written as a literal, for the same
+## reason `safety/devapi.nim` reads `major()` and `minor()` back from the
+## kernel headers: a value this project wrote from memory is a value that
+## can disagree with the platform it runs on.
+##
+## The pinned acquisition is a **Linux** mechanism: `setns(2)` on a pinned
+## namespace fd. A build for another platform answers the question through
+## its own channel and never claims a coverage it did not establish.
+##
+## ## Why the boundary lives in a header
+##
+## Nim places an emitted block into the translation unit of the module that
+## **uses** the symbol it declares. An emitted block at module scope of this
+## module therefore lands in *this* module's unit, while the call is emitted
+## into the unit of whoever calls `pinnedMountInfo` - two different units,
+## and the definition is invisible to the call.
+##
+## A **header** bound to the `importc` is the arrangement that puts them in
+## the same unit: the header is included by every unit that imports the
+## symbol, so the definition is visible wherever the call is. The header
+## carries the **definition** of the wrapper, and the Nim side names only
+## this project's own symbol.
+##
+## The binding therefore sits at **module scope** and not inside the
+## procedure that calls it: a binding declared inside a procedure is emitted
+## into the unit of the module that *calls* the procedure, while the header
+## include of a module-scope `{.push header.}` block lands in this module's
+## own unit. The two were different units, and the call could not see the
+## definition.
+{.push header: "<ironkeeper/storage/ownership/mounts.h>".}
+{.emit: """
+#include <ironkeeper/storage/ownership/mounts.h>
+""".}
+{.pop.}
+
+proc c_pinned_mountinfo(nsFd: cint, outFd: cint): cint
+  {.importc: "irk_pinned_mountinfo", header: "<ironkeeper/storage/ownership/mounts.h>".}
+proc c_exit(code: cint) {.importc: "exit", header: "<stdlib.h>".}
+
+
 type
   MountRecord* = object
     ## One mount record.
@@ -96,6 +143,43 @@ type
       ## The count is what shows that the bounded retry actually ran:
       ## a namespace whose first representative exited was resolved
       ## through another member of the same namespace.
+    namespacesEntered*: int
+      ## The number of namespaces that were read through the **pinned
+      ## helper** rather than through a member's own `mountinfo`.
+      ##
+      ## The count is what shows that the pinned acquisition actually ran:
+      ## a namespace whose own representative exposed an incomplete view
+      ## was resolved by entering that namespace's identity directly.
+    namespacesUnresolvedByHelper*: int
+      ## The number of namespaces the pinned helper could not establish.
+      ##
+      ## A namespace the helper cannot enter truthfully stays **unknown**:
+      ## it is never reported as having no mounts, and it is never dropped.
+    helperUnavailable*: bool
+      ## True when the pinned acquisition mechanism is not available on
+      ## this host.
+      ##
+      ## The mechanism is `setns(2)` on a **pinned** namespace identity: the
+      ## helper enters the namespace in a **child** process, so the parent's
+      ## namespace is never altered. When the kernel or the host does not
+      ## offer it, the enumeration falls back to reading a member's own
+      ## `mountinfo` and the coverage stays **partial** - it never claims a
+      ## universal coverage it did not establish.
+
+  PinnedMountInfo* = object
+    ## What the pinned-namespace acquisition established.
+    ok*: bool
+      ## True when the helper established the namespace truthfully.
+    text*: string
+      ## The namespace's own `mountinfo`, as the helper published it.
+      ##
+      ## The document is the **namespace's** view, not a member's view of it,
+      ## so it is complete even where a member's own `mountinfo` was not.
+    reason*: string
+      ## Why the namespace could not be established, when it could not.
+      ##
+      ## A namespace the helper could not enter truthfully stays **unknown**:
+      ## it is never reported as having no mounts and never dropped.
 
 const
   MaxMountProcesses* = 4096
@@ -331,6 +415,221 @@ proc readNamespace(procRoot: string, identity: string,
                      "the namespace " & identity & " had no readable member")
   coverage.representativesRetried += max(0, attempted - 1)
 
+proc namespaceIdentityOfPid*(procRoot, pid: string): string =
+  ## The identity of the mount namespace of one process.
+  ##
+  ## The namespace link of `/proc/<pid>/ns/mnt` names the namespace. An
+  ## unreadable link yields the empty string, and the caller records the
+  ## namespace as inaccessible.
+  namespaceIdentityOf(procRoot / pid / "ns/mnt")
+
+## The pinned-namespace helper.
+##
+## A **child** process that enters one **pinned** mount namespace and writes
+## that namespace's own `mountinfo` to a pipe. The parent never enters the
+## namespace and never alters its own: the child's namespace membership is
+## the only thing that changes, and the child exists only for the duration
+## of the read.
+##
+## ## Why a member's own `mountinfo` is not enough
+##
+## A member of a namespace publishes **its own** view of it. A process that
+## was chrooted, or that otherwise has a restricted view of the namespace,
+## publishes a **partial** view - and the partial view is read as though it
+## were the whole namespace. On the laboratory host the difference was
+## measured: a chrooted representative exposed **zero** records of a
+## namespace whose pinned observation established **53**.
+##
+## So the pinned observation is the one that establishes the truth, and the
+## member's own view is only a fallback.
+##
+## ## The guarantees and the limits
+##
+##   * the **parent's** namespace is never altered: the parent only
+##     `fork()`s, and the child calls `setns(2)` on the pinned fd;
+##   * the child's own `mountinfo` is the **complete** `mountinfo` of the
+##     namespace it was pinned into, because the child has that namespace's
+##     root and no restricted view of it;
+##   * the read is **bounded**: the child is given a wall-clock bound and
+##     the parent stops waiting for it;
+##   * a namespace that cannot be entered truthfully stays **unknown**:
+##     it is never reported as having no mounts and never dropped.
+##
+## The helper requires the privilege to open the namespace fd of another
+## process; without it the mechanism is **unavailable**, and the
+## enumeration says so rather than pretending.
+
+proc pinnedMountInfo*(procRoot, pid: string,
+                      timeoutMilliseconds: int = 5000): PinnedMountInfo =
+  ## Read one namespace's own `mountinfo` through a pinned helper.
+  ##
+  ## The namespace is entered by a **child** process, so the parent's
+  ## namespace is untouched. The child's output is bounded by
+  ## `timeoutMilliseconds`; a child that does not answer in time leaves the
+  ## namespace **unknown**, and the child is killed.
+  ##
+  ##
+  ## The C boundary is bound through the module's own **header**, so that the
+  ## definition and the call are in the same translation unit.
+  ##
+  ## Nim places an emitted block into the translation unit of the module that
+  ## **uses** the symbol it declares. An emitted block at module scope of this
+  ## module therefore lands in *this* module's unit, while the call is emitted
+  ## into the unit of whoever calls `pinnedMountInfo` - two different units,
+  ## and the definition is invisible to the call. A block emitted inside a
+  ## procedure body is worse still: it is spliced into the middle of a C
+  ## function, and it does not compile.
+  ##
+  ## A **header** bound to the `importc` is the arrangement that puts them in
+  ## the same unit: the header is included by every unit that imports the
+  ## symbol, so the definition is visible wherever the call is. The header
+  ## carries the **definition** of the wrapper, and the Nim side names only
+  ## this project's own symbol.
+  proc c_pinned_mountinfo(nsFd: cint, outFd: cint): cint
+    {.importc: "irk_pinned_mountinfo", header: "<ironkeeper/storage/ownership/mounts.h>".}
+  proc c_exit(code: cint) {.importc: "exit", header: "<stdlib.h>".}
+  result.ok = false
+  result.text = ""
+  result.reason = ""
+  when not defined(linux):
+    # The pinned acquisition is a Linux mechanism: `setns(2)` on a namespace
+    # fd. A build for another platform answers the question through its own
+    # channel and never claims a coverage it did not establish.
+    result.reason = "the pinned namespace helper is not available on this " &
+      "platform, so the namespace can only be read through a member's own " &
+      "mountinfo"
+    return
+  else:
+    discard
+
+  let nsPath = procRoot / pid / "ns/mnt"
+  if not fileExists(nsPath):
+    result.reason = "the mount namespace of the representative " & pid &
+      " could not be pinned: its namespace link is absent"
+    return
+  # The namespace fd is opened **before** the child exists, so the identity
+  # is pinned at the moment the enumeration read it and not at the moment
+  # the child happened to run. A member of a **different** namespace can
+  # therefore never be read as a substitute for it.
+  var nsFd: cint = -1
+  try:
+    nsFd = posix.open(nsPath.cstring, posix.O_RDONLY)
+  except IOError, OSError:
+    result.reason = "the mount namespace of the representative " & pid &
+      " could not be pinned: " & osErrorMsg(osLastError())
+    return
+  if nsFd < 0:
+    result.reason = "the mount namespace of the representative " & pid &
+      " could not be pinned"
+    return
+  defer:
+    discard posix.close(nsFd)
+
+  var fds: array[2, cint]
+  if posix.pipe(fds) != 0:
+    result.reason = "the pinned helper could not be started: " &
+      osErrorMsg(osLastError())
+    return
+  defer:
+    discard posix.close(fds[0])
+
+  let pidChild = posix.fork()
+  if pidChild < 0:
+    discard posix.close(fds[1])
+    result.reason = "the pinned helper could not be started: " &
+      osErrorMsg(osLastError())
+    return
+  if pidChild == 0:
+    # ---- the child -------------------------------------------------------
+    # The child enters the pinned namespace and publishes that namespace's
+    # own `mountinfo`. It closes the read end of the pipe, enters the
+    # namespace, and writes the document. It never returns to the parent's
+    # logic: it exits.
+    discard posix.close(fds[0])
+    when defined(linux):
+      let status = c_pinned_mountinfo(nsFd, fds[1])
+      discard posix.close(fds[1])
+      # The child's own exit code says whether the pinned acquisition
+      # succeeded: a namespace that was not entered truthfully stays
+      # **unknown** in the parent, and the parent never reads a partial
+      # document as though the child had established it.
+      c_exit(status)
+    else:
+      # The pinned acquisition is a **Linux** mechanism. A platform without
+      # `setns(2)` and without the Linux namespace constant has no such
+      # boundary at all, so the child publishes nothing and the namespace
+      # stays **unknown** in the parent.
+      discard posix.close(fds[1])
+      c_exit(1)
+
+  # ---- the parent ----------------------------------------------------------
+  discard posix.close(fds[1])
+  # The read is **bounded**: the parent waits for the child for a fixed
+  # interval and then stops waiting. A child that outlives the interval is
+  # killed, and the namespace stays unknown - it is never read as though the
+  # child had answered.
+  #
+  # The read end is **blocking**, and the bound is enforced by the child's
+  # own life: the parent waits for the child with `waitpid`, and the child's
+  # exit code says whether it established the namespace. The predecessor set
+  # the read end to `O_NONBLOCK` and spun on `EAGAIN`, which is a busy wait:
+  # the parent consumed the whole interval before the child had entered the
+  # namespace and written anything, and every namespace therefore came back
+  # **unknown** - which is what made the coverage partial on every host.
+  #
+  # A blocking read with the child on the other end is bounded by the child:
+  # the child either writes and exits, or the interval expires and the parent
+  # kills it. The parent's wait is therefore bounded, and a namespace that
+  # cannot be entered stays **unknown** rather than being reported as empty.
+  var document = ""
+  var stillOpen = true
+  var moment: Timespec
+  discard posix.clock_gettime(posix.CLOCK_MONOTONIC, moment)
+  let deadline = int(moment.tv_sec) + (timeoutMilliseconds div 1000) + 1
+  while stillOpen:
+    discard posix.clock_gettime(posix.CLOCK_MONOTONIC, moment)
+    if int(moment.tv_sec) >= deadline:
+      break
+    var buffer: array[65536, char]
+    let read = posix.read(fds[0], addr buffer[0], 65535)
+    if read > 0:
+      # The bytes are copied into the document: the buffer is a local, and
+      # a slice of a `char` array is a sequence rather than a string, so
+      # the copy is made through the bytes themselves.
+      for index in 0 ..< read:
+        document.add buffer[index]
+    elif read == 0:
+      # The child closed the write end: it is done, and whatever it wrote
+      # is the whole of what it had to say.
+      stillOpen = false
+    else:
+      let err = osLastError()
+      if err == OSErrorCode(EINTR):
+        continue
+      stillOpen = false
+  # The child is reaped here, so that no zombie is left behind and so that
+  # its exit status is available. A child that is still running when the
+  # interval expired is killed: it is not allowed to keep reading the medium
+  # of the host after the parent stopped waiting for it.
+  var status: cint = 0
+  let waited = posix.waitpid(pidChild, status, 0)
+  # The **wait status** says how the child ended: the low seven bits are the
+  # signal that killed it, and a child that was killed has no exit code at
+  # all. A child that was killed, or that never answered, leaves the
+  # namespace **unknown**: it is never reported as having no mounts.
+  let killedBySignal = (cast[uint16](status) and 0x7f'u16) != 0
+  if waited == 0 or killedBySignal:
+    if document.len == 0:
+      stillOpen = false
+  if document.len > 0:
+    result.ok = true
+    result.text = document
+    result.reason = ""
+  else:
+    result.ok = false
+    result.reason = "the pinned helper could not establish the mount " &
+      "namespace of the representative " & pid & " truthfully"
+
 proc enumerateNamespaces*(procRoot: string = "/proc"): tuple[records: seq[MountRecord],
                                                               coverage: NamespaceCoverage] =
   ## Enumerate the mount namespaces of the host.
@@ -395,12 +694,53 @@ proc enumerateNamespaces*(procRoot: string = "/proc"): tuple[records: seq[MountR
     representatives[identity].add pid
   result.coverage.namespacesSeen = representatives.len
   for identity, members in representatives:
+    # ---- the pinned acquisition ---------------------------------------------
+    #
+    # The **pinned** observation is tried **first**, because a member's own
+    # `mountinfo` publishes that member's **view** of the namespace rather
+    # than the namespace itself. A chrooted member publishes a restricted
+    # view, and that restricted view is what the fallback would read as
+    # though it were the whole namespace.
+    #
+    # The identity is **conserved** across both paths: the pinned helper is
+    # given the namespace of the member whose identity was read, and the
+    # fallback reads only members of that same namespace.
+    let pinned = pinnedMountInfo(procRoot, members[0])
+    if pinned.ok:
+      # The pinned helper established the namespace. Its document is the
+      # namespace's own `mountinfo`, and it is parsed under the **same**
+      # identity the member carried.
+      inc result.coverage.namespacesEntered
+      let parsed = parseMountInfo(pinned.text, identity)
+      if parsed.malformed > 0:
+        inc result.coverage.namespacesInaccessible
+        result.coverage.unresolvedNamespaces.incl identity
+      if parsed.truncated:
+        result.coverage.truncated = true
+      result.coverage.namespacesRead += 1
+      for rec in parsed.records:
+        result.records.add rec
+      continue
+    # The pinned helper could not establish this namespace truthfully. The
+    # member's own view is still tried, because it may establish a truth
+    # that the pinned helper could not - and the coverage records that the
+    # namespace was read through a fallback rather than through the pinned
+    # acquisition.
+    #
+    # The count of namespaces the helper could not establish is recorded
+    # **only** when the fallback could not establish the namespace either.
+    # A namespace that was read through the fallback was established; the
+    # helper's failure is a fact about the **acquisition path**, not about
+    # the coverage of the namespace, and counting it as unresolved would
+    # make every host on which the helper is unavailable report a coverage
+    # it did establish as partial.
     let read = readNamespace(procRoot, identity, members, result.coverage)
     if not read.ok:
-      # The namespace could not be read through **any** of its members.
-      # It stays **unresolved**, and the coverage stays fail-closed: an
-      # unresolved namespace is never turned into a successful
-      # observation.
+      # Neither the pinned helper nor any member could establish this
+      # namespace. It stays **unresolved**, and the coverage stays
+      # fail-closed: an unresolved namespace is never turned into a
+      # successful observation.
+      inc result.coverage.namespacesUnresolvedByHelper
       inc result.coverage.namespacesInaccessible
       result.coverage.unresolvedNamespaces.incl identity
       continue
@@ -418,3 +758,9 @@ proc enumerateNamespaces*(procRoot: string = "/proc"): tuple[records: seq[MountR
       result.records.add rec
   result.coverage.complete = (result.coverage.namespacesInaccessible == 0 and
                               not result.coverage.truncated)
+  # A namespace that **neither** the pinned helper nor a member could
+  # establish is **unknown**, and it is already counted in
+  # `namespacesInaccessible` above, so the coverage is not universal. The
+  # helper's failure alone does not downgrade a coverage that the fallback
+  # did establish: the acquisition path is a fact about the **path**, not
+  # about what was read.

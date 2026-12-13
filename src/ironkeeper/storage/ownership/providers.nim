@@ -177,11 +177,28 @@ proc evaluateCompleteness*(results: seq[ProviderResult],
       result.missing.add id
       result.complete = false
       continue
+    # ## Results that agree are not a contradiction
+    #
+    # A provider may legitimately report **more than once** in one manifest:
+    # the staged admission path runs the pass twice, and the same obligation
+    # is observed in both passes - the stage-A pass before the descriptor was
+    # acquired, and the stage-C pass that probes the residual metadata
+    # through the held descriptor. Two results that **agree exactly** are one
+    # obligation observed twice, not a contradiction, and reading them as a
+    # contradiction made the required set permanently unresolved: the
+    # post-acquisition revalidation could then never pass, and the operation
+    # was refused for a reason that had nothing to do with the medium.
+    #
+    # The rule is the one this module already states elsewhere (`outcomeCounts`):
+    # more than one result is a contradiction **unless they agree exactly**.
     var agree = true
     for outcome in outcomes:
       if outcome != outcomes[0]:
         agree = false
-    if not agree or outcomes.len > 1:
+    if not agree:
+      # Results that **disagree** are a genuine contradiction: the evidence
+      # set says two incompatible things about one obligation, and it is
+      # never resolved by preferring the later or the more favourable entry.
       result.contradictions.add id
       result.unresolved.add id
       result.complete = false
@@ -226,8 +243,78 @@ proc passiveUndertaking*(): seq[ProviderId] =
   ## `ironkeeper/storage/ownership/zfs.nim` supplies that way, and an
   ## obligation the build can observe must not be hidden from the assessment
   ## that depends on it.
+  ##
+  ## ## The raw consumers are part of the passive undertaking
+  ##
+  ## The raw-consumer observation reads `/proc/<pid>/fd` and the `fdinfo` of
+  ## each descriptor. It opens no block device, it reads no sector of the
+  ## medium and it writes nothing: it is a **passive** observation of the host,
+  ## exactly like the block graph and the swap inventory.
+  ##
+  ## That matters for the **staged** admission path. The initial stage
+  ## assesses the **passive** conflict of the subject - who currently holds
+  ## it open - and that assessment is exactly what the raw-consumer
+  ## observation answers. A process that holds the subject open is a consumer
+  ## of it, and it is a conflict that stage A is able to see.
+  ##
+  ## The obligation therefore belongs to the passive undertaking, so that it
+  ## is attempted in stage A rather than only after the descriptor has been
+  ## acquired. It also remains a **prerequisite** of an intrusive operation
+  ## (see `prerequisiteProviders`), because an operation that may change the
+  ## device rests on knowing that no consumer holds it. A provider may belong
+  ## to both sets: the two sets answer two different questions, and neither
+  ## of them is exclusive.
+  ##
+  ## It was previously absent from this set, and no caller declared it, so the
+  ## obligation was never covered by any pass: the raw-consumer provider never
+  ## reported, the intrusive prerequisite set could therefore never be
+  ## complete, and the post-acquisition revalidation could never pass. The
+  ## path was unsatisfiable for a reason that had nothing to do with the
+  ## medium.
   @[pvBlockGraph, pvBlockDependencies, pvMountNamespaces, pvSwap,
-    pvLvmActive, pvMdActive, pvMultipath, pvZfsActiveMembership]
+    pvLvmActive, pvMdActive, pvMultipath, pvZfsActiveMembership,
+    pvRawConsumers]
+
+const
+  selfObservationSources* = ["procfs", "metadata_probe"]
+    ## The sources a provider result carries when the pass observed the
+    ## obligation **itself**.
+    ##
+    ## The distinction matters at the merge: a result whose source is one of
+    ## these is the pass's own observation of the obligation, and a second
+    ## result about the same obligation is a second observation of it. A
+    ## result from any other source is a **caller's** claim, and two claims
+    ## from one caller that disagree stay a contradiction.
+
+  selfObservedObligations* = {pvResidualSignature, pvZfsResidualLabel,
+                               pvLvmResidual, pvMdResidual, pvRawConsumers}
+    ## The obligations a pass observes **itself**.
+    ##
+    ## These are the obligations the pass answers from its own observation
+    ## rather than from the passive sysfs and procfs sweep of the host: the
+    ## residual obligations are answered by the bounded metadata probe over the
+    ## descriptor the pass holds, and the raw-consumer obligation is answered
+    ## by the pass's own enumeration of the declared process scope.
+    ##
+    ## They are the obligations a pass may legitimately observe **twice** inside
+    ## one interval - once by the observation the pass ran itself, and once by
+    ## the caller that ran the same observation and reported what it saw - and
+    ## the two observations are of the **same** scope at different moments.
+    ##
+    ## So a later observation of one of these obligations **supersedes** the
+    ## earlier one rather than contradicting it: the later answer describes the
+    ## same observation from the observer that made it. The core providers the
+    ## pass established from sysfs and procfs are **not** in this set: for those
+    ## the no-replace condition holds, and a differing result stays a
+    ## contradiction.
+    ##
+    ## The supersession is deliberately one-directional in its **effect**: the
+    ## obligation is answered by the later observation, and the earlier one is
+    ## recorded as the observation it was. A later observation that is
+    ## **weaker** than the earlier one does not make the obligation weaker -
+    ## the obligation is answered by what the pass itself established, and a
+    ## caller's weaker claim never overwrites it. That is the same no-replace
+    ## condition, applied to the self-observed obligations as well.
 
 proc requestedProviders*(intrusive: bool): seq[ProviderId] =
   ## The provider set a collection **undertakes** to cover.

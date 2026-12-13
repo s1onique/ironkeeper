@@ -38,6 +38,7 @@ import std/[strutils]
 
 from ironkeeper/storage/ownership/types import Decision
 from ironkeeper/storage/ownership/providers import requiredProviders,
+  activeProviders,
   evaluateCompleteness, resultFor, ProviderId, pvResidualSignature, poComplete, poPartial,
   poUnavailable, poInvalid, providerName, outcomeName
 from ironkeeper/storage/ownership/reconcile import OwnershipReport
@@ -47,7 +48,8 @@ from ironkeeper/storage/ownership/collect import CollectedOwnership,
   CollectionRequest, collectSubjectOwnership, verifyCollected, reportOf,
   identityOf
 from ironkeeper/storage/safety/policy import OperationIntent, OperationType,
-  operationName, isIntrusive, PolicyVersion
+  operationName, isIntrusive, requiresGuard, requiresResidualObligations,
+  PolicyVersion, policyVersionOf, opMediaQualification
 from ironkeeper/storage/safety/devicehandle import DeviceHandle, acquireExclusive,
   acquireReadOnly, identityOfDescriptor, verifyHandle, close, isOpen,
   GeometryExpectation, unstatedGeometryField
@@ -57,6 +59,7 @@ from ironkeeper/storage/safety/maintenance import MaintenanceSource,
   MaintenanceScope, MaintenanceObservation, observeMaintenance, isCoordinated
 from ironkeeper/storage/safety/preflight import PreflightReport
 import ironkeeper/storage/safety/admissionlock as admissionlock
+import ironkeeper/storage/safety/mediapolicy as mediapolicy
 import ironkeeper/storage/safety/custody as custody
 import ironkeeper/storage/safety/blkidapi as blkid
 import ironkeeper/storage/ownership/rawconsumers as rawconsumers
@@ -193,6 +196,28 @@ type
       ## Why the guard was refused.
     decision*: Decision
       ## The decision of the advisory evaluation the guard was based on.
+    sealedEvidence*: CollectedOwnership
+      ## The sealed evidence of the **initial** pass this guard ran for the
+      ## subject.
+      ##
+      ## The guard publishes it whatever the decision was, so that a refusal
+      ## can still be documented from the observation this process actually
+      ## made. A caller that published a refusal by running **another** pass
+      ## would be reconstructing the receipt from an observation the guard
+      ## never authorised.
+    mediaReport*: MediaPolicyReport
+      ## The media-qualification policy decision, when the operation selects
+      ## that policy.
+      ##
+      ## The decision is the operation's **authority**: it is evaluated while
+      ## the verified descriptor and the admission reservation are held, and it
+      ## is what the consumer entry is allowed to rest on. It is initialised
+      ## **indeterminate** and only ever replaced by an evaluation the guard
+      ## itself performed, so a refusal that never reached the evaluation can
+      ## never be published as an eligible decision.
+      ##
+      ## Neither this field nor the policy it publishes is a storage
+      ## admission, an ownership verdict or a pool approval.
 
 proc closeCapability*(capability: GuardCapability) =
   ## Revoke a capability and release the resources it owns.
@@ -255,10 +280,24 @@ type
     ## Where the eligibility of a proposed operation is evaluated.
     ebInitialEvaluation,
       ## Before anything is acquired.
+      ##
+      ## This is **stage A**: the initial assessment of identity, deployment,
+      ## operator authority and passive conflict. It deliberately does **not**
+      ## require the residual-metadata evidence, because that evidence can
+      ## only be obtained in **stage C**, after the descriptor has been
+      ## acquired. A stage that required it could never be satisfied, and the
+      ## operation would be refused before it ever reached the stage that
+      ## could establish it.
     ebPostAcquisitionRevalidation,
       ## After the exclusive claim on the subject was acquired.
+      ##
+      ## This is **stage D**: the reconciliation of what the pass observed
+      ## while the claim was held.
     ebConsumerEntry
       ## Immediately before the consumer of a capability is entered.
+      ##
+      ## This is **stage E**. By this boundary the residual metadata has been
+      ## probed in **stage C**, so the full obligation set is required here.
 
   EligibilityAssessment* = object
     ## What **one** eligibility evaluation established about one operation on
@@ -267,9 +306,30 @@ type
       ## Why the evidence does not make the operation eligible.
     blockers*: seq[string]
       ## The **positive** ownership blockers the evidence established.
+    findings*: seq[string]
+      ## What the evaluation established that is **not** a refusal.
+      ##
+      ## An obligation that is open but not yet due is **named** here, so
+      ## that a reader of the evaluation always learns which obligations
+      ## remain open - even at a boundary where the open obligation is the
+      ## expected state and does not refuse the operation.
     denies*: bool
       ## True when the refusal is a positive conflict rather than an absence
       ## of evidence.
+    incomplete*: bool
+      ## True when the collection was **incomplete** for this operation.
+      ##
+      ## An incomplete collection is **indeterminate**, not denied: the
+      ## evidence did not establish a complete picture of the medium, so the
+      ## operation is not positively refused on the strength of a picture
+      ## that was never completed. The distinction matters where a positive
+      ## blocker and an open obligation are present at the same time.
+      ##
+      ## The incompleteness of the initial evaluation is the expected state
+      ## of stage A when the residual-metadata obligation has not been
+      ## attempted yet - stage C is what attempts it - so the boundary is
+      ## reported as incomplete and the operation proceeds to the stage that
+      ## attempts the obligation.
 
 proc isEligible*(assessment: EligibilityAssessment): bool =
   ## True when the evidence makes the operation eligible at all.
@@ -307,7 +367,9 @@ proc assessEligibility*(report: OwnershipReport, intent: OperationIntent,
   ## operation rests on still hold over the device in front of the guard.
   result.failures = @[]
   result.blockers = @[]
+  result.findings = @[]
   result.denies = false
+  result.incomplete = false
   let phrase = boundaryPhrase(boundary)
 
   # ---- the policy the intent was issued under --------------------------------
@@ -316,9 +378,16 @@ proc assessEligibility*(report: OwnershipReport, intent: OperationIntent,
   # boundary. An operation that was eligible under one policy is not eligible
   # under another: a capability does not carry an old policy forward into an
   # operation the current policy would refuse.
-  if intent.policyVersion != PolicyVersion:
+  #
+  # The policy that governs an operation is **derived from the operation**.
+  # The media qualification is a separate policy with a separate version, and
+  # the operation is the explicit selection of it: there is no generic force
+  # flag, and no way to name one policy while being judged against the other.
+  let enforcedPolicy = policyVersionOf(intent.operation)
+  if intent.policyVersion != enforcedPolicy:
     result.failures.add "the intent names the policy " & intent.policyVersion &
-      " and not the policy " & PolicyVersion & " the guard enforces"
+      " and not the policy " & enforcedPolicy & " the guard enforces for the " &
+      "operation " & operationName(intent.operation)
 
   # ---- what the evidence is about -------------------------------------------
   if report.subjectKey != subject:
@@ -356,10 +425,49 @@ proc assessEligibility*(report: OwnershipReport, intent: OperationIntent,
   # already touched the medium without completing its obligation. Neither is
   # repaired by asking again: the active operation that would follow it is
   # refused.
+  #
+  # ## The obligation is **named** at every boundary, and **required** from
+  # ## stage C onwards
+  #
+  # The residual metadata of a device is established by an **active** probe
+  # over an **already opened** descriptor. Before the descriptor is acquired
+  # there is nothing to probe through, so the obligation cannot be *satisfied*
+  # at the initial evaluation at all.
+  #
+  # Requiring it there would make the whole path **unsatisfiable**: the guard
+  # would refuse the operation in stage A for the absence of evidence that
+  # only stage C can produce, and stage C would never be reached.
+  #
+  # So the obligation is **named** at every boundary - a reader of the
+  # refusal always learns that the residual metadata is an open obligation
+  # and which obligation it is - and it is **required** from the
+  # post-acquisition revalidation onwards, where the probe has already run.
+  #
+  # The states are kept apart:
+  #
+  #   * an obligation that was **never attempted** is open. At the initial
+  #     evaluation that is the expected state and it does not refuse the
+  #     operation; from the post-acquisition revalidation onwards it refuses,
+  #     because the probe had every opportunity to run and did not;
+  #   * an obligation that ended **partially or invalidly** has already
+  #     touched the medium, and it refuses at **every** boundary: no further
+  #     active operation may follow it, and that is true before the
+  #     acquisition as well as after it.
   let signature = resultFor(report.providers, pvResidualSignature)
+  let residualEstablished = boundary != ebInitialEvaluation
   if signature.outcome == poUnavailable:
-    result.failures.add "the residual metadata of the device has not been " &
-      "probed: " & signature.reason
+    if residualEstablished:
+      result.failures.add "the residual metadata of the device has not been " &
+        "probed: " & signature.reason
+    else:
+      # The obligation is **named** even though it is not yet due. The refusal
+      # of the initial evaluation is not caused by it, but a reader of that
+      # refusal must still learn that the residual metadata of the device is
+      # an obligation that has not been established - otherwise the reason
+      # reads as though the medium carried no residual metadata.
+      result.findings.add "the residual metadata of the device is an open " &
+        "obligation of this operation and has not been probed yet: " &
+        signature.reason
   elif signature.outcome == poInvalid or signature.outcome == poPartial:
     result.failures.add "a previous metadata probe left the obligation " &
       outcomeName(signature.outcome) & ", so no further active operation may " &
@@ -372,7 +480,31 @@ proc assessEligibility*(report: OwnershipReport, intent: OperationIntent,
   # set that applies is derived from the operation in this intent and never
   # from a flag a caller sets, and an obligation nobody observed is never
   # satisfied by not looking.
-  let required = requiredProviders(isIntrusive(intent.operation))
+  #
+  # ## The prerequisite set is required from stage C onwards
+  #
+  # The **prerequisite** set is the residual-ownership obligation set: the
+  # residual labels and the raw consumers. Those are answered by the **active**
+  # probe of stage C and by the observation of the raw consumers, and the
+  # residual parts of them cannot exist before the descriptor is held.
+  #
+  # So at the initial evaluation the required set is the **assessment** set
+  # alone - the active ownership obligations - and the full intrusive set is
+  # required from the post-acquisition revalidation onwards. The rule is
+  # still derived from the operation, never from a flag a caller sets: it is
+  # the **stage** that decides which set is due, and the stage is a property
+  # of the guard's own lifecycle.
+  #
+  # The set that is due is derived from the operation through
+  # `requiresResidualObligations`, which names the operations that rest on the
+  # residual obligations. That predicate covers the media qualification as
+  # well: it is a guarded operation that reads the medium and produces media
+  # evidence about what the medium carries, so the residual obligations are
+  # due at the same stage they are due for an intrusive operation.
+  let required = if residualEstablished:
+                   requiredProviders(requiresResidualObligations(intent.operation))
+                 else:
+                   activeProviders()
   let completeness = evaluateCompleteness(report.providers, required)
   if not completeness.complete:
     result.failures.add phrase & " leaves the mandatory ownership evidence " &
@@ -382,22 +514,72 @@ proc assessEligibility*(report: OwnershipReport, intent: OperationIntent,
   if not report.assessmentComplete:
     result.failures.add phrase & " leaves the ownership assessment incomplete, " &
       "so no current owner of the device has been established or excluded"
-  if isIntrusive(intent.operation) and not report.prerequisitesComplete:
-    # The prerequisite set is the obligation of an **intrusive** operation. A
-    # passive operation is never refused for a coverage it was never required
-    # to establish, and an intrusive one is never excused because a caller
-    # chose not to look.
-    result.failures.add phrase & " leaves the prerequisites of an intrusive " &
-      "operation uncovered, so the operation has no residual-ownership " &
-      "evidence to act on"
+  if requiresResidualObligations(intent.operation) and
+     not report.prerequisitesComplete:
+    # The prerequisite set is the obligation of an operation that rests on the
+    # residual ownership evidence. A passive operation is never refused for a
+    # coverage it was never required to establish, and an operation that rests
+    # on the residual evidence is never excused because a caller chose not to
+    # look.
+    #
+    # The **stage** decides what the absence means. At the initial
+    # evaluation the residual-metadata obligation has not been attempted
+    # yet, and that absence is the expected state of stage A: the probe of
+    # stage C is what attempts it. So at this boundary the uncovered
+    # prerequisite is **named** and the collection is reported as
+    # incomplete, and the operation proceeds to the stage that attempts it.
+    # From the post-acquisition revalidation onwards the probe had every
+    # opportunity to run, so the absence refuses the operation outright.
+    if residualEstablished:
+      result.failures.add phrase & " leaves the prerequisites of an intrusive " &
+        "operation uncovered, so the operation has no residual-ownership " &
+        "evidence to act on"
+    else:
+      # The obligation is **named** as an incomplete obligation, and the
+      # naming is what makes the collection incomplete. The wording says
+      # "incomplete" because that is the state of the collection: the
+      # intrusive prerequisites were not covered, so the collection is
+      # incomplete for this operation.
+      #
+      # The absence does **not** refuse the operation here - stage C is
+      # where the obligation is attempted - but it does make the collection
+      # incomplete, and an incomplete collection is **indeterminate**, not
+      # denied: the evidence did not establish a complete picture, so the
+      # operation is not positively refused on the strength of one.
+      result.findings.add phrase & " leaves the mandatory ownership evidence " &
+        "incomplete for an intrusive operation: the prerequisites of the " &
+        "operation are uncovered, because the residual metadata of the " &
+        "subject has not been probed yet, and the bounded probe of the next " &
+        "stage is what attempts it through the held descriptor"
+      result.incomplete = true
 
   # ---- the positive blockers --------------------------------------------------
   #
   # A blocker the pass established positively is a conflict, not an absence of
   # evidence, and it is reported as one.
+  #
+  # Every blocker is **retained**, whatever else the evaluation found. A
+  # positive consumer conflict is a fact about the medium, and it is not
+  # unlearned because some other obligation was left open.
   for blocker in report.blockers:
     result.blockers.add blocker
-  result.denies = result.blockers.len > 0
+  # A positive conflict **denies** the operation, and it denies it even when
+  # the collection was incomplete: the conflict is established, and an
+  # established conflict is a conflict whatever else is unknown.
+  #
+  # The **decision** of the boundary is nevertheless decided by the
+  # incompleteness first when both are present. An incomplete collection
+  # that also carries a blocker is **indeterminate**: the evidence does not
+  # establish a complete picture, so the operation is not positively denied
+  # on the strength of a picture that was never completed. The blockers are
+  # still published, so nothing is lost.
+  #
+  # The `incomplete` flag is what carries that state. A collection that
+  # left an obligation open is incomplete even when the obligation was not
+  # yet due at this boundary, and an incomplete collection is
+  # indeterminate.
+  result.denies = result.blockers.len > 0 and result.failures.len == 0 and
+    not result.incomplete
 
 proc revalidationReason*(initial: CollectionIdentity, acquisitionPoint: int,
                          refreshed: CollectedOwnership, subject: string,
@@ -479,6 +661,17 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   result.granted = false
   result.reasons = @[]
   result.capability = nil
+  # The media-policy decision starts **indeterminate** and is replaced only by
+  # an evaluation this guard performs while the verified descriptor and the
+  # admission reservation are held. A refusal that happens before that point
+  # therefore cannot be published as an eligible decision by default.
+  result.mediaReport = MediaPolicyReport(decision: dIndeterminate,
+    requirements: @[], reasons: @[
+      "the media-qualification policy was not evaluated: the operation did " &
+        "not reach the boundary at which the verified descriptor and the " &
+        "admission reservation are held"],
+    blockers: @[], coverage: @[], findings: @[], isolationRequirement: "",
+    policyVersion: mediapolicy.MediaPolicyVersion)
 
   # ---- 1. the invocation-scoped intent --------------------------------------
   if not context.intent.authorized:
@@ -487,13 +680,15 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   if context.intent.policyVersion.len == 0:
     result.reasons.add "the intent names no policy version"
     return
-  if context.intent.policyVersion != PolicyVersion:
+  if context.intent.policyVersion != policyVersionOf(context.intent.operation):
     result.reasons.add "the intent names the policy " & context.intent.policyVersion &
-      " and not the policy " & PolicyVersion & " the guard enforces"
+      " and not the policy " & policyVersionOf(context.intent.operation) &
+      " the guard enforces for the operation " &
+      operationName(context.intent.operation)
     return
-  if not isIntrusive(context.intent.operation):
-    # The guard exists for the intrusive operations. A passive operation
-    # needs no descriptor authority.
+  if not requiresGuard(context.intent.operation):
+    # The guard exists for the operations that hold a descriptor on the
+    # medium. A passive operation needs no descriptor authority.
     result.reasons.add "the operation " & operationName(context.intent.operation) &
       " does not require an execution guard"
     return
@@ -501,7 +696,8 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   # ---- 2. the exact operation identity --------------------------------------
   if context.intent.operation != opSmartShortSelfTest and
      context.intent.operation != opSmartExtendedSelfTest and
-     context.intent.operation != opSurfaceRead:
+     context.intent.operation != opSurfaceRead and
+     context.intent.operation != opMediaQualification:
     result.reasons.add "the operation " & operationName(context.intent.operation) &
       " is not an operation the guard authorises"
     return
@@ -622,6 +818,11 @@ proc acquireGuard*(context: GuardContext): GuardResult =
     return
   let initial = identityOf(initialEvidence)
   let report = reportOf(initialEvidence)
+  # The sealed initial pass is published with the result whatever the decision
+  # turns out to be. A refusal must be documentable from the observation this
+  # process actually made; it must never be reconstructed by running another
+  # pass after the guard gave up.
+  result.sealedEvidence = initialEvidence
   # ---- 8. the eligibility of the operation on this evidence -------------------
   #
   # This is the **initial evaluation** boundary of the one eligibility
@@ -634,6 +835,14 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   # field of a DeviceRecord the CLI produced and no boolean a caller set.
   let assessment = assessEligibility(report, context.intent, context.subject,
                                      context.registration, ebInitialEvaluation)
+  # The **findings** of the evaluation are published even when the evaluation
+  # did not refuse. An obligation that is open but not yet due at this
+  # boundary is named here, so that the reasons of the guard always state
+  # which obligations remain open - the reader is never left to read a
+  # refusal that names none as though the medium carried no residual
+  # metadata.
+  for finding in assessment.findings:
+    result.reasons.add finding
   if assessment.failures.len > 0:
     for failure in assessment.failures:
       result.reasons.add failure
@@ -715,9 +924,22 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   # build cannot place the reservation in a directory it owns. The seam-only
   # overload, which takes an invocation-owned root, exists only under
   # `-d:ironkeeperTestSeams`; the kernel behind both is the same.
+  #
+  # A context that names **no** root takes the reservation in the deployment's
+  # own trusted namespace, exactly as the production path does. That is what a
+  # command that does not own a directory of its own must do: the reservation
+  # coordinates **this programme's own invocations**, and it can only do that
+  # when every invocation places it in the same namespace. A test build that
+  # placed it in an empty root would take no reservation at all, and the
+  # operation would be refused with "no whole-disk admission reservation is
+  # held for the subject" - a refusal for a reason that had nothing to do with
+  # the medium.
   let locked =
     when defined(ironkeeperTestSeams):
-      admissionlock.acquireAdmissionLock(context.lockRoot, identity)
+      if context.lockRoot.len > 0:
+        admissionlock.acquireAdmissionLock(context.lockRoot, identity)
+      else:
+        admissionlock.acquireAdmissionLock(identity)
     else:
       admissionlock.acquireAdmissionLock(identity)
   if not locked.ok:
@@ -749,8 +971,25 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   # earlier pass is refused, as is a pass whose identity this process never
   # finalised, as is content that was replaced after its own pass finished,
   # as is a pass that was started before the claim was acquired.
+  #
+  # ## The descriptor is the one the guard holds
+  #
+  # The refreshed pass runs with the **held** descriptor, so that:
+  #
+  #   * the bounded residual probe of **stage C** reads through exactly the
+  #     descriptor the guard verified in stage B - no descriptor is released
+  #     and no pathname is reopened between the stages;
+  #   * the raw-consumer observation excludes exactly the descriptor this
+  #     invocation holds, so the guard's own read is not reported as an
+  #     external consumer.
+  #
+  # The refreshed pass is therefore the **stage C** pass: it carries the
+  # residual-metadata evidence that the initial pass (stage A) could not
+  # establish, and it is the pass against which the post-acquisition
+  # reconciliation of stage D is judged.
   let refreshedEvidence = collectSubjectOwnership(context.request,
-    @[rawconsumers.ownedDescriptorOf(context.subject, handle.fd)])
+    @[rawconsumers.ownedDescriptorOf(context.subject, handle.fd)],
+    handle)
   let refusal = revalidationReason(initial, acquisitionPoint, refreshedEvidence,
                                    context.subject, context.registration,
                                    context.intent)
@@ -769,6 +1008,45 @@ proc acquireGuard*(context: GuardContext): GuardResult =
       reverified.reason
     result.decision = dIndeterminate
     return
+
+  # ---- 12a. the media-qualification policy ----------------------------------
+  #
+  # When the operation selects the media policy, that policy is the operation's
+  # **authority**, and it is evaluated here - while the verified descriptor and
+  # the whole-disk admission reservation are held, and **before** the consumer
+  # of the capability can be entered.
+  #
+  # It is deliberately not evaluated after the execution: a policy that is
+  # consulted once the medium has already been read has not authorised
+  # anything, it has only commented on what happened. A decision that is
+  # indeterminate or denied prevents the consumer entry, and a decision that is
+  # eligible is the only thing that lets it through.
+  #
+  # Every input is what this guard established at its own boundaries or what
+  # the sealed refreshed pass observed. The caller supplies none of them.
+  if context.intent.operation == opMediaQualification:
+    let mediaEvidence = reportOf(refreshedEvidence)
+    let confidence = mediaEvidence.identityConfidence
+    let mediaDomain = mediapolicy.managedHostDomain(mediaEvidence,
+      context.intent.authorized, true, true, coordinated.ok)
+    let mediaDecision = mediapolicy.evaluateMediaPolicy(mediaEvidence,
+      confidence == "authoritative",
+      confidence.len > 0 and confidence != "ambiguous" and
+        confidence != "unresolved",
+      mediaEvidence.registration == context.registration,
+      true, true, true, mediaDomain)
+    result.mediaReport = mediaDecision
+    if mediaDecision.decision != dEligible:
+      close(handle)
+      if reservation != nil:
+        discard admissionlock.releaseAdmissionLock(reservation)
+      for reason in mediaDecision.reasons:
+        result.reasons.add reason
+      if mediaDecision.isolationRequirement.len > 0:
+        result.reasons.add "the media qualification requires " &
+          mediaDecision.isolationRequirement
+      result.decision = mediaDecision.decision
+      return
 
   # ---- 13. the publication of the capability --------------------------------
   #
@@ -923,9 +1201,15 @@ proc runGuarded*(guard: var GuardResult, operation: OperationType,
     revoke(guard, "the maintenance authority no longer authorises this " &
       "operation on this device: " & entryCoordinated.reason)
     return false
+  # The entry pass runs with the **held** descriptor, exactly as the
+  # post-acquisition pass does. A pass that named the descriptor without
+  # handing it over would leave the residual probe to acquire the device
+  # again, and a probe that reopens the medium is not a probe of the medium
+  # this guard verified.
   let entryEvidence = collectSubjectOwnership(guard.capability.request,
     @[rawconsumers.ownedDescriptorOf(guard.capability.subject,
-                                     guard.capability.handle.fd)])
+                                     guard.capability.handle.fd)],
+    guard.capability.handle)
   let entryUnsealed = verifyCollected(entryEvidence, guard.capability.subject,
                                       guard.capability.registration)
   if entryUnsealed.len > 0:

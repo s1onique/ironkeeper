@@ -1,0 +1,90 @@
+=== MINIMAL SCANNER CORRECTIONS: EVIDENCE ===
+date_utc: 2026-12-12T09:40:08Z
+source_identity: git HEAD eefac35e8ad0450fb244461293e230fb26fbb80b on act/ironkeeper-device-ownership-safety-01
+
+--- (1) monotonic time-based thermal sampling ---
+src/ironkeeper/cli/attest.nim:98  ThermalObservationIntervalSeconds* = 60'u64
+src/ironkeeper/cli/attest.nim:820-824  var lastThermalAt = 0'i64
+                          let thermalIntervalMs = (if options.thermalIntervalSeconds > 0:
+                                                int(options.thermalIntervalSeconds) * 1000
+                                              else:
+                                                int(ThermalObservationIntervalSeconds) * 1000)
+src/ironkeeper/cli/attest.nim:852  if lastThermalAt == 0 or (elapsed - lastThermalAt) >= thermalIntervalMs:
+The interval is a TIME, not a byte count. The predecessor was a byte count of eight
+MEBIBYTES while its own documentation said eight GIBIBYTES, and it was compared
+against the bytes read (attest.nim:115-119) - that coupled the observation rate to
+the throughput of the medium and made the interval meaningless as a safety policy.
+The constant is now 60 seconds and is compared against the MONOTONIC clock
+(getMonoTime(), surface.nim:752/761/794), so an adjustment of the wall clock cannot
+shorten or lengthen the interval and cannot make the observation late.
+
+--- (2) 60-second default interval, INITIAL temperature check, FINAL temperature check ---
+DEFAULT INTERVAL: ThermalObservationIntervalSeconds* = 60'u64 (attest.nim:98); zero in the options selects it.
+INITIAL CHECK: lastThermalAt starts at zero, so the first transfer boundary satisfies
+  "lastThermalAt == 0" and the observation happens BEFORE the medium has been
+  worked at all (attest.nim:848-853).
+FINAL CHECK: attest.nim:958  let finalThermal = observeThermalState(device, thermalLimit)
+  is performed once the read has ended, whatever the scan outcome was, and it is
+  recorded as the temperature the medium was LEFT at (attest.nim:946-966).
+
+--- (3) terminal stop conditions dominate successful completion, incl. a failure on the FINAL transfer ---
+src/ironkeeper/storage/attestation/surface.nim:784-787
+  if state != srCancelled and state != srInterrupted and
+     coverage.bytesRead == coverage.capacityBytes and
+     not failure.occurred and stopRequested.len == 0:
+    state = srComplete
+The state only becomes srComplete when NO failure was recorded at all. The
+predecessor set srComplete whenever the coverage reached the capacity and the
+state was neither cancelled nor interrupted: a failure on the FINAL transfer set the
+state to srFailed and broke out of the loop with the coverage already AT the
+capacity, so the terminal assignment OVERWROTE the failure with a success and a
+scan that failed on its last transfer was published as a complete attestation.
+A recorded failure now dominates, whatever the coverage says.
+In cli/attest.nim the stop policy is the UNION of the supervisor cancellation and the
+approved stop reason (attest.nim:938-943), and a stop that fired leaves stopReason set,
+which makes the same terminal test fail - so a cancelled or thermally-stopped scan is
+never reported as complete either.
+
+--- (4) actual supervisor cancellation wired ---
+src/ironkeeper/cli/attest.nim:1044-1054  controlHandler sets supervisorCancelled (it does NOT raise,
+  unwind or touch the descriptor, so a signal in the middle of a transfer cannot
+  close the medium out from under an I/O in flight).
+src/ironkeeper/cli/attest.nim:1056-1073  installSupervisorCancellation installs the handler for
+  SIGINT and SIGTERM.
+src/ironkeeper/cli/attest.nim:1097      the handler is installed BEFORE the operation starts.
+src/ironkeeper/cli/attest.nim:1158-1159  if runOptions.isCancelled == nil:
+                                runOptions.isCancelled = proc(): bool = supervisorCancelled
+src/ironkeeper/storage/attestation/surface.nim:663-667  the reader consults it at EVERY transfer
+  boundary: state = srCancelled; stopRequested = "the read was cancelled".
+The predecessor never installed the callback, so the supervisor's cancellation never
+reached the running scan and an interrupted scan kept running to the end of the
+device. A caller that supplied its own callback keeps it.
+
+--- (5) executable identity bound BEFORE execution ---
+src/ironkeeper/cli/attest.nim:610-635  binaryIdentity() takes the path from the RUNNING
+  executable (getAppFilename) and digests its exact bytes with sha256.
+src/ironkeeper/cli/attest.nim:675-690  let binary = binaryIdentity() is evaluated BEFORE the
+  guard is acquired and before the first byte of the medium is read - a digest
+  computed after the operation finished describes the file that happens to be on
+  disk at that moment, which may not be the file that was executed.
+The digest is an integrity check, not a proof of provenance, and the code says so.
+
+--- preserved, not extended ---
+The existing scanner and evidence implementation was preserved: no new scanner,
+no new evidence framework, no new evaluator, no new schema. The surface reader,
+the evidence bundle, the receipt composition and the verdict rules are unchanged.
+The only edits are the four corrections above.
+
+--- observed test results ---
+
+ok   storage-witness (82 checks, 3386 ms)
+ok   strictjson (82 checks, 66 ms)
+ok   validator-adapter (51 checks, 27 ms)
+ok   unit-suites
+ok   contracts (90 checks, 508 ms)
+ok   version-contract (6 checks, 0 ms)
+ok   contract-suites
+ok   integration (102 checks, 1341 ms)
+ok   storage-integration (179 checks, 3472 ms)
+ok   storage-profiles (101 checks, 1421 ms)
+ok   integration-suites

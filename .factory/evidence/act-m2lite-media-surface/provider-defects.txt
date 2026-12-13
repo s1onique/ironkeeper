@@ -1,0 +1,148 @@
+4. The pre-existing libblkid crash, reproduced (OPEN DEFECT, preserved)
+----------------------------------------------------------------------
+Reproduced 2026-12-13 on root@192.168.50.201 by running the unit suite of
+this tree (test build: -d:release -d:ironkeeperTesting
+-d:ironkeeperTestSeams --define:ironkeeperBlkid, --passL:-lblkid):
+
+  nim c ... -o:build/unit_tests tests/unit/all_unit_tests.nim && ./build/unit_tests
+
+  the suites before it pass:
+    ok attestation-qualification (94 checks)   ok attestation-surface (21)
+    ok boundedread (23)                        ok cli-args (15)
+    ok config-semantics (16)                   ok outputbounds (35)
+    ok qualification (27)                      ok schemapolicy (24)
+  then storage-blkid-native starts:
+    blkid-backend: linked=yes library_version=2.41.5 ...
+    blkid-refused-descriptor: outcome=bkBoundaryError matches=0 ...
+    blkid-authority: performed=false ok=false evidence=0 providers=1
+      coverage=covPartial reason=the opened descriptor does not name the
+      device the pass resolved: the opened descriptor is not a block device
+    SIGSEGV: Illegal storage access. (Attempt to read from nil?)
+  process exit 139. The suite therefore stops early and its later suites
+  (storage-ownership among them) do not run in this invocation.
+
+This is the crash the ACT told us to preserve rather than repair. It is
+recorded here as an open defect with its exact reproduction, and it is NOT
+reported as a negative detection result: the probe that crashes is the
+refused-descriptor / non-block-device path, and a crash is not evidence
+that a device carries no signature.
+
+The proposed media path does not depend on that scenario. In the same
+tree, the §4 witness executed with the real backend and obtained a
+*completed* detector finding:
+
+  "the qualified detector set of libblkid 2.41.5 recognised no signature;
+   this establishes no absence of data, of proprietary metadata or of
+   residual ownership outside that set"
+
+so the media path reaches a qualified negative and does not enter the
+crashing branch. A boundary or library failure would have been classified
+bkBoundaryError/bkLibraryError and mapped to poUnavailable/covUnavailable,
+which refuses to qualify rather than passing.
+
+What remains open for the engineering workstream: the crash inside
+storage_blkid_native_tests, and consequently the fact that the unit suite
+of this tree does not run to completion in one invocation.
+
+
+ACT-IRONKEEPER-M2-LITE-MEDIA-SURFACE-INTEGRATION-01 — provider defects (section 3)
+==============================================================================
+Recorded: 2026-12-13
+Host: root@192.168.50.201
+Kernel: 7.0.2-6-pve (uname -r)
+Nim: 2.2.4 [Linux: amd64]
+
+1. listmount/statmount capability probe on the laboratory kernel
+----------------------------------------------------------------
+Method: one small C program calling the raw syscall numbers the kernel
+exposes for the mount API, with deliberately invalid arguments. A syscall
+that the kernel does not implement returns ENOSYS (38); any other errno
+proves the syscall exists and rejected the argument.
+
+Program (compiled with gcc on the host):
+
+  errno=0; r=syscall(457,0,0,0,0);   /* listmount */
+  errno=0; s=syscall(458,0,0,0);     /* statmount */
+  errno=0; o=syscall(428,-100,"/",0x8000|0x400|0x80000,0); /* open_tree */
+
+Observed output:
+
+  listmount(457)=-1 errno=14
+  statmount(458)=-1 errno=22
+  open_tree(428)=-1 errno=22
+
+Interpretation:
+  * listmount  -> EFAULT (14): implemented, rejected a null request. NOT
+    ENOSYS, so the kernel carries the syscall.
+  * statmount  -> EINVAL (22): implemented, rejected the argument. NOT
+    ENOSYS.
+  * open_tree  -> EINVAL (22): implemented, rejected the flags. NOT ENOSYS.
+  * /proc/self/mountinfo is present and holds 35 records.
+
+Conclusion: the laboratory kernel 7.0.2 exposes listmount and statmount.
+They were NOT adopted as a new native boundary in this ACT, because the
+required mount observations are already established by a smaller, existing
+boundary: procfs /proc/<pid>/mountinfo for every visible namespace, plus
+the pinned setns helper (src/ironkeeper/storage/ownership/mounts.nim,
+src/ironkeeper/storage/ownership/mounts.h) for namespaces whose
+representative publishes a restricted view. Introducing a second mount
+enumeration path would have added a boundary that the media qualification
+does not need, which the ACT explicitly forbids.
+
+2. Raw-consumer scope classification
+------------------------------------
+Defect: a process that published **no descriptor directory at all** was
+counted as "read, and empty", so a genuinely unknown descriptor inventory
+was reported as a complete observation. That is absence of evidence
+published as evidence of absence.
+
+Fix (src/ironkeeper/storage/ownership/rawconsumers.nim):
+  * a process with a **userspace identity** (a non-empty command line or an
+    executable) that publishes no readable descriptor directory is now an
+    **unknown inventory**: it increments processesWithoutInventory, it is
+    conserved as a reason, and `coverage.complete` and
+    `coverage.scopeComplete` are both false for that observation;
+  * a process with **no userspace identity at all** (a kernel thread, which
+    publishes neither a command line nor an executable and cannot hold a
+    file descriptor) remains empty by construction, so a real host does not
+    become permanently unobservable;
+  * a process that exits between the enumeration and the read remains a
+    race, reported separately, and is no longer folded into scope
+    completeness either.
+
+Witness: tests/unit/storage_ownership_tests.nim, checks
+  "an unknown descriptor inventory is not a complete reading"
+  "an unknown descriptor inventory is not a completely read scope"
+  "an unknown descriptor inventory is conserved as a reason"
+against a process that carries a command line and no descriptor directory.
+Without the fix all three fail (the predecessor reported complete/complete
+for that observation).
+
+Verification: full unit suite on the laboratory host, exit 0, 23 suites ok,
+0 failures (build /tmp/irk-u3-build.log, run /tmp/irk-u3-run.log).
+
+3. Residual-signature backend: availability vs qualified behaviour
+------------------------------------------------------------------
+  * The backend reports `configured` separately from its outcome, so
+    "the library carries this detector" is never confused with "this
+    detector recognised this format".
+  * A probe that did not complete is never reported as a negative result:
+    bkUnavailable, bkBoundaryError, bkLibraryError, bkUnresolved and
+    bkIncomplete all map to poPartial / covPartial
+    (src/ironkeeper/storage/ownership/metadataprobe.nim), so the residual
+    obligation stays open and the guard refuses the operation instead of
+    reading a crash as "nothing recognised".
+  * bkNegative is reached only when the probing chain itself completed and
+    recognised nothing inside the qualified detector set.
+  * Qualification provenance is not inferred from an arbitrary non-empty
+    digest: qualified detector records are written by
+    metadataprobe.recordNativeDetectorWitness, and
+    src/ironkeeper/qualification/nativequal.nim requires the library to
+    recognise the operator's expected format on a producer-created medium
+    before anything is recorded.
+
+OPEN DEFECT (preserved, not closed by this ACT): the pre-existing libblkid
+crash in the runtime boundary remains open. It is not represented as a
+negative result by this code path, and the media qualification refuses an
+operation whose residual obligation did not complete, but the crash itself
+was neither repaired nor witnessed here.

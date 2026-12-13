@@ -1,0 +1,77 @@
+ACT-IRONKEEPER-M2-LITE-MEDIA-SURFACE-INTEGRATION-01  --  section 5 preconditions
+==================================================================================
+
+1. SOURCE IDENTITY
+
+Repository: ironkeeper
+Branch:     act/ironkeeper-device-ownership-safety-01
+HEAD:       eefac35e8ad0450fb244461293e230fb26fbb80b
+Worktree:   24 changed paths, preserved (nothing reverted, no history rewrite;
+            the predecessor's changes and evidence are intact)
+
+2. PRODUCTION EXECUTABLE  (test seams ABSENT)
+
+Built on root@192.168.50.201 (Linux 7.0.2-6-pve, Nim 2.2.4) from a rsync of
+this worktree's src/, with NO -d:ironkeeperTestSeams and NO
+-d:ironkeeperTesting:
+
+  nim c -d:release --opt:speed --define:ironkeeperBlkid --mm:orc \
+        --passC:-Isrc --path:src --path:.deps/jschema \
+        --passC:-D_GNU_SOURCE --passC:-pthread --passL:-pthread \
+        --passL:-lblkid --nimcache:/root/irk-ms-src1/nimcache-prod \
+        -o:build/ironkeeper-prod src/ironkeeper.nim
+
+  result [SuccessX], 100496 lines, 2363328 bytes
+  sha256  b0b884dd23128dd62c7c7745a6673368ed787c88bc8e8192a249c5d70c74bb0d
+          build/ironkeeper-prod
+
+The fixture authority, the synthetic fixture identity and the fixture thermal
+source are compiled out of this binary: they exist only under
+`when defined(ironkeeperTestSeams)`.
+
+3. CANDIDATE REVALIDATED (not taken from the December declaration)
+
+  /dev/disk/by-id/wwn-0x5000c50059ad07db  -> ../../sdj
+  /dev/disk/by-id/scsi-35000c50059ad07db  -> ../../sdj
+  /dev/sdj  dev 8:144  registration (diskseq) 18
+            1758174768 sectors x 512 bytes = 900185481216 bytes
+  capacity matches the ACT's stated 900185481216 exactly; the registration is
+  18, so any older declaration that named a different registration is stale.
+
+4. DEVICE-SPECIFIC ADMISSION ATTEMPT (production binary)
+
+  manifest /root/ms-manifest-sdj.json
+    {"subject":"8:144","registration":"18",
+     "campaign_id":"m2lite-media-surface-physical",
+     "profile":"sas-used-v1","authorized":"true"}
+
+  ./build/ironkeeper-prod attest run --manifest /root/ms-manifest-sdj.json \
+      --media-qualification --allow-wake --evidence-dir /root/ms-physical-pre \
+      --json
+
+  receipt /root/ms-physical-pre.json
+    stage ADMITTED, verdict REFUSED, bytes_read 0, media decision indeterminate
+    admission_reasons:
+      "the maintenance authority does not authorise this operation on this
+       device: the maintenance authority covers the device 7:3, which is not
+       the selected device 8:144"
+
+No sector of the physical candidate was read, written, formatted, discarded,
+re-signed, re-firmwared or imported. The refusal is the product's own, taken
+before acquisition, and it names the single missing authority.
+
+5. REMAINING OPERATOR ACTION
+
+  (a) Approve the revised ADR-0018. It is still `proposed`; the amendment to
+      the isolation requirement concerns the selected device and its
+      storage-access domain, and it states the managed-host trust model.
+  (b) Issue a fresh maintenance scope document covering subject 8:144 /
+      registration 18 for operation media_qualification under policy
+      irk-media-qualification-policy-1, with exclusion_mechanism
+      kernel-exclusive-claim, a valid window that starts before it ends, and
+      the named maintenance participants - the trusted-host condition of the
+      ADR.
+  (c) Then the same command path may be launched under systemd supervision:
+      the supervisor identity, evidence directory and the inspection and
+      cancellation commands are returned with the launch, not before it.
+      No test-seam build may be used for the physical launch.

@@ -38,6 +38,15 @@ task build, "Build the ironkeeper executable (release mode, ORC memory manager)"
 # where `nimble develop` places a developed dependency.
 const DepPath = getEnv("IRK_DEPS_PATH", "$HOME/.nimble/pkgs2/jschema-0.1.0/src")
 
+# The C include path of the project's own source tree.
+#
+# The pinned-namespace boundary of the mount-namespace provider lives in a
+# header of this project (`src/ironkeeper/storage/ownership/mounts.h`), and a
+# header is only visible to the compiler when its directory is on the C
+# include path. The source root is therefore passed to the C compiler, so
+# that `<ironkeeper/storage/ownership/mounts.h>` resolves.
+const CIncludePath = "--passC:-I" & currentSourcePath().parentDir
+
 # The residual-signature backend is a thin boundary over the low-level probe of
 # the system's util-linux libblkid (see `src/ironkeeper/storage/safety/blkidapi.nim`).
 # It is compiled only into a build that declares the dependency and links it:

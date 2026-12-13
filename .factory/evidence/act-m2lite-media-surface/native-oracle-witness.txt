@@ -1,0 +1,102 @@
+ACT-IRONKEEPER-M2-LITE-MEDIA-SURFACE-INTEGRATION-01  --  section 4 witness
+============================================================================
+
+Host: root@192.168.50.201, Linux 7.0.2-6-pve, Nim 2.2.4
+Tree: /root/irk-ms-src1 (rsync of this repository's src/, excluding .git build
+out gate-logs .factory)
+Fixture: /dev/loop3 over /root/ms-fixture.img, 8 MiB (8388608 bytes),
+subject key 7:3, registration (diskseq) 37
+Authority: /etc/ironkeeper/maintenance-scope.json, schema_version 2,
+exclusion_mechanism kernel-exclusive-claim, operations [media_qualification],
+policy_version irk-media-qualification-policy-1, issued 2026-12-13T06:07:37Z,
+window 06:12:37Z .. 07:02:37Z
+
+Build (test build, test seams present -- NOT a production binary):
+  nim c -d:release --opt:speed -d:ironkeeperTesting -d:ironkeeperTestSeams \
+        --define:ironkeeperBlkid --mm:orc --passC:-Isrc --path:src \
+        --path:.deps/jschema --passC:-D_GNU_SOURCE --passC:-pthread \
+        --passL:-pthread --passL:-lblkid -o:build/ironkeeper-ms \
+        src/ironkeeper.nim
+  result: BUILD_EXIT=0, [SuccessX], 100496 lines, 6.879s
+
+POSITIVE WITNESS  (receipt /root/ms-oracle8.json)
+  mkdir -p /root/ms-evidence8
+  ./build/ironkeeper-ms attest run --manifest /root/ms-manifest.json \
+      --media-qualification --allow-wake --fixture-authority loop3 \
+      --evidence-dir /root/ms-evidence8 --json
+  exit 3, verdict INCOMPLETE
+  media_qualification.policy_version  irk-media-qualification-policy-1
+  media_qualification.decision        eligible
+  coverage.bytes_read                 8388608 of capacity 8388608
+  coverage.coverage_basis_points      10000
+  coverage.complete                   true
+  progress records                    1048576 then 8388608 bytes
+  thermal status                      derived (labelled fixture source)
+  storage_admission                   not_granted
+  pool_approval                       not_granted
+  durable evidence published under
+      /root/ms-evidence8/attestation-m2lite-media-surface-oracle-7:3
+
+  The verdict is INCOMPLETE, not PASS: a loop fixture supplies no SMART
+  evidence, so the sas-used-v1 profile cannot attest the media. The witness
+  the ACT asks for is the composition and the whole-surface read, and both
+  are recorded: the policy is explicitly selected, the decision is taken
+  before consumer entry, the verified read-only descriptor and whole-disk
+  reservation are held, the native reader executes, and the entire
+  addressable capacity is read exactly once.
+
+NEGATIVE CONTROLS  (each in its own run; the authority document is shared
+state, so the runs are sequential -- one parallel attempt was discarded
+because a concurrent control rewrote that document mid-run)
+
+1. Known active owner prevents consumer entry
+   a filesystem mounted from the fixture (mkfs.ext4 + mount /dev/loop3)
+   receipt /root/ms-nc1b.json: stage ADMITTED, verdict REFUSED,
+   bytes_read 0, decision indeterminate
+   "the kernel reports a conflicting exclusive claim on /dev/loop3"
+
+2. Missing maintenance authority prevents consumer entry
+   document moved aside
+   receipt /root/ms-nc2.json: verdict REFUSED, bytes_read 0
+   "no maintenance scope document was found at
+    /etc/ironkeeper/maintenance-scope.json, so no declared maintenance
+    intent covers any device"
+
+3. Failed required isolation prevents consumer entry
+   exclusion mechanism left honoured, device-specific coordination broken:
+   the document names registration 999 while the subject is registered as 37
+   receipt /root/ms-nc3.json: stage ADMITTED, verdict REFUSED,
+   bytes_read 0, decision indeterminate
+   "the maintenance authority was issued for the registration 999, while
+    the selected device is registered as 37"
+
+4. No active probe or surface read after a refusal
+   every refusal receipt above and below records bytes_read 0, decision
+   indeterminate and no progress record: no probe follows a refusal, and no
+   receipt is reconstructed from a post-refusal probe
+
+5. Authority revocation prevents unconditional attestation
+   the document's window ended before its start (revoked)
+   receipt /root/ms-nc5.json: verdict REFUSED, bytes_read 0,
+   decision indeterminate
+   "the maintenance scope document ends at 2026-12-13T05:00:00Z, which is
+    not after the window starts at 2026-12-13T06:12:37Z"
+
+Test-build-only seams exercised by this witness, all compiled out of a
+production binary and all gated on the single fixture kernel name the
+invocation names:
+  * fixture identity: a synthetic, explicitly labelled "fixture:<kernelName>"
+    identity, source test-seam:fixture-authority (a loop device has no
+    world-wide name and none is invented)
+  * fixture thermal observation: status "derived", still judged against the
+    approved limit from the manifest
+
+Defects found and fixed while establishing this witness:
+  * the fixture authority was installed inside an `if` block together with
+    its `defer`, and a Nim `defer` is scoped to the enclosing block, so the
+    authority was cleared before the subject was ever classified
+  * cli/attest.nim imported installFixtureAuthority and
+    clearFixtureAuthority but not fixtureAuthorityAllows, so the thermal
+    seam did not compile until the import was completed
+  * the durable-evidence parent directory must exist before the run; the
+    command refuses with invalid_invocation rather than creating it

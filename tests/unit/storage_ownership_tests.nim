@@ -36,7 +36,10 @@ from ironkeeper/storage/ownership.providers import ProviderId, ProviderOutcome,
   pvMdResidual, pvRawConsumers, pvResidualSignature,
   poComplete, poPartial, poUnavailable, poUnsupported, poNotReported
 from ironkeeper/storage/safety.policy import OperationType, OperationIntent,
-  operationName, parseOperation, PolicyDecisionFor, PolicyVersion, isIntrusive
+  operationName, parseOperation, PolicyDecisionFor, PolicyVersion, isIntrusive,
+  requiresGuard, requiresMetadataProbe, requiresResidualObligations,
+  policyVersionOf, opMediaQualification, opSurfaceRead,
+  MediaQualificationPolicyVersion
 from ironkeeper/storage/safety.preflight import newPreflightReport,
   ownershipDocument, preflightDocument
 from ironkeeper/storage/safety.guard import acquireGuard, GuardContext,
@@ -231,8 +234,84 @@ proc probeExtras(outcome: ProviderOutcome, reason: string): seq[ProviderResult] 
     else:
       record.outcome = poComplete
     result.add record
+
+proc stagedAdmissionWitnesses(t: var TestSuite) =
+  ## The witnesses of the **staged** admission path.
+  ##
+  ## The path is staged: the initial evaluation (stage A) assesses the
+  ## identity, the deployment, the operator authority and the **passive**
+  ## conflict; the acquisition and the reservation (stage B) follow; the
+  ## bounded residual probe (stage C) runs through the **held** descriptor;
+  ## the reconciliation (stage D) and the consumer entry (stage E) follow.
+  ##
+  ## Three properties are pinned here, and each of them was a defect of the
+  ## incumbent path:
+  ##
+  ##   * the initial stage does **not** require the evidence that only the
+  ##     later stage can produce - so the path is satisfiable at all;
+  ##   * the raw-consumer obligation is **covered** by a pass, so the
+  ##     prerequisite set can actually complete;
+  ##   * the media qualification rests on the residual obligations exactly as
+  ##     an intrusive operation does, under its own policy.
+  ##
+  ## The witnesses run against the **production** provider sets and the
+  ## **production** policy predicates. They do not reimplement the rule they
+  ## are about.
+  # ---- the raw-consumer obligation is attempted by the passive undertaking --
+  #
+  # The raw-consumer observation is passive: it reads /proc/<pid>/fd and the
+  # fdinfo of each descriptor, and it opens no device. So it belongs to the
+  # passive undertaking, which is what stage A assesses. It was previously
+  # absent from that set and declared by no caller, so no pass ever covered
+  # it, the intrusive prerequisite set could therefore never be complete, and
+  # the post-acquisition revalidation could never pass.
+  t.check("the passive undertaking covers the raw consumers",
+          passiveUndertaking().anyIt(it == pvRawConsumers))
+  t.check("the raw consumers remain a prerequisite of an intrusive operation",
+          prerequisiteProviders().anyIt(it == pvRawConsumers))
+  # ---- the prerequisite set can actually complete ---------------------------
+  #
+  # The prerequisite set is complete when every one of its obligations is
+  # covered completely. The raw-consumer provider reports a **complete**
+  # observation of its declared scope; the universal absence is a different
+  # claim and is never asserted by the provider.
+  var completePrerequisites: seq[ProviderResult] = @[]
+  for id in prerequisiteProviders():
+    completePrerequisites.add ProviderResult(provider: id, outcome: poComplete,
+                                             source: "fixture")
+  let prerequisiteCompleteness = evaluateCompleteness(completePrerequisites,
+                                                      prerequisiteProviders())
+  t.check("the intrusive prerequisite set completes when every obligation is " &
+          "covered completely", prerequisiteCompleteness.complete)
+  # ---- the media qualification rests on the residual obligations ------------
+  #
+  # The media qualification is guarded and reads the medium, so it rests on
+  # the residual obligations exactly as an intrusive operation does. It was
+  # previously exempt from them, because the predicate that named them was
+  # the intrusion predicate.
+  t.check("the media qualification requires the residual obligations",
+          requiresResidualObligations(opMediaQualification))
+  t.check("the media qualification requires the residual metadata probe",
+          requiresMetadataProbe(opMediaQualification))
+  t.check("the media qualification is guarded", requiresGuard(opMediaQualification))
+  t.check("the media qualification is not intrusive in the kernel sense",
+          not isIntrusive(opMediaQualification))
+  # The policy version is **derived from the operation**: the operation is the
+  # explicit selection, and there is no generic force flag that names one
+  # policy while being judged against the other.
+  t.checkEq("the media qualification is governed by the media policy",
+            policyVersionOf(opMediaQualification),
+            MediaQualificationPolicyVersion)
+  t.checkEq("every other operation keeps the storage-operation policy",
+            policyVersionOf(opSurfaceRead), PolicyVersion)
+  t.check("the two policies are separately versioned",
+          MediaQualificationPolicyVersion != PolicyVersion)
+
 proc runSuite*(): int =
   var t = newTestSuite("storage-ownership")
+
+  # ---- the staged admission path -------------------------------------------
+  stagedAdmissionWitnesses(t)
 
   # ---- the mount record parser ---------------------------------------------
   let line = "36 35 252:0 / /srv rw,relatime shared:1 - xfs /dev/mapper/vg0-lv0 rw,attr2"
@@ -2831,16 +2910,57 @@ proc runSuite*(): int =
     "reg-16", "2026-01-01T00:00:00Z")
   t.check("a positive consumer survives an unrelated observation failure",
           mixed.consumers.anyIt(it.pid == "601"))
+  # (9a) A process that publishes **no descriptor directory at all** leaves a
+  #      **genuinely unknown** inventory, and an unknown inventory is not a
+  #      complete reading of the declared scope. The predecessor counted the
+  #      case as "read, and empty", so a host on which no descriptor directory
+  #      could be read still reported a complete observation - absence of
+  #      evidence published as evidence of absence. The witness fails without
+  #      the classification and passes with it.
+  t.check("an unknown descriptor inventory is not a complete reading",
+          not mixed.coverage.complete)
+  t.check("an unknown descriptor inventory is not a completely read scope",
+          not mixed.coverage.scopeComplete)
+  t.check("an unknown descriptor inventory is conserved as a reason",
+          mixed.reasons.anyIt(it.contains("unknown")))
 
-  # (10) No universal absence is inferred from a point-in-time enumeration.
-  #      The provider never reports that the device has no consumer.
+  # (10) A completed observation of the declared scope is **not** a universal
+  #      absence claim. The two are distinct and the provider keeps them
+  #      apart: the outcome states what the provider observed (the declared
+  #      process scope was read completely), and the universal absence - the
+  #      claim that the device has no consumer at all - is a separate fact
+  #      that this provider never establishes and never asserts.
+  #
+  #      The incumbent witness asserted the distinction through the outcome
+  #      field alone, which conflated the two: an outcome that is not
+  #      complete is the outcome that says "this provider did not cover its
+  #      obligation", so the raw-consumer obligation could never be covered
+  #      and the intrusive prerequisite set could never complete. The
+  #      universal absence is carried by `universalAbsenceEstablished` and
+  #      by the reason, and those are what this witness asserts now.
   let empty = rawconsumers.observeRawConsumers(exitingRoot, rawGraph, "8:16",
     "reg-16", "2026-01-01T00:00:00Z")
-  t.check("an observation that saw no consumer does not claim completeness",
-          empty.providers.len == 1 and
-          empty.providers[0].outcome != poComplete)
+  t.check("an observation that saw no consumer establishes no universal absence",
+          not empty.coverage.universalAbsenceEstablished)
+  t.check("a completely read declared scope is reported as such",
+          empty.coverage.scopeComplete)
   t.check("the answer states that the enumeration is a point-in-time view",
           empty.providers[0].reason.contains("point-in-time"))
+  t.check("the answer states that it establishes no absence of an " &
+          "unobserved consumer",
+          empty.providers[0].reason.contains(
+            "establishes no absence of a consumer that was not observed"))
+  # The **positive** consumer case: the consumer that was seen is a consumer
+  # whatever else could not be read, so it is reported and it is a blocker.
+  # The observation of that scope was not complete - a process of it could
+  # not be read - so the outcome is partial and the positive finding is
+  # retained anyway.
+  t.check("a positive consumer survives an unrelated observation failure",
+          mixed.consumers.anyIt(it.pid == "601"))
+  t.check("a positive consumer is retained even when the scope was not read " &
+          "completely", mixed.providers[0].outcome == poPartial)
+  t.check("the positive consumer is a blocker of the pass",
+          mixed.consumers.len > 0)
 
   # (11) W4 — the exact-descriptor exclusion is wired into the **production
   #      collection path**, not only into the observation helper. The guard

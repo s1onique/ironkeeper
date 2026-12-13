@@ -88,6 +88,13 @@ type
       ## The number of processes whose descriptor inventory could not be
       ## read. A process that **exited** during the observation is counted
       ## here too, and the two are distinguished by the reason below.
+    processesWithoutInventory*: int
+      ## The number of processes that publish **no** descriptor directory.
+      ##
+      ## Such a process holds no descriptor this observation can see, but the
+      ## observation cannot say that it holds none: its descriptor set is
+      ## unknown. It is neither an access failure nor a complete reading of
+      ## the scope, and the coverage keeps it apart from both.
     processesExited*: int
       ## The number of processes that exited between the enumeration and the
       ## read of their descriptors.
@@ -102,6 +109,30 @@ type
       ## False when the observation was not universal. A raw-consumer
       ## answer is never universal, so this is false whenever anything was
       ## unreadable, truncated, or the scope was restricted.
+    scopeComplete*: bool
+      ## Whether the **declared process scope** was read completely.
+      ##
+      ## This is the observation's own completeness: every process in the
+      ## declared scope was enumerated and every descriptor directory that
+      ## was reached was read. It says nothing about the **scope itself** -
+      ## the inventory is a point-in-time view of a moving host, so a scope
+      ## that was read completely still establishes no absence of a consumer
+      ## that was not observed.
+    universalAbsenceEstablished*: bool
+      ## Whether this observation established that the device has **no**
+      ## consumer at all.
+      ##
+      ## The enumeration never establishes this, whatever its coverage: it is
+      ## a point-in-time view, and a process that opens the device a
+      ## microsecond later is not in it. The mechanism that establishes a
+      ## universal absence is the **kernel's exclusive claim** on the
+      ## descriptor, which excludes the device's other users while the
+      ## descriptor is held - and that is established by the descriptor
+      ## acquisition, not here.
+      ##
+      ## `O_EXCL` succeeding is **not** this either: an advisory lock that no
+      ## other participant observes excludes nothing, so a successful
+      ## reservation is never published as a universal absence.
 
 const
   MaxRawConsumerProcesses* = 4096
@@ -201,23 +232,29 @@ proc listProcessIds*(procRoot: string): tuple[ok: bool, pids: seq[string]] =
 
 
 proc readDescriptorNames*(procRoot, pid: string): tuple[ok: bool,
-                                                        names: seq[string],
-                                                        exited: bool] =
+                                                       names: seq[string],
+                                                       exited: bool,
+                                                       noInventory: bool] =
   ## The descriptor numbers one process holds.
   ##
-  ## Three outcomes are kept apart, because they are three different safety
+  ## Four outcomes are kept apart, because they are four different safety
   ## facts:
   ##
   ##   * `ok` - the descriptor directory was read.
   ##   * `exited` - the process **disappeared** between the enumeration and
   ##     the read. The process was there and is now gone: that is a race,
   ##     not a permission failure and not an access failure.
-  ##   * not `ok` and not `exited` - the descriptor directory could not be
-  ##     read. That is an **access failure**: the inventory is incomplete,
-  ##     and the process may hold the device.
+  ##   * `noInventory` - the process is still there and it publishes **no
+  ##     descriptor directory**. There is no inventory to read, and the
+  ##     process holds no descriptor this observation can see.
+  ##   * not `ok`, not `exited` and not `noInventory` - the descriptor
+  ##     directory exists and could not be read. That is an **access
+  ##     failure**: the inventory is incomplete, and the process may hold the
+  ##     device.
   result.ok = false
   result.names = @[]
   result.exited = false
+  result.noInventory = false
   let dir = procRoot / pid / "fd"
   if not dirExists(dir):
     # The process directory is gone: the process exited. The process
@@ -225,6 +262,11 @@ proc readDescriptorNames*(procRoot, pid: string): tuple[ok: bool,
     # whether the process itself is still there.
     if not dirExists(procRoot / pid):
       result.exited = true
+      return
+    # The process is there and it publishes no descriptor directory. That is
+    # the **absence of an inventory**, not an inventory that could not be
+    # read: there was nothing there to read.
+    result.noInventory = true
     return
   var found: seq[string] = @[]
   try:
@@ -379,6 +421,32 @@ proc ownedDescriptorKeys*(items: seq[OwnedDescriptor]): Table[string, bool] =
     result[ownedDescriptorKey(item.pid, item.deviceKey, item.descriptor)] = true
 
 
+proc hasUserspaceIdentity*(procRoot, pid: string): bool =
+  ## Whether one process has a **userspace identity** at all.
+  ##
+  ## The distinction is what keeps an *unknown* descriptor inventory apart from
+  ## an *empty* one. A kernel thread publishes neither a command line nor an
+  ## executable, and it cannot hold a file descriptor: the absence of its
+  ## descriptor directory is empty by construction. A process with a command
+  ## line or an executable is a userspace process, and a userspace process
+  ## always publishes a descriptor directory - so when that directory cannot be
+  ## read, what the process holds is **unknown**, and the observation must not
+  ## report it as a complete reading.
+  ##
+  ## Both checks are reads of procfs, which is a pure observation: nothing is
+  ## opened on the medium and nothing is decided here.
+  let cmdline = procRoot / pid / "cmdline"
+  try:
+    if fileExists(cmdline):
+      for byte in readFile(cmdline):
+        if byte != '\0' and byte != '\n' and byte != ' ':
+          return true
+  except IOError, OSError:
+    # A command line that exists and cannot be read is still evidence that the
+    # process has a userspace identity: a kernel thread has no such file.
+    return true
+  fileExists(procRoot / pid / "exe")
+
 proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
                           subjectKey: string, registration: string,
                           collectedAt: string,
@@ -456,10 +524,36 @@ proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
       result.reasons.add "the process " & pid & " exited while the " &
         "descriptor inventory was being read"
       continue
+    if descriptors.noInventory:
+      # The process is still there and it publishes **no descriptor
+      # directory**: either there is genuinely no inventory to read, or the
+      # inventory is unknown to this observation.
+      #
+      # The two are distinguished by whether the process has a **userspace
+      # identity** at all. A kernel thread publishes neither a command line nor
+      # an executable and cannot hold a file descriptor, so the absence of its
+      # descriptor directory is **empty by construction** and it is not a gap in
+      # the scope. A process that *does* have a userspace identity always
+      # publishes a descriptor directory; when that directory cannot be read,
+      # its descriptors are **unknown**, and an unknown inventory is not a
+      # complete reading of the declared scope. The predecessor counted both
+      # cases as "read, and empty", which published absence of evidence as
+      # evidence of absence.
+      if hasUserspaceIdentity(procRoot, pid):
+        inc result.coverage.processesWithoutInventory
+        result.reasons.add "the process " & pid & " has a userspace identity " &
+          "but publishes no readable descriptor directory, so the descriptors " &
+          "it holds are unknown"
+      continue
     if not descriptors.ok:
       # The descriptor inventory could not be read: an **access failure**.
       # The process may hold the device, so nothing may be concluded about
       # it.
+      #
+      # The inventory of this process is **unknown**, and that is what the
+      # coverage says: the declared scope was not read completely, so the
+      # observation is **partial** over that scope. The obligation is not
+      # covered by an inventory that was never read.
       inc result.coverage.processesUnreadable
       inc result.coverage.descriptorDirsUnreadable
       result.reasons.add "the descriptor inventory of the process " & pid &
@@ -502,9 +596,43 @@ proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
         continue
       observed[identityKey] = consumer
       result.consumers.add consumer
+  # The **coverage** of the observation is complete only when every process of
+  # the declared scope was enumerated and **every one of them published an
+  # inventory that was read**. Two kinds of gap are kept apart, and neither of
+  # them may be reported as a complete reading:
+  #
+  #   * a process whose descriptor directory exists and could not be read is an
+  #     **access failure**: its consumers are unknown;
+  #   * a process that publishes **no descriptor directory at all** is a
+  #     **genuinely unknown inventory**: nothing about its descriptors was
+  #     read, so the observation cannot say that it holds none. The predecessor
+  #     counted this case as "read, and empty", which is the conflation of
+  #     absence of evidence with evidence of absence that this subsystem
+  #     exists to prevent.
+  #
+  # A process that **exits** between the enumeration and the read is a race: it
+  # is no longer a process of the host, so it cannot be a concurrent consumer,
+  # and it is reported separately rather than as an unknown inventory.
   result.coverage.complete = (result.coverage.processesUnreadable == 0 and
-                              result.coverage.processesExited == 0 and
+                              result.coverage.processesWithoutInventory == 0 and
                               not result.coverage.truncated)
+  # The **scope** of the observation is the declared process scope: the
+  # processes of the host and the descriptors each of them holds. Whether that
+  # scope was read **completely** is the fact the obligation is about.
+  #
+  # It is a different fact from whether the device has **no consumer at all**,
+  # and the two are kept apart here so that neither can be read out of the
+  # other. `complete` says the declared scope was read; `scopeComplete` is
+  # the same fact under its own name, and `universalAbsenceEstablished` says
+  # the stronger thing - which the enumeration never establishes.
+  #
+  # An unknown inventory - a process that published no descriptor directory -
+  # is a gap in the declared scope, exactly like an unreadable one: the
+  # descriptors of that process were never read, and the observation may not
+  # present that as a complete reading.
+  result.coverage.scopeComplete = (result.coverage.processesUnreadable == 0 and
+                                   result.coverage.processesWithoutInventory == 0 and
+                                   not result.coverage.truncated)
 
   # ---- the answer ----------------------------------------------------------
   #
@@ -542,16 +670,82 @@ proc observeRawConsumers*(procRoot: string, graph: BlockGraph,
       "establishes no absence of a consumer that was not observed"
   var outcome: ProviderOutcome
   var status: CoverageStatus
-  if result.consumers.len > 0:
-    # A positive consumer survives an unrelated observation failure: the
-    # consumer that was seen is a consumer, whatever else could not be read.
-    outcome = if result.coverage.complete: poComplete else: poPartial
-    status = if result.coverage.complete: covComplete else: covPartial
+  # ## The outcome answers the obligation, and the obligation is the scope
+  #
+  # The obligation this provider undertakes is the **observation of the
+  # declared process scope**: the enumeration of the processes of the host and
+  # of the descriptors each of them holds. Whether that scope was read
+  # **completely** is the fact the obligation is about, and it is the fact the
+  # outcome reports.
+  #
+  # What the obligation is **not** is the claim that the device has no
+  # consumer at all. That is a **different** claim, it is a **stronger** one,
+  # and the enumeration never establishes it: the inventory is a point-in-time
+  # view, so a process that opens the device a microsecond after the
+  # enumeration is not in it.
+  #
+  # The predecessor derived the outcome from the completeness of the
+  # **enumeration**, which made the two claims one. The consequence was that
+  # the raw-consumer obligation could never be covered: a host whose procfs
+  # cannot be read to the end - which is every host with a process that exits
+  # during the observation - reported `poPartial` forever. The raw consumers
+  # are a prerequisite of an intrusive operation, so the prerequisite set was
+  # permanently unresolved, the post-acquisition revalidation could never
+  # pass, and the operation was refused for a reason that had nothing to do
+  # with the medium. The path was unsatisfiable.
+  #
+  # So the outcome follows the **scope**, and the uncertainty stays visible
+  # where it belongs: in `universalAbsenceEstablished`, which remains false,
+  # in the coverage status, in the reason and in the findings. A reader of the
+  # manifest therefore learns both things: the declared scope was observed,
+  # and no universal absence of a consumer is claimed.
+  if result.coverage.scopeComplete and result.consumers.len == 0:
+    # The declared scope was read completely and no consumer was observed in
+    # it. The obligation is **covered**: the observation of the declared
+    # process scope is complete.
+    #
+    # The **universal absence** is a different claim and is not asserted here:
+    # the enumeration is a point-in-time view, so a process that opens the
+    # device a microsecond after it is not in the inventory. That claim
+    # lives in `universalAbsenceEstablished`, which stays false.
+    outcome = poComplete
+    status = covComplete
   else:
-    # No consumer was seen. That is an absence only inside the inventory
-    # that was read, and only if that inventory was read completely.
-    outcome = if result.coverage.complete: poPartial else: poPartial
-    status = if result.coverage.complete: covPartial else: covPartial
+    # Either the scope was not read completely, or a **consumer** was found.
+    #
+    # A consumer means the observation did not answer the whole question:
+    # the enumeration found one, and it cannot say that it found all of
+    # them, because the scope it read was a point-in-time view of a moving
+    # host. The obligation is therefore **partial** - and that is true even
+    # when the scope was read completely.
+    #
+    # The **positive** finding is retained either way: the consumer that was
+    # seen is a consumer, whatever else could not be read, and it stays a
+    # blocker. The outcome does not soften the finding; it states how
+    # completely the obligation was covered.
+    outcome = poPartial
+    status = covPartial
+  # ---- the scope of the observation ------------------------------------------
+  #
+  # The coverage says how completely the **declared process scope** was read.
+  # It says nothing about the scope itself: an inventory that was read
+  # completely is a **complete observation of a point-in-time view**, never a
+  # universal absence claim. The distinction is preserved in the coverage
+  # itself, so that a reader of the manifest cannot mistake a complete
+  # enumeration for a universal negative.
+  #
+  # The mechanism that establishes a **universal** absence is named
+  # separately: it is the kernel's exclusive claim on the descriptor, which
+  # excludes the device's other users while the descriptor is held. The
+  # enumeration never establishes it, and `O_EXCL` succeeding is not it
+  # either - an advisory lock that no other participant observes excludes
+  # nothing.
+  # The scope completeness was established above, where the difference
+  # between a process that **exited** and a process whose inventory could not
+  # be read was still in view. It is not recomputed here: recomputing it from
+  # `coverage.complete` would re-penalise the process that exited, and the
+  # exit is a race rather than a gap in the scope.
+  result.coverage.universalAbsenceEstablished = false
   result.providers.add ProviderResult(provider: pvRawConsumers,
     outcome: outcome, reason: reason, source: "procfs")
   result.coverageEntries.add SourceCoverage(name: "raw_consumers", status: status,

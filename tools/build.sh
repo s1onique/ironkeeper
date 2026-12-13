@@ -29,7 +29,7 @@ if [ -n "$DEPS_PATH" ]; then
   PATHS="$PATHS --path:$DEPS_PATH"
 fi
 
-COMMON="--mm:orc --hints:off $PATHS"
+COMMON="--mm:orc --hints:off $PATHS --passC:-I$ROOT/src"
 
 # ## The native residual-signature backend
 #
