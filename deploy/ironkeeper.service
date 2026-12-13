@@ -1,0 +1,76 @@
+[Unit]
+Description=Ironkeeper storage qualification service
+Documentation=https://github.com/SPbNIX/ironkeeper
+After=local-fs.target
+# A failing start is retried, but not without limit: five bursts per minute is
+# enough to survive a transient failure and too little to spin on a permanent
+# one. These are [Unit] keys, not [Service] keys.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ironkeeper serve --config /etc/ironkeeper/ironkeeper.json
+
+# Restart on failure. A restart re-reads the registry and classifies it; it
+# never replays a disk operation, so recovering the process cannot resume a
+# physical scan behind the operator's back.
+Restart=on-failure
+RestartSec=2s
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+# Explicit runtime and persistent state directories. systemd creates both
+# with the stated mode and rejects the unit if they cannot be created, so the
+# control socket and the job registry never land in an unintended place.
+RuntimeDirectory=ironkeeper
+RuntimeDirectoryMode=0750
+StateDirectory=ironkeeper
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/ironkeeper
+
+# Bounded shutdown: SIGTERM to the main process first, then the whole group.
+# A worker that ignores its cancellation request is killed rather than left
+# running as an orphan holding a device.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=30s
+SendSIGKILL=yes
+
+# One service account boundary: the process runs as root because the safety
+# authority requires privileged device access and privileged peer checks, but
+# it cannot gain new privileges and it cannot be traced into.
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+
+# Hardening that does not hide what the safety authority must observe.
+# Deliberately absent:
+#   PrivateDevices=  -- it would hide /dev and invalidate device opening
+#   ProcSubset=      -- the guard reads mounts and process state from /proc
+#   CapabilityBoundingSet= -- capping capabilities would change what admission
+#                             checks can prove about the acquired descriptor
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+SystemCallArchitectures=native
+# AF_UNIX for the control socket and worker supervision, AF_INET for the
+# loopback dashboard listener, AF_NETLINK for udev/libblkid device queries.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+
+# The service reads its configuration and the maintenance authority documents
+# from /etc/ironkeeper and writes nothing outside its state directory.
+ReadWritePaths=/var/lib/ironkeeper
+
+[Install]
+WantedBy=multi-user.target
