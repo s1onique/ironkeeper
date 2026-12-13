@@ -23,6 +23,11 @@ from ironkeeper/storage/scsicapability import DiagnosticTransport
 from ironkeeper/storage/scsitransport import ScsiResponse, sooCommandRefused,
   sooCompleted
 from ironkeeper/service/diagnostic_io import guardedTransport
+from ironkeeper/service/diagnostic_executor import runDiagnosticOperation
+from ironkeeper/storage/safety/guard import GuardContext
+from ironkeeper/storage/safety/policy import OperationIntent, policyVersionOf,
+  opSasDiagnostics
+from ironkeeper/storage/types import DeviceRecord
 
 proc planWitnesses(): int =
   ## The plan is a fixed, bounded list of read-only questions.
@@ -207,11 +212,48 @@ proc boundaryWitnesses(): int =
   t.checkEq("the device saw only the permitted commands", reached, 9)
   t.finish()
 
+proc executorWitnesses(): int =
+  ## The executor enters the incumbent admission authority, and a refused
+  ## admission asks nothing at all.
+  ##
+  ## The intent below carries no operator authorisation, so the guard refuses
+  ## it before any descriptor is acquired. What the witness measures is the
+  ## consequence: the executor reports the admission refusal, names its
+  ## reason, and issues no command - there is no device, no descriptor and no
+  ## transport in this witness, and none is needed.
+  var t = newTestSuite("service-diagnostic/executor")
+  var remaining = 600000
+  let context = GuardContext(
+    intent: OperationIntent(operation: opSasDiagnostics,
+                            policyVersion: policyVersionOf(opSasDiagnostics)),
+    path: "/dev/null")
+
+  let refused = runDiagnosticOperation(context, DeviceRecord(),
+    "2026-01-01T00:00:00Z", proc (): int = remaining)
+  t.check("an unauthorised diagnostic is refused by the admission authority",
+          refused.admissionRefused)
+  t.check("the refusal is not an execution", not refused.ok)
+  t.check("the refusal carries a reason", refused.refused.len > 0)
+  t.checkEq("no question was asked", refused.questionsAsked, 0)
+  t.checkEq("the refusal carries no stop of a run that never started",
+            refused.stop, gsAuthorised)
+
+  # An operation with no maintenance-window observation cannot be bounded, so
+  # it is refused before the admission authority is even consulted.
+  let unbounded = runDiagnosticOperation(context, DeviceRecord(),
+    "2026-01-01T00:00:00Z", nil)
+  t.check("an unbounded operation is refused", not unbounded.ok)
+  t.checkContains("the refusal names the missing window", unbounded.refused,
+                  "maintenance-window observation")
+  t.finish()
+
 proc runSuite*(): int =
   result = 0
   result += planWitnesses()
   result += guardWitnesses()
   result += boundaryWitnesses()
+  result += executorWitnesses()
+
 
 
 when isMainModule:

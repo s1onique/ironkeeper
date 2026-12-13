@@ -290,6 +290,61 @@ proc isAuthorized*(capability: GuardCapability): bool =
   ## True when the capability is an authorised, unrevoked capability.
   capability != nil and not capability.revoked and isOpen(capability.handle)
 
+proc descriptorOf*(capability: GuardCapability): cint =
+  ## The verified descriptor of an authorised capability.
+  ##
+  ## A descriptor is a number, not a pathname: it names the object the guard
+  ## verified and it cannot be redirected at a link. The caller receives the
+  ## number only - not the identity, not the geometry and not the reservation
+  ## the capability holds - so a consumer can issue a validated command on the
+  ## object the guard authorised without being able to restate what the guard
+  ## established about it.
+  if capability == nil:
+    return cint(-1)
+  capability.handle.fd
+
+proc revalidateCapability*(capability: GuardCapability):
+    tuple[ok: bool, reason: string] =
+  ## Re-observe whether the authority that authorised one capability still
+  ## holds, from the capability's **own** state.
+  ##
+  ## This is the same three observations the surface-read path performs
+  ## between its own stages - the descriptor is the one the guard verified,
+  ## the maintenance document is the one the guard named, and the coordination
+  ## is judged against the identity the capability was bound to - so a
+  ## consumer cannot assemble a weaker revalidation of its own, and it cannot
+  ## supply a subject, a registration or an instant of its choosing.
+  ##
+  ## The procedure is a **pure observation**: it establishes whether the
+  ## authority still holds and it never grants, extends or renews anything.
+  result = (ok: false, reason: "")
+  if capability == nil:
+    result.reason = "no capability was authorised"
+    return
+  if not capability.isAuthorized:
+    result.reason = "the capability was revoked or its descriptor was closed"
+    return
+  let reverified = verifyHandle(capability.handle, capability.major,
+                                capability.minor, capability.registration,
+                                capability.geometry)
+  if not reverified.ok:
+    result.reason = "the descriptor of the subject changed during the " &
+      "operation: " & reverified.reason
+    return
+  let current = observeMaintenance(capability.maintenanceSource)
+  if not current.ok:
+    result.reason = "the maintenance authority is no longer established: " &
+      current.failures.join("; ")
+    return
+  let coordinated = isCoordinated(capability.intent, current.scope,
+                                  current.observation, capability.subject,
+                                  capability.registration)
+  if not coordinated.ok:
+    result.reason = "the maintenance authority no longer authorises this " &
+      "operation on this device: " & coordinated.reason
+    return
+  result.ok = true
+
 type
   EligibilityBoundary* = enum
     ## Where the eligibility of a proposed operation is evaluated.
