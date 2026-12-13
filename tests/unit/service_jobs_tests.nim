@@ -25,6 +25,7 @@ from ironkeeper/service/jobs import JobRecord, JobState, JobPaths, pathsOf,
   publishRecord, readRecord, readTerminal
 from ironkeeper/service/worker import runWorker, publishDisposition,
   CustodyFileName
+from ironkeeper/service/executor import selectExecutor
 
 const
   TestJobId = "job-20260101T000000Z-0001"
@@ -192,9 +193,64 @@ proc witnessCustodyBeforeAdmission(): int =
     echo "skip service-jobs/custody (the kernel start time requires /proc)"
     result = 0
 
+proc witnessExecutorSeparation(): int =
+  ## A diagnostic job cannot enter the surface reader.
+  ##
+  ## The worker chooses its executor from a closed table before it opens
+  ## anything, so the question "which code runs this job" is answered by the
+  ## build rather than by the durable record. The two executable operations
+  ## are named; the diagnostic operation is admitted by the vocabulary but has
+  ## no executor here, and a name that is not in the vocabulary at all is
+  ## refused by the same call. The two refusals carry different reasons, so a
+  ## receipt can say which question failed.
+  var t = newTestSuite("service-jobs/executor-separation")
+
+  let surface = selectExecutor("surface_read")
+  t.check("the surface read has an executor", surface.ok)
+  t.check("the surface read is not a media qualification",
+          not surface.mediaQualification)
+  t.check("an admitted executor carries no refusal reason",
+          surface.reason.len == 0)
+
+  let qualification = selectExecutor("media_qualification")
+  t.check("the media qualification has an executor", qualification.ok)
+  t.check("the media qualification is a media qualification",
+          qualification.mediaQualification)
+
+  # The hazard this pins: a diagnostic job recorded durably must not be run
+  # by the surface-read executor. In this build the diagnostic name is not
+  # even in the closed vocabulary, so it is refused at the first question and
+  # can never select an executor at all.
+  let diagnostic = selectExecutor("sas_diagnostics")
+  t.check("the diagnostic operation selects no executor", not diagnostic.ok)
+  t.checkContains("the refusal names the closed vocabulary",
+                  diagnostic.reason, "closed operation vocabulary")
+  t.check("a refused executor is not a media qualification",
+          not diagnostic.mediaQualification)
+
+  # A name the vocabulary does admit, but which this build cannot execute, is
+  # refused at the second question with a different reason, so the branch is
+  # live rather than decorative.
+  let unexecutable = selectExecutor("smart_short_self_test")
+  t.check("an admitted but unexecutable operation is refused",
+          not unexecutable.ok)
+  t.checkContains("the refusal names the missing executor",
+                  unexecutable.reason, "no executor in this build")
+
+  # An unknown name is refused for the other reason: the vocabulary is
+  # closed, so a name that is not an operation cannot select an executor.
+  let unknown = selectExecutor("surface_read_extra")
+  t.check("an unknown operation is refused", not unknown.ok)
+  t.checkContains("the unknown refusal names the closed vocabulary",
+                  unknown.reason, "closed operation vocabulary")
+  let empty = selectExecutor("")
+  t.check("an empty operation name is refused", not empty.ok)
+  t.finish()
+
 proc runSuite*(): int =
   result = 0
   result += witnessTerminalPublication()
+  result += witnessExecutorSeparation()
   result += witnessCustodyBeforeAdmission()
 
 when isMainModule:

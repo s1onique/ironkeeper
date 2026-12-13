@@ -26,6 +26,7 @@ from ironkeeper/service/jobs import JobPaths, pathsOf, readRecord,
   JobRecord, JobState, stateName, parseState, isTerminal
 from ironkeeper/service/submission import readSubmission
 from ironkeeper/service/disposition import classifyReceipt, exitStatusFor
+from ironkeeper/service/executor import selectExecutor
 from ironkeeper/service/workers import processStartTicks
 from ironkeeper/service/progressmath import basisPoints, humanDuration
 from ironkeeper/storage/attestation/surface import SurfaceProgress
@@ -749,15 +750,37 @@ proc runWorker*(jobDirectory: string): int =
   discard syncDirectory(context.paths.root)
   var durable = newDurableAttempt(jobDirectory, context.paths, current)
 
+  # ---- the executor is selected by the recorded operation -------------------
+  #
+  # The job record was re-read at the custody boundary, so the operation it
+  # carries is the frozen one - but it is still a string from a durable
+  # record, and the worker does not act on a string it has not resolved
+  # against the closed executor table. A name with no executor is refused
+  # here, before a descriptor is opened: a diagnostic operation must never be
+  # executed as a surface read, and an unknown name must never be executed at
+  # all.
+  let executor = selectExecutor(current.operation)
+  if not executor.ok:
+    var refusal = newJObject()
+    refusal["schema_version"] = newJInt(1)
+    refusal["operation"] = newJString(current.operation)
+    refusal["error"] = newJString(executor.reason)
+    discard publishDisposition(context.stateDirectory, context.jobId, refusal,
+      jsRefused, "the worker refused the operation " & current.operation &
+      ": " & executor.reason)
+    stderr.writeLine("service-worker: " & executor.reason)
+    return exitStatusFor(jsRefused)
+
   var options = attestmod.AttestOptions(
     selector: Selector(kind: skPath, value: ""),
     profile: current.profile,
     manifest: context.paths.manifest,
     evidenceDir: jobDirectory,
     roots: defaultRoots(),
-    # The operation selects the policy, and the operation is the one the
-    # service recorded when it froze the manifest.
-    mediaQualification: current.operation == "media_qualification",
+    # The operation selects the policy, and the executor was chosen from the
+    # closed table above: only a surface read or a media qualification reaches
+    # the incumbent scan implementation.
+    mediaQualification: executor.mediaQualification,
     allowWake: current.allowWake)
   options.progressSink = proc (progress: SurfaceProgress, stage: string) =
     publishProgressSnapshot(context.stateDirectory, context.jobId, progress,

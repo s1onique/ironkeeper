@@ -102,6 +102,7 @@ proc resolveOperation*(name: string):
                                      policyVersion: selection.policyVersion)
   (true, selection, "")
 
+
 proc authorityPath*(reference: string):
                     tuple[ok: bool, path: string, reason: string] =
   ## The path of one maintenance authority document.
