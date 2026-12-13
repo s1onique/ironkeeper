@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "job_id": "job-20260101T000000Z-9001",
+  "state": "accepted",
+  "state_reason": "synthetic recovery witness: a job whose worker no longer exists and which published no receipt",
+  "operator": "uid:0 pid:1",
+  "device": {
+    "key": "8:144",
+    "wwn": "naa.5000c50059ad07db",
+    "serial": "6XS362L10000B2399EB6",
+    "model": "ST9900805SS",
+    "registration": "18",
+    "capacity_bytes": "900185481216"
+  },
+  "operation": "media_qualification",
+  "policy_version": "irk-media-qualification-policy-1",
+  "profile": "sas-used",
+  "authority": {
+    "path": "maintenance-scope.json",
+    "digest": "",
+    "operator": "lab",
+    "expires_at": ""
+  },
+  "allow_wake": true,
+  "source": {
+    "version": "0.1.0-dev",
+    "commit": "unknown"
+  },
+  "executable": {
+    "path": "",
+    "digest": ""
+  },
+  "supervision": {
+    "service_pid": 1,
+    "worker_pid": 999999,
+    "worker_start_ticks": "1",
+    "supervisor": "ironkeeper-service"
+  },
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": "2026-01-01T00:00:00Z",
+  "terminal_at": "",
+  "progress": {
+    "bytes_read": ""
+  }
+}

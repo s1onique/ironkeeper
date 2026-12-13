@@ -65,6 +65,27 @@ proc setCloseOnExec*(fd: cint): bool =
     return false
   fcntl(fd, F_SETFD, flags or FD_CLOEXEC) >= 0
 
+proc unixSocketAnswers(path: string): bool =
+  ## Whether a process is actually answering on an existing socket file.
+  ##
+  ## A socket file on disk is not a listener: a service that was killed
+  ## leaves the file behind. The file is therefore probed by connecting to
+  ## it, and only a socket that answers is treated as occupied.
+  let probe = cint(socket(AF_UNIX, SOCK_STREAM, 0))
+  if probe < 0:
+    return false
+  discard setCloseOnExec(probe)
+  var address: Sockaddr_un
+  address.sun_family = TSa_Family(AF_UNIX)
+  if path.len + 1 > address.sun_path.len:
+    discard close(SocketHandle(probe))
+    return false
+  for index in 0 ..< path.len:
+    address.sun_path[index] = path[index]
+  result = connect(SocketHandle(probe), cast[ptr SockAddr](addr address),
+                   SockLen(sizeof(Sockaddr_un))) == 0
+  discard close(SocketHandle(probe))
+
 proc openUnixListener*(path: string, mode: int):
                        tuple[ok: bool, listener: Listener, reason: string] =
   ## Listen on an `AF_UNIX`/`SOCK_STREAM` socket at `path`.
@@ -83,12 +104,16 @@ proc openUnixListener*(path: string, mode: int):
     except CatchableError, OSError:
       return (false, Listener(),
         "the control socket directory could not be created: " & directory)
-  if fileExists(path) or symlinkExists(path):
-    try:
-      removeFile(path)
-    except CatchableError, OSError:
-      return (false, Listener(),
-        "the stale control socket file could not be removed: " & path)
+  if unixSocketAnswers(path):
+    return (false, Listener(),
+      "another service is already answering on " & path)
+  # A socket file left behind by a service that no longer runs is not a
+  # regular file, so it is removed by an explicit unlink rather than by a
+  # regular-file check, which would never see it.
+  try:
+    removeFile(path)
+  except CatchableError, OSError:
+    discard
   let fd = cint(socket(AF_UNIX, SOCK_STREAM, 0))
   if fd < 0:
     return (false, Listener(), "the control socket could not be created")
