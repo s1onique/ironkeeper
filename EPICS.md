@@ -1718,3 +1718,92 @@ archive convention is:
   verdict was withheld by review with the disposition
   `PARTIAL_FOUNDATION`. The predecessor's evidence bundle is **not**
   erased; its contradictions are corrected in place and marked.
+### ACT-IRONKEEPER-M2-FIRST-SAS-ACCEPTANCE-AND-DASHBOARD-DEPLOYMENT-01
+
+* **Status:** execution-complete for what a running operation allows;
+  physical acceptance and production deployment **deferred**
+* **Disposition:** `FIRST_PHYSICAL_SAS_STILL_RUNNING`
+* **Priority:** P0
+* **Scope:** Collect and assess the first physical SAS surface
+  qualification result, qualify the accepted dashboard implementation on
+  the native Linux laboratory host, deploy it when the physical operation
+  allows, and prepare the remaining SAS fleet for subsequent concurrent
+  qualification.
+* **Entry subject:** branch `act/ironkeeper-device-ownership-safety-01` at
+  `8a20f589a258a9e95d7dd3081190291d8f318def` (clean tree), which contains
+  the accepted dashboard implementation (`05bac035`, `805e8fca`,
+  `8a20f589`). The deployed implementation at entry was
+  `d516ba29cc6fb11148dfc99a146363e157277fd1`, executable
+  `d9a5fd83cd23c7e7e099f4481849b2728d4a511e0f88c061d9e3e373974ee948`.
+* **W0 — physical commissioning observation (not completion):** the
+  campaign `job-20261213T153619Z-0001` was found **alive and
+  progressing** through the whole work item. Worker unit
+  `ironkeeper-job-20261213T153619Z-0001.service`, InvocationID
+  `d7e1db4e91b0458498a12d1a3b0615c6`, MainPID `64546`; pinned executable
+  equal to the running executable digest `d9a5fd83…ee948`; medium
+  `naa.5000c50059ad07db` / `6XS362L10000B2399EB6` / IBM-ESXS ST9900805SS /
+  `900185481216` bytes at key `8:144` registration `18`. Coverage rose
+  `478860541952` B (`16:31:05Z`) → `505376931840` B (`16:34:30Z`) at
+  `145039539` B/s, `stage SCANNING`, checkpoint sequence `109`, no read
+  errors published, no live temperature published (contract: it is
+  published in the terminal receipt). Maintenance authority digest
+  `868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781`,
+  window `2026-12-13T15:36:03Z..23:36:03Z` — **unchanged**.
+  `attestation.report` refused with error `1002`: the job has published no
+  terminal receipt.
+* **W1 — first physical evidence assessment: DEFERRED.** A running
+  operation is not terminal acceptance. No coverage, read-error count,
+  SMART delta, thermal extreme, media verdict or execution disposition was
+  asserted, and none was invented. The successor reads
+  `attestation.report` and the terminal `checkpoint.json` when they exist.
+* **W2 — native dashboard qualification: PASSED** on the laboratory host
+  (Nim 2.2.4, Linux amd64) at the exact subject, built with the incumbent
+  production recipe (`-d:release --opt:speed`, `IRK_BLKID=1`, embedded
+  `-d:ironkeeperSourceCommit`). Artefact
+  `aca024b4f96b8b63d5f91d5943028fb45f7ce6dd3f959f0b2f92a298d969c0b8`,
+  `production` variant, resolves `libblkid.so.1`, references no libblkid
+  metadata-writing interface, carries no test seam. Aggregate unit suite:
+  **30 suites, 0 failing**; `dashboard-operation-presentation`
+  **194 checks**, `dashboard-transport-badge` **36 checks** (the 8 checks
+  that execute the served `transportBadge()` in a JavaScript host are
+  declared inconclusive — no `node`/`osascript` on this host),
+  `service-durability` **193 checks**, i.e. the six Darwin
+  service-durability failures are **not reproduced** on Linux and are
+  reconciled as macOS environment failures. The accepted artefact was
+  served on a **copied** state root (historical jobs only, own socket, own
+  port) and its HTML/API verified: identity headings, `identity_confirmed`
+  association on the stable WWN, active operations above the inventory,
+  collapsed history, explicit missing-telemetry reasons, checkpoint
+  durability `unavailable` rather than acknowledged, `abandoned` rather
+  than `completed` for a job without a receipt. Browser acceptance remains
+  operator-owned.
+* **W3 — production deployment: DEFERRED.** Preconditions "worker has
+  terminated" and "custody and reservation settled" are unmet; restarting
+  the control plane during an in-flight physical operation is forbidden by
+  the ACT. The qualified artefact is staged with its identity established,
+  and the incumbent executable, all job records, pinned executables,
+  maintenance authority, detector qualification record and service
+  configuration are preserved and recorded.
+* **W4 — remaining SAS fleet:** eight SAS devices reconciled by stable
+  identity (`sdf` `naa.5000cca0570377c4`, `sdg` `naa.5000cca07f2dcfc4`,
+  `sdh` `naa.5000cca05701ce24`, `sdi` `naa.5000cca01646f504`, `sdj`
+  `naa.5000c50059ad07db`, `sdk` `naa.500003950812c18c`, `sdl`
+  `naa.50000395081175d8`, `sdm` `naa.5000cca07f2e3d24`), all
+  `900185481216` bytes. The remaining seven candidates are named and
+  **not authorised**. Firmware revisions are available only for `sdj`
+  (`B55E`) and `sdg` (`K2HB`) from the 2026-11-27 observations; the
+  inventory publishes no firmware field, so the other six stay
+  unavailable rather than guessed. The smallest concurrency increment is
+  named, not implemented: a **per-device authority set**
+  (`maintenance.d/<key>-<registration>.json`) plus a `max_workers` bound
+  defaulting to `1`.
+* **Not claimed:** no terminal verdict, no media acceptance, no deployment,
+  no browser acceptance, no live Witness C. The product is **not**
+  qualified as a whole.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-FIRST-SAS-ACCEPTANCE-AND-DASHBOARD-DEPLOYMENT-01/`
+* **Next step:** when the worker terminates, read the terminal receipt and
+  complete W1 (coverage, read errors, SMART pair, thermal extremes,
+  checkpoint reconciliation, independent media assessment), then perform
+  the W3 deployment exactly as `04-deployment.md` records it.
+
