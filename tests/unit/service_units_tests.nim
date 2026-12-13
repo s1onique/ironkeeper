@@ -19,10 +19,11 @@ import std/[os, strutils]
 import testkit
 
 from ironkeeper/service/units import UnitSpec, JobsSlice, UnitPrefix,
-  UnitSuffix, validJobIdentity, unitName, validAbsolutePath,
+  UnitSuffix, reservationRoot, validJobIdentity, unitName, validAbsolutePath,
   remainingAuthoritySeconds, fixedProperties, submissionArguments,
   validEnvironmentEntry, parseUnitState, readUnitState, stopUnit, submitWorker,
   usRejected
+from ironkeeper/storage/safety/admissionlock import StateRootEnv
 
 const
   JobId = "job-20260101T000000Z-0001"
@@ -88,6 +89,13 @@ proc witnessContainment(t: TestSuite) =
           "--property=ProtectSystem=strict" in properties)
   t.check("the state directory is the only writable path",
           "--property=ReadWritePaths=" & StateDirectory in properties)
+  let reservationPath = "--property=ReadWritePaths=" &
+    reservationRoot(specFor(JobId))
+  t.check("the admission reservation namespace is writable",
+          reservationPath in properties)
+  let stateRootEntry = "--setenv=" & StateRootEnv & "=" & StateDirectory
+  t.check("the worker is told the state root it shares with this unit",
+          stateRootEntry in submissionArguments(specFor(JobId), 3600))
   t.check("the device tree is not hidden",
           not joined.contains("PrivateDevices="))
   t.check("the process tree stays observable",

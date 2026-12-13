@@ -38,6 +38,8 @@ import std/[os, posix, strutils]
 from ironkeeper/storage/procexec import ExecRequest, ExecLimits, ExecResult,
   runTool
 from ironkeeper/storage/types import eoSucceeded
+from ironkeeper/storage/safety/admissionlock import AdmissionLockDirectory,
+  StateRootEnv
 
 const
   SystemdRunPath* = "/usr/bin/systemd-run"
@@ -56,6 +58,22 @@ const
     ## How often the unit's identity is read back after a submission.
   SubmissionPollMicroseconds* = 20_000
     ## The pause between two read-backs (20 ms, so at most one second).
+  ReservationRoot* = "/run/ironkeeper"
+    ## The runtime namespace the admission reservation lives in **when the
+    ## state root is the default one**.
+    ##
+    ## The reservation is a lock file inside `AdmissionLockDirectory`, created
+    ## and held by the worker that takes it (ADR-0006). The directory is
+    ## relative to the invocation's trusted state root, so the unit reopens the
+    ## root the worker will actually resolve, not this constant. The constant
+    ## exists so that the two derivations can be asserted to agree.
+    ##
+    ## The two constants are asserted to agree, so the runtime namespace the
+    ## reservation uses cannot drift away from the namespace the unit names.
+
+static:
+  doAssert AdmissionLockDirectory.startsWith("run/ironkeeper"),
+    "the admission reservation moved out of " & ReservationRoot
 
 type
   UnitSpec* = object
@@ -218,6 +236,15 @@ proc remainingAuthoritySeconds*(expiresAt: string, now: float): int =
 
 # ---- the unit contract --------------------------------------------------------
 
+proc reservationRoot*(spec: UnitSpec): string =
+  ## The directory the worker's admission reservation will live in.
+  ##
+  ## It is derived from the trusted state root the unit is given, because the
+  ## worker resolves `AdmissionLockDirectory` against that root. Naming the
+  ## derived directory keeps the unit's writable set and the reservation in
+  ## one namespace even when a deployment has moved the state root.
+  spec.stateDirectory / AdmissionLockDirectory
+
 proc fixedProperties*(spec: UnitSpec, runtimeMaxSeconds: int): seq[string] =
   ## The properties of one worker unit.
   ##
@@ -267,7 +294,14 @@ proc fixedProperties*(spec: UnitSpec, runtimeMaxSeconds: int): seq[string] =
     # The worker writes its own job directory and nothing else.
     "--property=ProtectSystem=strict",
     "--property=ProtectHome=yes",
-    "--property=PrivateTmp=yes",
+    # Deliberately absent here, exactly as in the control plane's unit:
+    # PrivateTmp= and PrivateDevices=. A private /tmp is a private mount
+    # namespace, and the admission guard reads the mount namespaces of the
+    # host to decide whether the subject has a live consumer; a worker that
+    # hides them reports a restricted view of the host and is refused for a
+    # containment reason while the device itself is unowned. The worker's
+    # own write containment is `ProtectSystem=strict` with `ReadWritePaths`,
+    # which does not hide the host's mounts.
     "--property=ProtectClock=yes",
     "--property=ProtectHostname=yes",
     "--property=ProtectKernelLogs=yes",
@@ -283,6 +317,13 @@ proc fixedProperties*(spec: UnitSpec, runtimeMaxSeconds: int): seq[string] =
     # udev/libblkid device queries.
     "--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK",
     "--property=ReadWritePaths=" & spec.stateDirectory,
+    # The admission reservation lives inside the trusted state root, and the
+    # worker resolves that path against its own environment. A transient unit
+    # inherits nothing, so both halves are named explicitly here and in the
+    # argument vector: a worker that fell back to a different state root would
+    # reserve a lock in a namespace this unit did not reopen, and a
+    # reservation it cannot take is a device it cannot be admitted for.
+    "--property=ReadWritePaths=" & reservationRoot(spec),
     # The journal is the durable log of the unit; the terminal receipt is
     # the durable evidence, and it is written by the worker into its job
     # directory. Nothing a worker prints can be lost with the control plane.
@@ -305,6 +346,11 @@ proc submissionArguments*(spec: UnitSpec, runtimeMaxSeconds: int): seq[string] =
   ]
   for property in fixedProperties(spec, runtimeMaxSeconds):
     result.add property
+  # The trusted state root the control plane resolved is named explicitly,
+  # because a transient unit inherits no environment. Without it the worker
+  # falls back to the default root, reserves its lock in a namespace the unit
+  # did not reopen, and refuses the device for a containment reason.
+  result.add "--setenv=" & StateRootEnv & "=" & spec.stateDirectory
   for entry in spec.extraEnvironment:
     result.add "--setenv=" & entry
   result.add "--"
