@@ -127,3 +127,80 @@ candidate is refused **only** for want of a maintenance authority that covers
 it. AC07 and AC09 remain outstanding and are named as outstanding; they are not
 claimed.
 
+## 5. Terminal account
+
+**Source and executable.** Committed source `a84986b` on branch
+`act/ironkeeper-device-ownership-safety-01` (containing `da2a335`, which is the
+commit compiled into the running service, plus the W7 profile fix).
+Deployed: `/usr/local/bin/ironkeeper`, sha256
+`f3c6b6fd4b6f916020400a9078475906e4fcb7e4c1ccd3fc75d7c8cd5b05ca72`. The service
+reports its own identity over RPC and HTTP.
+
+**systemd.** `ironkeeper.service`: active, enabled. Hardening as reported by
+`systemctl show`: NoNewPrivileges=yes, ProtectSystem=strict, ReadWritePaths
+limited to the state directory, PrivateDevices=no (the safety authority must
+see the real block devices), KillMode=mixed, TimeoutStopUSec=30s,
+Restart=on-failure.
+
+**Web.** Served on the host loopback only: `http://127.0.0.1:9187/`. From an
+operator workstation:
+
+```
+ssh -N -L 9187:127.0.0.1:9187 root@192.168.50.201
+# then open http://127.0.0.1:9187/
+```
+
+**Devices.** 15 physical disks: 8 SAS, 5 SATA, 2 NVMe. SMART is
+`not_observed` for all of them by design (the passive inventory opens no
+device), and the dashboard renders that as unavailable rather than healthy.
+
+**Control socket.** `/run/ironkeeper/control.sock`, `srw-------`, root:root.
+
+**RPC methods.** `system.status`, `inventory.list`, `device.inspect`,
+`attestation.prepare`, `attestation.start`, `job.list`, `job.status`,
+`job.cancel`, `attestation.report` — newline-delimited JSON-RPC 2.0 over
+AF_UNIX, bounds: 64 KiB request, 24 connections, 15 s idle deadline.
+
+**Operator authorisation procedure.** Write `/etc/ironkeeper/maintenance-scope.json`
+covering exactly `subject_key: 8:144`, `registration: 18`,
+`operations: ["media_qualification"]`, with `issued_at` not later than
+`starts_at`, an expiry inside the authorised maintenance window, the named
+operator and the wake decision. The service evaluates that document through
+the incumbent authority boundary at submission time and again in the worker.
+Then, as root on the host:
+
+```
+ironkeeper-socket rpc:  python3 rpc.py attestation.prepare '{"device":"naa.5000c50059ad07db","operation":"media_qualification","allow_wake":true}'
+                        python3 rpc.py attestation.start   '{"device":"naa.5000c50059ad07db","operation":"media_qualification","allow_wake":true}'
+```
+
+(or the equivalent JSON-RPC on the socket). Acceptance means submission; the
+guard's decision appears in `job.status` and in the terminal receipt.
+
+**Job identity and progress.** No physical job was launched: the authority
+installed on the host covers `7:4`, not the candidate `8:144`, and the service
+refused both `attestation.prepare` and `attestation.start` with that reason.
+The only jobs in the production registry are the two synthetic restart
+witnesses, both `abandoned`.
+
+**Commands.**
+
+```
+systemctl status ironkeeper
+journalctl -u ironkeeper -f
+python3 rpc.py job.list
+python3 rpc.py job.cancel '{"job_id":"<id>"}'
+python3 rpc.py attestation.report '{"job_id":"<id>"}'
+```
+
+**Remaining concrete blockers.**
+
+1. A fresh operator maintenance authorisation covering `naa.5000c50059ad07db`
+   (registration 18), including participation and wake approval — without it
+   the guard must refuse, and it does.
+2. AC07/AC09 remain outstanding for that reason: byte progress and
+   cancellation of a live scan need a device the guard admits.
+3. The native libblkid SIGSEGV remains an open qualification defect; it is
+   also one of the reasons the fixture was refused admission.
+
+
