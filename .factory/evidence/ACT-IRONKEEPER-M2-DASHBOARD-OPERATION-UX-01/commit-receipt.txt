@@ -1,0 +1,23 @@
+# ACT-IRONKEEPER-M2-DASHBOARD-OPERATION-UX-01 — FINALIZATION — commit receipt
+
+subject commit:  05bac03510dc4c1e17c697b3840b9c39acfa98ba
+subject tree:    ce23ed8b1a582d543c07cf837436f452b99510e1
+parent:          ff2fceab4e799f7184789924f7476ceda6578ad1
+branch:          act/ironkeeper-device-ownership-safety-01
+changed files:    20 files changed, 4715 insertions(+), 92 deletions(-)
+
+focused regression at this subject (see focused-pass.log):
+  ok   dashboard-operation-presentation (167 checks)
+  ok   dashboard-transport-badge (44 checks)
+
+EPICS.md declares the status source-qualified and the deployment NOT done:
+1311:* **Status:** **source-qualified** (focused regression on this
+1353:* **Deployed:** **no.** The production control plane was not deployed or
+
+conservation: the running worker, pinned executable, checkpoint, maintenance
+authority, admission reservation and campaign evidence were not modified, and
+no physical operation was started.
+
+deployment: PENDING. The production control plane was not deployed or restarted
+while the physical campaign runs; it stays pending until the campaign finishes
+or the operator explicitly authorises a control-plane-only upgrade.
