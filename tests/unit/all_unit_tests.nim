@@ -13,6 +13,7 @@ import outputbounds_tests
 import qualification_tests
 import schemapolicy_tests
 import service_jobs_tests
+import service_durability_tests
 import service_units_tests
 import storage_blkid_native_tests
 import storage_coverage_tests
@@ -40,6 +41,7 @@ proc main(): int =
   failures += qualification_tests.runSuite()
   failures += schemapolicy_tests.runSuite()
   failures += service_jobs_tests.runSuite()
+  failures += service_durability_tests.runSuite()
   failures += service_units_tests.runSuite()
   failures += storage_blkid_native_tests.runSuite()
   failures += storage_coverage_tests.runSuite()

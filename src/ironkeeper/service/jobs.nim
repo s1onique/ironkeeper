@@ -62,6 +62,12 @@ type
       ## No worker of this job remains and no terminal receipt exists.
     jsUnresolved = "unresolved"
       ## Custody could not be resolved.
+    jsRecoveryRequired = "recovery_required"
+      ## The operation was interrupted with a valid durable checkpoint and
+      ## no terminal receipt. It is **not** a completion, not a failure and
+      ## not a success: it is an interruption whose coverage is preserved and
+      ## which may only be continued by a separately authorised recovery.
+      ## Nothing resumes it automatically.
 
   JobRecord* = object
     ## The durable record of one job.
@@ -90,6 +96,12 @@ type
     sourceCommit*: string
     executablePath*: string
     executableDigest*: string
+    requestIdentity*: string
+      ## The digest of the normalized request, claimed once in the request
+      ## index. A second submission of the same request is refused.
+    pinnedExecutable*: string
+      ## The content-addressed worker executable this job is bound to.
+    pinnedExecutableDigest*: string
     servicePid*: int
     workerPid*: int
       ## Zero when no worker was started.
@@ -130,6 +142,10 @@ type
       ## `terminal.json`, published once by the worker.
     workerIdentity*: string
       ## `worker.json`, published when a worker is submitted.
+    submission*: string
+      ## `submission.json`, the durable submission intent of the job.
+    checkpoint*: string
+      ## `checkpoint.json`, the crash-durable checkpoint of the attempt.
     stdoutLog*: string
     stderrLog*: string
 
@@ -163,6 +179,8 @@ func pathsOf*(stateDirectory, jobId: string): JobPaths =
            progress: root / "progress.json",
            terminal: root / "terminal.json",
            workerIdentity: root / "worker.json",
+           submission: root / "submission.json",
+           checkpoint: root / "checkpoint.json",
            stdoutLog: root / "worker.stdout.log",
            stderrLog: root / "worker.stderr.log")
 
@@ -216,6 +234,11 @@ proc recordJson*(record: JobRecord): JsonNode =
   root["executable"] = newJObject()
   root["executable"]["path"] = newJString(record.executablePath)
   root["executable"]["digest"] = newJString(record.executableDigest)
+  root["pinned_executable"] = newJObject()
+  root["pinned_executable"]["path"] = newJString(record.pinnedExecutable)
+  root["pinned_executable"]["digest"] =
+    newJString(record.pinnedExecutableDigest)
+  root["request_identity"] = newJString(record.requestIdentity)
   root["supervision"] = newJObject()
   root["supervision"]["service_pid"] = newJInt(record.servicePid)
   root["supervision"]["worker_pid"] = newJInt(record.workerPid)

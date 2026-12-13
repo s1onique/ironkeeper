@@ -25,6 +25,12 @@ from ironkeeper/service/units import UnitSpec, SubmissionKind, submitWorker,
   stopUnit, readUnitState, unitName, bootIdentity, usSubmitted, usRejected,
   usUnknown, JobsSlice
 from ironkeeper/service/worker import FixtureAuthorityEnv
+from ironkeeper/service/submission import SubmissionRecord, ssPending,
+  ssSubmitted, ssRejected, ssUnresolved, normalizedRequest, requestIdentityOf,
+  requestOwner, claimRequest, requestIndexPath, publishSubmissionOnce,
+  updateSubmission
+from ironkeeper/service/pinning import pinExecutable, digestOfFile
+from ironkeeper/service/checkpoint import readCheckpoint
 from ironkeeper/storage/evidence import sha256Hex
 from ironkeeper/storage/attestation/profile import SasUsedProfile
 from ironkeeper/storage/safety/maintenance import MaintenanceScope,
@@ -354,6 +360,38 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     return (false, "", "the frozen manifest of the job could not be written",
             newJNull())
   let paths = pathsOf(state.config.stateDirectory, jobId)
+  # ---- the request identity is claimed once ---------------------------------
+  #
+  # A request is identified by the digest of its normalized form, and the
+  # claim is an exclusive creation. Two submissions of the same request
+  # therefore cannot both proceed: the second is answered with the job the
+  # first one created. The claim is removed again if nothing is submitted, so
+  # a refusal never blocks an authorisation that was never executed.
+  let requestDocument = normalizedRequest(record.operation, record.deviceKey,
+    record.registration, record.profile, operatorIdentity,
+    AuthorityRoot / DefaultAuthorityReference, record.authorityDigest,
+    (if allowWake: "true" else: "false"))
+  let requestIdentity = requestIdentityOf(requestDocument)
+  let owner = requestOwner(state.config.stateDirectory, requestIdentity)
+  if owner.ok:
+    return (false, owner.jobId, "the request was already submitted as the " &
+      "job " & owner.jobId & "; a request identity launches one worker",
+      newJNull())
+  let claimed = claimRequest(state.config.stateDirectory, requestIdentity,
+                             jobId, record.deviceKey)
+  if not claimed.ok:
+    return (false, "", "the request identity could not be claimed, so no " &
+      "worker is submitted: " & claimed.reason, newJNull())
+  record.requestIdentity = requestIdentity
+  # ---- the worker executable is pinned before anything is submitted ----------
+  let pinned = pinExecutable(state.config.stateDirectory, state.executablePath)
+  if not pinned.ok:
+    removeFile(requestIndexPath(state.config.stateDirectory, requestIdentity))
+    return (false, "", "the worker executable could not be pinned, so no " &
+      "worker is submitted: " & pinned.reason, newJNull())
+  record.pinnedExecutable = pinned.path
+  record.pinnedExecutableDigest = pinned.digest
+  let manifestDigest = digestOfFile(paths.manifest)
   # ---- the durable record precedes the worker ---------------------------------
   #
   # The record is published **before** the worker exists. The worker's only
@@ -380,9 +418,41 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     record.workerUnit & " was recorded; no unit has been submitted yet"
   record.updatedAt = utcNow()
   if not publishRecord(state.config.stateDirectory, record):
+    removeFile(requestIndexPath(state.config.stateDirectory, requestIdentity))
     return (false, "", "the job record of " & jobId & " could not be " &
       "published, so no worker was submitted", newJNull())
-  var spec = UnitSpec(jobId: jobId, executable: state.executablePath,
+  if not manifestDigest.ok:
+    removeFile(requestIndexPath(state.config.stateDirectory, requestIdentity))
+    return (false, "", "the frozen manifest of " & jobId & " could not be " &
+      "digested, so nothing was submitted: " & manifestDigest.reason,
+      newJNull())
+  # ---- the submission intent is durable before systemd is asked -------------
+  #
+  # The record names the unit and the pinned executable **before** either
+  # exists, so a control plane that dies between this publication and systemd's
+  # acknowledgement leaves an intent that the next start can reconcile,
+  # instead of a unit nobody planned.
+  var submission = SubmissionRecord(jobId: jobId,
+    requestIdentity: requestIdentity, request: requestDocument,
+    operation: record.operation, profile: record.profile,
+    deviceKey: record.deviceKey, registration: record.registration,
+    operatorIdentity: operatorIdentity, manifestPath: paths.manifest,
+    manifestDigest: manifestDigest.digest,
+    evidenceSnapshot: "inventory " & state.inventory.observedAt &
+      "; authority " & record.authorityDigest,
+    authorityDocument: AuthorityRoot / DefaultAuthorityReference,
+    authorityDigest: record.authorityDigest,
+    authorityExpiresAt: record.authorityExpiresAt, unit: record.workerUnit,
+    slice: JobsSlice, pinnedExecutable: pinned.path,
+    pinnedExecutableDigest: pinned.digest, sourceCommit: state.sourceCommit,
+    buildVariant: state.buildVariant, state: ssPending,
+    createdAt: record.createdAt, updatedAt: utcNow())
+  let intent = publishSubmissionOnce(paths.root, submission)
+  if not intent.ok:
+    removeFile(requestIndexPath(state.config.stateDirectory, requestIdentity))
+    return (false, "", "the submission intent of " & jobId & " could not be " &
+      "published, so nothing was submitted: " & intent.reason, newJNull())
+  var spec = UnitSpec(jobId: jobId, executable: pinned.path,
                       stateDirectory: state.config.stateDirectory,
                       authorityExpiresAt: record.authorityExpiresAt)
   when defined(ironkeeperTestSeams):
@@ -393,6 +463,24 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     if fixture.len > 0:
       spec.extraEnvironment = @[FixtureAuthorityEnv & "=" & fixture]
   let submitted = submitWorker(spec, epochTime())
+  # ---- the observed outcome is durable before the job is reported -------------
+  #
+  # The record is updated with what systemd actually said. A submission whose
+  # outcome could not be stored is not reported as a clean acceptance: the job
+  # keeps the identity it has and the reconciliation classifies it.
+  submission.state =
+    case submitted.kind
+    of usSubmitted: ssSubmitted
+    of usRejected: ssRejected
+    of usUnknown: ssUnresolved
+  submission.invocationId = submitted.state.invocationId
+  submission.bootId = submitted.bootId
+  submission.mainPid = submitted.state.mainPid
+  submission.updatedAt = utcNow()
+  let recorded = updateSubmission(paths.root, submission)
+  if not recorded.ok:
+    state.supervisionFindings.add "the submission record of " & jobId &
+      " could not be updated: " & recorded.reason
   case submitted.kind
   of usRejected:
     record.state = jsFailed
@@ -586,11 +674,31 @@ proc reconcileRecord(state: var ServiceState, index: int): bool =
         newState = jsFailed
         reason = "the terminal receipt states no disposition"
     else:
-      newState = jsAbandoned
-      reason = "no worker of this job remains and no terminal receipt was " &
-        "published" & (if workerStateReason.len > 0: ": " &
-          workerStateReason else: "") & "; the job is not a completion and " &
-        "is not resumed"
+      # ---- an interrupted attempt ------------------------------------------
+      #
+      # With no receipt, the job is not a completion and is never replayed.
+      # A valid durable checkpoint makes it `recovery_required`: the coverage
+      # that was really read is preserved and named, and only a separately
+      # authorised recovery may continue it.
+      let checkpoint = readCheckpoint(
+        pathsOf(state.config.stateDirectory, record.jobId).checkpoint)
+      if checkpoint.ok:
+        newState = jsRecoveryRequired
+        reason = "the attempt was interrupted with a durable checkpoint " &
+          "(sequence " & $checkpoint.checkpoint.sequence & ", coverage " &
+          checkpoint.checkpoint.coveredBytes & " of " &
+          (if checkpoint.checkpoint.capacityBytes.len > 0:
+             checkpoint.checkpoint.capacityBytes else: "unknown") &
+          " bytes)" & (if workerStateReason.len > 0: ": " &
+            workerStateReason else: "") & "; it is not a completion and is " &
+          "not resumed automatically"
+        record.progressBytesRead = checkpoint.checkpoint.coveredBytes
+      else:
+        newState = jsAbandoned
+        reason = "no worker of this job remains and no terminal receipt was " &
+          "published" & (if workerStateReason.len > 0: ": " &
+            workerStateReason else: "") & "; the job is not a completion and " &
+          "is not resumed"
   elif workerAlive:
     # A live worker whose progress was published is running. A live worker
     # that published nothing is still accepted: it may be in admission.
