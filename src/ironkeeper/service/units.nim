@@ -37,7 +37,7 @@ import std/[os, posix, strutils]
 
 from ironkeeper/storage/procexec import ExecRequest, ExecLimits, ExecResult,
   runTool
-from ironkeeper/storage/types import eoSucceeded
+from ironkeeper/storage/types import ExecOutcome, eoSucceeded
 from ironkeeper/storage/safety/admissionlock import AdmissionLockDirectory,
   StateRootEnv
 
@@ -445,6 +445,34 @@ proc readUnitState*(unit: string):
 
 # ---- submission ---------------------------------------------------------------
 
+proc classifySubmission*(outcome: ExecOutcome, exitCode: int, stderr: string,
+                         unit: string, bootId: string): SubmissionOutcome =
+  ## The classification of one finished submission-client run.
+  ##
+  ## `systemd-run` is a **client** and the manager is a separate process. A
+  ## client that timed out, could not be started or was interrupted reports
+  ## nothing about what the manager decided: the unit may be running, may have
+  ## been refused, or may never have existed. Treating that as a rejection
+  ## would let a timed-out submission look like a definitive refusal, which is
+  ## a claim about the manager this process never observed.
+  ##
+  ## So a **non-completed** client run is `usUnknown` (the caller records it as
+  ## unresolved and never resubmits), and only a **completed** run with a
+  ## non-zero status carries the manager's own refusal.
+  result = SubmissionOutcome(kind: usUnknown, unit: unit, bootId: bootId)
+  if outcome != eoSucceeded:
+    result.reason = "the submission client of the unit " & unit &
+      " reached no conclusion (" & $outcome & ")" &
+      (if stderr.strip().len > 0: ": " & stderr.strip() else: "") &
+      ", so the manager-side outcome is not established"
+    return
+  if exitCode != 0:
+    result.kind = usRejected
+    result.reason = "systemd refused the unit " & unit & ": " & stderr.strip()
+    return
+  result.reason = "the unit " & unit & " was accepted but its identity was " &
+    "not observable"
+
 proc submitWorker*(spec: UnitSpec, now: float): SubmissionOutcome =
   ## Submit one worker unit.
   ##
@@ -492,10 +520,19 @@ proc submitWorker*(spec: UnitSpec, now: float): SubmissionOutcome =
     limits: ExecLimits(deadlineMs: 30000, maxStdoutBytes: 256 * 1024,
                        maxStderrBytes: 256 * 1024),
     env: @[]))
+  # ---- an unanswered submission is not a refused one -------------------------
+  #
+  # `systemd-run` is a **client**. If it times out, cannot be started, or is
+  # interrupted, then this process never learned what the manager decided: the
+  # unit may be running, it may have been rejected, and it may not exist. That
+  # is `usUnknown`, and the caller records it as unresolved. Only a completed
+  # client that returned a non-zero status carries the manager's own refusal.
   if executed.outcome != eoSucceeded or executed.exitCode != 0:
-    result.kind = usRejected
-    result.reason = "systemd refused the unit " & result.unit & ": " &
-      executed.stderr.strip()
+    let classified = classifySubmission(executed.outcome, executed.exitCode,
+                                        executed.stderr, result.unit,
+                                        result.bootId)
+    result.kind = classified.kind
+    result.reason = classified.reason
     return
   # The unit was accepted. Its identity is read back, because a unit that was
   # accepted is not yet a unit whose process is known.

@@ -142,23 +142,36 @@ proc witnessCustodyOnLinux(): int =
   #
   # The record names a worker that is not this process, so this process has
   # no custody of the job and must not enter admission for it.
+  #
+  # The conservation witness below is **byte-level**: a foreign worker leaves
+  # the authoritative job record exactly as it found it. An earlier version of
+  # this witness asserted that the record's own reason string named the holder,
+  # which is the opposite of the contract the durability work established: a
+  # worker without custody writes nothing into another worker's job, and the
+  # refusal it reports is its own diagnostic on stderr, not a state change it
+  # imposes on the job. The assertion was therefore replaced, not relaxed: it
+  # now pins the stronger property that no byte of the record moves.
   let foreignDir = newStateDirectory("irk-service-jobs-foreign")
   defer: removeDir(foreignDir)
   let foreignPaths = seedRecord(foreignDir, jsAccepted,
                                 getCurrentProcessId() + 1)
   writeFile(foreignPaths.manifest, "{}\n")
+  let recordBefore = readFile(foreignPaths.record)
   let foreignExit = runWorker(foreignPaths.root)
   t.check("the worker refused a job held by another worker", foreignExit != 0)
   t.check("no custody was claimed for a foreign job",
           not fileExists(foreignPaths.root / CustodyFileName))
+  t.check("no terminal receipt was published for a foreign job",
+          not readTerminal(foreignDir, TestJobId).ok)
+  t.checkEq("a foreign worker changes no byte of the job record",
+            readFile(foreignPaths.record), recordBefore)
   let foreignStored = readRecord(foreignDir, TestJobId)
   t.check("the foreign record is readable", foreignStored.ok)
   if foreignStored.ok:
     t.checkNe("the foreign job is not reported as a success",
               $foreignStored.record.state, $jsSucceeded)
-    t.checkContains("the reason names the worker that holds the job",
-                    foreignStored.record.stateReason,
-                    "is held by the worker")
+    t.checkEq("the foreign job keeps the state it had", foreignStored.record.state,
+              jsAccepted)
   t.finish()
 
 proc witnessCustodyBeforeAdmission(): int =

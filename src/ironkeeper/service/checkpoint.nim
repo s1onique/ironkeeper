@@ -29,7 +29,7 @@
 import std/[json, os, strutils]
 
 from ironkeeper/service/atomic import publishDurable, readJsonDocument,
-  textField
+  textField, syncFile, syncDirectory
 
 const
   CheckpointFileName* = "checkpoint.json"
@@ -67,6 +67,12 @@ type
       ## True only when the covered range is the exact capacity.
     readErrors*: string
       ## The read-error observations the reader reported, or empty.
+    coverageSource*: string
+      ## Where the coverage came from. `terminal_outcome` states that the
+      ## final reader outcome of the attempt is the source, and
+      ## `last_observed_progress` states that the run produced no outcome at
+      ## all, so the last observed coverage is the only truthful one. A reader
+      ## that imports coverage must be able to tell the two apart.
     manifest*: string
     manifestDigest*: string
       ## The identity of the frozen evidence the attempt started from.
@@ -109,6 +115,7 @@ proc checkpointDocument*(checkpoint: Checkpoint): JsonNode =
   root["coverage"]["covered_bytes"] = newJString(checkpoint.coveredBytes)
   root["coverage"]["complete"] = newJBool(checkpoint.complete)
   root["read_errors"] = newJString(checkpoint.readErrors)
+  root["coverage_source"] = newJString(checkpoint.coverageSource)
   root["baseline"] = newJObject()
   root["baseline"]["manifest"] = newJString(checkpoint.manifest)
   root["baseline"]["manifest_digest"] = newJString(checkpoint.manifestDigest)
@@ -187,6 +194,7 @@ proc parseCheckpoint*(node: JsonNode):
     return (false, Checkpoint(),
       "the checkpoint carries a non-numeric extent")
   checkpoint.readErrors = textField(node, "read_errors")
+  checkpoint.coverageSource = textField(node, "coverage_source")
   if node.hasKey("baseline") and node["baseline"].kind == JObject:
     checkpoint.manifest = textField(node["baseline"], "manifest")
     checkpoint.manifestDigest = textField(node["baseline"], "manifest_digest")
@@ -222,6 +230,182 @@ proc publishCheckpoint*(path: string, checkpoint: Checkpoint):
   if checkpoint.sequence <= 0:
     return (false, "a checkpoint without a sequence is not published")
   publishDurable(path, checkpoint.checkpointDocument.pretty(2) & "\n")
+
+type
+  CheckpointBinding* = object
+    ## Everything a recovered checkpoint has to agree with before its coverage
+    ## may be adopted as this job's.
+    ##
+    ## Every field is an identity the service already holds durably for the
+    ## job: the job and its attempt, the device and the boot it was registered
+    ## on, its capacity, the maintenance authority, the frozen manifest, the
+    ## worker that was submitted and the executable it was pinned to. A
+    ## checkpoint that cannot be bound to **all** of them is not this job's
+    ## coverage. An empty field here means "the service has nothing to
+    ## compare", never "anything is acceptable".
+    jobId*: string
+    attempt*: int
+      ## The attempt the job is on. Zero means the binding states no attempt,
+      ## and then the checkpoint's attempt cannot be confirmed.
+    deviceKey*: string
+    registration*: string
+    deviceBootId*: string
+    capacityBytes*: string
+    authorityDigest*: string
+    manifestPath*: string
+    manifestDigest*: string
+    workerUnit*: string
+    invocationId*: string
+    workerBootId*: string
+    executableDigest*: string
+
+func coverageConsistent*(checkpoint: Checkpoint):
+                         tuple[ok: bool, reason: string] =
+  ## Whether the coverage and the geometry agree with the completeness the
+  ## checkpoint states.
+  ##
+  ## A checkpoint that claims `complete` without covering the capacity, or
+  ## whose next offset is not a multiple of the alignment it says it observed,
+  ## is internally inconsistent. Its numbers are not evidence of anything, so
+  ## it is refused rather than partially trusted.
+  var covered = 0'u64
+  var capacity = 0'u64
+  var nextOffset = 0'u64
+  try:
+    covered = parseBiggestUInt(checkpoint.coveredBytes)
+    if checkpoint.capacityBytes.len > 0:
+      capacity = parseBiggestUInt(checkpoint.capacityBytes)
+    nextOffset = parseBiggestUInt(checkpoint.nextOffset)
+  except ValueError:
+    return (false, "the checkpoint carries a non-numeric extent")
+  if checkpoint.complete:
+    if capacity == 0'u64:
+      return (false, "the checkpoint claims a complete coverage but states " &
+        "no capacity, so completeness cannot be confirmed")
+    if covered != capacity:
+      return (false, "the checkpoint claims a complete coverage of " &
+        $covered & " bytes of a capacity of " & $capacity)
+  elif capacity > 0'u64 and covered >= capacity:
+    return (false, "the checkpoint states an incomplete coverage of " &
+      $covered & " bytes that is not smaller than the capacity " & $capacity)
+  if nextOffset > covered:
+    return (false, "the checkpoint names a next offset of " & $nextOffset &
+      " bytes beyond the " & $covered & " bytes it covers")
+  if checkpoint.alignmentObserved:
+    if checkpoint.alignmentBytes.len == 0:
+      return (false, "the checkpoint claims an observed alignment and states " &
+        "no alignment value")
+    var alignment = 0'u64
+    try:
+      alignment = parseBiggestUInt(checkpoint.alignmentBytes)
+    except ValueError:
+      return (false, "the checkpoint carries a non-numeric alignment")
+    if alignment == 0'u64 or nextOffset mod alignment != 0'u64:
+      return (false, "the checkpoint names a next offset of " & $nextOffset &
+        " bytes that is not a multiple of the alignment " &
+        checkpoint.alignmentBytes & " bytes it says it observed")
+  elif checkpoint.alignmentBytes.len > 0:
+    return (false, "the checkpoint states an alignment of " &
+      checkpoint.alignmentBytes & " bytes as not observed")
+  (true, "")
+
+proc conservesIdentity*(checkpoint: Checkpoint, binding: CheckpointBinding):
+                        tuple[ok: bool, reason: string] =
+  ## Whether a checkpoint may be imported as the coverage of **this** job.
+  ##
+  ## A checkpoint is the durable state of one attempt of one job, and the only
+  ## reason to read it is to conserve that attempt's coverage. It therefore has
+  ## to agree with every identity the service holds: the job and attempt, the
+  ## medium, its registration **and the boot it was registered on**, its
+  ## capacity, the maintenance authority, the frozen manifest and its digest,
+  ## the submitted worker and its systemd invocation, and the pinned
+  ## executable.
+  ##
+  ## Absence is neither a match nor a mismatch: a field the checkpoint does not
+  ## state cannot confirm the binding, so the checkpoint is refused rather
+  ## than trusted. That is the difference between "the identity agrees" and
+  ## "nobody checked" - and it is why an unbound historical checkpoint stays
+  ## evidence without becoming resume authority.
+  let consistency = coverageConsistent(checkpoint)
+  if not consistency.ok:
+    return consistency
+  template agree(label, observed, expected: string) =
+    block:
+      if observed.len == 0:
+        return (false, "the checkpoint states no " & label &
+          ", so it cannot establish the identity of this job")
+      if expected.len == 0:
+        return (false, "the service holds no " & label &
+          " for this job, so the checkpoint's " & label &
+          " cannot be confirmed")
+      if observed != expected:
+        let disagreement = "the checkpoint names the " & label & " \"" &
+          observed & "\" and not \"" & expected & "\""
+        return (false, disagreement)
+  if binding.attempt <= 0:
+    return (false, "the binding states no attempt, so the checkpoint's " &
+      "attempt cannot be confirmed")
+  if checkpoint.attempt != binding.attempt:
+    return (false, "the checkpoint is the attempt " & $checkpoint.attempt &
+      " and not the attempt " & $binding.attempt)
+  agree("job identity", checkpoint.jobId, binding.jobId)
+  agree("medium", checkpoint.deviceKey, binding.deviceKey)
+  agree("registration", checkpoint.registration, binding.registration)
+  agree("device boot identity", checkpoint.deviceBootId, binding.deviceBootId)
+  agree("capacity", checkpoint.capacityBytes, binding.capacityBytes)
+  agree("authority digest", checkpoint.authorityDigest, binding.authorityDigest)
+  agree("baseline", checkpoint.manifest, binding.manifestPath)
+  agree("baseline digest", checkpoint.manifestDigest, binding.manifestDigest)
+  agree("worker unit", checkpoint.unit, binding.workerUnit)
+  agree("worker invocation", checkpoint.invocationId, binding.invocationId)
+  agree("worker boot identity", checkpoint.workerBootId, binding.workerBootId)
+  agree("pinned executable digest", checkpoint.executableDigest,
+        binding.executableDigest)
+  (true, "")
+
+proc readCheckpoint*(path: string):
+                     tuple[ok: bool, checkpoint: Checkpoint, reason: string]
+
+proc adoptRecoveredCheckpoint*(path: string):
+                               tuple[ok: bool, checkpoint: Checkpoint,
+                                     reason: string, observation: string] =
+  ## Read the checkpoint left behind by an attempt whose worker is known
+  ## **absent**, and make its publication durable before its coverage is
+  ## adopted.
+  ##
+  ## ## Why a visible checkpoint is not yet a durable one
+  ##
+  ## A checkpoint becomes visible when its temporary file is renamed onto the
+  ## destination name. If the directory was not synchronised **after** that
+  ## rename - or if the process died between the two - the name exists in the
+  ## running kernel and may not exist after a crash. Reporting that coverage
+  ## as acknowledged durable coverage would claim a restart boundary the medium
+  ## never received.
+  ##
+  ## The reconciliation therefore synchronises the recovered file and its
+  ## containing directory itself, and only then adopts the coverage. What it
+  ## establishes is reported as an observation of **this** reconciliation: it
+  ## is not retrospective success of the original publication, and the original
+  ## publication stays unacknowledged history.
+  ##
+  ## Nothing is resumed here. The caller decides what an adopted checkpoint
+  ## means, and no caller resumes an operation automatically.
+  let read = readCheckpoint(path)
+  if not read.ok:
+    return (false, Checkpoint(), read.reason, "")
+  if not syncFile(path):
+    return (false, read.checkpoint,
+            "the recovered checkpoint " & path & " could not be synchronised, " &
+            "so its coverage is not adopted", "")
+  let directory = parentDir(path)
+  if directory.len == 0 or not syncDirectory(directory):
+    return (false, read.checkpoint,
+            "the directory of the recovered checkpoint " & path &
+            " could not be synchronised, so its coverage is not adopted", "")
+  (true, read.checkpoint, "",
+   "the reconciliation synchronised the recovered checkpoint and its " &
+     "directory; the durability is established now and is not a " &
+     "retrospective acknowledgement of the original publication")
 
 proc readCheckpoint*(path: string):
                      tuple[ok: bool, checkpoint: Checkpoint, reason: string] =

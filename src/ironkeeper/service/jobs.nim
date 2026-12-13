@@ -52,6 +52,19 @@ type
       ## The worker performed the admission checks and was refused.
     jsSucceeded = "succeeded"
       ## The operation reached a successful terminal verdict.
+      ##
+      ## **Historical.** A record or receipt published before execution state
+      ## and media verdict were separated may carry this name; nothing in this
+      ## implementation publishes it any more, because "the execution worked"
+      ## and "the medium is healthy" are different facts and this name states
+      ## only the first. A record carrying it stays terminal and is never
+      ## rewritten.
+    jsCompleted = "completed"
+      ## The execution reached its terminal point and published its immutable
+      ## receipt. What was **concluded about the medium** is carried by the
+      ## receipt's verdict, not by this state: a completed scan may be
+      ## `SURFACE_ATTESTED`, `CONDITIONAL`, `REJECTED` or `INCOMPLETE`, and an
+      ## `INCOMPLETE` assessment is not a failed execution.
     jsFailed = "failed"
       ## The worker failed, or the operation reached a negative verdict.
       ## A failed execution is not a confirmed unhealthy disk.
@@ -85,6 +98,13 @@ type
     operation*: string
     policyVersion*: string
     profile*: string
+    attempt*: int
+      ## The attempt of this job the durable artefacts belong to.
+      ##
+      ## The service never re-attempts a job automatically, so a job has
+      ## exactly one attempt; the field is what a recovered checkpoint is
+      ## bound to. A record published before the field existed reads back as
+      ## attempt `1`, which is the attempt such a job really had.
     authorityPath*: string
     authorityDigest*: string
       ## The SHA-256 of the authority document at acceptance. A digest is
@@ -197,8 +217,8 @@ proc parseState*(text: string): tuple[ok: bool, state: JobState] =
 
 func isTerminal*(state: JobState): bool =
   ## True when the state admits no further execution of the job.
-  state in {jsRefused, jsSucceeded, jsFailed, jsCancelled, jsAbandoned,
-            jsUnresolved}
+  state in {jsRefused, jsSucceeded, jsCompleted, jsFailed, jsCancelled,
+            jsAbandoned, jsUnresolved}
 
 func isActive*(state: JobState): bool =
   ## True when the state owns a running worker.
@@ -222,6 +242,7 @@ proc recordJson*(record: JobRecord): JsonNode =
   root["operation"] = newJString(record.operation)
   root["policy_version"] = newJString(record.policyVersion)
   root["profile"] = newJString(record.profile)
+  root["attempt"] = newJInt(if record.attempt > 0: record.attempt else: 1)
   root["authority"] = newJObject()
   root["authority"]["path"] = newJString(record.authorityPath)
   root["authority"]["digest"] = newJString(record.authorityDigest)
@@ -284,6 +305,12 @@ proc recordFromJson*(node: JsonNode): tuple[ok: bool, record: JobRecord,
   record.operation = textField(node, "operation")
   record.policyVersion = textField(node, "policy_version")
   record.profile = textField(node, "profile")
+  # A record published before the attempt was stated is the job's attempt 1:
+  # the service never re-attempts a job, so that is the attempt it had.
+  record.attempt = 1
+  if node.hasKey("attempt") and node["attempt"].kind == JInt and
+     node["attempt"].getInt > 0:
+    record.attempt = node["attempt"].getInt
   if node.hasKey("authority") and node["authority"].kind == JObject:
     let authority = node["authority"]
     record.authorityPath = textField(authority, "path")
@@ -298,6 +325,19 @@ proc recordFromJson*(node: JsonNode): tuple[ok: bool, record: JobRecord,
   if node.hasKey("executable") and node["executable"].kind == JObject:
     record.executablePath = textField(node["executable"], "path")
     record.executableDigest = textField(node["executable"], "digest")
+  # ---- the binding of the job to its implementation and its request ----------
+  #
+  # Both members are written by `recordJson`, and a reader that skipped them
+  # lost the two identities a worker is admitted against: the content-addressed
+  # executable the job is bound to, and the digest of the normalized request
+  # that was claimed once. Losing them silently reduced the durable record to a
+  # partial one, so the roundtrip has to be complete in both directions.
+  if node.hasKey("pinned_executable") and
+     node["pinned_executable"].kind == JObject:
+    record.pinnedExecutable = textField(node["pinned_executable"], "path")
+    record.pinnedExecutableDigest =
+      textField(node["pinned_executable"], "digest")
+  record.requestIdentity = textField(node, "request_identity")
   if node.hasKey("supervision") and node["supervision"].kind == JObject:
     let supervision = node["supervision"]
     if supervision.hasKey("service_pid") and

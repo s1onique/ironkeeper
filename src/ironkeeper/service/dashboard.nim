@@ -167,7 +167,8 @@ function renderJobs(doc){
   var card=el("div","op");
   card.appendChild(el("div",null,j.job_id+"  "+j.operation+" ["+j.state+"]"));
   var p=j.progress||{},bar=el("div","bar"+
-   (j.state==="succeeded"||j.state==="cancelled"?" terminal":"")+
+   (j.state==="completed"||j.state==="succeeded"||j.state==="cancelled"?
+     " terminal":"")+
    (j.state==="failed"||j.state==="refused"?" failed":"")),fill=el("span");
   fill.style.width=((Number(p.percent_basis_points)||0)/100)+"%";
   bar.appendChild(fill);card.appendChild(bar);

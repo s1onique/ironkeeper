@@ -14,7 +14,7 @@
 import std/[json, os, strutils, times]
 
 from ironkeeper/service/atomic import publishAtomic, readBounded, utcNow, textField
-from ironkeeper/service/jobs import JobRecord, JobState,
+from ironkeeper/service/jobs import JobRecord, JobState, JobPaths,
   pathsOf, publishRecord, readTerminal, publishTerminalOnce, isTerminal,
   isActive, newJobId, stateName, parseState, readProgress
 from ironkeeper/service/inventory import DeviceObservation, findDevice
@@ -30,7 +30,9 @@ from ironkeeper/service/submission import SubmissionRecord, ssPending,
   requestOwner, claimRequest, requestIndexPath, publishSubmissionOnce,
   updateSubmission
 from ironkeeper/service/pinning import pinExecutable, digestOfFile
-from ironkeeper/service/checkpoint import readCheckpoint
+from ironkeeper/service/disposition import classifyReceipt, mediaVerdictOf
+from ironkeeper/service/checkpoint import readCheckpoint, conservesIdentity,
+  adoptRecoveredCheckpoint, CheckpointBinding
 from ironkeeper/storage/evidence import sha256Hex
 from ironkeeper/storage/attestation/profile import SasUsedProfile
 from ironkeeper/storage/safety/maintenance import MaintenanceScope,
@@ -598,17 +600,60 @@ proc cancelJob*(state: var ServiceState, jobId, operatorIdentity: string):
   discard publishRecord(state.config.stateDirectory, record)
   (true, stateName(record.state), "")
 
-proc dispositionOf(receipt: JsonNode): tuple[ok: bool, state: JobState] =
+proc dispositionOf*(receipt: JsonNode): tuple[ok: bool, state: JobState,
+                                               reason: string] =
   ## The job state a terminal receipt states.
   ##
-  ## The worker records the disposition it reached in the receipt itself, so
-  ## a restart reads the disposition that was **published**, not one that is
-  ## inferred from an exit status the service no longer has.
-  if receipt.kind != JObject or not receipt.hasKey("service_disposition"):
-    return (false, jsFailed)
-  parseState(textField(receipt, "service_disposition"))
+  ## The receipt is the **immutable** authority for the disposition of the
+  ## job, and it is read as a document rather than believed as a label: the
+  ## classification of the outcome document decides the state, so a receipt
+  ## published by an earlier build which recorded `failed` for a completed
+  ## scan whose verdict was `INCOMPLETE` is reconciled to the state its own
+  ## evidence states. A receipt that carries no verdict at all (a refusal or
+  ## an execution failure assembled by a worker's exception path) states its
+  ## disposition directly, and that disposition is used.
+  if receipt.kind != JObject:
+    return (false, jsFailed, "the terminal receipt is not an object")
+  let classified = classifyReceipt(receipt)
+  if mediaVerdictOf(receipt).len == 0 and
+     not receipt.hasKey("service_disposition"):
+    return (false, jsFailed, "the terminal receipt states no disposition")
+  if mediaVerdictOf(receipt).len == 0:
+    let stated = parseState(textField(receipt, "service_disposition"))
+    if stated.ok:
+      return (true, stated.state,
+              "recovered from the disposition the receipt published")
+  (true, classified.state, classified.reason)
 
-proc reconcileRecord(state: var ServiceState, index: int): bool =
+proc checkpointBindingOf(record: JobRecord, paths: JobPaths,
+                         stateDirectory: string): CheckpointBinding =
+  ## The identity a recovered checkpoint has to conserve for this job.
+  ##
+  ## Every value is taken from what the service holds durably: the record it
+  ## published, the frozen manifest on disk and the digest of the executable
+  ## the job was pinned to. The manifest digest is **measured** here rather
+  ## than assumed, so a manifest that was edited after the job was frozen
+  ## cannot pass as the baseline the checkpoint names.
+  var manifestDigest = ""
+  let manifest = digestOfFile(paths.manifest)
+  if manifest.ok:
+    manifestDigest = manifest.digest
+  CheckpointBinding(
+    jobId: record.jobId,
+    attempt: (if record.attempt > 0: record.attempt else: 1),
+    deviceKey: record.deviceKey,
+    registration: record.registration,
+    deviceBootId: record.workerBootId,
+    capacityBytes: record.capacityBytes,
+    authorityDigest: record.authorityDigest,
+    manifestPath: paths.manifest,
+    manifestDigest: manifestDigest,
+    workerUnit: record.workerUnit,
+    invocationId: record.workerInvocationId,
+    workerBootId: record.workerBootId,
+    executableDigest: record.pinnedExecutableDigest)
+
+proc reconcileRecord*(state: var ServiceState, index: int): bool =
   ## Reconcile one job against what is durable and what is running.
   ##
   ## The live worker of a job is identified by its **unit**, not by a
@@ -680,7 +725,8 @@ proc reconcileRecord(state: var ServiceState, index: int): bool =
       let disposition = dispositionOf(receipt.node)
       if disposition.ok:
         newState = disposition.state
-        reason = "recovered from the published terminal receipt"
+        reason = "recovered from the published terminal receipt: " &
+          disposition.reason
       else:
         newState = jsFailed
         reason = "the terminal receipt states no disposition"
@@ -688,22 +734,46 @@ proc reconcileRecord(state: var ServiceState, index: int): bool =
       # ---- an interrupted attempt ------------------------------------------
       #
       # With no receipt, the job is not a completion and is never replayed.
-      # A valid durable checkpoint makes it `recovery_required`: the coverage
-      # that was really read is preserved and named, and only a separately
-      # authorised recovery may continue it.
-      let checkpoint = readCheckpoint(
-        pathsOf(state.config.stateDirectory, record.jobId).checkpoint)
-      if checkpoint.ok:
-        newState = jsRecoveryRequired
-        reason = "the attempt was interrupted with a durable checkpoint " &
-          "(sequence " & $checkpoint.checkpoint.sequence & ", coverage " &
-          checkpoint.checkpoint.coveredBytes & " of " &
-          (if checkpoint.checkpoint.capacityBytes.len > 0:
-             checkpoint.checkpoint.capacityBytes else: "unknown") &
-          " bytes)" & (if workerStateReason.len > 0: ": " &
-            workerStateReason else: "") & "; it is not a completion and is " &
-          "not resumed automatically"
-        record.progressBytesRead = checkpoint.checkpoint.coveredBytes
+      # A checkpoint whose publication the reconciliation can **make durable**
+      # makes the job `recovery_required`; a checkpoint that is visible but
+      # whose durability cannot be established leaves the job `unresolved`,
+      # because a name in the running kernel is not coverage the medium holds.
+      let paths = pathsOf(state.config.stateDirectory, record.jobId)
+      if fileExists(paths.checkpoint):
+        let recovered = adoptRecoveredCheckpoint(paths.checkpoint)
+        if not recovered.ok:
+          newState = jsUnresolved
+          reason = "a checkpoint is visible for the job " & record.jobId &
+            " but its durability could not be established: " & recovered.reason &
+            "; the job stays unresolved, no coverage is adopted and nothing " &
+            "is resumed"
+        else:
+          let identity = conservesIdentity(recovered.checkpoint,
+                                           checkpointBindingOf(record, paths,
+                                             state.config.stateDirectory))
+          if identity.ok:
+            newState = jsRecoveryRequired
+            reason = "the attempt was interrupted with a durable checkpoint " &
+              "(sequence " & $recovered.checkpoint.sequence & ", coverage " &
+              recovered.checkpoint.coveredBytes & " of " &
+              (if recovered.checkpoint.capacityBytes.len > 0:
+                 recovered.checkpoint.capacityBytes else: "unknown") &
+              " bytes, source " &
+              (if recovered.checkpoint.coverageSource.len > 0:
+                 recovered.checkpoint.coverageSource else: "unstated") &
+              ")" & (if workerStateReason.len > 0: ": " &
+                workerStateReason else: "") & "; " & recovered.observation &
+              "; it is not a completion and is not resumed automatically"
+            record.progressBytesRead = recovered.checkpoint.coveredBytes
+          else:
+            # A checkpoint exists but it is not this job's: its coverage is
+            # **not** imported. Attributing another attempt's bytes to this job
+            # would publish a restart boundary that this operation never
+            # reached.
+            newState = jsAbandoned
+            reason = "a durable checkpoint exists but does not belong to this " &
+              "job: " & identity.reason & "; its coverage is not imported" &
+              (if workerStateReason.len > 0: ": " & workerStateReason else: "")
       else:
         newState = jsAbandoned
         reason = "no worker of this job remains and no terminal receipt was " &

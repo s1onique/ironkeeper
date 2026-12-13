@@ -24,6 +24,8 @@ from ironkeeper/service/units import bootIdentity, UnitPrefix, UnitSuffix
 from ironkeeper/service/jobs import JobPaths, pathsOf, readRecord,
   readTerminal, publishRecord, publishProgress, publishTerminalOnce,
   JobRecord, JobState, stateName, parseState, isTerminal
+from ironkeeper/service/submission import readSubmission
+from ironkeeper/service/disposition import classifyReceipt, exitStatusFor
 from ironkeeper/service/workers import processStartTicks
 from ironkeeper/storage/attestation/surface import SurfaceProgress
 from ironkeeper/storage/identity import Selector, skPath
@@ -134,7 +136,7 @@ proc publishDisposition*(stateDirectory, jobId: string, document: JsonNode,
     if existing.ok:
       updated.stateReason = "a second terminal publication was refused: " &
         published.reason & "; the published receipt stands"
-    elif disposition == jsSucceeded:
+    elif disposition in {jsSucceeded, jsCompleted}:
       # Success without its durable receipt is not a success.
       updated.state = jsFailed
       updated.stateReason = "the operation reached a successful execution " &
@@ -181,6 +183,18 @@ type
       ## `acknowledgedCoverage`, and the two are never conflated.
     lastCapacity*: string
     lastStage*: string
+    observedAlignment*: string
+      ## The transfer alignment the reader reported, or the empty string when
+      ## it reported none. Empty is not zero.
+    observedAlignmentObserved*: bool
+    observedTransfer*: string
+      ## The size of one transfer the reader reported, or the empty string.
+    sealed*: bool
+      ## True only when a **terminal** checkpoint was acknowledged durable.
+    sealedSource*: string
+      ## Where the sealed coverage came from: `terminal_outcome` when the final
+      ## reader outcome stated it, `last_observed_progress` when the run
+      ## produced no outcome at all and only an observation exists.
     failures*: int
 
 proc newDurableAttempt*(jobDirectory: string, paths: JobPaths,
@@ -194,37 +208,38 @@ proc newDurableAttempt*(jobDirectory: string, paths: JobPaths,
   let digest = digestOfFile(paths.manifest)
   result.manifestDigest = if digest.ok: digest.digest else: ""
 
-proc publishDurableCheckpoint*(attempt: DurableAttempt, bytesRead,
-                               capacityBytes: uint64, stage: string,
-                               force: bool): bool =
-  ## Publish one durable checkpoint, when it is due or when it is forced.
+proc publishAttemptCheckpoint(attempt: DurableAttempt, coveredBytes,
+                              capacityBytes: uint64, alignmentBytes: int,
+                              alignmentObserved: bool, transferBytes: int,
+                              readErrors, stage, coverageSource: string,
+                              complete: bool): tuple[ok: bool, reason: string] =
+  ## Publish one checkpoint of this attempt and acknowledge it only when the
+  ## durable publication succeeded.
   ##
-  ## A checkpoint is due every `CheckpointIntervalSeconds` and at every
-  ## terminal boundary. Its coverage is the bytes the reader **returned**;
-  ## the next offset is that same offset, because the reader is sequential
-  ## and its next transfer starts exactly there. A publication whose
-  ## synchronisation fails is not acknowledged: the sequence is rolled back
-  ## and the acknowledged coverage is left where it was.
-  attempt.observedCoverage = $bytesRead
-  attempt.lastCapacity = $capacityBytes
-  attempt.lastStage = stage
-  let now = epochTime()
-  if not force and attempt.sequence > 0 and
-     now - attempt.lastPublishedAt < float(CheckpointIntervalSeconds):
-    return true
+  ## The sequence is advanced **before** the publication and rolled back when
+  ## it is not acknowledged, so the durable record never carries a sequence
+  ## whose content was not published. `acknowledgedCoverage` moves only on an
+  ## acknowledged publication: observed coverage and acknowledged durable
+  ## coverage are two different facts and are never conflated.
   inc attempt.sequence
-  var checkpoint = Checkpoint(jobId: attempt.record.jobId, attempt: 1,
+  var alignmentText = ""
+  if alignmentObserved:
+    alignmentText = $alignmentBytes
+  var transferText = ""
+  if transferBytes > 0:
+    transferText = $transferBytes
+  let checkpoint = Checkpoint(jobId: attempt.record.jobId, attempt: 1,
     sequence: attempt.sequence,
     deviceKey: attempt.record.deviceKey,
     registration: attempt.record.registration,
     deviceBootId: bootIdentity(),
     capacityBytes: $capacityBytes,
-    # The transfer alignment was not reported to this consumer, so it is
-    # recorded as unobserved rather than guessed from the coverage.
-    alignmentBytes: "", alignmentObserved: false,
-    coveredBytes: $bytesRead, nextOffset: $bytesRead,
-    complete: capacityBytes > 0 and bytesRead == capacityBytes,
-    readErrors: "",
+    alignmentBytes: alignmentText,
+    alignmentObserved: alignmentObserved and alignmentBytes > 0,
+    coveredBytes: $coveredBytes, nextOffset: $coveredBytes,
+    complete: complete,
+    readErrors: readErrors,
+    coverageSource: coverageSource,
     manifest: attempt.paths.manifest,
     manifestDigest: attempt.manifestDigest,
     authorityDocument: attempt.record.authorityPath,
@@ -251,29 +266,285 @@ proc publishDurableCheckpoint*(attempt: DurableAttempt, bytesRead,
       $checkpoint.sequence & " of the job " & attempt.record.jobId &
       " could not be published, so no advancement is acknowledged: " &
       published.reason)
-    return false
-  attempt.lastPublishedAt = now
+    return (false, published.reason)
+  attempt.lastPublishedAt = epochTime()
   attempt.acknowledgedCoverage = checkpoint.coveredBytes
+  attempt.lastStage = stage
+  (true, "")
+
+proc publishDurableCheckpoint*(attempt: DurableAttempt, progress: SurfaceProgress,
+                               stage: string, force: bool): bool =
+  ## Publish one durable checkpoint, when it is due or when it is forced.
+  ##
+  ## A checkpoint is due every `CheckpointIntervalSeconds` and at every
+  ## terminal boundary. Its coverage is the bytes the reader **returned**;
+  ## the next offset is that same offset, because the reader is sequential
+  ## and its next transfer starts exactly there. The transfer geometry is the
+  ## geometry the reader reported, or it is recorded as unobserved. A
+  ## publication whose synchronisation fails is not acknowledged: the
+  ## sequence is rolled back and the acknowledged coverage is left where it
+  ## was.
+  ##
+  ## A periodic checkpoint never claims completion: completion is the word of
+  ## the **final reader outcome** alone, and it is sealed by
+  ## `sealDurableCheckpoint`.
+  attempt.observedCoverage = $progress.bytesRead
+  attempt.lastCapacity = $progress.capacityBytes
+  attempt.observedAlignmentObserved = progress.alignmentObserved
+  attempt.observedAlignment = (if progress.alignmentObserved:
+                                 $progress.alignmentBytes
+                               else: "")
+  attempt.observedTransfer = (if progress.transferBytes > 0:
+                                $progress.transferBytes
+                              else: "")
+  let now = epochTime()
+  if not force and attempt.sequence > 0 and
+     now - attempt.lastPublishedAt < float(CheckpointIntervalSeconds):
+    return true
+  attempt.publishAttemptCheckpoint(progress.bytesRead, progress.capacityBytes,
+    progress.alignmentBytes, progress.alignmentObserved,
+    progress.transferBytes, "", stage, "periodic_progress", false).ok
+
+proc numericTextOf(node: JsonNode, key: string): string =
+  ## One numeric member of a document as text, or the empty string.
+  ##
+  ## A coverage value the outcome publishes as a number and one it publishes as
+  ## a decimal string are the same observation; a value that is absent, or is
+  ## anything else, is an observation that was not made.
+  if node.kind != JObject or not node.hasKey(key):
+    return ""
+  let value = node[key]
+  case value.kind
+  of JInt: $value.getInt
+  of JString:
+    let text = value.getStr
+    try:
+      discard parseBiggestUInt(text)
+      text
+    except ValueError:
+      ""
+  else: ""
+
+proc readErrorEvidence(failure: JsonNode): string =
+  ## The read-error evidence of a failed attempt as one bounded statement.
+  ##
+  ## The offset, the `errno` and the reason are what the reader reported; a
+  ## field it did not report is omitted rather than published as zero, because
+  ## an `errno` of zero is `ESUCCESS` and would state that nothing failed.
+  var parts: seq[string] = @[]
+  if failure.kind == JObject:
+    if failure.hasKey("offset_bytes") and failure["offset_bytes"].kind == JInt:
+      parts.add "offset_bytes=" & $failure["offset_bytes"].getInt
+    if failure.hasKey("errno") and failure["errno"].kind == JInt:
+      parts.add "errno=" & $failure["errno"].getInt
+    if failure.hasKey("category") and failure["category"].kind == JString:
+      parts.add "category=" & failure["category"].getStr
+    let reason = textField(failure, "reason")
+    if reason.len > 0:
+      parts.add "reason=" & reason
+  parts.join("; ")
+
+proc alignmentValue(attempt: DurableAttempt): int =
+  ## The alignment the reader reported, or zero when it reported none.
+  if not attempt.observedAlignmentObserved or attempt.observedAlignment.len == 0:
+    return 0
+  try:
+    parseInt(attempt.observedAlignment)
+  except ValueError:
+    0
+
+proc transferValue(attempt: DurableAttempt): int =
+  ## The transfer size the reader reported, or zero when it reported none.
+  if attempt.observedTransfer.len == 0:
+    return 0
+  try:
+    parseInt(attempt.observedTransfer)
+  except ValueError:
+    0
+
+proc sealDurableCheckpoint*(attempt: DurableAttempt, outcome: JsonNode):
+                            tuple[ok: bool, coveredBytes, reason: string] =
+  ## Seal the checkpoint of the **actual final reader outcome**.
+  ##
+  ## ## The defect this closes
+  ##
+  ## The terminal checkpoint used to be the last *periodic* snapshot, and no
+  ## terminal seal was ever published at all. A scan that reached the end of a
+  ## 2 GiB subject left a checkpoint stating the coverage of its last periodic
+  ## snapshot (1561329664 bytes) while its immutable receipt stated the final
+  ## contiguous coverage (2147483648 bytes). The two documents disagreed about
+  ## how far the same attempt read, and the restart record was the wrong one.
+  ##
+  ## ## What is sealed now
+  ##
+  ## The coverage, the capacity, the completion state and the read-error
+  ## evidence are taken from the **outcome document the terminal receipt is
+  ## built from** - the same observation at the same instant - so the terminal
+  ## checkpoint and the terminal receipt cannot disagree. The transfer geometry
+  ## is the geometry the reader actually reported during the run.
+  ##
+  ## An outcome that states no contiguous coverage seals **nothing** and says
+  ## why: the last periodic snapshot is not a substitute for a final outcome,
+  ## and sealing it would publish a completion whose evidence does not exist.
+  if attempt.sealed:
+    return (true, attempt.acknowledgedCoverage, "")
+  var covered = ""
+  var capacity = ""
+  var complete = false
+  if outcome.kind == JObject and outcome.hasKey("coverage") and
+     outcome["coverage"].kind == JObject:
+    covered = numericTextOf(outcome["coverage"], "bytes_read")
+    capacity = numericTextOf(outcome["coverage"], "capacity_bytes")
+    if outcome["coverage"].hasKey("complete") and
+       outcome["coverage"]["complete"].kind == JBool:
+      complete = outcome["coverage"]["complete"].getBool
+  if covered.len == 0:
+    return (false, "", "the final reader outcome states no contiguous coverage, " &
+      "so no terminal checkpoint is sealed from it")
+  var coveredBytes = 0'u64
+  var capacityBytes = 0'u64
+  try:
+    coveredBytes = parseBiggestUInt(covered).uint64
+    if capacity.len > 0:
+      capacityBytes = parseBiggestUInt(capacity).uint64
+  except ValueError:
+    return (false, "", "the final reader outcome carries a non-numeric extent")
+  if capacityBytes > 0 and coveredBytes > capacityBytes:
+    return (false, "", "the final reader outcome claims more coverage than the " &
+      "capacity it states")
+  var errors = ""
+  if outcome.hasKey("failure") and outcome["failure"].kind == JObject:
+    errors = readErrorEvidence(outcome["failure"])
+  let published = attempt.publishAttemptCheckpoint(coveredBytes, capacityBytes,
+    attempt.alignmentValue(), attempt.observedAlignmentObserved,
+    attempt.transferValue(), errors, "terminal", "terminal_outcome", complete)
+  if not published.ok:
+    return (false, "", published.reason)
+  attempt.observedCoverage = covered
+  attempt.lastCapacity = capacity
+  attempt.sealed = true
+  attempt.sealedSource = "terminal_outcome"
+  (true, covered, "")
+
+proc sealObservedCheckpoint*(attempt: DurableAttempt, stage: string): bool =
+  ## Seal the checkpoint of an attempt that produced **no outcome at all**.
+  ##
+  ## A refusal or an exception before the reader produced an outcome leaves no
+  ## final coverage to conserve. In that one case the last observed coverage
+  ## *is* the final truth, and the checkpoint says so: its `coverage_source` is
+  ## `last_observed_progress`, it never claims completion, and it carries the
+  ## terminal stage so that a reader can see what stopped the attempt.
+  ##
+  ## Nothing is published when nothing was observed: an attempt that read no
+  ## byte has no coverage, and a fabricated zero would be a claim about the
+  ## medium rather than about the work.
+  if attempt.sealed:
+    return true
+  if attempt.observedCoverage.len == 0:
+    return false
+  var coveredBytes = 0'u64
+  var capacityBytes = 0'u64
+  try:
+    coveredBytes = parseBiggestUInt(attempt.observedCoverage).uint64
+    if attempt.lastCapacity.len > 0:
+      capacityBytes = parseBiggestUInt(attempt.lastCapacity).uint64
+  except ValueError:
+    return false
+  let published = attempt.publishAttemptCheckpoint(coveredBytes, capacityBytes,
+    attempt.alignmentValue(), attempt.observedAlignmentObserved,
+    attempt.transferValue(), "", stage, "last_observed_progress", false)
+  if not published.ok:
+    return false
+  attempt.sealed = true
+  attempt.sealedSource = "last_observed_progress"
   true
 
-proc sealDurableCheckpoint*(attempt: DurableAttempt): bool =
-  ## Publish the checkpoint of the **terminal** boundary.
+proc workerBinding(stateDirectory: string, paths: JobPaths, record: JobRecord,
+                   binding: tuple[unit, invocationId, bootId: string]):
+                  tuple[ok: bool, reason: string] =
+  ## Whether this process is the worker the service submitted for this job.
   ##
-  ## The coverage is the last one the reader reported, never more: a terminal
-  ## checkpoint that claimed a byte the reader did not return would be a
-  ## completion with no evidence behind it.
-  var bytes = 0'u64
-  var capacity = 0'u64
-  try:
-    if attempt.observedCoverage.len > 0:
-      bytes = parseBiggestUInt(attempt.observedCoverage).uint64
-    if attempt.lastCapacity.len > 0:
-      capacity = parseBiggestUInt(attempt.lastCapacity).uint64
-  except ValueError:
-    discard
-  publishDurableCheckpoint(attempt, bytes, capacity,
-                           (if attempt.lastStage.len > 0: attempt.lastStage
-                            else: "terminal"), true)
+  ## ## Why a custody claim is not enough
+  ##
+  ## Custody proves that exactly **one** process holds the job. It says nothing
+  ## about whether that process is the one the service meant to run: a stale
+  ## worker, a hand-run binary, or a build that was replaced under a job's feet
+  ## can hold custody of a job it was never submitted for. The binding below is
+  ## the identity the submission recorded - unit, invocation, boot, pinned
+  ## executable, job and durable submission - checked against what the kernel
+  ## reports about **this** process before admission is entered.
+  ##
+  ## A missing identity is not a successful match. A worker that cannot show
+  ## that it is the submitted worker does not run the operation.
+  if readTerminal(stateDirectory, record.jobId).ok:
+    return (false, "the job " & record.jobId & " already carries an " &
+      "immutable terminal receipt, so this worker must not execute it")
+  if isTerminal(record.state):
+    return (false, "the job " & record.jobId & " is " &
+      stateName(record.state) & ", and a terminal job is not executed again")
+  if record.workerUnit.len == 0:
+    when defined(ironkeeperTestSeams):
+      # A record with no unit identity is not a service submission. Only a
+      # test-enabled build may run it, and only as the hand-run witness path:
+      # the production artefact has no such branch and refuses below.
+      return (true, "")
+    else:
+      return (false, "the job " & record.jobId & " names no supervising unit, " &
+        "so this process cannot prove it is the worker the service submitted")
+  if binding.unit.len == 0 or binding.unit != record.workerUnit:
+    return (false, "the job " & record.jobId & " is bound to the unit " &
+      record.workerUnit & " and this process runs in \"" & binding.unit & "\"")
+  let submission = readSubmission(paths.root)
+  if not submission.ok:
+    return (false, "the durable submission of the job " & record.jobId &
+      " is not readable: " & submission.reason)
+  if submission.record.jobId != record.jobId:
+    return (false, "the durable submission names the job " &
+      submission.record.jobId & " and not " & record.jobId)
+  if binding.invocationId.len == 0:
+    return (false, "this process shows no systemd invocation identity, so it " &
+      "cannot be the worker the submission started")
+  if record.workerInvocationId.len > 0 and
+     record.workerInvocationId != binding.invocationId:
+    return (false, "the job " & record.jobId & " is bound to the systemd " &
+      "invocation " & record.workerInvocationId & " and this process runs in " &
+      binding.invocationId)
+  if submission.record.invocationId.len > 0 and
+     submission.record.invocationId != binding.invocationId:
+    return (false, "the durable submission names the invocation " &
+      submission.record.invocationId & " and this process runs in " &
+      binding.invocationId)
+  if record.workerBootId.len > 0 and record.workerBootId != binding.bootId:
+    return (false, "the job " & record.jobId & " is bound to the boot " &
+      record.workerBootId & " and this host booted as " & binding.bootId)
+  if submission.record.bootId.len > 0 and
+     submission.record.bootId != binding.bootId:
+    return (false, "the durable submission was made on the boot " &
+      submission.record.bootId & " and this host booted as " & binding.bootId)
+  # ---- the pinned executable ------------------------------------------------
+  #
+  # The job is bound to an implementation by content. The digest of the
+  # executable this process is actually running has to be that digest, or the
+  # checkpoint the worker writes would belong to a build the job never named.
+  if record.pinnedExecutableDigest.len == 0:
+    return (false, "the job " & record.jobId & " names no pinned executable " &
+      "digest, so the implementation it is bound to is unknown")
+  if submission.record.pinnedExecutableDigest.len == 0:
+    return (false, "the durable submission of the job " & record.jobId &
+      " names no pinned executable digest")
+  if submission.record.pinnedExecutableDigest != record.pinnedExecutableDigest:
+    return (false, "the durable submission pins the executable " &
+      submission.record.pinnedExecutableDigest & " and the job record pins " &
+      record.pinnedExecutableDigest)
+  let running = digestOfFile("/proc/self/exe")
+  if not running.ok:
+    return (false, "the executable this process runs could not be identified: " &
+      running.reason)
+  if running.digest != record.pinnedExecutableDigest:
+    return (false, "this process runs the executable " & running.digest &
+      " and the job " & record.jobId & " is bound to " &
+      record.pinnedExecutableDigest)
+  (true, "")
 
 proc unitBinding(): tuple[unit, invocationId, bootId: string] =
   ## The systemd identity the **kernel** reports for this process.
@@ -399,12 +670,38 @@ proc runWorker*(jobDirectory: string): int =
     discard failure
     stderr.writeLine("service-worker: the frozen manifest is absent")
     return 4
-  # ---- custody before admission ----------------------------------------------
+  # ---- the identity gate runs before custody is acquired ---------------------
   #
-  # The custody identity is established **before** the job is reported as
-  # running and before the guard is acquired. The service publishes the
-  # record first and starts the worker second, so the record always exists
-  # here; it is the worker's own durable identity that this step adds.
+  # Custody is an exclusive claim on the job, so it is taken only by a process
+  # that has already proved it **is** the worker this job's durable submission
+  # names: the unit, the invocation, the boot and the pinned executable. A
+  # worker that proves nothing must leave the job record, the terminal receipt
+  # and the custody record exactly as it found them, which is only possible if
+  # the proof is demanded first.
+  let binding = unitBinding()
+  let bound = workerBinding(context.stateDirectory, context.paths, current,
+                            binding)
+  if not bound.ok:
+    stderr.writeLine("service-worker: " & bound.reason)
+    return 6
+  # ---- the authoritative state is revalidated at the custody boundary --------
+  #
+  # The record read above may already be stale: the control plane reconciles
+  # the registry while a worker starts, and a job that reached a disposition
+  # in between must not be executed by this process. The record is therefore
+  # re-read here, from the durable registry, and only its content is adopted.
+  let revalidated = readRecord(context.stateDirectory, context.jobId)
+  if not revalidated.ok:
+    stderr.writeLine("service-worker: the authoritative job record of " &
+      context.jobId & " could not be re-read at the custody boundary: " &
+      revalidated.reason)
+    return 7
+  if isTerminal(revalidated.record.state):
+    stderr.writeLine("service-worker: the job " & context.jobId &
+      " reached the disposition " & stateName(revalidated.record.state) &
+      " before custody was acquired, so it is not executed")
+    return 3
+  current = revalidated.record
   let custody = establishCustody(context.paths, current)
   if not custody.ok:
     # A worker without custody writes **nothing**: no job state, no progress
@@ -413,7 +710,6 @@ proc runWorker*(jobDirectory: string): int =
     # manufacture a disposition for a job it does not own.
     stderr.writeLine("service-worker: " & custody.reason)
     return 5
-  let binding = unitBinding()
   if current.workerUnit.len == 0:
     current.workerUnit = binding.unit
   if current.workerInvocationId.len == 0:
@@ -447,8 +743,7 @@ proc runWorker*(jobDirectory: string): int =
                             stage)
     # The snapshot above is for a human reading the dashboard; the checkpoint
     # below is for a restart, and it is published on its own schedule.
-    discard publishDurableCheckpoint(durable, progress.bytesRead,
-                                     progress.capacityBytes, stage, false)
+    discard publishDurableCheckpoint(durable, progress, stage, false)
   when defined(ironkeeperTestSeams):
     # Only a test build reads the fixture authority, and only through the
     # inherited environment of the service that started this worker. The
@@ -457,37 +752,58 @@ proc runWorker*(jobDirectory: string): int =
 
   try:
     let result = attestmod.cmdAttestRun(options)
-    let latest = readRecord(context.stateDirectory, context.jobId)
-    var disposition = if result.exitCode == 0: jsSucceeded else: jsFailed
-    let admission =
-      if result.document.hasKey("admission_decision") and
-         result.document["admission_decision"].kind == JString:
-        result.document["admission_decision"].getStr
-      else:
-        ""
-    # A decided refusal is not a failed execution: the operation was judged
-    # and denied, and the denial is its terminal disposition.
-    if admission in ["denied", "refused", "refusal", "not_admitted"]:
-      disposition = jsRefused
-    if latest.ok and
-       latest.record.stateReason.contains("cancellation requested") and
-       disposition == jsFailed:
-      disposition = jsCancelled
+    # ---- the one deterministic classification --------------------------------
+    #
+    # The service state is read from the **outcome document**, not from the
+    # exit status and not from a substring of any record's prose. The exit
+    # status of a completed scan whose verdict is `INCOMPLETE` is non-zero,
+    # so deriving the state from it would report a completed operation as a
+    # failed one; a cancellation *request* that the reader never observed
+    # leaves no `CANCELLED` verdict, so inferring cancellation from a record's
+    # reason would publish a cancellation that never happened.
+    let classification = classifyReceipt(result.document)
+    var disposition = classification.state
+    # ---- the terminal checkpoint is the final reader outcome ------------------
+    #
+    # The seal is published from the **same outcome document** the receipt is
+    # built from, so the two cannot disagree about where the attempt ended. A
+    # periodic snapshot is never a substitute for it: when the outcome states
+    # no coverage, nothing is sealed and the receipt says so.
+    let seal = sealDurableCheckpoint(durable, result.document)
+    var document = result.document
+    if document.kind != JObject:
+      document = newJObject()
+    var checkpointNode = newJObject()
+    checkpointNode["acknowledged"] = newJBool(seal.ok)
+    checkpointNode["coverage_source"] =
+      newJString(if seal.ok: durable.sealedSource else: "not_sealed")
+    checkpointNode["covered_bytes"] = newJString(if seal.ok: seal.coveredBytes
+                                                 else: "")
+    if not seal.ok:
+      checkpointNode["reason"] = newJString(seal.reason)
+    document["checkpoint_publication"] = checkpointNode
+    var reason = classification.reason
+    if not seal.ok:
+      # An unacknowledged terminal checkpoint is not a durable completion. A
+      # completion is withheld; every other disposition keeps its own name and
+      # carries the publication failure beside it.
+      reason = reason & "; the terminal checkpoint was not acknowledged " &
+        "durable: " & seal.reason
+      if disposition == jsCompleted:
+        disposition = jsFailed
     let published = publishDisposition(context.stateDirectory, context.jobId,
-      result.document, disposition,
-      "the worker reached the disposition " & stateName(disposition))
+      document, disposition, reason)
     if not published:
       stderr.writeLine("service-worker: the terminal receipt could not be " &
         "published")
       return 1
-    if result.exitCode == 0 and disposition == jsSucceeded:
-      return 0
-    1
+    exitStatusFor(disposition)
   except IrkErrorImpl as error:
     # The incumbent implementation refused the invocation itself: a manifest
     # that names another device, an absent operator authorisation or an
     # unreadable authority. The refusal is the disposition, and it is
     # published as a receipt so that the operator reads why.
+    discard sealObservedCheckpoint(durable, "terminal:refused")
     var document = newJObject()
     document["schema_version"] = newJInt(1)
     document["error"] = newJString(error.data.message)
@@ -502,6 +818,7 @@ proc runWorker*(jobDirectory: string): int =
     stderr.writeLine("service-worker: " & error.data.message)
     2
   except CatchableError as error:
+    discard sealObservedCheckpoint(durable, "terminal:failed")
     var document = newJObject()
     document["schema_version"] = newJInt(1)
     document["error"] = newJString(error.msg)

@@ -152,6 +152,15 @@ when defined(ironkeeperTestSeams):
     ## variable and cannot be made to believe one succeeded. The witness of
     ## the failure path uses it to observe what the caller does when a
     ## required `fsync` does not succeed.
+  var directorySyncFailureInjected* = false
+    ## The controlled failure of the **directory** synchronisation alone.
+    ##
+    ## It is separate from `syncFailureInjected` because the two failures
+    ## happen on opposite sides of the rename: a failed *file* synchronisation
+    ## means nothing was published, while a failed *directory* synchronisation
+    ## happens **after** the destination name already exists. A caller that
+    ## treats the second case as a success acknowledges a publication that a
+    ## crash can still lose, so it has to be witnessable on its own.
 
 proc syncDirectory*(path: string): bool =
   ## Synchronise a directory, so that a rename inside it is durable.
@@ -164,7 +173,7 @@ proc syncDirectory*(path: string): bool =
     return false
   var synced = fsync(fd) == 0
   when defined(ironkeeperTestSeams):
-    if syncFailureInjected:
+    if syncFailureInjected or directorySyncFailureInjected:
       synced = false
   discard posix.close(fd)
   synced

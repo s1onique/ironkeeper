@@ -210,6 +210,17 @@ type
       ## The elapsed time in milliseconds.
     bytesPerSecond*: uint64
       ## The measured throughput in bytes per second.
+    alignmentBytes*: int
+      ## The transfer alignment the reader **actually used**, or zero when the
+      ## observation carries none. It is a measured property of the reader,
+      ## not a platform default guessed by the consumer.
+    alignmentObserved*: bool
+      ## True only when `alignmentBytes` was observed. A consumer that
+      ## publishes geometry must publish this flag with it: an unobserved
+      ## alignment is not an alignment of zero.
+    transferBytes*: int
+      ## The size of one transfer the reader **actually used**, or zero when
+      ## the observation carries none.
 
   SurfaceReadOptions* = object
     ## The options of one surface read.
@@ -470,8 +481,16 @@ proc throughputOf(bytes: uint64, elapsedMs: int): uint64 =
     return 0
   (bytes * 1000'u64) div uint64(elapsedMs)
 
-proc progressOf(coverage: SurfaceCoverage, elapsedMs: int): SurfaceProgress =
+proc progressOf(coverage: SurfaceCoverage, elapsedMs: int,
+                alignmentBytes: int = 0,
+                transferBytes: int = 0): SurfaceProgress =
   ## The progress of a read at one point of its execution.
+  ##
+  ## The transfer geometry is carried **when the reader observed it**, and its
+  ## observation flag travels with it. A consumer that publishes the geometry
+  ## of a scan therefore publishes what the reader used, and a caller that
+  ## passes nothing states that the geometry was not observed rather than
+  ## claiming an alignment of zero.
   result.bytesRead = coverage.bytesRead
   result.capacityBytes = coverage.capacityBytes
   if coverage.capacityBytes == 0:
@@ -481,6 +500,9 @@ proc progressOf(coverage: SurfaceCoverage, elapsedMs: int): SurfaceProgress =
                                   coverage.capacityBytes)
   result.elapsedMs = elapsedMs
   result.bytesPerSecond = throughputOf(coverage.bytesRead, elapsedMs)
+  result.alignmentBytes = alignmentBytes
+  result.alignmentObserved = alignmentBytes > 0
+  result.transferBytes = transferBytes
 
 proc addProgress*(samples: var seq[SurfaceProgress], sample: SurfaceProgress,
                   limit: int = MaximumProgressSamples) =
@@ -773,7 +795,8 @@ proc readSurface*(handle: DeviceHandle, expected: SurfaceExpectation,
         let liveElapsed = int((getMonoTime() - started).inNanoseconds div
                               1_000_000'i64)
         try:
-          reader.onProgress(progressOf(coverage, liveElapsed))
+          reader.onProgress(progressOf(coverage, liveElapsed, alignment,
+                                       transfer))
         except CatchableError:
           discard
 
@@ -781,7 +804,8 @@ proc readSurface*(handle: DeviceHandle, expected: SurfaceExpectation,
         sinceProgress = 0'u64
         let elapsed = int((getMonoTime() - started).inNanoseconds div
                           1_000_000'i64)
-        addProgress(reader.outcome.progress, progressOf(coverage, elapsed))
+        addProgress(reader.outcome.progress,
+                    progressOf(coverage, elapsed, alignment, transfer))
 
     # ---- the terminal state --------------------------------------------------
     #
@@ -827,7 +851,7 @@ proc readSurface*(handle: DeviceHandle, expected: SurfaceExpectation,
   # ended, so it is always published. It replaces the last sample rather
   # than being appended, so that the history stays bounded even for a
   # scan that produced a sample at every interval.
-  let finalSample = progressOf(coverage, elapsed)
+  let finalSample = progressOf(coverage, elapsed, alignment, transfer)
   if reader.outcome.progress.len == 0:
     reader.outcome.progress.add finalSample
   else:
