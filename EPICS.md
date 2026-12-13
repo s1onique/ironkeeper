@@ -1045,13 +1045,15 @@ storage device.
 
 ### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01 — the SAS diagnostic protocol boundary
 
-* **Status:** execution complete for the protocol layer; verdict
-  `SAS_DIAGNOSTIC_IMPLEMENTATION_INCOMPLETE`. The protocol defects F01–F14
-  are corrected and natively qualified; the service integration of the
-  diagnostic operation is **not** landed, so the operation is unadvertised
-  rather than partially exposed.
+* **Status:** the production composition is corrected and qualified;
+  verdict `SAS_DIAGNOSTIC_PRODUCTION_COMPOSITION_QUALIFIED`, with operator
+  authorisation for the physical operation still pending. The protocol
+  defects F01–F14 remain corrected and natively qualified, and the service
+  integration of the diagnostic operation is now landed: one authoritative
+  composition performs the operation and the worker dispatches
+  `sas_diagnostics` through its own executor.
 * **Owning ACT:** ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01
-  (CONTINUATION-01)
+  (CONTINUATION-02; the protocol layer was CONTINUATION-01)
 * **Predecessor:** the original ACT of the same identifier, whose entry HEAD
   was `aab1507` with seven untracked native diagnostic modules and two
   evidence documents. Production remains at `8a20f589`, and the completed
@@ -1074,22 +1076,30 @@ storage device.
   reuses the incumbent counter comparison; F14 conserves the existing PHY
   and health collection.
 * **Dispatch invariant:** `service/executor.nim` owns a closed executor
-  table (`surface_read`, `media_qualification`) that the worker consults
-  **before** it opens anything; an unknown name and the diagnostic operation
-  both select no executor, so `sas_diagnostics` can never reach
-  `attestmod.cmdAttestRun` or any surface reader.
+  table (`surface_read`, `media_qualification`, `sas_diagnostics`) that the
+  worker consults **before** it opens anything. An unknown name still selects
+  no executor; `sas_diagnostics` selects the diagnostic executor, and the
+  worker dispatches it **before** any surface option is built, so the
+  operation can never reach `attestmod.cmdAttestRun` or any surface reader.
+  The witness for that is an actual worker dispatch of a durable diagnostic
+  job, not an inspection of the table.
 * **Evidence:**
   `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01/`
   (`02-protocol-oracle.md` for the independently sourced layouts and their
   revisions, `03-w0-reproduction.md` for the entry-tree reproduction,
   `05-capability-aware-profile-proposal.md` for the proposed and inactive
-  `sas-used-v2`, `06-closure.md` for the closure account).
-* **Qualified subject:** `16a2ab4`. The aggregate native unit suite passed on
-  Linux with exit code 0, including `scsi_protocol_witnesses` (197 checks)
-  and `service-jobs/executor-separation` (13 checks), and each of the six
-  mandated reversals was applied, shown to fail its witness and restored.
-  The native build found a defect Darwin could not: `SG_DXFER_FROM_DEVICE`
-  does not exist and `SG_DXFER_FROM_DEV` does.
+  `sas-used-v2`, `06-closure.md` for the protocol-layer closure account,
+  `07-w3-qualification.md` for the continuation's witnesses, native results
+  and reversal matrix, `08-superseding-closure.md` for the closure account of
+  the integrated subject).
+* **Qualified subject:** `69e7aed`. The production composition was corrected
+  for R01–R08 and qualified: witnesses AC01–AC18 pass, six non-vacuity
+  reversals were applied, shown to fail their witness and restored (report
+  finalization, enumeration dispatch, plan divergence, truncated promotion,
+  cancellation mapping, dispatch fall-through), the focused suite is green on
+  native Linux including the worker-dispatch witness, and the native Linux
+  aggregate unit suite passed with 39 suites at exit code 0. The protocol
+  suite reports 208 checks.
 * **Open:** the authorised diagnostic executor, its immutable receipt and the
   RPC/HTTP exposure of the report must be landed as one increment and then
   qualified natively. Only then can the single bounded operation on
