@@ -20,7 +20,7 @@ storage device.
 |---|---|---|
 | M0 — Foundations | Architecture, contracts, CLI, tests, CI | **accepted** — the qualified commit `b85fa0bb9b7f50e3ce170cf6ab9ae776207a4336` passed all four CI jobs (runs `45935432045` and `45935427044`); the tree is identical to the current `main` (`c2c34e34721fced22080a3b6ead6d7c3c77041bd`), so M0 is accepted on the basis of the qualified identical tree. The later main-run failure (`45935586165`) was an external environment failure: the amd64 dependency installation step received HTTP 403 from `packages.microsoft.com`. The other three jobs succeeded. |
 | M1 — Read-only inventory and SMART observations | Discovery, identity, SMART acquisition | **implementation repaired twice, live acceptance pending** — the amendment ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01 repaired the safety, attribution and observation-correctness defects of the implementation: the test seams are compile-time properties, the exit status uses the upstream bit definitions and the real numeric companions, the capacity arithmetic conserves every digit, the collection completeness follows the requested observation coverage, and the attribution is refused when the device disappears, is replaced, cannot be rediscovered or contradicts the tool. The live acceptance is executed by the operator against the qualified production artefact; the procedure is in `.factory/evidence/ACT-IRONKEEPER-READONLY-INVENTORY-01-AMENDMENT-01/live-requalification.md`. The public-history privacy status is **unresolved** and needs an operator-authorised remediation. The follow-up ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01 closed the remaining concrete invariants of the same milestone: the evidence export is bound to verified directory handles with a bounded collision retry, a validated and atomically published manifest, a bounded launch handshake and reaping with an explicit unresolved state, a single continuation condition that prevents every subsequent active command after a refused attribution, the detection of a contradictory persistent identifier even when the serial number agrees, an acquisition completeness that follows the mandatory observation coverage with sticky failures, and protocol-specific identifier namespaces. The live acceptance is still executed by the operator; the procedure is in `.factory/evidence/ACT-IRONKEEPER-M1-INVARIANT-CLOSURE-01/live-requalification.md`. The follow-up ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01 corrected the unit-serial discovery that the operator found during the live acceptance: the serial number of a device is now taken from the observation that its **protocol** defines, the generic udev identifier of a SCSI unit is never taken as its manufacturer serial, a unit without a genuine unit serial reports the serial as unavailable, and two genuine sources of the unit serial that disagree are an explicit identity contradiction. The same ACT corrects the **wire format** of the cached vital product data page 0x80: the page carries a four byte header, the invented three byte header is refused, and the cached page is read independently of the udev record with a bounded read (ADR-0013). The native CI qualification of that subject is the run `46182873515` of the implementation head `e972c3a`, and the live acceptance is open; the procedure is in `.factory/evidence/ACT-IRONKEEPER-M1-SAS-SERIAL-CORRECTION-01/live-requalification.md`. The follow-up ACT-IRONKEEPER-M1-SAS-ACQUISITION-PROFILES-01 separated the acquisition of a SAS device into protocol-specific profiles: the core SMART acquisition, the individually bounded extended observations and the SCSI capacity acquisition. Each scope owns its observations, its evidence and its completeness, a failing extended scope never removes the core observations, and the non-medium error count is recovered from the preserved original textual output (ADR-0014). The live acceptance of that subject is open; the procedure is in `.factory/evidence/ACT-IRONKEEPER-M1-SAS-ACQUISITION-PROFILES-01/operator-handoff.md`. The **coverage correction** of the same ACT corrected the requested observation coverage of the extended scopes, which no longer depends on the length of the normalised observation sequence; the wire format of the SCSI pending defect log, which is now a distinct exact nonnegative observation; the authority of an unsupported capability, which never overwrites a recorded failure and needs an exact recognized line of the original textual output; the provenance of the observations, which now carries the scope that produced them; the refusal of `--smart-extended` on a device that is neither a SAS nor a SCSI device; and the extraction of the non-medium error count, which no longer lets a structured count hide a malformed or a contradictory textual count. The record is in `.factory/evidence/ACT-IRONKEEPER-M1-SAS-ACQUISITION-PROFILES-01/coverage-correction.md`. The native CI run of that subject is `46202385534`. |
-| M2 — Operational qualification daemon | Qualification profiles, assessment engine, job engine | planned |
+| M2 — Operational qualification daemon | Qualification profiles, assessment engine, job engine | **implementation partly delivered** — the SAS diagnostic protocol boundary is corrected and natively qualified at `16a2ab4` (ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01): the ten-byte LOG SENSE form, the closed command authority at the SG_IO execution boundary, fixed-format and descriptor-format sense decoding, the background-scan, enumeration, temperature, counter, self-test and completeness decoders, and serialisable command evidence. The service integration of the diagnostic operation is not landed: `service/executor.nim` owns a closed executor table that the worker consults before opening anything, so `sas_diagnostics` selects no executor and cannot reach the surface reader. The operation is unadvertised rather than partially exposed, and no physical diagnostic command has been issued. |
 | M3 — Autonomous housekeeping and observability | Scheduling, metrics, production workloads | planned |
 | M4 — Advanced lifecycle management | Admission, retirement, multi-host aggregation | planned |
 
@@ -1041,6 +1041,60 @@ storage device.
   terminal conclusion on amd64 and arm64, then the complete inventory at the
   published subject, then the native ZFS qualification, then
   `LAB-IRK-OWNERSHIP-SAFETY-01`. `GO_OWNERSHIP_SAFETY` is **not** claimed.
+
+
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01 — the SAS diagnostic protocol boundary
+
+* **Status:** execution complete for the protocol layer; verdict
+  `SAS_DIAGNOSTIC_IMPLEMENTATION_INCOMPLETE`. The protocol defects F01–F14
+  are corrected and natively qualified; the service integration of the
+  diagnostic operation is **not** landed, so the operation is unadvertised
+  rather than partially exposed.
+* **Owning ACT:** ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01
+  (CONTINUATION-01)
+* **Predecessor:** the original ACT of the same identifier, whose entry HEAD
+  was `aab1507` with seven untracked native diagnostic modules and two
+  evidence documents. Production remains at `8a20f589`, and the completed
+  physical campaign with its INCOMPLETE media verdict is preserved
+  unchanged.
+* **Scope:** A read-only SAS diagnostic capability over SG_IO. F01 corrects
+  LOG SENSE to the ten-byte form (PC 1, subpage in byte 3, parameter pointer
+  zero, reserved byte 6 zero, allocation length in bytes 7–8, control zero,
+  SP clear). F02 closes the command vocabulary at the execution boundary:
+  `BuiltCommand` has no public mutable CDB and `validateCdb` is the single
+  authority, called before any buffer allocation or ioctl. F03 corrects
+  fixed-format and descriptor-format sense decoding (descriptor ASC/ASCQ at
+  bytes 2/3), separates invalid command, invalid field, sequence error,
+  invalid message, transient state and transport failure, and refuses to
+  fabricate a response when the ioctl fails. F04–F07 correct the
+  background-scan event layout, the enumeration grammar, the temperature
+  layout with its unavailable sentinel, and the length-aware unsigned
+  counters. F08–F11 separate the observation states, bind every observation
+  to serialisable command evidence, and correct the self-test history. F12
+  reuses the incumbent counter comparison; F14 conserves the existing PHY
+  and health collection.
+* **Dispatch invariant:** `service/executor.nim` owns a closed executor
+  table (`surface_read`, `media_qualification`) that the worker consults
+  **before** it opens anything; an unknown name and the diagnostic operation
+  both select no executor, so `sas_diagnostics` can never reach
+  `attestmod.cmdAttestRun` or any surface reader.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01/`
+  (`02-protocol-oracle.md` for the independently sourced layouts and their
+  revisions, `03-w0-reproduction.md` for the entry-tree reproduction,
+  `05-capability-aware-profile-proposal.md` for the proposed and inactive
+  `sas-used-v2`, `06-closure.md` for the closure account).
+* **Qualified subject:** `16a2ab4`. The aggregate native unit suite passed on
+  Linux with exit code 0, including `scsi_protocol_witnesses` (197 checks)
+  and `service-jobs/executor-separation` (13 checks), and each of the six
+  mandated reversals was applied, shown to fail its witness and restored.
+  The native build found a defect Darwin could not: `SG_DXFER_FROM_DEVICE`
+  does not exist and `SG_DXFER_FROM_DEV` does.
+* **Open:** the authorised diagnostic executor, its immutable receipt and the
+  RPC/HTTP exposure of the report must be landed as one increment and then
+  qualified natively. Only then can the single bounded operation on
+  `naa.5000c50059ad07db` (10 minutes, explicit wake decision) be requested
+  from the operator.
 
 
 ### ACT-IRONKEEPER-M2-SERVICE-AND-VISUAL-ATTESTATION-01 — persistent service and visual attestation
