@@ -1,0 +1,124 @@
+ACT-IRONKEEPER-M2-LITE-FIRST-PHYSICAL-CAMPAIGN-01  --  section 1 evidence
+==========================================================================
+recorded:            2026-12-13 (workstation, branch act/ironkeeper-device-ownership-safety-01)
+entry HEAD:          eefac35e8ad0450fb244461293e230fb26fbb80b
+committed subject:   6a3f2ab  (tree bd50d69c5f56830bffa38f63e48d2c36e7c52c9e,
+                     parent eefac35e8ad0450fb244461293e230fb26fbb80b)
+committed src tree:  4c00ee8179586120406b15fc3dd214f43e7514cc  (git rev-parse 6a3f2ab:src)
+committed evidence:  this file (a second, evidence-only commit; the implementation
+                     commit carries the predecessor's own evidence directories)
+
+The successor working tree was preserved exactly: nothing was reverted, no
+history was rewritten, no merge was made and `main` was not touched. The
+implementation and the predecessor's evidence were committed with explicit
+pathspecs (30 paths, listed by `git show --stat 6a3f2ab`).
+
+1. RECONCILIATION OF 30 CHANGED PATHS AGAINST THE PREDECESSOR'S 24
+------------------------------------------------------------------
+observed before the commit (git status --porcelain=v1 -uall):
+  30 entries = 17 modified + 13 untracked files
+
+the predecessor's figure (.factory/evidence/act-m2lite-media-surface/
+physical-launch-preconditions.txt records "24 changed paths"):
+  24 entries = 17 modified + 5 loose untracked files + 2 untracked DIRECTORIES
+               (.factory/evidence/act-m2lite-admission/ with 5 files and
+                .factory/evidence/act-m2lite-media-surface/ with 3 files)
+
+The two figures describe the SAME change set under the two reporting modes of
+`git status`: 30 - 8 + 2 = 24. The collapse rule was demonstrated empirically on
+this tree with a probe file inside a new untracked directory:
+  git status --porcelain=v1        ->  ?? .factory/evidence/act-m2lite-first-physical/
+  git status --porcelain=v1 -uall  ->  ?? .factory/evidence/act-m2lite-first-physical/.collapse-probe
+(the probe file was removed again). No path of the predecessor's set is missing
+and no path is extra. The mtimes corroborate the history: 18 of the 30 entries
+were last written on 2026-12-12 (the admission ACT), and 12 during 2026-12-13
+08:51..09:32 (the media-surface ACT and its three evidence files).
+
+2. SOURCE <-> BUILD CONFIGURATION <-> EXECUTABLE CORRESPONDENCE
+---------------------------------------------------------------
+Native laboratory: root@192.168.50.201, Linux 7.0.2-6-pve, x86_64,
+                   Nim Compiler Version 2.2.4 [Linux: amd64]
+Build tree:        /root/irk-ms-src1  (rsync of this worktree's src/, excluding
+                   .git build out gate-logs .factory)
+
+Method (executable evidence, not inference):
+  * a per-file sha256 manifest of this worktree's `src/` was produced
+    (`find src -type f | sort | xargs sha256sum`, 87 files), transferred to the
+    laboratory, and diffed against the same manifest of /root/irk-ms-src1/src.
+    Result: DIFF_EXIT=0, 0 differing lines -> the 87 source files are
+    BYTE-IDENTICAL. The normalized manifest digest is
+      sha256 9c9d87440fd464349effaa678935e00d54ac1625673623feb0d5d95458ad69c4
+  * because the committed subject commits exactly that worktree, the committed
+    source (tree 4c00ee8...) is the source the executable was built from.
+
+Native build configuration (as recorded by the build itself):
+  nim c -d:release --opt:speed --define:ironkeeperBlkid --mm:orc \
+        --passC:-Isrc --path:src --path:.deps/jschema \
+        --passC:-D_GNU_SOURCE --passC:-pthread --passL:-pthread \
+        --passL:-lblkid --nimcache:/root/irk-ms-src1/nimcache-prod \
+        -o:build/ironkeeper-prod src/ironkeeper.nim
+  * the C compile lines in nimcache-prod/ironkeeper-prod.json carry
+    `-pthread -Isrc -D_GNU_SOURCE -O3 -fno-strict-aliasing`
+  * `--passC:-Isrc` is the source-root include path that ironkeeper.nimble now
+    derives independently (const CIncludePath = "--passC:-I" &
+    currentSourcePath().parentDir), so `ironkeeper/storage/ownership/mounts.h`
+    resolves in both build paths. tools/build.sh carries the same addition.
+  * NO -d:ironkeeperTestSeams and NO -d:ironkeeperTesting were passed.
+
+Executable identity:
+  /root/irk-ms-src1/build/ironkeeper-prod
+    2363328 bytes, mtime 2026-12-13 09:30:44 +0300
+    sha256 b0b884dd23128dd62c7c7745a6673368ed787c88bc8e8192a249c5d70c74bb0d
+  This is EXACTLY the digest reported by the predecessor, and the source it was
+  built from is byte-identical to the committed source, so the campaign is bound
+  to the reported identity. No rebuild was required and none was performed.
+
+Library boundary of that build (ldd):
+  libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1 (runtime libblkid 2.41.5)
+
+3. TEST SEAMS IN THE PHYSICAL EXECUTABLE
+----------------------------------------
+Checked directly in the executable:
+  strings build/ironkeeper-prod | grep -c ironkeeperTestSeams -> 0
+  strings build/ironkeeper-prod | grep -c test-seam            -> 0
+  strings build/ironkeeper-prod | grep -c fixture-authority    -> 1
+
+The single occurrence is the CLI option token "@fixture-authority" in the
+argument allow-list, which is declared unconditionally in cli/app.nim (argv
+parsing at app.nim:848 and app.nim:892-895). The seam itself is NOT in the
+binary: the value is read into the options only under
+`when defined(ironkeeperTestSeams)` (app.nim:684-685 and app.nim:734-735), and
+installFixtureAuthority/clearFixtureAuthority/fixtureAuthorityAllows exist only
+inside that guard (identity.nim:507-542). In this binary the token is inert, and
+that was observed, not assumed:
+
+  ./build/ironkeeper-prod device media qualify --path /dev/loop0 \
+      --fixture-authority loop0 --allow-wake --json
+  exit 2
+  {"schema_version":1,"error":{"code":"invalid_invocation",
+   "message":"loop0 is not a physical disk candidate (dcLoop) and is not an
+   active-interrogation target"}}
+
+The production executable refuses a loop device even when the seam token is
+supplied on the command line. Recorded as a cosmetic residue of the CLI
+allow-list (a flag that is accepted and ignored), NOT as an active seam. It has
+no launch-critical effect on a physical SAS disk: it can name nothing, install
+no authority and admit no device class. Repairing it would change the source and
+therefore the executable identity, so it is preserved rather than repaired on
+the launch path.
+
+4. WHAT WAS PRESERVED AND NOT REPEATED
+--------------------------------------
+The successful 8 MiB full-capacity native composition witness is preserved
+untouched at .factory/evidence/act-m2lite-media-surface/native-oracle-witness.txt
+(committed in 6a3f2ab) and was NOT repeated: no launch-critical source
+correction was needed, so no requalification was triggered. The fixture
+authority used by that witness is a test-build-only input and is absent from the
+physical executable (section 3).
+
+5. WHAT WAS NOT DONE
+--------------------
+No sector of the physical candidate was opened, read, written, formatted,
+discarded, re-signed, re-firmwared or imported by this section. No complete
+mutation inventory was rerun and no arm64 qualification was initiated.
+
