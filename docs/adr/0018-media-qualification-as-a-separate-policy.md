@@ -1,8 +1,8 @@
 # ADR-0018 — Media qualification as a separate, explicitly selected policy
 
-**Status:** proposed (operator approval required before activation)
+**Status:** accepted — approved by the operator and activated on 2026-12-13
 **Date:** 2026-12-12, amended 2026-12-13 (device-scoped isolation and the
-managed-host trust model)
+managed-host trust model), approved for activation 2026-12-13
 **Epic:** IRK-05
 **ACT:** ACT-IRONKEEPER-M2-LITE-ADMISSION-SATISFIABILITY-01, amended by
 ACT-IRONKEEPER-M2-LITE-MEDIA-SURFACE-INTEGRATION-01
@@ -254,14 +254,16 @@ claim the device is unowned, that it does not approve the device for pool
 creation, and that it authorises no write, discard, format, firmware update
 or pool operation.
 
-**Activation.** The status of this record is *proposed*: the policy change,
-including the 2026-12-13 amendment that scopes the isolation requirement to
-the selected device and its storage-access domain, is the operator's to
-approve. Until it is approved, the media qualification exists in the
-vocabulary, in the guard's authorisation rules and in the policy module, and
-the command that exercises it requires an explicit operator selection of the
-device and the explicit `--allow-wake` authorisation for the bounded residual
-probe. It is not activated on physical hardware by this decision. Approval of
-the revised record is a prerequisite of the physical launch, and an approval
-of the pre-amendment text does not carry over to the amended text: the
-operator approves the text as revised.
+**Activation.** The status of this record is *accepted*: the operator approved
+the text **as revised** on 2026-12-13 and the policy is active. The approval
+covers the 2026-12-13 amendment that scopes the isolation requirement to the
+selected device and its storage-access domain, and every ownership,
+reservation, identity, maintenance and fail-closed requirement of this record
+is preserved unchanged. The command that exercises the policy requires an
+explicit operator selection of the device and the explicit `--allow-wake`
+authorisation for the bounded residual probe. The record was *proposed* until
+that approval; an approval of the pre-amendment text would not have carried
+over to the amended text, and the operator approved the text as revised. The
+first physical activation is recorded in
+`.factory/evidence/ACT-IRONKEEPER-M2-DURABLE-WORKER-SUPERVISION-01-C2/f5-first-physical-commissioning.md`
+(device `8:144`, registration `18`, `media_qualification`, eight-hour window).

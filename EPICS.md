@@ -1139,6 +1139,72 @@ storage device.
   (`c93abb4ebd36fb86fa626b0b0d042a5daff8ebf10b8ae860ac406f2195e3bb16`).
 * **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-DURABLE-WORKER-SUPERVISION-01-C2/`
 
+### ACT-IRONKEEPER-M2-DURABLE-WORKER-SUPERVISION-01-C2 — first physical SAS commissioning (operator decision)
+
+* **Status:** first physical read-only commissioning **admitted and running**
+  under the operator decision of 2026-12-13; no new ACT was opened and no
+  scope was expanded.
+* **Operator decision (2026-12-13):**
+  1. The F2 **historical-evidence reconciliation qualification is ACCEPTED**
+     as the recovery witness for initial read-only physical commissioning.
+     The original final-subject live **Witness C remains outstanding** and is
+     **not** marked PASS.
+  2. **ADR-0018 is APPROVED and active** under its existing device-scoped
+     isolation and managed-host trust model; every ownership, reservation,
+     identity, maintenance and fail-closed requirement is preserved.
+  3. A fresh **eight-hour read-only `media_qualification`** was authorized for
+     exactly `naa.5000c50059ad07db` / `6XS362L10000B2399EB6` /
+     `IBM-ESXS ST9900805SS` / `900185481216` bytes, key `8:144`, registration
+     `18`, profile `sas-used-v1`, policy
+     `irk-media-qualification-policy-1`, exclusion
+     `kernel-exclusive-claim`, maximum temperature `60 °C`.
+  4. Explicit wake authorization **PERMITTED** (`allow_wake=true`).
+* **Revalidation before submission (2026-12-13T15:36:19Z):** the WWN alias
+  resolves to `/dev/sdj`; `8:144`; diskseq `18`; `1758174768` sectors =
+  `900185481216` bytes; serial and model as authorized; no holders, no mount,
+  no swap, no device-mapper, no ZFS membership, no PVE reference; deployed
+  executable sha256 `d9a5fd83…ee948` from commit
+  `d516ba29cc6fb11148dfc99a146363e157277fd1`; socket `srw-------` root:root;
+  `active_job_count: 0`. The incumbent authority was an **expired
+  `surface_read`** window and was not reused.
+* **Maintenance authority materialized** at 2026-12-13T15:36:03Z:
+  `/etc/ironkeeper/maintenance-scope.json` sha256 `868c96cb…9781`, window
+  `2026-12-13T15:36:03Z..23:36:03Z`; the incumbent document is preserved at
+  `maintenance-scope.json.pre-first-physical-2026-12-13T15:36:03Z`.
+* **Commissioning result:** exactly **one** `attestation.start` was submitted
+  through `/run/ironkeeper/control.sock` and was **admitted** as
+  `job-20261213T153619Z-0001`.
+  * Worker unit `ironkeeper-job-20261213T153619Z-0001.service` (transient,
+    `ironkeeper-jobs.slice`), InvocationID
+    `d7e1db4e91b0458498a12d1a3b0615c6`, MainPID `64546`, supervisor systemd;
+    pinned executable = running executable digest `d9a5fd83…ee948`.
+  * Coverage genuinely non-zero and increasing, sampled `1,048,576` B at
+    15:36:29Z → `20,849,885,184` B at 15:38:38Z (2.32 % of capacity),
+    `stage SCANNING`, no read errors.
+  * Durable checkpoint `sequence 5`, `covered_bytes 20,012,072,960`,
+    `coverage_source periodic_progress`, identity-bound to `8:144` /
+    registration `18` / invocation `d7e1db4e…15c6`.
+  * Measured throughput `157,406,330 B/s` (≈157 MB/s); estimated completion
+    `2026-12-13T17:11:48Z`.
+  * Temperature is **not published during the run**
+    (`temperature_status: observed_periodically_in_receipt`); the worker
+    observes it on the incumbent schedule and publishes it in the terminal
+    receipt. No value is invented.
+  * Dashboard `http://127.0.0.1:9187/` (loopback; `200`) reports the job
+    through `/api/v1/jobs` with live progress; reachable with
+    `ssh -L 9187:127.0.0.1:9187 root@192.168.50.201`.
+  * Cancellation is `job.cancel` (`{"job_id": "job-20261213T153619Z-0001"}`)
+    over the control socket; the worker stops at its next transfer boundary
+    and the receipt keeps the coverage it achieved.
+* **Not claimed:** no terminal verdict, no full-completion result and no live
+  Witness C PASS. The persistent worker owns the operation.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-DURABLE-WORKER-SUPERVISION-01-C2/f5-first-physical-commissioning.md`
+* **Next step:** read the terminal receipt when the worker finishes
+  (`attestation.report`, and the checkpoint's publication acknowledgement),
+  then record the measured temperature and the media verdict; the live
+  Witness C remains open in the parallel product-qualification workstream.
+
 ### ACT-IRONKEEPER-M2-TRANSPORT-BADGE-STYLING-01 — transport badge styling
 
 * **Status:** done
