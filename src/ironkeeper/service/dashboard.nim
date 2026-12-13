@@ -124,6 +124,7 @@ function renderDevices(doc){
   value(card,"operation",known(d.operation)?d.operation:null);
   card.addEventListener("click",function(){showDevice(d)});
   box.appendChild(card)})}
+var lastJobs=[];
 function showDevice(d){
  var box=document.getElementById("detail");box.textContent="";
  box.classList.remove("hidden");
@@ -144,7 +145,17 @@ function showDevice(d){
   tr.appendChild(el("td",null,p[0]));
   tr.appendChild(el("td",known(p[1])?null:"unavailable",
    known(p[1])?p[1]:"unavailable"));t.appendChild(tr)});
- box.appendChild(t)}
+ box.appendChild(t);
+ var history=lastJobs.filter(function(j){return j.device&&(j.device.key===d.key||
+  (known(d.wwn)&&j.device.wwn===d.wwn))});
+ box.appendChild(el("h2",null,"Operation history"));
+ if(history.length===0){box.appendChild(el("p","note",
+  "no operation has been recorded for this device"))}
+ else{var ht=el("table");history.forEach(function(j){var tr=el("tr");
+  tr.appendChild(el("td",null,j.created_at||""));
+  tr.appendChild(el("td",null,j.job_id+" ["+j.state+"]"+
+   (known(j.state_reason)?" - "+j.state_reason:"")));
+  ht.appendChild(tr)});box.appendChild(ht)}}
 function renderJobs(doc){
  var box=document.getElementById("jobs");box.textContent="";
  var jobs=doc.jobs||[];
@@ -193,6 +204,5 @@ function tick(){
  fetchJson("/api/v1/devices").then(renderDevices).catch(function(){});
  fetchJson("/api/v1/jobs").then(renderJobs).catch(function(){})}
 tick();setInterval(tick,3000);
-</script></body></html>
 </script></body></html>
 """
