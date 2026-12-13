@@ -58,7 +58,9 @@ func transportBadgeTable(): string =
   ##
   ## The empty key is the fallback: the script looks the transport up in
   ## this table and falls back to the empty key, so an absent or
-  ## unattributed transport cannot reach a transport colour.
+  ## unattributed transport cannot reach a transport colour. The script
+  ## reads only the table's own keys, so an inherited property such as
+  ## `constructor` or `__proto__` cannot stand in for a transport.
   result = "{\"\":" & '"' & TransportBadgeUnknown.className & '"'
   for badge in TransportBadges:
     result.add(",\"" & badge.transport & "\":\"" & badge.className & "\"")
@@ -168,7 +170,12 @@ function deviceClass(d){
  return "disk unknown"}
 var transportBadgeClasses={{TRANSPORT_BADGE_CLASSES}};
 function transportBadge(protocol){var key=String(protocol||"").toLowerCase();
- return "pill "+(transportBadgeClasses[key]||transportBadgeClasses[""])}
+ /* Only an own key of the table names a transport: `constructor`,
+    `__proto__` and every other inherited property resolve to a built-in,
+    and reading one would dress an unrecognized transport as a classified
+    one. */
+ if(!Object.prototype.hasOwnProperty.call(transportBadgeClasses,key)){key=""}
+ return "pill "+transportBadgeClasses[key]}
 function renderDevices(doc){
  var box=document.getElementById("devices");box.textContent="";
  var devices=doc.devices||[];

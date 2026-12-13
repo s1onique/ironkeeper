@@ -9,8 +9,15 @@
 ## geometry and typography that the colour must not disturb, pins that the
 ## transport colours are not the status colours, and measures every
 ## transport colour against the dark theme the document declares.
+##
+## The badge function the browser evaluates is executed from the document
+## itself in a JavaScript host when the workstation has one: the source
+## check alone cannot tell whether a lookup accepts an inherited property
+## such as `constructor`. No JavaScript runtime is a dependency of
+## Ironkeeper, so a workstation without a host reports that section as
+## inconclusive rather than failing it; the source check still runs.
 
-import std/[math, strutils]
+import std/[math, os, osproc, strutils]
 
 import testkit
 import ironkeeper/service/dashboard
@@ -25,6 +32,17 @@ const BadgeClasses = [("nvme", "t-nvme"), ("sata", "t-sata"),
 
 const StatusTokens = ["--ok", "--warn", "--bad", "--info"]
   ## The tokens that already carry a health or operational meaning.
+
+const ExecutedBadges = [("nvme", "t-nvme"), ("sata", "t-sata"),
+                        ("sas", "t-sas"), ("", "t-unknown"),
+                        ("scsi", "t-unknown"), ("constructor", "t-unknown"),
+                        ("__proto__", "t-unknown")]
+  ## The transports and the non-transports the served function is executed
+  ## on.
+  ##
+  ## `constructor` and `__proto__` are inherited `Object.prototype`
+  ## properties, not keys of the badge table: a lookup that accepted them
+  ## would hand a built-in to the badge instead of the neutral class.
 
 proc rule(doc, selector: string): string =
   ## The declarations of one rule of the document, newlines folded away, or
@@ -48,8 +66,11 @@ proc token(doc, name: string): string =
 
 proc channel(value: string): float =
   ## One channel of a `#rrggbb` colour, linearised as WCAG 2 defines it.
+  ##
+  ## The 0.04045 breakpoint is the sRGB transfer function's own threshold,
+  ## the one the WCAG 2 definition of relative luminance states.
   let raw = parseHexInt(value).float / 255.0
-  if raw <= 0.03928:
+  if raw <= 0.04045:
     result = raw / 12.92
   else:
     result = pow((raw + 0.055) / 1.055, 2.4)
@@ -69,6 +90,45 @@ proc contrast(a, b: string): float =
 proc ratio(a, b: string): string =
   ## A contrast ratio rendered for a failure message.
   formatFloat(contrast(a, b), ffDecimal, 2) & ":1"
+
+proc badgeScript(doc: string): string =
+  ## The badge table and the badge function of the served document: the
+  ## text the browser evaluates, cut from the document rather than restated
+  ## here.
+  const open = "var transportBadgeClasses="
+  const stop = "\nfunction renderDevices(doc){"
+  let first = doc.find(open)
+  if first < 0:
+    return ""
+  let last = doc.find(stop, first)
+  if last < first:
+    return ""
+  doc[first ..< last]
+
+proc jsHost(): string =
+  ## The command that runs a JavaScript file, with its trailing space, or
+  ## the empty string when this workstation has no host that can run one.
+  ##
+  ## A host is used when it exists; it is never required. `node` is used
+  ## when it is installed, otherwise the system's own JavaScriptCore host
+  ## (`osascript -l JavaScript` on macOS). Each candidate is probed with a
+  ## one-expression script, so a `node` that is present but unusable is
+  ## skipped instead of being reported as a failing suite.
+  const Candidates = ["node", "osascript -l JavaScript"]
+  for candidate in Candidates:
+    let dir = uniqueTempDir("irk-badge-probe")
+    let path = dir / "probe.js"
+    writeFile(path, "var probe=\"irk-js-host\";\n" &
+      "if(typeof console!==\"undefined\"&&console.log){console.log(probe)}\n" &
+      "else{probe}\n")
+    try:
+      let run = execCmdEx(candidate & " " & quoteShell(path),
+                          options = {poStdErrToStdOut, poUsePath})
+      if run.exitCode == 0 and run.output.contains("irk-js-host"):
+        return candidate & " "
+    finally:
+      removeDir(dir)
+  ""
 
 proc runSuite*(): int =
   var t = newTestSuite("dashboard-transport-badge")
@@ -135,5 +195,44 @@ proc runSuite*(): int =
     if colour in statuses:
       inc shared
   t.checkEq("no transport colour reuses a status colour", shared, 0)
+
+  # --- The function the browser actually evaluates --------------------------
+  let script = badgeScript(doc)
+  t.checkContains("the document carries the badge function the browser runs",
+                  script, "function transportBadge(protocol){")
+  t.checkContains("the badge lookup reads only the table's own keys", script,
+                  "Object.prototype.hasOwnProperty.call(transportBadgeClasses," &
+                  "key)")
+  let host = jsHost()
+  if host.len == 0:
+    echo "inconclusive dashboard-transport-badge: no JavaScript host on this " &
+         "workstation; the served transportBadge() was not executed"
+  else:
+    var
+      output = ""
+      code = -1
+    let dir = uniqueTempDir("irk-badge-script")
+    let path = dir / "badge.js"
+    writeFile(path, script & """
+var cases=["nvme","sata","sas","","scsi","constructor","__proto__"];
+var out=[];
+cases.forEach(function(c){out.push(JSON.stringify(c)+" => "+
+ JSON.stringify(transportBadge(c)))});
+var text=out.join("\n");
+if(typeof console!=="undefined"&&console.log){console.log(text)}else{text}
+""")
+    try:
+      let run = execCmdEx(host & quoteShell(path),
+                          options = {poStdErrToStdOut, poUsePath})
+      output = run.output
+      code = run.exitCode
+    finally:
+      removeDir(dir)
+    t.checkEq("the served badge function executes in its JavaScript host",
+              code, 0)
+    for (transport, badge) in ExecutedBadges:
+      t.checkContains("the executed badge of '" & transport & "' is " & badge,
+                      output,
+                      "\"" & transport & "\" => \"pill " & badge & "\"")
 
   t.finish()

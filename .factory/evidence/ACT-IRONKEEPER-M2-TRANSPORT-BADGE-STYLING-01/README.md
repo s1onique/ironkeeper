@@ -31,6 +31,12 @@ document carries is generated from the same table at compile time, so the
 tested derivation and the rendered derivation cannot drift apart. The
 neutral class is the fallback, never a fourth transport colour.
 
+The document's lookup reads only the table's **own** keys. A plain table
+read would accept an inherited `Object.prototype` property, so
+`constructor` rendered as `pill function Object() { [native code] }` and
+`__proto__` as `pill [object Object]`; both now resolve to the neutral
+class, like any other string the table does not carry.
+
 Every badge class sets `color` and `border-color` from a token and
 nothing else: `.pill` keeps `border:1px solid`, `border-radius:999px`,
 `padding:2px 10px` and `font-size:12px`, the label is the unchanged
@@ -58,11 +64,27 @@ verdict.
 ## Gates
 
 * `suite-pass.log` — the bounded suite on the production module:
-  `ok dashboard-transport-badge (34 checks, 0 ms)`, exit 0.
-* `served-dashboard.html` — the served document, dumped from the
-  exported `DashboardHtml` constant that `service/http.nim` answers with.
+  `ok dashboard-transport-badge (44 checks, 0 ms)`, exit 0.
+* `served-dashboard.html` — the served document, dumped byte-for-byte from
+  the exported `DashboardHtml` constant that `service/http.nim` answers
+  with. The capture ends in the single trailing newline the document
+  actually carries; it is re-dumped at a commit that changes the document
+  and never edited by hand.
 * `nim c ... src/ironkeeper.nim` — the executable compiles with the
   change (`BUILD_OK`); no backend module changed.
+
+## The executed function
+
+The suite cuts `transportBadge` and its table out of the served document,
+executes that text in a JavaScript host if the workstation has one
+(`node` when installed, otherwise the system's `osascript -l JavaScript`
+on macOS) and checks the class for `nvme`, `sata`, `sas`, the empty
+string, `scsi`, `constructor` and `__proto__`. A JavaScript runtime is
+**not** a dependency of Ironkeeper: a workstation without a host prints
+`inconclusive` and the source check still runs. This is engine-level
+qualification of the served function, **not** live browser verification:
+no browser was driven, and the visual attestation on the deployed
+dashboard remains the operator's step.
 
 ## Non-vacuity witnesses
 
@@ -70,9 +92,13 @@ Each reversal was applied to the production module, the suite was run,
 the failure was recorded, and the implementation was restored.
 
 1. `reversal-mapping.log` — the nvme rule was made to emit `t-sata`.
-   3 of 34 checks fail, including the mapping and the document's table.
+   3 of the checks fail, including the mapping and the document's table.
 2. `reversal-colour.log` — the violet token was dimmed to `#8957e5`.
    The contrast checks fail at 3.75:1 on a card and 4.11:1 on the page.
+3. `reversal-own-property.log` — the own-key lookup was replaced with the
+   plain table read. 3 of 44 checks fail: the source check, and the
+   executed badge of `constructor` (`pill function Object() {...}`) and of
+   `__proto__` (`pill [object Object]`).
 
 ## Environment notes
 

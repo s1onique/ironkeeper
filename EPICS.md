@@ -1156,13 +1156,19 @@ storage device.
   operational meaning.
 * **Evidence:**
   `.factory/evidence/ACT-IRONKEEPER-M2-TRANSPORT-BADGE-STYLING-01/`
-* **Witnesses:** the bounded suite `dashboard-transport-badge` (34
+* **Witnesses:** the bounded suite `dashboard-transport-badge` (44
   checks) pins the four mappings, the neutral fallback, the badge table
   the served document carries, the untouched `.pill` geometry, one
   single-purpose declaration set per class, and 4.5:1 contrast of every
-  transport colour against `--panel` and `--bg`. Reversing the NVMe
-  mapping fails 3 checks, and dimming the violet token fails the contrast
-  checks at 3.75:1 (`reversal-mapping.log`, `reversal-colour.log`).
+  transport colour against `--panel` and `--bg`, and executes the
+  document's own `transportBadge` in a JavaScript host on `nvme`, `sata`,
+  `sas`, the empty string, `scsi`, `constructor` and `__proto__`; the last
+  two must not resolve through `Object.prototype`. Reversing the NVMe
+  mapping fails 3 checks, dimming the violet token fails the contrast
+  checks at 3.75:1, and replacing the own-key lookup with a plain table
+  read fails the two inherited-property execution checks
+  (`reversal-mapping.log`, `reversal-colour.log`,
+  `reversal-own-property.log`).
 * **Not changed:** inventory collection, device classification,
   ownership, attestation, worker supervision and the backend contracts.
   The change is independent of the in-flight durability and

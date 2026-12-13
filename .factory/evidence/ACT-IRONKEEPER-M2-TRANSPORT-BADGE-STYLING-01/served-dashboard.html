@@ -102,7 +102,12 @@ function deviceClass(d){
  return "disk unknown"}
 var transportBadgeClasses={"":"t-unknown","nvme":"t-nvme","sata":"t-sata","sas":"t-sas"};
 function transportBadge(protocol){var key=String(protocol||"").toLowerCase();
- return "pill "+(transportBadgeClasses[key]||transportBadgeClasses[""])}
+ /* Only an own key of the table names a transport: `constructor`,
+    `__proto__` and every other inherited property resolve to a built-in,
+    and reading one would dress an unrecognized transport as a classified
+    one. */
+ if(!Object.prototype.hasOwnProperty.call(transportBadgeClasses,key)){key=""}
+ return "pill "+transportBadgeClasses[key]}
 function renderDevices(doc){
  var box=document.getElementById("devices");box.textContent="";
  var devices=doc.devices||[];
@@ -209,4 +214,3 @@ function tick(){
  fetchJson("/api/v1/jobs").then(renderJobs).catch(function(){})}
 tick();setInterval(tick,3000);
 </script></body></html>
-

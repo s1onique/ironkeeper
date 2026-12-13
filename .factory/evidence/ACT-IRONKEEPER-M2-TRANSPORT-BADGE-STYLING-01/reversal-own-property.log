@@ -1,0 +1,39 @@
+FAIL dashboard-transport-badge (3 of 44 checks failed)
+  - T: the badge lookup reads only the table's own keys: expected to find Object.prototype.hasOwnProperty.call(transportBadgeClasses,key) in var transportBadgeClasses={"":"t-unknown","nvme":"t-nvme","sata":"t-sata","sas":"t-sas"};
+function transportBadge(protocol){var key=String(protocol||"").toLowerCase();
+ /* Only an own key of the table names a transport: `constructor`,
+    `__proto__` and every other inherited property resolve to a built-in,
+    and reading one would dress an unrecognized transport as a classified
+    one. */
+ return "pill "+(transportBadgeClasses[key]||transportBadgeClasses[""])}
+  - T: the executed badge of 'constructor' is t-unknown: expected to find "constructor" => "pill t-unknown" in "nvme" => "pill t-nvme"
+"sata" => "pill t-sata"
+"sas" => "pill t-sas"
+"" => "pill t-unknown"
+"scsi" => "pill t-unknown"
+"constructor" => "pill function Object() {\n    [native code]\n}"
+"__proto__" => "pill [object Object]"
+2026-12-13 18:03:13.944 osascript[78423:604760205] TISFileInterrogator updateSystemInputSources false but old data invalid: currentCacheHeaderPtr nonNULL? 0, ->cacheFormatVersion 0, ->magicCookie 00000000, inputSourceTableCountSys 0
+Keyboard Layouts: duplicate keyboard layout identifier -17410.
+Keyboard Layouts: keyboard layout identifier -17410 has been replaced with -28673.
+Keyboard Layouts: duplicate keyboard layout identifier -30769.
+Keyboard Layouts: keyboard layout identifier -30769 has been replaced with -28674.
+Keyboard Layouts: duplicate keyboard layout identifier -14934.
+Keyboard Layouts: keyboard layout identifier -14934 has been replaced with -28675.
+
+  - T: the executed badge of '__proto__' is t-unknown: expected to find "__proto__" => "pill t-unknown" in "nvme" => "pill t-nvme"
+"sata" => "pill t-sata"
+"sas" => "pill t-sas"
+"" => "pill t-unknown"
+"scsi" => "pill t-unknown"
+"constructor" => "pill function Object() {\n    [native code]\n}"
+"__proto__" => "pill [object Object]"
+2026-12-13 18:03:13.944 osascript[78423:604760205] TISFileInterrogator updateSystemInputSources false but old data invalid: currentCacheHeaderPtr nonNULL? 0, ->cacheFormatVersion 0, ->magicCookie 00000000, inputSourceTableCountSys 0
+Keyboard Layouts: duplicate keyboard layout identifier -17410.
+Keyboard Layouts: keyboard layout identifier -17410 has been replaced with -28673.
+Keyboard Layouts: duplicate keyboard layout identifier -30769.
+Keyboard Layouts: keyboard layout identifier -30769 has been replaced with -28674.
+Keyboard Layouts: duplicate keyboard layout identifier -14934.
+Keyboard Layouts: keyboard layout identifier -14934 has been replaced with -28675.
+
+Error: execution of an external program failed: '/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/build/badge_tests'
