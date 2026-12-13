@@ -1,0 +1,18 @@
+control plane ready
+--- step 6: submit until an admitted job is running, then cancel it
+attempt 1: job=job-20261213T132121Z-0001 admitted=yes
+step 6: checkpoint at cancellation seq=1 covered=1048576 stage=SCANNING
+step 6: worker invocation=0381e08e0e6b4eb9b3fa80ee315be737
+step 6: cancel answer={  "jsonrpc": "2.0",  "id": 1,  "result": {    "job_id": "job-20261213T132121Z-0001",    "state": "running",    "note": "the cancellation reached the worker; the receipt keeps the coverage the reader achieved"  }}
+step 6: terminal state after cancel=failed
+step 6: final checkpoint seq=1 covered=1048576 stage=SCANNING
+step 6: terminal receipt digest=d87f2d54c07ec86998db6c02409906d538db73d6e50d781bcf7c3285215d2f1e
+--- step 7: restart the control plane; the cancelled job must not be replayed
+control-plane: SIGTERM pid=4163492
+control plane ready
+step 7: after restart checkpoint seq=1 covered=1048576 stage=SCANNING
+step 7: job state after restart=failed
+step 7: terminal receipt digest after restart=d87f2d54c07ec86998db6c02409906d538db73d6e50d781bcf7c3285215d2f1e
+step 7: worker invocation after restart=0381e08e0e6b4eb9b3fa80ee315be737
+step 7: units recorded for this job:
+campaign3 finished

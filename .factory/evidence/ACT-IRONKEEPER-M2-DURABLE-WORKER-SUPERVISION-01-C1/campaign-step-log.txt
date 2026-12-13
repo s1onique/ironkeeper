@@ -1,0 +1,23 @@
+control plane ready
+--- step 0: submit one media qualification through the control plane
+job=job-20261213T131811Z-0001
+step 1: first checkpoint seq=1 covered=None next=None
+step 1: worker unit= invocation=
+--- step 2: graceful restart of the control plane while the scan runs
+control-plane: SIGTERM pid=4159560
+control plane ready
+step 2: after graceful restart seq=2 covered=None (was None)
+step 2: worker invocation now=
+--- step 3: SIGKILL of the control-plane main process while the scan runs
+control-plane: SIGKILL pid=4159757
+step 3: control plane is dead
+control plane ready
+step 3: after SIGKILL seq=3 covered=None (was None)
+step 3: worker invocation now=
+--- step 4: duplicate submission while the job is active
+step 4: duplicate submission answer={  "jsonrpc": "2.0",  "id": 1,  "error": {    "code": 1002,    "message": "the submission was refused",    "data": "a physical operation is already active: this build permits one physical scan at a time, because concurrent maintenance authority over several devices has not been demonstrated to be safe (the job job-20261213T131811Z-0001 is running)"  }}
+step 5: terminal state=failed
+step 5: final checkpoint seq=3 covered=None next=None
+step 5: worker units recorded for this job:
+step 5: worker invocations seen for this job: 0
+campaign finished

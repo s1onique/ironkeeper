@@ -227,43 +227,94 @@ proc publishDurable*(path, content: string): tuple[ok: bool, reason: string] =
 
 proc publishExclusive*(path, content: string):
                       tuple[ok: bool, reason: string] =
-  ## Publish `content` at `path` **once**, durably.
+  ## Publish `content` at `path` **once**, durably and atomically.
   ##
-  ## Exclusivity is the kernel's and not a check-then-act: the destination is
-  ## created with `O_CREAT|O_EXCL`, so exactly one publisher can create it
-  ## and every other one is told that it already exists. The content is
-  ## written through that descriptor, so no window exists in which the file
-  ## is complete-but-empty or replaceable by a second publisher.
+  ## ## Exclusivity and atomic visibility are two different guarantees
+  ##
+  ## `O_CREAT|O_EXCL` guarantees **exclusive creation**: exactly one publisher
+  ## can create the destination and every other one is told that it already
+  ## exists. It does not guarantee that a **reader** of the destination sees a
+  ## complete document. A destination created that way and then written in
+  ## place is observable, by any reader and after any crash, as an empty or
+  ## partially written file - and because the name is published once, such a
+  ## file is never repaired: the truncated bytes become the immutable record.
+  ##
+  ## So the content is written to an **exclusive temporary** in the
+  ## destination directory, synchronised, and only then made visible under
+  ## the destination name by `link(2)`, which creates the destination
+  ## **exclusively and atomically**: it either fails with `EEXIST` or the
+  ## destination names the complete, already synchronised content. There is
+  ## no instant at which the destination exists and is incomplete.
+  ##
+  ## ## The order is the durability contract
+  ##
+  ## 1. create the exclusive temporary, write all bytes, `fsync` it;
+  ## 2. link the temporary to the destination (atomic no-replace publish);
+  ## 3. unlink the temporary, `fsync` the directory.
+  ##
+  ## A caller may report the publication as complete only when every step
+  ## succeeded. A failed file synchronisation publishes **nothing** - the
+  ## temporary is removed and the destination was never created - and a
+  ## failed directory synchronisation is reported as an incomplete
+  ## publication, never as a warning.
   let directory = parentDir(path)
   if directory.len == 0:
     return (false, "the path " & path & " has no directory")
   if not ensureDirectory(directory):
     return (false, "the directory " & directory & " could not be created")
-  let fd = posix.open(path.cstring, O_WRONLY or O_CREAT or O_EXCL,
-                      Mode(S_IRUSR or S_IWUSR))
-  if fd < 0:
-    if fileExists(path):
-      return (false, "the document " & path & " already exists and is " &
-        "published once")
-    return (false, "the document " & path & " could not be created")
+  # The temporary carries the process identity, a monotonic-ish instant and a
+  # collision counter. It is itself created with `O_CREAT|O_EXCL`, so two
+  # publishers in the same directory can never share a temporary and destroy
+  # each other's content.
+  var temporary = ""
+  var temporaryFd: cint = -1
+  for attempt in 0 .. 7:
+    let candidate = path & ".tmp." & $getCurrentProcessId() & "." &
+      $epochTime().int64 & "." & $getTime().nanosecond & "." & $attempt
+    let fd = posix.open(candidate.cstring, O_WRONLY or O_CREAT or O_EXCL,
+                        Mode(S_IRUSR or S_IWUSR))
+    if fd >= 0:
+      temporary = candidate
+      temporaryFd = fd
+      break
+    if errno != EEXIST:
+      return (false, "the temporary file of " & path & " could not be created")
+  if temporaryFd < 0:
+    return (false, "the temporary file of " & path & " could not be created")
   var written = 0
   while written < content.len:
-    let chunk = posix.write(fd, unsafeAddr content[written],
+    let chunk = posix.write(temporaryFd, unsafeAddr content[written],
                             content.len - written)
     if chunk <= 0:
-      discard posix.close(fd)
-      try: removeFile(path) except CatchableError, OSError: discard
+      discard posix.close(temporaryFd)
+      try: removeFile(temporary) except CatchableError, OSError: discard
       return (false, "the document " & path & " could not be written")
     written += int(chunk)
-  var synced = fsync(fd) == 0
+  var synced = fsync(temporaryFd) == 0
   when defined(ironkeeperTestSeams):
     if syncFailureInjected:
       synced = false
-  discard posix.close(fd)
+  discard posix.close(temporaryFd)
   if not synced:
-    try: removeFile(path) except CatchableError, OSError: discard
+    # Nothing was published: the destination was never created, so there is
+    # no half-written immutable record to explain away.
+    try: removeFile(temporary) except CatchableError, OSError: discard
     return (false, "the document " & path &
       " could not be synchronised, so nothing is published")
+  # The publication itself: `link` is atomic and never replaces an existing
+  # destination, so exclusivity is still the kernel's and not a
+  # check-then-act. The destination either does not exist or names the
+  # complete content synchronised above.
+  if posix.link(temporary.cstring, path.cstring) != 0:
+    let alreadyExists = errno == EEXIST
+    try: removeFile(temporary) except CatchableError, OSError: discard
+    if alreadyExists or fileExists(path):
+      return (false, "the document " & path & " already exists and is " &
+        "published once")
+    return (false, "the document " & path & " could not be published")
+  # The temporary name is now a second link to the published document; its
+  # removal is hygiene, not part of the visibility of `path`.
+  try: removeFile(temporary) except CatchableError, OSError: discard
   if not syncDirectory(directory):
     return (false, "the directory " & directory &
       " could not be synchronised, so the publication of " & path &

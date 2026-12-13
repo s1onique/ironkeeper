@@ -459,9 +459,20 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     # Only a test build forwards the fixture authority, and only the entry
     # the worker itself reads. It is forwarded to the unit explicitly because
     # a transient unit does not inherit this process's environment.
+    var forwarded: seq[string] = @[]
     let fixture = getEnv(FixtureAuthorityEnv)
     if fixture.len > 0:
-      spec.extraEnvironment = @[FixtureAuthorityEnv & "=" & fixture]
+      forwarded.add FixtureAuthorityEnv & "=" & fixture
+    # The seam-gated pacing of the surface reader exists so that a fixture
+    # campaign has a **deterministic restart window**. The unit inherits no
+    # environment, so the value the control plane was given has to be
+    # forwarded explicitly - the same rule as the fixture authority, and for
+    # the same reason. A production build has no such seam at all, so the
+    # shipped worker can never be slowed by an environment variable.
+    let pacing = getEnv("IRONKEEPER_TEST_PACING_MICROSECONDS")
+    if pacing.len > 0:
+      forwarded.add "IRONKEEPER_TEST_PACING_MICROSECONDS=" & pacing
+    spec.extraEnvironment = forwarded
   let submitted = submitWorker(spec, epochTime())
   # ---- the observed outcome is durable before the job is reported -------------
   #

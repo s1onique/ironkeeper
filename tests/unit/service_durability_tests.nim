@@ -13,12 +13,12 @@
 ##     unsuccessful publication, including a duplicate success;
 ##   * a worker without exclusive custody changes no authoritative state.
 
-import std/[json, os, strutils]
+import std/[json, os, strutils, posix]
 
 import testkit
 
 from ironkeeper/service/atomic import readJsonDocument, syncFailureInjected,
-  publishDurable
+  publishDurable, publishExclusive
 from ironkeeper/service/checkpoint import Checkpoint, publishCheckpoint,
   readCheckpoint, checkpointDocument, parseCheckpoint
 from ironkeeper/service/jobs import JobRecord, JobState, pathsOf,
@@ -195,6 +195,64 @@ proc witnessCheckpointDurability(t: TestSuite) =
     t.checkEq("the refused publication advanced no coverage",
               afterRefusal.checkpoint.coveredBytes, "1048576")
 
+proc witnessExclusivePublicationVisibility(t: TestSuite) =
+  ## `publishExclusive` publishes a **complete** document or nothing.
+  ##
+  ## Exclusivity alone is not atomic visibility. A destination created with
+  ## `O_CREAT|O_EXCL` and then written *in place* is observable, by a reader
+  ## that is simply looking, as an empty or partially written document - and
+  ## because the name is published once, the truncated bytes become the
+  ## immutable record and are never repaired.
+  ##
+  ## A reader process is started before the publication and records the size it
+  ## observes at the first instant the destination name exists. The observation
+  ## it must make is the complete document.
+  let work = uniqueTempDir("irk-atomic-exclusive")
+  defer:
+    removeDir(work)
+  let path = work / "custody.json"
+  let observation = work / "reader-observation.txt"
+  let content = "{\"payload\":\"" & repeat('x', 16 * 1024 * 1024) & "\"}"
+  let pid = fork()
+  if pid == 0:
+    # The reader: record the size of the destination at the first instant it
+    # exists, bounded so that a failed publication cannot hang the reader. The
+    # observation is published as a file, so the test reads it after the reader
+    # has terminated and there is no pipe to interrupt or short-read.
+    var observed = -1'i64
+    var spins = 0
+    while spins < 400_000_000:
+      if fileExists(path):
+        observed = getFileSize(path)
+        break
+      inc spins
+    try:
+      writeFile(observation, $observed)
+    except CatchableError, OSError:
+      discard
+    quit(0)
+  if pid < 0:
+    t.check("the observing reader could be started", false)
+    return
+  let published = publishExclusive(path, content)
+  var status: cint = 0
+  discard waitpid(pid, status, 0)
+  var observed = -1'i64
+  try:
+    observed = parseInt(readFile(observation).strip())
+  except CatchableError, OSError, ValueError:
+    observed = -1
+  t.check("the exclusive publication succeeded", published.ok)
+  t.check("a second publisher is refused exclusively",
+          not publishExclusive(path, "{\"payload\":\"second\"}").ok)
+  let readBack = readFile(path)
+  t.check("the published document is the complete content",
+          readBack == content)
+  t.check("a reader that looked while the document was being published saw " &
+          "the complete document and never an empty or partial one " &
+          "(observed " & $observed & " of " & $content.len & ")",
+          observed == content.len.int64)
+
 proc witnessNoUnreadClaim(t: TestSuite) =
   ## A checkpoint cannot claim an unread byte or an offset beyond what was
   ## read.
@@ -294,6 +352,7 @@ proc runSuite*(): int =
   witnessRequestIdentity(t)
   witnessSubmissionRecord(t)
   witnessCheckpointDurability(t)
+  witnessExclusivePublicationVisibility(t)
   witnessNoUnreadClaim(t)
   witnessTerminalConservation(t)
   witnessForeignCustody(t)

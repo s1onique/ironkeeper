@@ -88,7 +88,7 @@ from ironkeeper/storage/ownership.reconcile import OwnershipReport, coverageName
 from ironkeeper/storage/ownership.collect import CollectionRequest,
   collectSubjectOwnership, reportOf
 from ironkeeper/storage/ownership.providers import passiveUndertaking,
-  pvResidualSignature
+  pvResidualSignature, ProviderResult, providerName, outcomeName
 from ironkeeper/storage/ownership.metadataprobe import ProbeRequest
 from ironkeeper/storage/safety.policy import OperationIntent, opMediaQualification,
   MediaQualificationPolicyVersion, operationName
@@ -160,7 +160,8 @@ proc mediaDocument*(subject: string, kernelName: string, registration: string,
                     reasons: seq[string], blockers: seq[string],
                     ownership: OwnershipReport, admitted: bool,
                     bytesRead: uint64, isolationRequirement: string,
-                    collectedAt: string): JsonNode =
+                    collectedAt: string,
+                    providers: seq[ProviderResult] = @[]): JsonNode =
   ## Render the media evidence document.
   ##
   ## The document is **media evidence**: what the medium carries and how
@@ -203,6 +204,19 @@ proc mediaDocument*(subject: string, kernelName: string, registration: string,
       entry["reason"] = newJString(c.reason)
     coverageArray.add entry
   result["coverage"] = coverageArray
+  # The **per-provider** outcome table of the boundary that decided this
+  # operation. The coverage above says which sources were covered; this table
+  # says, provider by provider, what the required obligation observed and why
+  # it did not cover it when it did not. A refusal that reported only a count
+  # of unresolved providers could not be diagnosed from its own document.
+  var providerArray = newJArray()
+  for p in providers:
+    var entry = newJObject()
+    entry["provider"] = newJString(providerName(p.provider))
+    entry["outcome"] = newJString(outcomeName(p.outcome))
+    entry["reason"] = newJString(p.reason)
+    providerArray.add entry
+  result["providers"] = providerArray
   # The **residual metadata findings** are carried unchanged: every positive
   # signature, every residual label and every uncertainty that remains.
   var findingsArray = newJArray()
@@ -398,7 +412,7 @@ proc cmdDeviceMediaQualify*(options: MediaQualifyOptions): MediaQualifyResult =
   result.document = mediaDocument(subject, device.kernelName, registration,
     confidenceName(device.identity.confidence), policy.decision,
     publishedReasons, ownership.blockers, ownership, entered, bytesRead,
-    isolationRequirement, nowUtc())
+    isolationRequirement, nowUtc(), guard.providerRows)
   result.admitted = entered
   result.isolationRequirement = isolationRequirement
   result.humanLines = @[]

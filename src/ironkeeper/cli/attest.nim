@@ -75,7 +75,7 @@ from ironkeeper.storage.safety.devapi import parseExactDecimal
 from ironkeeper.storage.ownership.types import Decision, decisionName
 from ironkeeper.storage.ownership.collect import CollectionRequest
 from ironkeeper.storage.ownership.providers import passiveUndertaking,
-  pvResidualSignature
+  pvResidualSignature, ProviderResult
 from ironkeeper.storage.ownership.metadataprobe import ProbeRequest
 from ironkeeper.storage.smartcollect import collectSmartScope
 from ironkeeper.storage.profiles import ssCoreSmart, ssExtendedDefects,
@@ -248,6 +248,10 @@ type
       ## The decision of the guard.
     admissionReasons*: seq[string]
       ## The reasons the guard published.
+    providerRows*: seq[ProviderResult]
+      ## The per-provider outcome table of the guard's last eligibility
+      ## boundary, carried on the execution so that the terminal receipt can
+      ## state which obligations were not covered and why.
     maintenance*: string
       ## The maintenance authority that covered the operation.
     baselineCollectedAt*: string
@@ -831,6 +835,10 @@ proc executeAttestation*(device: DeviceRecord,
     geometry: geometry)
   var guard = acquireGuard(context)
   execution.admissionReasons = guard.reasons
+  # The per-provider table of the guard's last eligibility boundary is
+  # carried on the execution, so a refusal receipt states which obligations
+  # were not covered and why instead of only counting them.
+  execution.providerRows = guard.providerRows
   # The media-qualification decision is the one the **guard** made, while the
   # verified descriptor and the admission reservation were held and before the
   # consumer was entered. It is carried on the execution whether the guard
@@ -1366,6 +1374,7 @@ proc cmdAttestRun*(options: AttestOptions,
     maintenanceAuthority: execution.maintenance,
     admissionDecision: execution.admission,
     admissionReasons: execution.admissionReasons,
+    providerRows: execution.providerRows,
     accessMode: execution.outcome.accessMode,
     manifestDigest: manifestDigest(options.manifest),
     binaryDigest: execution.binaryDigest,

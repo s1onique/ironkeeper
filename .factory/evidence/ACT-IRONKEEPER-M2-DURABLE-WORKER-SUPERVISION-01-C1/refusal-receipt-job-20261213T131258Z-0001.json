@@ -1,0 +1,233 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "schema_version": 1,
+    "campaign_id": "job-20261213T131258Z-0001",
+    "profile": "sas-used-v1",
+    "policy_version": "irk-media-qualification-policy-1",
+    "stage": "ADMITTED",
+    "verdict": "REFUSED",
+    "source": {
+      "application": "ironkeeper",
+      "version": "0.1.0-dev",
+      "build_variant": "production"
+    },
+    "device": {
+      "subject": "7:4",
+      "registration": "50",
+      "kernel_name": "loop4",
+      "capacity_bytes": "2147483648",
+      "logical_sector_size_bytes": "512",
+      "physical_sector_size_bytes": "512"
+    },
+    "authority": {
+      "maintenance": "",
+      "admission_decision": "indeterminate",
+      "provider_outcomes": [
+        {
+          "provider": "block_graph",
+          "outcome": "complete",
+          "reason": ""
+        },
+        {
+          "provider": "block_dependencies",
+          "outcome": "complete",
+          "reason": ""
+        },
+        {
+          "provider": "mount_namespaces",
+          "outcome": "complete",
+          "reason": ""
+        },
+        {
+          "provider": "swap",
+          "outcome": "complete",
+          "reason": ""
+        },
+        {
+          "provider": "lvm_active",
+          "outcome": "complete",
+          "reason": "every consumer of the subject was enumerated and none carries a device-mapper uuid with the LVM- prefix"
+        },
+        {
+          "provider": "md_active",
+          "outcome": "complete",
+          "reason": "every consumer of the subject was enumerated and none exposes an md/level attribute"
+        },
+        {
+          "provider": "multipath",
+          "outcome": "complete",
+          "reason": "every consumer of the subject was enumerated and none carries a device-mapper uuid with the mpath- prefix"
+        },
+        {
+          "provider": "zfs_active_membership",
+          "outcome": "complete",
+          "reason": ""
+        },
+        {
+          "provider": "zfs_residual_label",
+          "outcome": "unsupported",
+          "reason": "the detector zfs_member stays unqualified until producer-created native evidence for its format exists, so this build cannot establish the residual zfs_member metadata of this medium; the obligation stays open"
+        },
+        {
+          "provider": "lvm_residual",
+          "outcome": "unsupported",
+          "reason": "the qualified detector set of libblkid 2.41.5 contains no detector for LVM2_member, so this build cannot establish the residual LVM2_member metadata of this medium; the obligation stays open"
+        },
+        {
+          "provider": "md_residual",
+          "outcome": "unsupported",
+          "reason": "the qualified detector set of libblkid 2.41.5 contains no detector for linux_raid_member, so this build cannot establish the residual linux_raid_member metadata of this medium; the obligation stays open"
+        },
+        {
+          "provider": "raw_consumers",
+          "outcome": "complete",
+          "reason": "the raw-consumer observation found no consumer of the subject in the inventory it read; the enumeration is a point-in-time view and this establishes no absence of a consumer that was not observed"
+        },
+        {
+          "provider": "residual_signature",
+          "outcome": "complete",
+          "reason": "nothing was recognised by the qualified detector set of this library version; this establishes nothing about data, proprietary metadata or residual ownership outside that set"
+        }
+      ],
+      "admission_reasons": [
+        "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor",
+        "the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on"
+      ]
+    },
+    "instants": {
+      "baseline_collected_at": "2026-12-13T13:13:01Z",
+      "final_collected_at": "2026-12-13T13:13:01Z"
+    },
+    "frozen_manifest": {
+      "manifest_sha256": "6858e30d19eacb59b54a300c39439c09bb04989321116e5f16f363808f600b01"
+    },
+    "executed_binary": {
+      "sha256": "ed0cf43e675d806939cbf45fc0f83d5e623aa846ff6124d9ec385ddf5c677ff5",
+      "path": "/var/lib/irk-c1/state/executables/ed0cf43e675d806939cbf45fc0f83d5e623aa846ff6124d9ec385ddf5c677ff5/ironkeeper"
+    },
+    "thermal": {
+      "approved_limit_celsius": "60",
+      "approved_limit_provenance": "scsi.temperature_trip (the device's own trip temperature, 65 celsius) less the five-degree margin of the sas-used-v1 profile",
+      "observations": []
+    },
+    "coverage": {
+      "capacity_bytes": 0,
+      "bytes_read": 0,
+      "bytes_requested": 0,
+      "complete": false,
+      "coverage_basis_points": 0,
+      "transfers": 0,
+      "direct_io": false
+    },
+    "failure": {
+      "offset_bytes": 0,
+      "errno": 0,
+      "reason": "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor; the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on"
+    },
+    "timing": {
+      "duration_ms": 0,
+      "scan_duration_ms": 0,
+      "bytes_per_second": 0
+    },
+    "comparisons": [
+      {
+        "name": "device_reported_health",
+        "unit": "state",
+        "mandatory": true,
+        "kind": "categorical",
+        "relation": "unknown",
+        "baseline_status": "unavailable",
+        "final_status": "unavailable",
+        "note": "the state was not observed at both points of the scan"
+      },
+      {
+        "name": "scsi.grown_defect_count",
+        "unit": "defects",
+        "mandatory": true,
+        "kind": "monotonic-counter",
+        "relation": "unknown",
+        "baseline_status": "unavailable",
+        "final_status": "unavailable",
+        "note": "the counter was not observed at both points of the scan"
+      },
+      {
+        "name": "scsi.pending_defect_count",
+        "unit": "defects",
+        "mandatory": true,
+        "kind": "pending-defect-gauge",
+        "relation": "unknown",
+        "baseline_status": "unavailable",
+        "final_status": "unavailable",
+        "note": "the gauge was not observed at both points of the scan"
+      },
+      {
+        "name": "scsi.non_medium_errors",
+        "unit": "errors",
+        "mandatory": true,
+        "kind": "monotonic-counter",
+        "relation": "unknown",
+        "baseline_status": "unavailable",
+        "final_status": "unavailable",
+        "note": "the counter was not observed at both points of the scan"
+      },
+      {
+        "name": "scsi.read_uncorrected",
+        "unit": "errors",
+        "mandatory": true,
+        "kind": "monotonic-counter",
+        "relation": "unknown",
+        "baseline_status": "unavailable",
+        "final_status": "unavailable",
+        "note": "the counter was not observed at both points of the scan"
+      },
+      {
+        "name": "scsi.verify_uncorrected",
+        "unit": "errors",
+        "mandatory": true,
+        "kind": "monotonic-counter",
+        "relation": "unknown",
+        "baseline_status": "unavailable",
+        "final_status": "unavailable",
+        "note": "the counter was not observed at both points of the scan"
+      },
+      {
+        "name": "scsi.temperature_current",
+        "unit": "celsius",
+        "mandatory": true,
+        "kind": "gauge",
+        "relation": "unknown",
+        "baseline_status": "unavailable",
+        "final_status": "unavailable",
+        "approved_limit": "60",
+        "approved_limit_provenance": "scsi.temperature_trip (the device's own trip temperature, 65 celsius) less the five-degree margin of the sas-used-v1 profile",
+        "note": "the gauge was not observed at both points of the scan"
+      }
+    ],
+    "reasons": [
+      {
+        "code": "guard_refused",
+        "detail": "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor; the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on"
+      }
+    ],
+    "media_qualification": {
+      "policy_version": "irk-media-qualification-policy-1",
+      "decision": "indeterminate",
+      "isolation_requirement": "",
+      "requirements": [],
+      "reasons": [
+        "the media-qualification policy was not evaluated: the operation did not reach the boundary at which the verified descriptor and the admission reservation are held"
+      ],
+      "blockers": [],
+      "findings": [],
+      "storage_admission": "not_granted",
+      "pool_approval": "not_granted",
+      "authority_note": "a media qualification produces media evidence only; it is not a storage admission, it does not claim that the device is unowned, it does not approve the device for pool creation, and it authorises no write, discard, format, firmware update or pool operation"
+    },
+    "storage_admission": "not_granted",
+    "pool_approval": "not_granted",
+    "service_disposition": "failed",
+    "service_job_id": "job-20261213T131258Z-0001"
+  }
+}

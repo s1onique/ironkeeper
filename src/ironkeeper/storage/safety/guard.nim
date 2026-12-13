@@ -39,7 +39,8 @@ import std/[strutils]
 from ironkeeper/storage/ownership/types import Decision
 from ironkeeper/storage/ownership/providers import requiredProviders,
   activeProviders,
-  evaluateCompleteness, resultFor, ProviderId, pvResidualSignature, poComplete, poPartial,
+  evaluateCompleteness, resultFor, ProviderId, ProviderResult,
+  pvResidualSignature, poComplete, poPartial,
   poUnavailable, poInvalid, providerName, outcomeName
 from ironkeeper/storage/ownership/reconcile import OwnershipReport
 from ironkeeper/storage/ownership/collection import CollectionIdentity, isAfter,
@@ -194,6 +195,20 @@ type
       ## The authorised capability, when the guard was granted.
     reasons*: seq[string]
       ## Why the guard was refused.
+    providerRows*: seq[ProviderResult]
+      ## The per-provider outcome table of the **last eligibility boundary**
+      ## the guard evaluated.
+      ##
+      ## Each row is one required provider, its outcome and the reason it
+      ## gave, exactly as the boundary that granted or refused the operation
+      ## observed it. The completeness a refusal reports is a count over these
+      ## rows: without them a reader learns that three obligations were
+      ## unresolved but cannot name one of them or say why.
+      ##
+      ## The rows are published whatever the decision was. A refusal that
+      ## never reached an eligibility boundary leaves the table empty, and an
+      ## empty table then says truthfully that no boundary evaluation was
+      ## reached - it is not a claim that no provider was required.
     decision*: Decision
       ## The decision of the advisory evaluation the guard was based on.
     sealedEvidence*: CollectedOwnership
@@ -330,6 +345,22 @@ type
       ## attempted yet - stage C is what attempts it - so the boundary is
       ## reported as incomplete and the operation proceeds to the stage that
       ## attempts the obligation.
+    providers*: seq[ProviderResult]
+      ## The outcome of **every provider this boundary required**, in the
+      ## provider vocabulary, with the reason the provider gave.
+      ##
+      ## The completeness the assessment derives is a verdict over a set; a
+      ## verdict that names only `3 unresolved provider(s)` tells a reader
+      ## that the evidence was incomplete without telling them **which**
+      ## obligations were not covered and why. A refusal that leaves an
+      ## operator unable to name the unresolved providers is not diagnosable
+      ## evidence, so the rows the verdict was derived from travel with the
+      ## assessment. A provider that did not report is a row too, carrying the
+      ## `unavailable` outcome and the reason `resultFor` states for it: an
+      ## obligation nobody observed is named, never omitted.
+      ##
+      ## The rows are observations of this boundary. They are never
+      ## reconstructed from another pass and never edited by a caller.
 
 proc isEligible*(assessment: EligibilityAssessment): bool =
   ## True when the evidence makes the operation eligible at all.
@@ -506,6 +537,13 @@ proc assessEligibility*(report: OwnershipReport, intent: OperationIntent,
                  else:
                    activeProviders()
   let completeness = evaluateCompleteness(report.providers, required)
+  # The rows are published **whatever the completeness was**, so that a
+  # refusal can name the obligations it rests on and a grant can still show
+  # what the pass observed. `resultFor` answers for a provider that did not
+  # report with an `unavailable` row, so an obligation nobody observed is a
+  # named row and never a silently absent one.
+  for id in required:
+    result.providers.add resultFor(report.providers, id)
   if not completeness.complete:
     result.failures.add phrase & " leaves the mandatory ownership evidence " &
       "incomplete: " & $completeness.missing.len & " missing provider(s), " &
@@ -581,12 +619,21 @@ proc assessEligibility*(report: OwnershipReport, intent: OperationIntent,
   result.denies = result.blockers.len > 0 and result.failures.len == 0 and
     not result.incomplete
 
-proc revalidationReason*(initial: CollectionIdentity, acquisitionPoint: int,
-                         refreshed: CollectedOwnership, subject: string,
-                         registration: string,
-                         intent: OperationIntent): string =
+proc revalidationDiagnosis*(initial: CollectionIdentity, acquisitionPoint: int,
+                            refreshed: CollectedOwnership, subject: string,
+                            registration: string, intent: OperationIntent):
+                           tuple[reason: string, providers: seq[ProviderResult]] =
   ## Why a refreshed collection does **not** revalidate the initial one, or
-  ## the empty text when it does.
+  ## the empty text when it does, together with the provider rows the
+  ## eligibility evaluation of the refreshed pass rested on.
+  ##
+  ## The rows are the **per-provider table** of the post-acquisition
+  ## boundary: the outcome and the reason of every provider that boundary
+  ## required. They are returned even when the pass revalidates, so that the
+  ## evidence published after an acquisition can show what the revalidated
+  ## collection observed and not only that it was accepted. A refusal that
+  ## returned a reason without the rows would say that three obligations were
+  ## unresolved without naming one of them.
   ##
   ## A refreshed result is accepted only when every one of the following
   ## holds, and each of them refuses a specific counterexample:
@@ -608,22 +655,28 @@ proc revalidationReason*(initial: CollectionIdentity, acquisitionPoint: int,
   ##   * the obligations the guard relies on were covered **again**, not
   ##     merely re-stated;
   ##   * no positive blocker appeared while the claim was held.
+  result.providers = @[]
+  result.reason = ""
   let sealed = verifyCollected(refreshed, subject, registration)
   if sealed.len > 0:
-    return sealed
+    result.reason = sealed
+    return
   let refreshedIdentity = identityOf(refreshed)
   if not isIssued(refreshedIdentity):
-    return "the collection identity of the revalidated evidence was not issued " &
-      "and finalised by this process, so it is not the product of a " &
-      "collection this guard could see"
+    result.reason = "the collection identity of the revalidated evidence was " &
+      "not issued and finalised by this process, so it is not the product of " &
+      "a collection this guard could see"
+    return
   if refreshedIdentity.ordinal <= acquisitionPoint:
-    return "the revalidated ownership evidence was collected before the " &
-      "exclusive acquisition of the subject, so it says nothing about the " &
+    result.reason = "the revalidated ownership evidence was collected before " &
+      "the exclusive acquisition of the subject, so it says nothing about the " &
       "device while the guard held its claim on it"
+    return
   if not isAfter(initial, refreshedIdentity):
-    return "the revalidated ownership evidence is not a newer collection than " &
-      "the evidence the guard started from, so a replay of an earlier pass " &
-      "cannot serve as revalidation"
+    result.reason = "the revalidated ownership evidence is not a newer " &
+      "collection than the evidence the guard started from, so a replay of " &
+      "an earlier pass cannot serve as revalidation"
+    return
   # The **same** evaluator that ran at the initial evaluation runs again here,
   # on the refreshed sealed collection and against the operation the guard was
   # asked to authorise. A pass can be perfectly well sealed, newer than the
@@ -634,12 +687,24 @@ proc revalidationReason*(initial: CollectionIdentity, acquisitionPoint: int,
   let assessment = assessEligibility(reportOf(refreshed), intent, subject,
                                      registration,
                                      ebPostAcquisitionRevalidation)
+  result.providers = assessment.providers
   if assessment.failures.len > 0:
-    return assessment.failures.join("; ")
+    result.reason = assessment.failures.join("; ")
+    return
   if assessment.denies:
-    return "the ownership changed after the acquisition: " &
+    result.reason = "the ownership changed after the acquisition: " &
       assessment.blockers.join(" and ")
-  ""
+    return
+
+proc revalidationReason*(initial: CollectionIdentity, acquisitionPoint: int,
+                         refreshed: CollectedOwnership, subject: string,
+                         registration: string,
+                         intent: OperationIntent): string =
+  ## The refusal of a refreshed collection, or the empty text when it
+  ## revalidates. The diagnosis of the same evaluation is
+  ## `revalidationDiagnosis`, which also yields the per-provider rows.
+  revalidationDiagnosis(initial, acquisitionPoint, refreshed, subject,
+                        registration, intent).reason
 
 proc evidenceOf*(capability: GuardCapability): OwnershipReport =
   ## The published view of the evidence that authorised the capability.
@@ -990,9 +1055,15 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   let refreshedEvidence = collectSubjectOwnership(context.request,
     @[rawconsumers.ownedDescriptorOf(context.subject, handle.fd)],
     handle)
-  let refusal = revalidationReason(initial, acquisitionPoint, refreshedEvidence,
-                                   context.subject, context.registration,
-                                   context.intent)
+  let diagnosis = revalidationDiagnosis(initial, acquisitionPoint,
+                                        refreshedEvidence, context.subject,
+                                        context.registration, context.intent)
+  # The per-provider table of the post-acquisition boundary is carried on the
+  # result **whatever the decision was**, so that a refusal states the
+  # obligations it rests on and a grant still publishes what the revalidated
+  # collection observed.
+  result.providerRows = diagnosis.providers
+  let refusal = diagnosis.reason
   if refusal.len > 0:
     close(handle)
     result.reasons.add refusal

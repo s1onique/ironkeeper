@@ -47,6 +47,8 @@ from ironkeeper.storage.attestation.profile import DeviceVerdict,
   HealthObservation, ObservationKind, okCategorical, okGauge,
   okMonotonicCounter, okPendingDefectGauge
 from ironkeeper/storage/safety.devapi import parseExactDecimal
+from ironkeeper/storage/ownership.providers import ProviderResult, providerName,
+  outcomeName
 from ironkeeper.storage.attestation.surface import SurfaceReadOutcome,
   SurfaceReadState, SurfaceCoverage, SurfaceFailure, srComplete, srFailed,
   srInterrupted, srCancelled, secIoError
@@ -223,6 +225,13 @@ type
       ## acquired. A failure of either revalidation stops the operation.
     admissionReasons*: seq[string]
       ## The reasons the guard published.
+    providerRows*: seq[ProviderResult]
+      ## The per-provider outcome table of the guard's last eligibility
+      ## boundary.
+      ##
+      ## A refusal says which obligations were not covered and why, provider
+      ## by provider, so that the receipt states the evidence the decision
+      ## rested on and not only a count of unresolved providers.
     baselineCollectedAt*: string
       ## When the baseline observations were acquired.
     finalCollectedAt*: string
@@ -765,6 +774,19 @@ proc receiptJson*(receipt: AttestationReceipt): JsonNode =
   var authority = newJObject()
   authority["maintenance"] = newJString(receipt.maintenanceAuthority)
   authority["admission_decision"] = newJString(receipt.admissionDecision)
+  if receipt.providerRows.len > 0:
+    # The per-provider table the refusal rests on. Each row is one required
+    # provider of the boundary that decided the operation, its outcome and the
+    # reason it gave, so that "3 unresolved provider(s)" can be read as three
+    # named obligations rather than a count.
+    var providers = newJArray()
+    for p in receipt.providerRows:
+      var row = newJObject()
+      row["provider"] = newJString(providerName(p.provider))
+      row["outcome"] = newJString(outcomeName(p.outcome))
+      row["reason"] = newJString(p.reason)
+      providers.add row
+    authority["provider_outcomes"] = providers
   if receipt.admissionReasons.len > 0:
     var reasons = newJArray()
     for r in receipt.admissionReasons:
