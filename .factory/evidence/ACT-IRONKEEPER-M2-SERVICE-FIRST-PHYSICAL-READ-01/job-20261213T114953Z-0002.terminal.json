@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "campaign_id": "job-20261213T114953Z-0002",
+  "profile": "sas-used-v1",
+  "policy_version": "irk-media-qualification-policy-1",
+  "stage": "ADMITTED",
+  "verdict": "REFUSED",
+  "source": {
+    "application": "ironkeeper",
+    "version": "0.1.0-dev",
+    "build_variant": "testing"
+  },
+  "device": {
+    "subject": "7:5",
+    "registration": "47",
+    "kernel_name": "loop5",
+    "capacity_bytes": "8589934592",
+    "logical_sector_size_bytes": "512",
+    "physical_sector_size_bytes": "512"
+  },
+  "authority": {
+    "maintenance": "",
+    "admission_decision": "indeterminate",
+    "admission_reasons": [
+      "the collection read the environment of the host while its view of the host was restricted, so it establishes no host-wide coverage and no authority to act on the host",
+      "the collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 1 unresolved provider(s) and 0 contradictory provider(s)",
+      "the collection leaves the ownership assessment incomplete, so no current owner of the device has been established or excluded"
+    ]
+  },
+  "instants": {
+    "baseline_collected_at": "2026-12-13T11:49:53Z",
+    "final_collected_at": "2026-12-13T11:49:53Z"
+  },
+  "frozen_manifest": {
+    "manifest_sha256": "263cb18f41b3331d803c8e0da5d28ae8899bab38ec629a4985fd52c83215d5e2"
+  },
+  "executed_binary": {
+    "sha256": "2281748e83ea0fd85085eda6f4e751c5abceb2da634d9065acc7f22ace082eac",
+    "path": "/root/irk-act01/build/ironkeeper-fixture"
+  },
+  "thermal": {
+    "approved_limit_celsius": "60",
+    "approved_limit_provenance": "scsi.temperature_trip (the device's own trip temperature, 65 celsius) less the five-degree margin of the sas-used-v1 profile",
+    "observations": []
+  },
+  "coverage": {
+    "capacity_bytes": 0,
+    "bytes_read": 0,
+    "bytes_requested": 0,
+    "complete": false,
+    "coverage_basis_points": 0,
+    "transfers": 0,
+    "direct_io": false
+  },
+  "failure": {
+    "offset_bytes": 0,
+    "errno": 0,
+    "reason": "the collection read the environment of the host while its view of the host was restricted, so it establishes no host-wide coverage and no authority to act on the host; the collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 1 unresolved provider(s) and 0 contradictory provider(s); the collection leaves the ownership assessment incomplete, so no current owner of the device has been established or excluded"
+  },
+  "timing": {
+    "duration_ms": 0,
+    "scan_duration_ms": 0,
+    "bytes_per_second": 0
+  },
+  "comparisons": [
+    {
+      "name": "device_reported_health",
+      "unit": "state",
+      "mandatory": true,
+      "kind": "categorical",
+      "relation": "unknown",
+      "baseline_status": "unavailable",
+      "final_status": "unavailable",
+      "note": "the state was not observed at both points of the scan"
+    },
+    {
+      "name": "scsi.grown_defect_count",
+      "unit": "defects",
+      "mandatory": true,
+      "kind": "monotonic-counter",
+      "relation": "unknown",
+      "baseline_status": "unavailable",
+      "final_status": "unavailable",
+      "note": "the counter was not observed at both points of the scan"
+    },
+    {
+      "name": "scsi.pending_defect_count",
+      "unit": "defects",
+      "mandatory": true,
+      "kind": "pending-defect-gauge",
+      "relation": "unknown",
+      "baseline_status": "unavailable",
+      "final_status": "unavailable",
+      "note": "the gauge was not observed at both points of the scan"
+    },
+    {
+      "name": "scsi.non_medium_errors",
+      "unit": "errors",
+      "mandatory": true,
+      "kind": "monotonic-counter",
+      "relation": "unknown",
+      "baseline_status": "unavailable",
+      "final_status": "unavailable",
+      "note": "the counter was not observed at both points of the scan"
+    },
+    {
+      "name": "scsi.read_uncorrected",
+      "unit": "errors",
+      "mandatory": true,
+      "kind": "monotonic-counter",
+      "relation": "unknown",
+      "baseline_status": "unavailable",
+      "final_status": "unavailable",
+      "note": "the counter was not observed at both points of the scan"
+    },
+    {
+      "name": "scsi.verify_uncorrected",
+      "unit": "errors",
+      "mandatory": true,
+      "kind": "monotonic-counter",
+      "relation": "unknown",
+      "baseline_status": "unavailable",
+      "final_status": "unavailable",
+      "note": "the counter was not observed at both points of the scan"
+    },
+    {
+      "name": "scsi.temperature_current",
+      "unit": "celsius",
+      "mandatory": true,
+      "kind": "gauge",
+      "relation": "unknown",
+      "baseline_status": "unavailable",
+      "final_status": "unavailable",
+      "approved_limit": "60",
+      "approved_limit_provenance": "scsi.temperature_trip (the device's own trip temperature, 65 celsius) less the five-degree margin of the sas-used-v1 profile",
+      "note": "the gauge was not observed at both points of the scan"
+    }
+  ],
+  "reasons": [
+    {
+      "code": "guard_refused",
+      "detail": "the collection read the environment of the host while its view of the host was restricted, so it establishes no host-wide coverage and no authority to act on the host; the collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 1 unresolved provider(s) and 0 contradictory provider(s); the collection leaves the ownership assessment incomplete, so no current owner of the device has been established or excluded"
+    }
+  ],
+  "media_qualification": {
+    "policy_version": "irk-media-qualification-policy-1",
+    "decision": "indeterminate",
+    "isolation_requirement": "",
+    "requirements": [],
+    "reasons": [
+      "the media-qualification policy was not evaluated: the operation did not reach the boundary at which the verified descriptor and the admission reservation are held"
+    ],
+    "blockers": [],
+    "findings": [],
+    "storage_admission": "not_granted",
+    "pool_approval": "not_granted",
+    "authority_note": "a media qualification produces media evidence only; it is not a storage admission, it does not claim that the device is unowned, it does not approve the device for pool creation, and it authorises no write, discard, format, firmware update or pool operation"
+  },
+  "storage_admission": "not_granted",
+  "pool_approval": "not_granted",
+  "service_disposition": "failed",
+  "service_job_id": "job-20261213T114953Z-0002"
+}
