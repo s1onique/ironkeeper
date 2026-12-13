@@ -60,73 +60,99 @@ proc dropConnection(connections: var seq[ControlConnection], index: int) =
 proc pump*(state: var ServiceState,
            connections: var seq[ControlConnection]) =
   ## Serve every readable control connection.
-  block:
-    var index = 0
-    while index < connections.len:
-      var connection = connections[index]
-      var keep = true
-      if connection.fd >= 0 and connection.closing:
-        # The peer was told it is unauthorised: the response is flushed once
-        # and the connection is then closed.
+  ##
+  ## **Activity is bytes.** The idle clock is advanced only when a read
+  ## actually produced bytes: an `EAGAIN` is not activity, and refreshing
+  ## the clock on it would make the request deadline unreachable. The same
+  ## mistake would also let an idle peer hold a descriptor for ever.
+  ##
+  ## A request is drained in a bounded number of reads per pass, so a large
+  ## request does not take one tick per four kilobytes and the deadline
+  ## still bounds the whole exchange.
+  const DrainRounds = 32
+  var index = 0
+  while index < connections.len:
+    var connection = connections[index]
+    var keep = true
+    if connection.fd >= 0 and connection.closing:
+      # The peer was told it is unauthorised, or its request was refused:
+      # the response is flushed once and the connection is then closed.
+      if connection.pending.len > 0:
         var written = 0
         discard sendSome(connection.fd, connection.pending, written)
         connection.pending = ""
-        dropConnection(connections, index)
-        keep = false
-      elif connection.fd >= 0:
-        let read = receiveSome(connection.fd, connection.buffer,
-                               MaxRequestBytes)
-        if not read.ok:
+      keep = false
+    elif connection.fd >= 0:
+      let before = connection.buffer.len
+      var read = receiveSome(connection.fd, connection.buffer,
+                             MaxRequestBytes)
+      var rounds = 0
+      while read.ok and not read.closed and rounds < DrainRounds and
+            connection.buffer.find('\n') < 0:
+        let previous = connection.buffer.len
+        read = receiveSome(connection.fd, connection.buffer,
+                           MaxRequestBytes)
+        inc rounds
+        if connection.buffer.len == previous:
+          break
+      if not read.ok:
+        # A request larger than the bound is refused with an explicit
+        # error; it is never executed and never grows the buffer.
+        let outcome = handleRequest(state, connection.buffer,
+                                    connection.peer)
+        connection.pending.add outcome.body & "\n"
+        connection.buffer = ""
+        connection.closing = true
+      elif read.closed:
+        if connection.buffer.len > 0 and connection.pending.len == 0:
+          # A peer that closed with an unframed request is answered, so the
+          # operator sees why nothing happened.
           let outcome = handleRequest(state, connection.buffer,
                                       connection.peer)
           connection.pending.add outcome.body & "\n"
-          connection.buffer = ""
-          connection.closing = true
-        elif read.closed:
-          keep = false
-          dropConnection(connections, index)
-        else:
-          connection.lastActivity = epochTime()
-          while true:
-            let newline = connection.buffer.find('\n')
-            if newline < 0:
-              break
-            let line = connection.buffer[0 ..< newline]
-            connection.buffer = connection.buffer[newline + 1 .. ^1]
-            let outcome = handleRequest(state, line, connection.peer)
-            connection.pending.add outcome.body & "\n"
-            if outcome.closeAfter:
-              connection.closing = true
-        if connection.fd >= 0 and connection.pending.len > 0:
-          var written = 0
-          let sent = sendSome(connection.fd, connection.pending, written)
-          if not sent:
-            keep = false
-            dropConnection(connections, index)
-          else:
-            if written > 0:
-              connection.pending = connection.pending[written .. ^1]
-            if connection.closing and connection.pending.len == 0:
-              keep = false
-              dropConnection(connections, index)
-        # The request deadline: a connection that has been idle for longer
-        # than the bound is answered with an explicit error and closed.
-        if connection.fd >= 0 and
-           epochTime() - connection.lastActivity >
-             float(DefaultRequestDeadlineSeconds):
-          var written = 0
-          discard sendSome(connection.fd,
-            errorResponse(newJNull(), InvalidRequestCode,
-              "the request deadline expired") & "\n", written)
-          keep = false
-          dropConnection(connections, index)
-      else:
         keep = false
-      if keep:
-        connections[index] = connection
-        inc index
       else:
-        connections.delete(index)
+        if connection.buffer.len > before:
+          connection.lastActivity = epochTime()
+        while true:
+          let newline = connection.buffer.find('\n')
+          if newline < 0:
+            break
+          let line = connection.buffer[0 ..< newline]
+          connection.buffer = connection.buffer[newline + 1 .. ^1]
+          let outcome = handleRequest(state, line, connection.peer)
+          connection.pending.add outcome.body & "\n"
+          if outcome.closeAfter:
+            connection.closing = true
+      if connection.fd >= 0 and connection.pending.len > 0:
+        var written = 0
+        let sent = sendSome(connection.fd, connection.pending, written)
+        if not sent:
+          keep = false
+        else:
+          if written > 0:
+            connection.pending = connection.pending[written .. ^1]
+          if connection.closing and connection.pending.len == 0:
+            keep = false
+      # The request deadline: a connection that has produced no byte for
+      # longer than the bound is answered with an explicit error and closed.
+      if connection.fd >= 0 and
+         epochTime() - connection.lastActivity >
+           float(DefaultRequestDeadlineSeconds):
+        var written = 0
+        discard sendSome(connection.fd,
+          errorResponse(newJNull(), InvalidRequestCode,
+            "the request deadline expired") & "\n", written)
+        keep = false
+    else:
+      keep = false
+    if keep:
+      connections[index] = connection
+      inc index
+    else:
+      if connection.fd >= 0:
+        discard close(SocketHandle(connection.fd))
+      connections.delete(index)
 
 proc closeAll*(connections: var seq[ControlConnection]) =
   ## Close every control connection at shutdown.
