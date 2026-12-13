@@ -1043,6 +1043,35 @@ storage device.
   `LAB-IRK-OWNERSHIP-SAFETY-01`. `GO_OWNERSHIP_SAFETY` is **not** claimed.
 
 
+### ACT-IRONKEEPER-M2-SERVICE-AND-VISUAL-ATTESTATION-01 — persistent service and visual attestation
+
+* **Status:** in progress
+* **Priority:** P0
+* **Scope:** Bring forward the minimum useful slices of IRK-06 (persistent
+  job lifecycle), IRK-09 (Unix socket control plane), IRK-10 (systemd
+  deployment) and IRK-14 (operational visualisation), reusing the
+  incumbent IRK-03/IRK-04 inventory and telemetry, the IRK-05 guard, the
+  M2-Lite native scanner, the media policy and the evidence
+  implementation. The general architecture of those predecessors is **not**
+  reopened and the complete mutation campaign is **not** repeated.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-SERVICE-AND-VISUAL-ATTESTATION-01/`
+* **W0 subject:** the ACT entered at `eefac35e`; the branch head at entry is
+  `5196ab42e5ff547bb266cdd13743bab7cfa4ac14`, which **contains** the stated
+  entry commit. The five predecessor commits between them are retained
+  unaltered and the working tree was clean on entry
+  (`w0-reconciliation.md` in the evidence bundle).
+* **Open qualification defect (preserved):** the native libblkid
+  `SIGSEGV` (exit 139) in `storage-blkid-native` remains **open** and is
+  **not** attributed. The aggregate native unit suite is therefore a
+  known-incomplete gate and is *not* reported as passing by this ACT;
+  see `open-defect-libblkid-sigsegv.md`. The crash is not repaired here
+  because it does not block service execution and does not compromise
+  custody, refusal handling or evidence integrity.
+* **Next step:** deliver the persistent service, its Unix socket control
+  plane and its read-only dashboard, deploy it under systemd on the
+  laboratory host, and submit the first authorised physical operation
+  through the socket.
+
 ### IRK-06 — Durable job engine and restart reconciliation
 
 * **Status:** planned
