@@ -20,6 +20,14 @@ when defined(linux):
     ## here rather than imported because the Nim standard library does not
     ## export it.
 
+  type
+    Ucred {.importc: "struct ucred", header: "<sys/socket.h>", pure,
+            final.} = object
+      ## The structure `SO_PEERCRED` fills in.
+      pid*: Pid
+      uid*: Uid
+      gid*: Gid
+
 type
   Listener* = object
     ## One listening socket.
@@ -81,34 +89,34 @@ proc openUnixListener*(path: string, mode: int):
     except CatchableError, OSError:
       return (false, Listener(),
         "the stale control socket file could not be removed: " & path)
-  let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+  let fd = cint(socket(AF_UNIX, SOCK_STREAM, 0))
   if fd < 0:
     return (false, Listener(), "the control socket could not be created")
   discard setCloseOnExec(fd)
   var address: Sockaddr_un
   address.sun_family = TSa_Family(AF_UNIX)
   if path.len + 1 > address.sun_path.len:
-    discard close(fd)
+    discard close(SocketHandle(fd))
     return (false, Listener(), "the control socket path is too long")
   for index in 0 ..< path.len:
     address.sun_path[index] = path[index]
-  if bind(fd, cast[ptr SockAddr](addr address),
+  if bindSocket(SocketHandle(fd), cast[ptr SockAddr](addr address),
           SockLen(sizeof(Sockaddr_un))) < 0:
-    discard close(fd)
+    discard close(SocketHandle(fd))
     return (false, Listener(),
       "the control socket could not be bound to " & path)
   # The mode is the authorisation boundary and it is set before the socket
   # can be connected to.
   if chmod(path, Mode(mode)) != 0:
-    discard close(fd)
+    discard close(SocketHandle(fd))
     try:
       removeFile(path)
     except CatchableError, OSError:
       discard
     return (false, Listener(),
       "the permissions of the control socket could not be set")
-  if listen(fd, 16) < 0:
-    discard close(fd)
+  if listen(SocketHandle(fd), 16) < 0:
+    discard close(SocketHandle(fd))
     return (false, Listener(), "the control socket could not listen")
   discard setNonBlocking(fd)
   (true, Listener(fd: fd, kind: "unix", address: path), "")
@@ -127,24 +135,24 @@ proc openTcpListener*(address: string, port: int):
   if inet_pton(AF_INET, text.cstring, addr host) != 1:
     return (false, Listener(),
       "the dashboard address " & address & " is not an IPv4 address")
-  let fd = socket(AF_INET, SOCK_STREAM, 0)
+  let fd = cint(socket(AF_INET, SOCK_STREAM, 0))
   if fd < 0:
     return (false, Listener(), "the dashboard socket could not be created")
   discard setCloseOnExec(fd)
   var reuse: cint = 1
-  discard setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, addr reuse,
+  discard setsockopt(SocketHandle(fd), SOL_SOCKET, SO_REUSEADDR, addr reuse,
                      SockLen(sizeof(reuse)))
   var socketAddress: Sockaddr_in
   socketAddress.sin_family = TSa_Family(AF_INET)
   socketAddress.sin_port = htons(uint16(port))
   socketAddress.sin_addr = host
-  if bind(fd, cast[ptr SockAddr](addr socketAddress),
+  if bindSocket(SocketHandle(fd), cast[ptr SockAddr](addr socketAddress),
           SockLen(sizeof(Sockaddr_in))) < 0:
-    discard close(fd)
+    discard close(SocketHandle(fd))
     return (false, Listener(), "the dashboard address " & address & ":" &
       $port & " is not available")
-  if listen(fd, 32) < 0:
-    discard close(fd)
+  if listen(SocketHandle(fd), 32) < 0:
+    discard close(SocketHandle(fd))
     return (false, Listener(), "the dashboard socket could not listen")
   discard setNonBlocking(fd)
   (true, Listener(fd: fd, kind: "tcp", address: address & ":" & $port), "")
@@ -152,7 +160,7 @@ proc openTcpListener*(address: string, port: int):
 proc closeListener*(listener: var Listener) =
   ## Close a listener and remove its socket file when it has one.
   if listener.fd >= 0:
-    discard close(listener.fd)
+    discard close(SocketHandle(listener.fd))
     listener.fd = -1
   if listener.kind == "unix" and listener.address.len > 0:
     try:
@@ -163,7 +171,7 @@ proc closeListener*(listener: var Listener) =
 
 proc acceptConnection*(listener: Listener): cint =
   ## Accept one pending connection, or return -1.
-  result = accept(listener.fd, nil, nil)
+  result = cint(accept(SocketHandle(listener.fd), nil, nil))
   if result >= 0:
     discard setCloseOnExec(result)
     discard setNonBlocking(result)
@@ -180,8 +188,8 @@ proc peerIdentity*(fd: cint): PeerIdentity =
   when defined(linux):
     var credentials: Ucred
     var length = SockLen(sizeof(Ucred))
-    if getsockopt(fd, SOL_SOCKET, PeerCredentialsOption, addr credentials,
-                  addr length) == 0:
+    if getsockopt(SocketHandle(fd), SOL_SOCKET, PeerCredentialsOption,
+                  addr credentials, addr length) == 0:
       result = PeerIdentity(available: true, uid: credentials.uid,
                             gid: credentials.gid, pid: credentials.pid,
                             reason: "")
@@ -217,8 +225,8 @@ proc sendSome*(fd: cint, text: string, written: var int): bool =
   ## scan is running.
   written = 0
   while written < text.len:
-    let sent = send(fd, unsafeAddr text[written], text.len - written,
-                    cint(MSG_NOSIGNAL))
+    let sent = send(SocketHandle(fd), unsafeAddr text[written],
+                    text.len - written, cint(MSG_NOSIGNAL))
     if sent > 0:
       written += sent
       continue
@@ -239,7 +247,7 @@ proc receiveSome*(fd: cint, buffer: var string, limit: int):
   ## is refused instead of growing the buffer until the host runs out of
   ## memory.
   var chunk = newString(4096)
-  let count = recv(fd, addr chunk[0], chunk.len, 0)
+  let count = recv(SocketHandle(fd), addr chunk[0], chunk.len, 0)
   if count > 0:
     if buffer.len + count > limit:
       return (false, false,

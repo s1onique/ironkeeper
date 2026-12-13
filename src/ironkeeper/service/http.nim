@@ -157,13 +157,13 @@ proc pump*(state: var ServiceState, connections: var seq[HttpConnection]) =
       inc index
     else:
       if connection.fd >= 0:
-        discard close(connection.fd)
+        discard close(SocketHandle(connection.fd))
       connections.delete(index)
 
 proc closeAll*(connections: var seq[HttpConnection]) =
   ## Close every dashboard connection at shutdown.
   for index in 0 ..< connections.len:
     if connections[index].fd >= 0:
-      discard close(connections[index].fd)
+      discard close(SocketHandle(connections[index].fd))
       connections[index].fd = -1
   connections.setLen(0)

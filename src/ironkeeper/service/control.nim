@@ -10,7 +10,7 @@
 ## disappears is noticed at the next readable event and its buffers are
 ## released.
 
-import std/[os, posix, strutils, times]
+import std/[json, os, posix, strutils, times]
 
 from ironkeeper/service/net import Listener, acceptConnection, peerIdentity,
   receiveSome, sendSome, PeerIdentity
@@ -54,7 +54,7 @@ proc acceptConnections*(state: ServiceState, listener: Listener,
 proc dropConnection(connections: var seq[ControlConnection], index: int) =
   ## Close one connection and release its buffers.
   if connections[index].fd >= 0:
-    discard close(connections[index].fd)
+    discard close(SocketHandle(connections[index].fd))
   connections[index].fd = -1
 
 proc pump*(state: var ServiceState,
@@ -132,6 +132,6 @@ proc closeAll*(connections: var seq[ControlConnection]) =
   ## Close every control connection at shutdown.
   for index in 0 ..< connections.len:
     if connections[index].fd >= 0:
-      discard close(connections[index].fd)
+      discard close(SocketHandle(connections[index].fd))
       connections[index].fd = -1
   connections.setLen(0)

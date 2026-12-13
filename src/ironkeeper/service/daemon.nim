@@ -52,6 +52,22 @@ proc requestStop(sig: cint) {.noconv.} =
   discard sig
   stopping = true
 
+proc installSignalHandlers*() =
+  ## Install the stop handler and ignore `SIGPIPE`.
+  ##
+  ## A closed control connection or dashboard client must never terminate
+  ## the service, so `SIGPIPE` is ignored and every write reports its own
+  ## failure instead.
+  var stopAction: Sigaction
+  stopAction.sa_handler = requestStop
+  stopAction.sa_flags = 0
+  discard sigaction(SIGTERM, stopAction)
+  discard sigaction(SIGINT, stopAction)
+  var ignoreAction: Sigaction
+  ignoreAction.sa_handler = SIG_IGN
+  ignoreAction.sa_flags = 0
+  discard sigaction(SIGPIPE, ignoreAction)
+
 proc loadServiceConfig*(path: string):
                         tuple[ok: bool, config: ServiceConfig,
                               reason: string] =
@@ -151,9 +167,7 @@ proc runService*(config: ServiceConfig, dashboardAddress: string,
   echo "ironkeeper: " & $state.inventory.devices.len &
     " physical device(s) observed; no operation is started by the service"
 
-  discard signal(SIGTERM, requestStop)
-  discard signal(SIGINT, requestStop)
-  discard signal(SIGPIPE, SIG_IGN)
+  installSignalHandlers()
 
   var controlConnections: seq[controlplane.ControlConnection] = @[]
   var httpConnections: seq[websurface.HttpConnection] = @[]

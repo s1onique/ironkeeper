@@ -85,7 +85,10 @@ proc spawnWorker*(executable, jobDirectory, stdoutPath, stderrPath: string):
     return (false, WorkerHandle(), "the service executable is not available")
   if jobDirectory.len == 0 or not dirExists(jobDirectory):
     return (false, WorkerHandle(), "the job directory does not exist")
-  stdoutPath.parentDir.ensureDirectoryExists()
+  try:
+    createDir(parentDir(stdoutPath))
+  except CatchableError, OSError:
+    discard
   let pid = fork()
   if pid < 0:
     return (false, WorkerHandle(), "the worker process could not be created")
@@ -128,15 +131,15 @@ proc terminateWorker*(worker: WorkerHandle): bool =
   ## achieved. The service never writes to the worker's state on its behalf.
   if worker.pid <= 0:
     return false
-  kill(pid_t(worker.pid), SIGTERM) == 0
+  kill(Pid(worker.pid), SIGTERM) == 0
 
 proc reapWorker*(worker: WorkerHandle): tuple[reaped: bool, exitCode: int] =
   ## Collect a worker that has terminated, without blocking.
   if worker.pid <= 0:
     return (false, 0)
   var status: cint = 0
-  let collected = waitpid(pid_t(worker.pid), status, WNOHANG)
-  if collected != pid_t(worker.pid):
+  let collected = waitpid(Pid(worker.pid), status, WNOHANG)
+  if collected != Pid(worker.pid):
     return (false, 0)
   if WIFEXITED(status):
     return (true, int(WEXITSTATUS(status)))

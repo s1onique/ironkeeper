@@ -209,6 +209,8 @@ proc observeInventory*(roots: DiscoveryRoots): InventorySnapshot =
     result.devices.add observation
   result.complete = inventory.complete and mountsRead
   for finding in inventory.findings:
+    result.findings.add finding
+
 proc deviceDocument*(observation: DeviceObservation): JsonNode =
   ## The wire document of one device observation.
   var root = newJObject()

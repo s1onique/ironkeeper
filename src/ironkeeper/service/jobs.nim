@@ -23,7 +23,7 @@
 ## The module owns the record and its persistence. It opens no device and
 ## runs no command.
 
-import std/[json, os, strutils, times]
+import std/[json, os, strutils, times, algorithm]
 
 from ironkeeper/service/atomic import ensureDirectory, publishAtomic,
   readBounded, readJsonDocument, textField
@@ -101,6 +101,8 @@ type
     createdAt*: string
     updatedAt*: string
     terminalAt*: string
+    progressBytesRead*: string
+      ## The last published coverage, as the worker reported it.
 
   JobPaths* = object
     ## The durable locations of one job.

@@ -16,9 +16,9 @@ import std/[json, os, strutils]
 from ironkeeper/service/atomic import publishAtomic, readBounded, utcNow, textField
 from ironkeeper/service/jobs import JobRecord, JobState,
   pathsOf, publishRecord, readTerminal, publishTerminalOnce, isTerminal,
-  isActive, newJobId
+  isActive, newJobId, stateName, parseState, readProgress
 from ironkeeper/service/inventory import DeviceObservation, findDevice
-from ironkeeper/service/state import ServiceState
+from ironkeeper/service/state import ServiceState, findJob
 from ironkeeper/service/workers import WorkerHandle, spawnWorker,
   terminateWorker, reapWorker, processAlive
 from ironkeeper/storage/evidence import sha256Hex
@@ -425,7 +425,7 @@ proc dispositionOf(receipt: JsonNode): tuple[ok: bool, state: JobState] =
   ## inferred from an exit status the service no longer has.
   if receipt.kind != JObject or not receipt.hasKey("service_disposition"):
     return (false, jsFailed)
-  parseState(receipt.nodeText("service_disposition"))
+  parseState(textField(receipt, "service_disposition"))
 
 proc reconcileRecord(state: var ServiceState, index: int): bool =
   ## Reconcile one job against what is durable and what is running.

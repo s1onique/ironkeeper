@@ -38,7 +38,7 @@ type
     closeAfter*: bool
       ## True when the connection must be closed after the response.
 
-proc errorResponse(id: JsonNode, code: int, message: string,
+proc errorResponse*(id: JsonNode, code: int, message: string,
                    data: string = ""): string =
   ## One JSON-RPC error document.
   var root = newJObject()
@@ -52,7 +52,7 @@ proc errorResponse(id: JsonNode, code: int, message: string,
   root["error"] = error
   root.pretty(2)
 
-proc resultResponse(id: JsonNode, value: JsonNode): string =
+proc resultResponse*(id: JsonNode, value: JsonNode): string =
   ## One JSON-RPC result document.
   var root = newJObject()
   root["jsonrpc"] = newJString(JsonRpcVersion)
@@ -92,11 +92,11 @@ proc deviceDocument(state: ServiceState, selector: string): JsonNode =
       return document
   nil
 
-proc dispatch(state: var ServiceState, id: JsonNode, method: string,
+proc dispatch(state: var ServiceState, id: JsonNode, methodName: string,
               params: JsonNode, peer: PeerIdentity): RpcOutcome =
   ## Execute one method of the closed vocabulary.
   let operatorIdentity = "uid:" & $peer.uid & " pid:" & $peer.pid
-  case method
+  case methodName
   of "system.status":
     RpcOutcome(body: resultResponse(id, state.statusDocument()))
   of "inventory.list":
@@ -183,7 +183,8 @@ proc dispatch(state: var ServiceState, id: JsonNode, method: string,
     RpcOutcome(body: resultResponse(id, receipt.node))
   else:
     RpcOutcome(body: errorResponse(id, MethodNotFoundCode,
-      "the method " & method & " is not in the vocabulary of this service"))
+      "the method " & methodName &
+      " is not in the vocabulary of this service"))
 
 proc handleRequest*(state: var ServiceState, line: string,
                     peer: PeerIdentity): RpcOutcome =
@@ -209,8 +210,8 @@ proc handleRequest*(state: var ServiceState, line: string,
   if textField(document, "jsonrpc") != JsonRpcVersion:
     return RpcOutcome(body: errorResponse(requestId, InvalidRequestCode,
       "the request does not declare jsonrpc 2.0"))
-  let method = textField(document, "method")
-  if method.len == 0:
+  let methodName = textField(document, "method")
+  if methodName.len == 0:
     return RpcOutcome(body: errorResponse(requestId, InvalidRequestCode,
       "the request names no method"))
   if not authorizedFor(state, peer):
@@ -219,4 +220,4 @@ proc handleRequest*(state: var ServiceState, line: string,
       peer.reason), closeAfter: true)
   let params = if document.hasKey("params"): document["params"]
                else: newJObject()
-  dispatch(state, requestId, method, params, peer)
+  dispatch(state, requestId, methodName, params, peer)

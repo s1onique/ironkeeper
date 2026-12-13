@@ -8,14 +8,14 @@
 ##
 ## The module owns no device and no socket.
 
-import std/[json, os, strutils, times]
+import std/[json, os, strutils, times, algorithm]
 
 from ironkeeper/core/version import Version, BuildVariant
 from ironkeeper/service/atomic import utcNow
 from ironkeeper/service/inventory import InventorySnapshot,
   observeInventory, deviceDocument, DeviceObservation
 from ironkeeper/service/jobs import JobRecord, JobState, stateName,
-  isTerminal, readProgress, readTerminal, listJobIds, readRecord
+  isTerminal, readProgress, readTerminal, listJobIds, readRecord, recordJson
 
 from ironkeeper/storage/sysfs import DiscoveryRoots
 from ironkeeper/storage/evidence import sha256Hex
@@ -72,15 +72,19 @@ type
     lastTickAt*: string
     supervisionFindings*: seq[string]
 
+when defined(ironkeeperSourceCommit):
+  const CompiledSourceCommit {.strdefine: "ironkeeperSourceCommit".} = ""
+else:
+  const CompiledSourceCommit = "unknown"
+
 proc sourceCommitIdentity*(): string =
   ## The source commit the executable was built from.
   ##
   ## The value is a **build input**, not a runtime observation: it is
   ## compiled in by the build. A build that was not given one says so
   ## instead of guessing a commit.
-  when defined(ironkeeperSourceCommit):
-    const CompiledCommit {.strdefine: "ironkeeperSourceCommit".} = ""
-    if CompiledCommit.len > 0: CompiledCommit else: "unknown"
+  if CompiledSourceCommit.len > 0:
+    CompiledSourceCommit
   else:
     "unknown"
 

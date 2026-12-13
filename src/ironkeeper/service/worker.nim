@@ -14,7 +14,7 @@
 
 import std/[json, os, strutils]
 
-from ironkeeper/cli/attest as attestmod
+import ironkeeper/cli/attest as attestmod
 from ironkeeper/service/atomic import publishAtomic, utcNow, textField
 from ironkeeper/service/jobs import JobPaths, pathsOf, readRecord,
   readTerminal, publishRecord, publishProgress, publishTerminalOnce,
@@ -22,7 +22,7 @@ from ironkeeper/service/jobs import JobPaths, pathsOf, readRecord,
 from ironkeeper/storage/attestation/surface import SurfaceProgress
 from ironkeeper/storage/identity import Selector, skPath
 from ironkeeper/storage/sysfs import defaultRoots
-from ironkeeper/core/errors import IrkErrorImpl
+from ironkeeper/core/errors import IrkErrorImpl, EInvalidInvocation
 
 const
   FixtureAuthorityEnv* = "IRONKEEPER_FIXTURE_AUTHORITY"
