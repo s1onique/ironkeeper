@@ -1,0 +1,4 @@
+FAIL dashboard-transport-badge (2 of 34 checks failed)
+  - T: expected the nvme badge reaches 4.5:1 on a card (3.75:1)
+  - T: expected the nvme badge reaches 4.5:1 on the page (4.11:1)
+Error: execution of an external program failed: '/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/build/badge_tests'

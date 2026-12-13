@@ -1,0 +1,90 @@
+# ACT-IRONKEEPER-M2-TRANSPORT-BADGE-STYLING-01 — transport badge styling
+
+## Scope
+
+Colour the device transport badge of the embedded dashboard by transports
+and by nothing else. The change is confined to the presentation of the
+existing badge:
+
+* `src/ironkeeper/service/dashboard.nim` — the design tokens, the four
+  badge classes, the compile-time badge table and the derivation of the
+  class from the normalized transport value.
+* `tests/unit/dashboard_badge_tests.nim` — the bounded rendering test.
+* `tests/unit/all_unit_tests.nim` — the suite registration.
+
+Inventory collection, device classification, ownership, attestation,
+worker supervision and the backend contracts are **not** modified. The
+device payload the service publishes is unchanged: the badge class is
+derived in the document from the `protocol` value that was already there.
+
+## The mapping
+
+| transport (`d.protocol`) | class | token | colour |
+|---|---|---|---|
+| `nvme` | `t-nvme` | `--transport-nvme` | `#a371f7` violet |
+| `sata` | `t-sata` | `--transport-sata` | `#79c0ff` sky blue |
+| `sas` | `t-sas` | `--transport-sas` | `#39c5cf` teal |
+| `unknown`, unavailable, `scsi`, empty | `t-unknown` | `--transport-unknown` | `#8b949e` neutral grey |
+
+`transportBadgeClass` is the single derivation; the JavaScript table the
+document carries is generated from the same table at compile time, so the
+tested derivation and the rendered derivation cannot drift apart. The
+neutral class is the fallback, never a fourth transport colour.
+
+Every badge class sets `color` and `border-color` from a token and
+nothing else: `.pill` keeps `border:1px solid`, `border-radius:999px`,
+`padding:2px 10px` and `font-size:12px`, the label is the unchanged
+lowercase `protocol` string, and the placement in the card header and the
+card layout are untouched. No inline style is introduced.
+
+## Readability against the existing dark theme
+
+WCAG 2 relative-luminance contrast, computed by the test from the tokens
+the document itself declares:
+
+| colour | vs `--panel` `#161b22` | vs `--bg` `#0d1117` |
+|---|---|---|
+| `#a371f7` nvme | 5.16:1 | 5.64:1 |
+| `#79c0ff` sata | 8.89:1 | 9.73:1 |
+| `#39c5cf` sas | 8.29:1 | 9.07:1 |
+| `#8b949e` unknown | 5.62:1 | 6.15:1 |
+
+The bar in the test is 4.5:1, the WCAG AA requirement for the 12px text
+of the badge. The four colours are pairwise distinct and none of them is
+a status token (`--ok`, `--warn`, `--bad`, `--info`), so a transport
+colour cannot be read as a health, ownership, eligibility or operational
+verdict.
+
+## Gates
+
+* `suite-pass.log` — the bounded suite on the production module:
+  `ok dashboard-transport-badge (34 checks, 0 ms)`, exit 0.
+* `served-dashboard.html` — the served document, dumped from the
+  exported `DashboardHtml` constant that `service/http.nim` answers with.
+* `nim c ... src/ironkeeper.nim` — the executable compiles with the
+  change (`BUILD_OK`); no backend module changed.
+
+## Non-vacuity witnesses
+
+Each reversal was applied to the production module, the suite was run,
+the failure was recorded, and the implementation was restored.
+
+1. `reversal-mapping.log` — the nvme rule was made to emit `t-sata`.
+   3 of 34 checks fail, including the mapping and the document's table.
+2. `reversal-colour.log` — the violet token was dimmed to `#8957e5`.
+   The contrast checks fail at 3.75:1 on a card and 4.11:1 on the page.
+
+## Environment notes
+
+* The aggregate unit suite does **not** compile at the subject's
+  predecessor HEAD, independently of this change:
+  `tests/unit/service_durability_tests.nim` imports
+  `syncFailureInjected`, which `service/atomic.nim` declares only under
+  `when defined(ironkeeperTestSeams)`. That breakage belongs to the
+  in-flight durability work and is neither touched nor hidden here. The
+  new suite is exercised through its own driver against the production
+  module, and is registered in `all_unit_tests.nim` for the aggregate
+  run.
+* The workstation cannot write `~/.cache/nim`, so every compile in this
+  bundle used `--nimcache` inside the workspace and the vendored
+  `.deps/jschema` on the path.

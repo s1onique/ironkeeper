@@ -1139,6 +1139,43 @@ storage device.
   (`c93abb4ebd36fb86fa626b0b0d042a5daff8ebf10b8ae860ac406f2195e3bb16`).
 * **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-DURABLE-WORKER-SUPERVISION-01-C2/`
 
+### ACT-IRONKEEPER-M2-TRANSPORT-BADGE-STYLING-01 — transport badge styling
+
+* **Status:** done
+* **Priority:** P2
+* **Dependencies:** ACT-IRONKEEPER-M2-SERVICE-AND-VISUAL-ATTESTATION-01
+  (the embedded dashboard)
+* **Scope:** Colour the device transport badge of the embedded dashboard
+  by transport only: NVMe violet, SATA sky blue, SAS teal, and a neutral
+  grey for an unknown or unavailable transport. The badge class is
+  derived from the normalized `protocol` value the service already
+  publishes; the classes and the design tokens live in the document, and
+  no inline style is introduced. The badge geometry, typography,
+  placement, lowercase label and card layout are unchanged, and the
+  transport colours carry no health, ownership, eligibility or
+  operational meaning.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-TRANSPORT-BADGE-STYLING-01/`
+* **Witnesses:** the bounded suite `dashboard-transport-badge` (34
+  checks) pins the four mappings, the neutral fallback, the badge table
+  the served document carries, the untouched `.pill` geometry, one
+  single-purpose declaration set per class, and 4.5:1 contrast of every
+  transport colour against `--panel` and `--bg`. Reversing the NVMe
+  mapping fails 3 checks, and dimming the violet token fails the contrast
+  checks at 3.75:1 (`reversal-mapping.log`, `reversal-colour.log`).
+* **Not changed:** inventory collection, device classification,
+  ownership, attestation, worker supervision and the backend contracts.
+  The change is independent of the in-flight durability and
+  ownership-safety work.
+* **Open (environment):** the aggregate unit suite does not compile at
+  the predecessor HEAD: `service_durability_tests` imports
+  `syncFailureInjected`, which `service/atomic.nim` declares only under
+  `when defined(ironkeeperTestSeams)`. That defect belongs to the
+  in-flight durability work and is recorded here, neither repaired nor
+  hidden by this ACT.
+* **Next step:** the operator reads the badge against the deployed
+  dashboard; no further work is required for this ACT.
+
 
 
 * **Status:** planned
