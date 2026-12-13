@@ -29,7 +29,9 @@
 import std/[json, os, strutils]
 
 from ironkeeper/service/atomic import publishDurable, readJsonDocument,
-  textField, syncFile, syncDirectory
+  readBounded, textField, syncFile, syncDirectory
+from ironkeeper/json/strictjson import parseStrict
+from ironkeeper/storage/evidence import sha256Hex
 
 const
   CheckpointFileName* = "checkpoint.json"
@@ -89,6 +91,18 @@ type
     stage*: string
     startedAt*: string
     observedAt*: string
+    documentDigest*: string
+      ## The SHA-256 of the **exact bytes** of the publication this checkpoint
+      ## was read from.
+      ##
+      ## It is never parsed from the document: it is computed over the bytes a
+      ## reader actually read, so it names one publication and not merely one
+      ## set of numbers. Two checkpoints that cover the same number of bytes
+      ## are two publications and therefore carry two digests, which is what
+      ## lets a terminal acknowledgement be bound to **this** checkpoint
+      ## instead of to any checkpoint of that coverage. A checkpoint that was
+      ## not read from bytes carries the empty digest, and the empty digest
+      ## never confirms anything.
 
 func checkpointPath*(jobDirectory: string): string =
   ## The durable checkpoint of one job directory.
@@ -136,6 +150,22 @@ proc checkpointDocument*(checkpoint: Checkpoint): JsonNode =
   root["started_at"] = newJString(checkpoint.startedAt)
   root["observed_at"] = newJString(checkpoint.observedAt)
   root
+
+func checkpointBytes*(checkpoint: Checkpoint): string =
+  ## The exact bytes one checkpoint publication writes.
+  ##
+  ## The publisher and a reader that wants to name the publication derive the
+  ## identity from the same bytes: the writer's digest and the reader's digest
+  ## agree only when the reader read what the writer wrote.
+  checkpoint.checkpointDocument.pretty(2) & "\n"
+
+func publicationDigest*(checkpoint: Checkpoint): string =
+  ## The identity of one checkpoint publication.
+  ##
+  ## A digest is an integrity check over the published bytes. It names the
+  ## publication; it is not proof of provenance and it does not authenticate
+  ## the writer.
+  sha256Hex(checkpointBytes(checkpoint))
 
 proc parseCheckpoint*(node: JsonNode):
                       tuple[ok: bool, checkpoint: Checkpoint, reason: string] =
@@ -229,7 +259,7 @@ proc publishCheckpoint*(path: string, checkpoint: Checkpoint):
     return (false, "a checkpoint without a job identity is not published")
   if checkpoint.sequence <= 0:
     return (false, "a checkpoint without a sequence is not published")
-  publishDurable(path, checkpoint.checkpointDocument.pretty(2) & "\n")
+  publishDurable(path, checkpoint.checkpointBytes)
 
 type
   CheckpointBinding* = object
@@ -410,10 +440,26 @@ proc adoptRecoveredCheckpoint*(path: string):
 proc readCheckpoint*(path: string):
                      tuple[ok: bool, checkpoint: Checkpoint, reason: string] =
   ## Read the durable checkpoint of one job directory.
+  ##
+  ## The bytes are read **once** and the publication identity is computed over
+  ## exactly those bytes, so the digest a caller compares against an
+  ## acknowledgement names the publication that produced the fields the
+  ## caller is about to use. Reading the file twice would let a replacement
+  ## between the two reads lend one publication's identity to another's
+  ## coverage.
   if not fileExists(path):
     return (false, Checkpoint(), "the job has no durable checkpoint")
-  let read = readJsonDocument(path, CheckpointLimitBytes)
+  let read = readBounded(path, CheckpointLimitBytes)
   if not read.ok:
     return (false, Checkpoint(), read.reason)
-  parseCheckpoint(read.node)
+  let parsed = parseStrict(read.text)
+  if not parsed.ok:
+    return (false, Checkpoint(), "the checkpoint " & path &
+      " was rejected by the strict reader: " & parsed.error.message)
+  let decoded = parseCheckpoint(parsed.node)
+  if not decoded.ok:
+    return decoded
+  var checkpoint = decoded.checkpoint
+  checkpoint.documentDigest = sha256Hex(read.text)
+  (true, checkpoint, "")
 

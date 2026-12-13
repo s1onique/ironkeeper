@@ -176,9 +176,17 @@ ones the final run exercises and their digests are below.
 | reversal | result | log |
 |---|---|---|
 | withhold the published snapshot identity (defect 1) | 4 checks fail: identity absent, identity unchanged after an update, the new count is not named, the card embeds no identity | `reversal-finalization-snapshot.log` |
-| attribute the first confirmed match again (defect 3) | 8 checks fail: the duplicate is confirmed, only one device is named, and both cards are given the operation | `reversal-finalization-association.log` |
+| attribute the first confirmed match again (defect 3) | 9 checks fail: the duplicate is confirmed, the ambiguity is not named, only one device is named, and both cards are given the operation | `reversal-finalization-association.log` |
 | report an existing checkpoint file as acknowledged (defect 6) | 1 check fails: "a file that exists is not acknowledged durable" | `reversal-finalization-durability.log` |
 | trust a self-contradicting receipt (defect 4) | 2 checks fail: the percentage is claimed and no disagreement is stated | `reversal-finalization-terminal.log` |
+
+The counts above are read from the logs rather than restated from memory. The
+association log is the raw captured output of that reversal and reports
+**nine** failing checks; an earlier version of this table said eight, and the
+log is the authority. Captured logs are preserved byte for byte - the trailing
+whitespace in them is part of the text the runner printed - so the evidence
+bundle is excluded from `git diff --check` by `.gitattributes`, while
+hand-authored Markdown and source keep strict whitespace.
 
 The transport-badge suite passed in every reversal run, which is the
 expected behaviour of an unrelated contract that the correction must not
@@ -198,5 +206,3 @@ Conservation for this finalization: no device was opened, no worker, unit,
 pinned executable, checkpoint, maintenance authority, reservation or campaign
 evidence was modified, and no physical operation was started. The
 control plane was not deployed or restarted.
-
-

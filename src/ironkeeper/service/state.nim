@@ -24,7 +24,8 @@ from ironkeeper/service/progressmath import basisPointsFromText, humanDuration,
   parseExactBytes
 from ironkeeper/service/disposition import admissionDecisionOf, classifyReceipt
 from ironkeeper/service/checkpoint import Checkpoint, readCheckpoint,
-  coverageConsistent
+  conservesIdentity, CheckpointBinding
+from ironkeeper/service/submission import readSubmission
 
 from ironkeeper/storage/sysfs import DiscoveryRoots
 from ironkeeper/storage/evidence import sha256Hex
@@ -264,8 +265,64 @@ func durabilityOf(receipt: JsonNode, published: bool,
       acknowledged & " bytes and this checkpoint covers " &
       checkpoint.coveredBytes & " bytes, so the acknowledgement is not " &
       "evidence for this checkpoint")
-  ("acknowledged", "the terminal receipt states that the publication of a " &
-    "checkpoint covering these bytes was acknowledged durable")
+  # ---- the exact publication, not merely its coverage ----------------------
+  #
+  # Equal coverage does not mean equal publication: a periodic checkpoint and a
+  # terminal one can cover the same number of bytes and still be two different
+  # publications, one of which was never acknowledged. The receipt therefore
+  # names the identity of the bytes whose synchronisation it acknowledged, and
+  # the acknowledgement is accepted only for the checkpoint whose bytes carry
+  # that identity.
+  let named = receiptField(publication, "publication_digest")
+  if named.len == 0:
+    return ("unverified", "the terminal receipt acknowledges a durable " &
+      "publication without stating the identity of the publication it " &
+      "acknowledged, so the acknowledgement names no checkpoint and equal " &
+      "coverage is not accepted in its place")
+  if checkpoint.documentDigest.len == 0:
+    return ("unverified", "the identity of the checkpoint on disk was not " &
+      "computed from its published bytes, so it cannot be the publication the " &
+      "terminal receipt acknowledges")
+  if named != checkpoint.documentDigest:
+    return ("unverified", "the terminal receipt acknowledges the publication " &
+      named & " and the checkpoint on disk is the publication " &
+      checkpoint.documentDigest & ", so the acknowledgement is not evidence " &
+      "for this checkpoint")
+  ("acknowledged", "the terminal receipt acknowledges the durable publication " &
+    "of the exact bytes this checkpoint was read from")
+
+proc checkpointBinding(stateDirectory: string, record: JobRecord):
+    CheckpointBinding =
+  ## The identities the service holds durably for one job, in the form the
+  ## checkpoint identity contract compares against.
+  ##
+  ## Every field comes from a durable artefact of the job - the registry record
+  ## and the submission intent - and never from the checkpoint being judged. A
+  ## field the service does not hold stays empty, and an empty field refuses
+  ## the checkpoint instead of accepting it: "nobody checked" is not a match.
+  let paths = pathsOf(stateDirectory, record.jobId)
+  let submission = readSubmission(paths.root)
+  result.jobId = record.jobId
+  result.attempt = record.attempt
+  result.deviceKey = record.deviceKey
+  result.registration = record.registration
+  # The checkpoint names the boot identity of the host at publication, and a
+  # worker of another boot is refused before it publishes anything, so the boot
+  # the job was submitted on is the boot its registration was observed on.
+  result.deviceBootId = record.workerBootId
+  result.capacityBytes = record.capacityBytes
+  result.authorityDigest =
+    if record.authorityDigest.len > 0: record.authorityDigest
+    elif submission.ok: submission.record.authorityDigest
+    else: ""
+  result.manifestPath = paths.manifest
+  result.manifestDigest =
+    if submission.ok: submission.record.manifestDigest
+    else: ""
+  result.workerUnit = record.workerUnit
+  result.invocationId = record.workerInvocationId
+  result.workerBootId = record.workerBootId
+  result.executableDigest = record.pinnedExecutableDigest
 
 proc checkpointCoverage(stateDirectory: string, record: JobRecord,
                         receipt: JsonNode, published: bool): JsonNode =
@@ -276,9 +333,17 @@ proc checkpointCoverage(stateDirectory: string, record: JobRecord,
   ## record a restart reads, published on its own schedule and synchronised.
   ## Its sequence, its coverage and its observation instant are therefore
   ## published beside the reader's progress and never merged with it. A
-  ## checkpoint that cannot be read, that belongs to another job or attempt,
-  ## or that contradicts its own extents is reported unavailable, and nothing
-  ## about it is presented as coverage.
+  ## checkpoint that cannot be read, that cannot be bound to this job's
+  ## identity, or that contradicts its own extents is reported unavailable, and
+  ## nothing about it is presented as coverage.
+  ##
+  ## The binding is the **same** identity conservation a recovered checkpoint
+  ## has to pass before its coverage may be adopted: the job and its attempt,
+  ## the medium and its registration, the boot it was observed on, the
+  ## capacity, the maintenance authority, the frozen manifest, the submitted
+  ## worker and its invocation, and the pinned executable. A checkpoint that
+  ## agrees only about the job and the byte range is not this job's coverage -
+  ## it is a document that happens to mention it.
   var root = newJObject()
   root["available"] = newJBool(false)
   root["durability"] = newJObject()
@@ -286,16 +351,11 @@ proc checkpointCoverage(stateDirectory: string, record: JobRecord,
   var reason = read.reason
   if read.ok:
     let checkpoint = read.checkpoint
-    let attempt = if record.attempt > 0: record.attempt else: 1
-    let consistent = coverageConsistent(checkpoint)
-    if checkpoint.jobId != record.jobId or checkpoint.attempt != attempt:
-      reason = "the checkpoint names the job " & checkpoint.jobId &
-        " attempt " & $checkpoint.attempt & " and this job is " &
-        record.jobId & " attempt " & $attempt & ", so the checkpoint is not " &
-        "this job's coverage"
-    elif not consistent.ok:
-      reason = "the checkpoint contradicts its own extents, so its coverage " &
-        "is not presented: " & consistent.reason
+    let conserved = conservesIdentity(checkpoint, checkpointBinding(
+      stateDirectory, record))
+    if not conserved.ok:
+      reason = "the checkpoint cannot be bound to this job's identity, so its " &
+        "coverage is not presented: " & conserved.reason
     else:
       root["available"] = newJBool(true)
       root["sequence"] = newJInt(checkpoint.sequence)

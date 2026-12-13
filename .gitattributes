@@ -1,0 +1,13 @@
+# Whitespace policy
+#
+# Machine-captured evidence is preserved byte for byte: a captured log, suite
+# transcript or served document is evidence of what ran, and its trailing
+# whitespace is part of the text the tool printed. Editing it to satisfy a
+# formatting check would falsify the evidence (AGENTS.md, "Repository
+# hygiene": never modify or sanitise original evidence in place), so the
+# capture is excluded from whitespace checks instead.
+.factory/evidence/**/*.log -whitespace
+.factory/evidence/**/*.html -whitespace
+.factory/evidence/**/*.txt -whitespace
+
+# Hand-authored Markdown and source keep strict whitespace checking.

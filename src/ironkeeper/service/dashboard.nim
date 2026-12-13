@@ -234,32 +234,45 @@ function focusDevice(key){
  flash(node);
  for(var i=0;i<lastDevices.length;i++){
   if(lastDevices[i].key===key){showDevice(lastDevices[i]);break}}}
-var jobSnapshots={};
+var jobPresentations={};
 function snapshotOf(p){return (p&&known(p.snapshot_id))?String(p.snapshot_id):""}
-function newestObservation(a,b){
- /* Two fetched documents can carry two different observations of one job,
-    because the worker replaces its snapshot between the requests. The index
-    keeps one observation per job - the newer published_at, then the greater
-    snapshot identity - so a disk card and its operation card render the same
-    fetched observation instead of two. */
+function hasReceipt(j){return !!(j&&j.terminal&&j.terminal.published===true)}
+function newestPresentation(a,b){
+ /* One **complete** presentation per job. Two fetched documents can carry
+    two different observations of one job, because the worker replaces its
+    snapshot between the requests, and the boundary of a run can land between
+    them: one answer reports an active job while the other already carries its
+    immutable terminal receipt. Choosing between progress objects cannot
+    reconcile that, so the whole view is chosen:
+      * a view with a published terminal receipt wins, because the receipt is
+        the last word of the run and the periodic progress beside it is an
+        older observation of a run that has ended;
+      * otherwise the newer progress observation wins - the greater
+        published_at, then the greater snapshot identity - so a card and its
+        operation render the same fetched observation instead of two. */
  if(!a){return b}
  if(!b){return a}
- if(snapshotOf(a)===snapshotOf(b)){return a}
- var pa=String(a.published_at||""),pb=String(b.published_at||"");
+ var ta=hasReceipt(a),tb=hasReceipt(b);
+ if(ta!==tb){return ta?a:b}
+ var pa=String((a.progress&&a.progress.published_at)||"");
+ var pb=String((b.progress&&b.progress.published_at)||"");
  if(pb>pa){return b}
  if(pa>pb){return a}
- return snapshotOf(a)<snapshotOf(b)?b:a}
-function indexSnapshots(views){
- /* The index is rebuilt from one tick's fetches. A view without a published
-    snapshot identity is not an observation this index can compare, so it is
-    not indexed. */
- jobSnapshots={};
+ var sa=snapshotOf(a.progress),sb=snapshotOf(b.progress);
+ return sa<sb?b:a}
+function indexPresentations(views){
+ /* The index is rebuilt from one refresh's fetch: both endpoints, one
+    generation. A view without a job identity is not an observation this index
+    can attribute to a job, so it is not indexed. */
+ jobPresentations={};
  (views||[]).forEach(function(j){
-  if(!j||!known(j.job_id)||!j.progress||!known(j.progress.snapshot_id)){
-   return}
+  if(!j||!known(j.job_id)){return}
   var key=String(j.job_id);
-  jobSnapshots[key]=newestObservation(jobSnapshots[key],j.progress)})}
-function snapshotFor(jobId){return jobSnapshots[String(jobId)]||null}
+  jobPresentations[key]=newestPresentation(jobPresentations[key],j)})}
+function presentationFor(jobId){
+ return jobPresentations[String(jobId||"")]||null}
+function snapshotFor(jobId){
+ var p=presentationFor(jobId);return p?p.progress||null:null}
 function terminalCoverage(j){
  /* The coverage the immutable terminal receipt states, validated by the
     service from the receipt's own byte counts. A receipt that states no
@@ -274,16 +287,20 @@ function terminalCoverage(j){
   complete:c.complete===true,coverage_source:"terminal_receipt",
   unavailable:"the terminal receipt states no per-field progress value; its "+
    "coverage is the coverage it establishes"}}
-function progressFor(j){
+function progressFor(view){
+ var j=presentationFor(view&&view.job_id)||view;
  if(terminalState(j.state)){return terminalCoverage(j)||
   {unavailable:"the terminal receipt states no validated coverage, so no "+
    "coverage is presented for a finished operation"}}
  var observed=snapshotFor(j.job_id);
  return observed||j.progress||{}}
-function executionState(j){
+function executionState(view){
  /* The execution disposition is what happened to the run; it is not the
-    media verdict. The terminal receipt's classification wins over the
+    media verdict. It is read from the **same** presentation as the coverage,
+    so a card cannot combine one document's execution state with another
+    document's progress. The terminal receipt's classification wins over the
     periodic progress, because it is the later and validated observation. */
+ var j=presentationFor(view&&view.job_id)||view;
  var t=j&&j.terminal;
  if(t&&t.published===true&&t.execution&&known(t.execution.disposition)){
   return t.execution.disposition}
@@ -403,7 +420,10 @@ function renderDevices(doc){
     if(event&&event.stopPropagation){event.stopPropagation()}
     focusOperation(d.job_id)});
    running.appendChild(open);card.appendChild(running);
-   var job=d.job||{};
+   /* The card is rendered from the one presentation indexed for the job, and
+      not from the copy embedded in this device document: the embedded copy and
+      the registry answer can be two observations of one run. */
+   var job=presentationFor(d.job_id)||d.job||{};
    appendProgress(card,progressFor(job),job.state);
    value(card,"execution",executionState(job),
     "neither the terminal receipt nor the periodic progress states an " &
@@ -529,7 +549,11 @@ function operationCard(j){
  if(known(j.state_reason)){card.appendChild(el("p","note",j.state_reason))}
  return card}
 function renderJobs(doc){
- var jobs=doc.jobs||[];lastJobs=jobs;
+ /* Every operation is rendered from the one presentation indexed for its job,
+    so the operation card, the disk card and the execution state agree. */
+ var jobs=[],listed=doc.jobs||[];
+ listed.forEach(function(j){jobs.push(presentationFor(j.job_id)||j)});
+ lastJobs=jobs;
  var active=[],history=[];
  jobs.forEach(function(j){(terminalState(j.state)?history:active).push(j)});
  document.getElementById("jobs-pill").textContent=
@@ -545,29 +569,48 @@ function renderJobs(doc){
   "historical operations ("+history.length+")"}
 function fetchJson(url){return fetch(url,{cache:"no-store"}).then(function(r){
  if(!r.ok){throw new Error(url+" returned "+r.status)}return r.json()})}
-function tick(){
- fetchJson("/api/v1/status").then(function(s){
-  var pill=document.getElementById("status-pill");
-  pill.textContent=s.status==="running"?"service running":"service "+s.status;
-  pill.className="pill "+(s.status==="running"?"ok":"bad");
-  document.getElementById("stamp").textContent=s.observed_at||"-";
-  document.getElementById("inventory-pill").textContent=
-   "inventory "+(s.inventory_complete?"complete":"incomplete")})
-  .catch(function(){var pill=document.getElementById("status-pill");
-   pill.textContent="unreachable";pill.className="pill bad"});
- /* The inventory and the registry are fetched together and rendered from one
-    index of job observations, so a disk card and its operation card show the
-    same fetched observation of the operation. */
- Promise.all([fetchJson("/api/v1/devices"),fetchJson("/api/v1/jobs")])
+function refreshStatus(s,error){
+ var pill=document.getElementById("status-pill");
+ if(error){pill.textContent="unreachable";pill.className="pill bad";return}
+ pill.textContent=s.status==="running"?"service running":"service "+s.status;
+ pill.className="pill "+(s.status==="running"?"ok":"bad");
+ document.getElementById("stamp").textContent=s.observed_at||"-";
+ document.getElementById("inventory-pill").textContent=
+  "inventory "+(s.inventory_complete?"complete":"incomplete")}
+var refreshGeneration=0,refreshing=false,refreshWatchdog=null;
+function refresh(){
+ /* ---- single flight ------------------------------------------------------
+    A refresh that begins while one is still in flight is dropped. Without
+    that exclusion a slow earlier request can finish after a newer one and
+    overwrite the newer observation with an older one. */
+ if(refreshing){return}
+ var generation=++refreshGeneration;
+ refreshing=true;
+ /* A request that never settles must not freeze the dashboard for ever: the
+    watchdog abandons it and advances the generation, so a late answer of an
+    abandoned request is recognised as stale below and is not applied. */
+ refreshWatchdog=setTimeout(function(){
+  refreshing=false;refreshWatchdog=null;refreshGeneration++},15000);
+ /* The status, the inventory and the registry are fetched **once**, in one
+    generation, and rendered from one index of whole job presentations. One
+    endpoint therefore cannot report an active job while another reports its
+    terminal receipt on the same screen. */
+ Promise.all([fetchJson("/api/v1/status"),fetchJson("/api/v1/devices"),
+              fetchJson("/api/v1/jobs")])
   .then(function(documents){
-   var devices=documents[0],jobs=documents[1],views=[];
+   if(generation!==refreshGeneration){return}
+   clearTimeout(refreshWatchdog);refreshWatchdog=null;refreshing=false;
+   var status=documents[0],devices=documents[1],jobs=documents[2],views=[];
    (devices.devices||[]).forEach(function(d){
     if(known(d.job_id)&&d.job){views.push(d.job)}});
    (jobs.jobs||[]).forEach(function(j){views.push(j)});
-   indexSnapshots(views);
-   renderDevices(devices);renderJobs(jobs)})
-  .catch(function(){})}
-tick();setInterval(tick,3000);
+   indexPresentations(views);
+   refreshStatus(status,null);renderDevices(devices);renderJobs(jobs)},
+   function(){
+    if(generation!==refreshGeneration){return}
+    clearTimeout(refreshWatchdog);refreshWatchdog=null;refreshing=false;
+    refreshStatus(null,true)})}
+refresh();setInterval(refresh,3000);
 </script></body></html>
 """
 

@@ -22,11 +22,14 @@ import testkit
 from ironkeeper/service/association import DeviceIdentity, associate,
   resolveAssociation, confirmed, stateName, asConfirmed, asConflict,
   asUnavailable, asNotObserved
-from ironkeeper/service/checkpoint import Checkpoint, publishCheckpoint
+from ironkeeper/service/checkpoint import Checkpoint, publishCheckpoint,
+  publicationDigest
 from ironkeeper/service/dashboard import DashboardHtml
 from ironkeeper/service/inventory import DeviceObservation, InventorySnapshot
 from ironkeeper/service/jobs import JobRecord, JobState, publishRecord,
   publishProgress, publishTerminalOnce, pathsOf
+from ironkeeper/service/submission import SubmissionRecord, ssPending,
+  publishSubmissionOnce, normalizedRequest
 from ironkeeper/service/progressmath import basisPoints, basisPointsFromText,
   parseExactBytes, percentText, humanDuration
 from ironkeeper/service/state import ServiceConfig, ServiceState, jobView,
@@ -37,6 +40,17 @@ const
     ## Four terabytes, as an exact canonical decimal string.
   JobOne = "job-20260101T000000Z-0001"
   JobTwo = "job-20260101T000000Z-0002"
+  JobThree = "job-20260101T000000Z-0003"
+  BootId = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+    ## The boot identity the job and its checkpoints were bound to.
+  AuthorityDigest =
+    "1111111111111111111111111111111111111111111111111111111111111111"
+  ManifestDigest =
+    "2222222222222222222222222222222222222222222222222222222222222222"
+  ExecutableDigest =
+    "3333333333333333333333333333333333333333333333333333333333333333"
+  WorkerUnit = "ironkeeper-worker-job-20260101T000000Z-0001.service"
+  InvocationId = "6f1e2d3c4b5a69788796a5b4c3d2e1f0"
 
 proc observation(key, kernel, wwn, serial, model: string,
                  vendor = "", registration = "",
@@ -105,9 +119,11 @@ proc receiptWithCoverage(bytesRead, quoted: int): JsonNode =
                   "coverage_basis_points": quoted, "transfers": 10,
                   "direct_io": true}}
 
-proc receiptWithCheckpoint(acknowledged: bool, covered: string): JsonNode =
+proc receiptWithCheckpoint(acknowledged: bool, covered,
+                           publication: string): JsonNode =
   ## A terminal receipt that states whether its checkpoint publication was
-  ## acknowledged durable, and the coverage it acknowledged.
+  ## acknowledged durable, the coverage it acknowledged and the identity of
+  ## the exact publication it acknowledged.
   %*{"schema_version": 1, "verdict": "SURFACE_ATTESTED", "stage": "TERMINAL",
      "authority": {"admission_decision": "granted"},
      "coverage": {"capacity_bytes": 4000787030016,
@@ -116,7 +132,8 @@ proc receiptWithCheckpoint(acknowledged: bool, covered: string): JsonNode =
      "checkpoint_publication": {
        "acknowledged": acknowledged,
        "coverage_source": (if acknowledged: "terminal_outcome" else: "not_sealed"),
-       "covered_bytes": covered}}
+       "covered_bytes": covered,
+       "publication_digest": publication}}
 
 proc checkpointFor(jobId: string, sequence: int, covered, capacity: string,
                    observedAt = "2026-01-01T00:01:30Z"): Checkpoint =
@@ -127,6 +144,65 @@ proc checkpointFor(jobId: string, sequence: int, covered, capacity: string,
              complete: covered == capacity,
              coverageSource: "last_observed_progress", stage: "READING",
              observedAt: observedAt)
+
+proc boundRecord(jobId, key, wwn, serial, model: string,
+                 state = jsRunning): JobRecord =
+  ## A job whose durable record carries every identity a checkpoint has to
+  ## conserve. The service publishes these identities before a worker is
+  ## submitted, so a checkpoint of this job is bindable to all of them.
+  result = newRecord(jobId, key, wwn, serial, model, state)
+  result.attempt = 1
+  result.authorityPath = "/etc/ironkeeper/maintenance.json"
+  result.authorityDigest = AuthorityDigest
+  result.workerUnit = WorkerUnit
+  result.workerInvocationId = InvocationId
+  result.workerBootId = BootId
+  result.pinnedExecutable = "/var/lib/ironkeeper/executables/" &
+    ExecutableDigest & "/ironkeeper"
+  result.pinnedExecutableDigest = ExecutableDigest
+
+proc publishSubmissionFor(directory: string, record: JobRecord): bool =
+  ## The durable submission intent the service publishes before it submits a
+  ## worker. Its manifest digest is the identity the checkpoint is bound to.
+  let submitted = publishSubmissionOnce(pathsOf(directory, record.jobId).root,
+    SubmissionRecord(jobId: record.jobId, requestIdentity: "request-one",
+                     request: normalizedRequest(record.operation,
+                       record.deviceKey, record.registration, record.profile,
+                       "operator", record.authorityPath, record.authorityDigest,
+                       "false"),
+                     operation: record.operation, profile: record.profile,
+                     deviceKey: record.deviceKey,
+                     registration: record.registration,
+                     operatorIdentity: "operator",
+                     manifestPath: pathsOf(directory, record.jobId).manifest,
+                     manifestDigest: ManifestDigest,
+                     authorityDocument: record.authorityPath,
+                     authorityDigest: record.authorityDigest,
+                     unit: record.workerUnit,
+                     pinnedExecutableDigest: record.pinnedExecutableDigest,
+                     state: ssPending, invocationId: record.workerInvocationId,
+                     bootId: record.workerBootId,
+                     createdAt: "2026-01-01T00:00:00Z",
+                     updatedAt: "2026-01-01T00:00:00Z"))
+  submitted.ok
+
+proc boundCheckpoint(directory: string, record: JobRecord, sequence: int,
+                     covered, capacity: string,
+                     observedAt = "2026-01-01T00:01:30Z"): Checkpoint =
+  ## One checkpoint of a **bound** job: every identity the record and the
+  ## submission state is restated, as the production worker restates it.
+  result = checkpointFor(record.jobId, sequence, covered, capacity, observedAt)
+  result.deviceKey = record.deviceKey
+  result.registration = record.registration
+  result.deviceBootId = BootId
+  result.manifest = pathsOf(directory, record.jobId).manifest
+  result.manifestDigest = ManifestDigest
+  result.authorityDocument = "/etc/ironkeeper/maintenance.json"
+  result.authorityDigest = AuthorityDigest
+  result.workerBootId = BootId
+  result.unit = WorkerUnit
+  result.invocationId = InvocationId
+  result.executableDigest = ExecutableDigest
 
 proc stateOf(directory: string, devices: seq[DeviceObservation],
              jobs: seq[JobRecord]): ServiceState =
@@ -442,12 +518,12 @@ proc witnessSnapshotIdentity(t: TestSuite) =
   t.check("the card embeds the identity of the observation it presents",
           card["job"]["progress"]["snapshot_id"].getStr.len > 0)
   let doc = DashboardHtml
-  t.checkContains("both surfaces are fetched in one tick", doc,
-    "Promise.all([fetchJson(\"/api/v1/devices\"),fetchJson(\"/api/v1/jobs\")])")
-  t.checkContains("one observation per job is indexed", doc,
-    "jobSnapshots[key]=newestObservation(jobSnapshots[key],j.progress)")
+  t.checkContains("every surface is fetched in one refresh", doc,
+    "Promise.all([fetchJson(\"/api/v1/status\"),fetchJson(\"/api/v1/devices\"),")
+  t.checkContains("one complete presentation per job is indexed", doc,
+    "jobPresentations[key]=newestPresentation(jobPresentations[key],j)")
   t.checkContains("two observations are ordered by their own identity", doc,
-    "if(snapshotOf(a)===snapshotOf(b)){return a}")
+    "return sa<sb?b:a")
   t.checkContains("the disk card renders the indexed observation", doc,
     "appendProgress(card,progressFor(job),job.state)")
   t.checkContains("the operation card renders the same observation", doc,
@@ -642,17 +718,19 @@ proc witnessMissingTelemetry(t: TestSuite) =
     "value(parent,\"read errors\",known(readErrors.count)?readErrors.count:null,")
 
 proc witnessDurableCoverage(t: TestSuite) =
-  ## A readable checkpoint is its own observation, and its durability is
-  ## claimed only as far as the receipt establishes it.
+  ## A readable checkpoint is its own observation, its durability is claimed
+  ## only as far as the receipt establishes it, and it is presented only when
+  ## the **existing** identity contract binds it to this job.
   let directory = uniqueTempDir("irk-dashboard-checkpoint")
   defer: removeDir(directory)
-  let record = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023")
+  let record = boundRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023")
   doAssert publishRecord(directory, record)
+  doAssert publishSubmissionFor(directory, record)
   doAssert publishProgress(directory, record.jobId,
                            progressDocument("2000000000000"))
   let written = publishCheckpoint(pathsOf(directory, record.jobId).checkpoint,
-                                  checkpointFor(record.jobId, 7,
-                                                "1000000000000", Capacity))
+                                  boundCheckpoint(directory, record, 7,
+                                                  "1000000000000", Capacity))
   doAssert written.ok, written.reason
   let view = jobView(stateOf(directory, @[], @[record]), record)
   let checkpoint = view["checkpoint"]
@@ -679,24 +757,123 @@ proc witnessDurableCoverage(t: TestSuite) =
                   "appendCheckpoint(card,j)")
   t.checkContains("a file that merely exists is not claimed durable", doc,
                   "checkpoint durability")
+  # ---- the acknowledgement names one publication ---------------------------
+  #
+  # A periodic checkpoint and the terminal one can cover the same number of
+  # bytes. The receipt below acknowledges the **first** publication while the
+  # job directory later holds the second, so equal coverage must not confirm
+  # it: the acknowledgement is evidence for a publication, not a byte count.
   let acknowledgedDirectory = uniqueTempDir("irk-dashboard-checkpoint-ack")
   defer: removeDir(acknowledgedDirectory)
-  let acknowledgedRecord = newRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER",
-                                     jsCompleted)
+  let acknowledgedRecord = boundRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER",
+                                       jsCompleted)
   doAssert publishRecord(acknowledgedDirectory, acknowledgedRecord)
-  let sealed = publishCheckpoint(
-    pathsOf(acknowledgedDirectory, acknowledgedRecord.jobId).checkpoint,
-    checkpointFor(acknowledgedRecord.jobId, 9, Capacity, Capacity))
-  doAssert sealed.ok, sealed.reason
+  doAssert publishSubmissionFor(acknowledgedDirectory, acknowledgedRecord)
+  let acknowledgedPath =
+    pathsOf(acknowledgedDirectory, acknowledgedRecord.jobId).checkpoint
+  let twin = boundCheckpoint(acknowledgedDirectory, acknowledgedRecord, 9,
+                             Capacity, Capacity, "2026-01-01T00:01:20Z")
+  doAssert publishCheckpoint(acknowledgedPath, twin).ok
   let receipt = publishTerminalOnce(acknowledgedDirectory,
                                     acknowledgedRecord.jobId,
-                                    receiptWithCheckpoint(true, Capacity))
+                                    receiptWithCheckpoint(true, Capacity,
+                                      twin.publicationDigest))
   doAssert receipt.ok, receipt.reason
   let acknowledged = jobView(
     stateOf(acknowledgedDirectory, @[], @[acknowledgedRecord]),
     acknowledgedRecord)["checkpoint"]
-  t.checkEq("an acknowledged terminal checkpoint is acknowledged",
+  t.checkEq("an acknowledged publication of these bytes is acknowledged",
             acknowledged["durability"]["status"].getStr, "acknowledged")
+  let replacement = boundCheckpoint(acknowledgedDirectory,
+                                    acknowledgedRecord, 10, Capacity,
+                                    Capacity, "2026-01-01T00:01:40Z")
+  doAssert publishCheckpoint(acknowledgedPath, replacement).ok
+  let superseded = jobView(
+    stateOf(acknowledgedDirectory, @[], @[acknowledgedRecord]),
+    acknowledgedRecord)["checkpoint"]
+  t.checkEq("a later publication of equal coverage is not the acknowledged one",
+            superseded["durability"]["status"].getStr, "unverified")
+  t.checkContains("the superseded acknowledgement says it names another " &
+                  "publication", textOf(superseded, "durability", "reason"),
+                  "acknowledges the publication")
+  # ---- a checkpoint of another identity is not this job's coverage ---------
+  #
+  # Each field below is an identity the service holds durably for the job. A
+  # checkpoint that disagrees about one of them covers bytes that are not this
+  # job's, so none of its coverage is presented.
+  let identityDirectory = uniqueTempDir("irk-dashboard-checkpoint-identity")
+  defer: removeDir(identityDirectory)
+  let identityRecord = boundRecord(JobThree, "8:16", "0x5000", "SN1",
+                                   "ST4000NM0023")
+  doAssert publishRecord(identityDirectory, identityRecord)
+  doAssert publishSubmissionFor(identityDirectory, identityRecord)
+  let identityPath = pathsOf(identityDirectory, identityRecord.jobId).checkpoint
+  let base = boundCheckpoint(identityDirectory, identityRecord, 11,
+                             Capacity, Capacity)
+  var variants: seq[(string, Checkpoint)] = @[]
+  var variant: Checkpoint
+  variant = base
+  variant.deviceKey = "8:144"
+  variants.add ("medium", variant)
+  variant = base
+  variant.registration = "42"
+  variants.add ("registration", variant)
+  variant = base
+  variant.deviceBootId = "another-boot"
+  variants.add ("device boot identity", variant)
+  variant = base
+  variant.authorityDigest =
+    "4444444444444444444444444444444444444444444444444444444444444444"
+  variants.add ("authority digest", variant)
+  variant = base
+  variant.manifestDigest =
+    "5555555555555555555555555555555555555555555555555555555555555555"
+  variants.add ("baseline digest", variant)
+  variant = base
+  variant.invocationId = ""
+  variants.add ("worker invocation", variant)
+  variant = base
+  variant.executableDigest =
+    "6666666666666666666666666666666666666666666666666666666666666666"
+  variants.add ("pinned executable digest", variant)
+  for (label, altered) in variants:
+    doAssert publishCheckpoint(identityPath, altered).ok
+    let refused = jobView(stateOf(identityDirectory, @[], @[identityRecord]),
+                          identityRecord)["checkpoint"]
+    t.check("a checkpoint that disagrees about the " & label &
+            " is not presented as coverage",
+            not refused["available"].getBool)
+    t.checkContains("the refusal names the " & label,
+                    textOf(refused, "reason"), label)
+
+proc witnessRefreshConsistency(t: TestSuite) =
+  ## One refresh, one generation, one complete presentation per job.
+  ##
+  ## The served document is the artefact under test: the browser refreshes from
+  ## it. The witnesses below pin the mechanism that keeps an older answer from
+  ## overwriting a newer observation and keeps a disk card and its operation
+  ## card from combining two fetched documents.
+  let doc = DashboardHtml
+  t.checkContains("a refresh in flight excludes a second one", doc,
+                  "if(refreshing){return}")
+  t.checkContains("a response of an older generation is not applied", doc,
+                  "if(generation!==refreshGeneration){return}")
+  t.checkContains("a stalled refresh is abandoned instead of blocking", doc,
+                  "refreshGeneration++")
+  t.checkContains("the refresh is driven by one timer", doc,
+                  "refresh();setInterval(refresh,3000);")
+  t.check("the old timer entry point is gone", doc.find("setInterval(tick") < 0)
+  t.check("the progress-only index is gone", doc.find("indexSnapshots") < 0)
+  t.checkContains("the presentation index is built from whole views", doc,
+                  "jobPresentations[key]=newestPresentation(jobPresentations[key],j)")
+  t.checkContains("a view that carries a terminal receipt wins the job", doc,
+                  "if(ta!==tb){return ta?a:b}")
+  t.checkContains("the disk card renders the indexed presentation", doc,
+                  "var job=presentationFor(d.job_id)||d.job||{};")
+  t.checkContains("the operation card renders the indexed presentation", doc,
+                  "listed.forEach(function(j){jobs.push(presentationFor(j.job_id)||j)});")
+  t.checkContains("coverage and execution read the same presentation", doc,
+                  "var j=presentationFor(view&&view.job_id)||view;")
 
 proc runSuite*(): int =
   var t = newTestSuite("dashboard-operation-presentation")
@@ -711,6 +888,5 @@ proc runSuite*(): int =
   witnessTerminalPresentation(t)
   witnessMissingTelemetry(t)
   witnessDurableCoverage(t)
+  witnessRefreshConsistency(t)
   t.finish()
-
-

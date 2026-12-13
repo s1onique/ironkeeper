@@ -18,7 +18,7 @@ import ironkeeper/cli/attest as attestmod
 from ironkeeper/service/atomic import publishAtomic, publishExclusive,
   readJsonDocument, syncDirectory, utcNow, textField
 from ironkeeper/service/checkpoint import Checkpoint, publishCheckpoint,
-  checkpointPath, CheckpointIntervalSeconds
+  checkpointPath, publicationDigest, CheckpointIntervalSeconds
 from ironkeeper/service/pinning import digestOfFile
 from ironkeeper/service/units import bootIdentity, UnitPrefix, UnitSuffix
 from ironkeeper/service/jobs import JobPaths, pathsOf, readRecord,
@@ -193,6 +193,11 @@ type
     startedAt*: string
     acknowledgedCoverage*: string
       ## The covered range of the last acknowledged checkpoint.
+    acknowledgedPublication*: string
+      ## The identity of the **exact publication** of the last acknowledged
+      ## checkpoint. It is the digest of the bytes that were synchronised, so a
+      ## terminal acknowledgement that names it names one publication and not
+      ## any checkpoint that happens to cover the same range.
     observedCoverage*: string
       ## The most recent coverage the reader reported. It may be newer than
       ## `acknowledgedCoverage`, and the two are never conflated.
@@ -284,6 +289,7 @@ proc publishAttemptCheckpoint(attempt: DurableAttempt, coveredBytes,
     return (false, published.reason)
   attempt.lastPublishedAt = epochTime()
   attempt.acknowledgedCoverage = checkpoint.coveredBytes
+  attempt.acknowledgedPublication = publicationDigest(checkpoint)
   attempt.lastStage = stage
   (true, "")
 
@@ -794,6 +800,14 @@ proc runWorker*(jobDirectory: string): int =
       newJString(if seal.ok: durable.sealedSource else: "not_sealed")
     checkpointNode["covered_bytes"] = newJString(if seal.ok: seal.coveredBytes
                                                  else: "")
+    # ---- the identity of the publication that was acknowledged --------------
+    #
+    # The coverage alone does not identify a publication: two checkpoints can
+    # cover the same number of bytes. The receipt therefore names the exact
+    # bytes whose synchronisation it acknowledged, and a reader accepts the
+    # acknowledgement only for the checkpoint carrying that identity.
+    checkpointNode["publication_digest"] =
+      newJString(if seal.ok: durable.acknowledgedPublication else: "")
     if not seal.ok:
       checkpointNode["reason"] = newJString(seal.reason)
     document["checkpoint_publication"] = checkpointNode
