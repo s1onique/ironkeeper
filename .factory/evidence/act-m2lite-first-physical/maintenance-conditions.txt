@@ -137,3 +137,41 @@ observation above, and the only unresolved item is the product's inability to
 publish its own ownership DOCUMENT on this host (section 3), which is not an
 ownership uncertainty about the device.
 
+
+3a THE PRODUCT'S OWN OBSERVATION OF THE CANDIDATE (published)
+-------------------------------------------------------------
+The ownership DOCUMENT could not be published (3, above), but the product's
+own observation of the candidate WAS published through a different, equally
+production path, which is what this reconciliation cites:
+
+  /root/irk-ms-src1/build/ironkeeper-prod device inspect \
+      --wwn naa.5000c50059ad07db --json            exit 0
+
+  generated_at        2026-12-13T08:59:09Z
+  kernel_name         sdj          device_class physical      transport sas
+  major:minor         8:144        sysfs_path /sys/class/block/sdj
+  vendor/model        IBM-ESXS / ST9900805SS     firmware B55E
+  serial              6XS362L10000B2399EB6
+  wwn                 naa.5000c50059ad07db
+  capacity_bytes      900185481216
+  block sizes         512 logical / 512 physical
+  rotational          true
+  paths               /dev/sdj
+  aliases             scsi-35000c50059ad07db, wwn-0x5000c50059ad07db,
+                      pci-0000:83:00.0-sas-exp0x50000d1700e5fdbf-phy8-lun-0
+  identity confidence authoritative
+    scsi_wwn  5000c50059ad07db        sysfs:wwid
+    serial    6XS362L10000B2399EB6   udev:ID_SCSI_SERIAL
+    disk_sequence_number 18           sysfs:diskseq
+
+  The document also carries the observations, executions,
+  acquisition_groups, attribution and completeness sections of that inspect.
+  No sector was read: `device inspect` was invoked without --smart,
+  --smart-extended or --capacity, so this is the passive identity observation.
+
+So the reconciliation rests on BOTH sources the ACT names: the product's own
+observation of the candidate (3a) and the host configuration authorities
+(sections 1 and 2). The ownership-document contract defect (3) is recorded
+separately and does not affect either the observation summarised here or the
+campaign path.
+
