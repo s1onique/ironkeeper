@@ -23,10 +23,10 @@
 ## The module owns the record and its persistence. It opens no device and
 ## runs no command.
 
-import std/[json, os, strutils, times, algorithm]
+import std/[json, os, posix, strutils, times, algorithm]
 
 from ironkeeper/service/atomic import ensureDirectory, publishAtomic,
-  readBounded, readJsonDocument, textField
+  readBounded, readJsonDocument, textField, ProgressLimitBytes
 
 const
   JobRecordLimitBytes* = 128 * 1024
@@ -334,8 +334,13 @@ proc publishProgress*(stateDirectory: string, jobId: string,
 proc readProgress*(stateDirectory, jobId: string):
                    tuple[ok: bool, progress: JobProgress, reason: string] =
   ## Read the last published progress snapshot of one job.
+  ##
+  ## The snapshot is read under `ProgressLimitBytes`, the same bound that
+  ## makes it a snapshot rather than a log: a document larger than that is
+  ## refused, not truncated, because a truncated progress record would
+  ## report coverage that was never published.
   let read = readJsonDocument(pathsOf(stateDirectory, jobId).progress,
-                              JobRecordLimitBytes)
+                              ProgressLimitBytes)
   if not read.ok:
     return (false, JobProgress(), read.reason)
   let node = read.node
@@ -365,16 +370,32 @@ proc publishTerminalOnce*(stateDirectory, jobId: string, document: JsonNode):
                           tuple[ok: bool, reason: string] =
   ## Publish the terminal receipt of one job **once**.
   ##
-  ## The receipt is immutable: a second attempt to publish one for the
-  ## same job fails and leaves the first receipt in place, so a failed
-  ## worker can never replace the receipt of a job that already reached a
-  ## terminal disposition.
+  ## The receipt is immutable: a second attempt to publish one for the same
+  ## job fails and leaves the first receipt in place, so a failed worker can
+  ## never replace the receipt of a job that already reached a terminal
+  ## disposition.
+  ##
+  ## Exclusivity is the kernel's, not a check-then-act. `rename` replaces its
+  ## destination, so two publishers that both passed a `fileExists` test
+  ## would both "succeed" and the later one would silently overwrite the
+  ## earlier receipt. The claim file below is created with `O_CREAT|O_EXCL`,
+  ## so exactly one publisher can reach the rename; every other one is told
+  ## that the receipt is claimed and immutable. The content itself is still
+  ## published by write-then-rename, so a reader never sees half a receipt.
   let paths = pathsOf(stateDirectory, jobId)
   if not ensureDirectory(paths.root):
     return (false, "the job directory could not be created")
   if fileExists(paths.terminal):
     return (false, "the terminal receipt of the job " & jobId &
       " already exists and is immutable")
+  let claimPath = paths.terminal & ".claim"
+  let claimFd = posix.open(claimPath.cstring,
+                           O_WRONLY or O_CREAT or O_EXCL,
+                           Mode(S_IRUSR or S_IWUSR))
+  if claimFd < 0:
+    return (false, "the terminal receipt of the job " & jobId &
+      " is claimed by another publisher and is immutable")
+  discard posix.close(claimFd)
   let temporary = paths.terminal & ".tmp." & $getCurrentProcessId()
   var file: File
   if not open(file, temporary, fmWrite):
@@ -385,10 +406,6 @@ proc publishTerminalOnce*(stateDirectory, jobId: string, document: JsonNode):
   finally:
     file.close()
   try:
-    if fileExists(paths.terminal):
-      removeFile(temporary)
-      return (false, "the terminal receipt of the job " & jobId &
-        " already exists and is immutable")
     moveFile(temporary, paths.terminal)
   except CatchableError, OSError:
     try:
