@@ -350,6 +350,24 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     return (false, "", "the frozen manifest of the job could not be written",
             newJNull())
   let paths = pathsOf(state.config.stateDirectory, jobId)
+  # ---- the durable record precedes the worker ---------------------------------
+  #
+  # The record is published **before** the worker exists. The worker's only
+  # input is its job directory, and its first durable act is to read the
+  # record of that directory: a worker spawned first would open a job
+  # directory whose record has not been published yet, refuse, and leave a
+  # job that never reached a disposition. Publication order is therefore part
+  # of the contract, not an implementation detail.
+  #
+  # A record that cannot be published suspends the reservation: nothing was
+  # started, so there is no job to supervise and no state to invent.
+  record.state = jsAccepted
+  record.stateReason = "the job identity was reserved; no worker has been " &
+    "started yet"
+  record.updatedAt = utcNow()
+  if not publishRecord(state.config.stateDirectory, record):
+    return (false, "", "the job record of " & jobId & " could not be " &
+      "published, so no worker was started", newJNull())
   let spawned = spawnWorker(state.executablePath, paths.root,
                             paths.stdoutLog, paths.stderrLog)
   if not spawned.ok:
@@ -360,6 +378,9 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     discard publishRecord(state.config.stateDirectory, record)
     state.jobs.insert(record, 0)
     return (false, jobId, record.stateReason, newJNull())
+  # The identity of the worker is durable before the job is reported as
+  # accepted: the record names the pid **and** the kernel start time, because
+  # a pid alone is not an identity.
   var identity = newJObject()
   identity["schema_version"] = newJInt(1)
   identity["pid"] = newJInt(spawned.worker.pid)
@@ -369,7 +390,6 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
   identity["supervisor"] = newJString("ironkeeper-service")
   identity["started_at"] = newJString(utcNow())
   discard publishAtomic(paths.workerIdentity, identity.pretty(2) & "\n")
-  record.state = jsAccepted
   record.workerPid = spawned.worker.pid
   record.workerStartTicks = spawned.worker.startTicks
   record.stateReason = "the worker was started; admission is decided by the " &

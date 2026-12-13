@@ -18,7 +18,8 @@ import ironkeeper/cli/attest as attestmod
 from ironkeeper/service/atomic import publishAtomic, utcNow, textField
 from ironkeeper/service/jobs import JobPaths, pathsOf, readRecord,
   readTerminal, publishRecord, publishProgress, publishTerminalOnce,
-  JobState, stateName, parseState, isTerminal
+  JobRecord, JobState, stateName, parseState, isTerminal
+from ironkeeper/service/workers import processStartTicks
 from ironkeeper/storage/attestation/surface import SurfaceProgress
 from ironkeeper/storage/identity import Selector, skPath
 from ironkeeper/storage/sysfs import defaultRoots
@@ -29,6 +30,9 @@ const
     ## The environment variable through which a **test build** may name the
     ## invocation-owned fixture of a worker. A production build does not
     ## read it at all: the field does not exist in that compilation.
+  CustodyFileName* = "custody.json"
+    ## The durable custody identity a worker establishes for itself inside
+    ## its own job directory, **before** it enters admission.
 
 proc jobContext(jobDirectory: string):
                 tuple[ok: bool, stateDirectory: string, jobId: string,
@@ -85,14 +89,20 @@ proc publishProgressSnapshot(stateDirectory, jobId: string,
   root["worker_pid"] = newJInt(getCurrentProcessId())
   discard publishProgress(stateDirectory, jobId, root)
 
-proc publishDisposition(stateDirectory, jobId: string, document: JsonNode,
-                        disposition: JobState, reason: string): bool =
+proc publishDisposition*(stateDirectory, jobId: string, document: JsonNode,
+                         disposition: JobState, reason: string): bool =
   ## Publish the terminal receipt of the job, once, and record its state.
   ##
   ## The receipt is immutable: when one already exists the second
-  ## publication fails and the existing receipt stands. The record is moved
-  ## to the stated disposition either way, so a failed worker can never
-  ## leave the job looking as though it were still running.
+  ## publication fails and the existing receipt stands.
+  ##
+  ## A **failed publication may never produce a successful job state.** The
+  ## success of an operation is carried by its receipt, so a job whose
+  ## receipt could not be published has no evidence of success and must not
+  ## be reported as succeeded: it is reported as failed, with the publication
+  ## failure as the reason. Every other disposition is still recorded, so a
+  ## failed worker can never leave the job looking as though it were still
+  ## running.
   var receipt = document
   if receipt.kind != JObject:
     receipt = newJObject()
@@ -100,17 +110,81 @@ proc publishDisposition(stateDirectory, jobId: string, document: JsonNode,
   receipt["service_job_id"] = newJString(jobId)
   let published = publishTerminalOnce(stateDirectory, jobId, receipt)
   var record = readRecord(stateDirectory, jobId)
-  if record.ok:
-    var updated = record.record
+  if not record.ok:
+    return published.ok
+  var updated = record.record
+  if published.ok:
     updated.state = disposition
-    updated.stateReason = (if published.ok: reason
-                           else: "the terminal receipt could not be " &
-                                 "published: " & published.reason)
-    updated.updatedAt = utcNow()
-    if updated.terminalAt.len == 0:
-      updated.terminalAt = updated.updatedAt
-    discard publishRecord(stateDirectory, updated)
+    updated.stateReason = reason
+  elif disposition == jsSucceeded:
+    # Success without its durable receipt is not a success.
+    updated.state = jsFailed
+    updated.stateReason = "the operation reached a successful execution but " &
+      "its terminal receipt could not be published, so the job is not " &
+      "reported as succeeded: " & published.reason
+  elif readTerminal(stateDirectory, jobId).ok:
+    # A receipt that already exists is immutable, and the state it publishes
+    # is the only state this job may carry. A refused second publication does
+    # not rewrite it.
+    updated.stateReason = "a second terminal publication was refused: " &
+      published.reason
+  else:
+    # No receipt exists at all. The job is still moved to the disposition the
+    # worker reached, so a failed worker can never leave the job looking as
+    # though it were still running, and the reason names the missing receipt.
+    updated.state = disposition
+    updated.stateReason = "the terminal receipt could not be published: " &
+      published.reason
+  updated.updatedAt = utcNow()
+  if updated.terminalAt.len == 0:
+    updated.terminalAt = updated.updatedAt
+  discard publishRecord(stateDirectory, updated)
   published.ok
+
+proc establishCustody(paths: JobPaths, record: JobRecord):
+                     tuple[ok: bool, reason: string] =
+  ## Establish the durable custody identity of this worker.
+  ##
+  ## A worker acts on a device, so the durable record of **which process**
+  ## owns the job has to exist before admission is entered. The identity is
+  ## the pid **and** the kernel start time of that pid: a pid alone is not an
+  ## identity, because the kernel reuses numbers.
+  ##
+  ## The custody document is written into the job directory the worker was
+  ## started for, and it is written **before** the guard is acquired. A worker
+  ## that cannot establish its own identity - because the kernel start time is
+  ## unreadable, because the job directory already names a different worker,
+  ## or because the document cannot be published - does not enter admission.
+  ## It has no custody to hold, and an operation without custody is not
+  ## admitted.
+  result.ok = false
+  let pid = getCurrentProcessId()
+  let ticks = processStartTicks(pid)
+  if ticks.len == 0:
+    result.reason = "the kernel start time of this worker is not readable, " &
+      "so its custody identity cannot be established"
+    return
+  if record.workerPid > 0 and record.workerPid != pid:
+    result.reason = "the job " & record.jobId & " is held by the worker " &
+      $record.workerPid & ", and this process is " & $pid
+    return
+  var document = newJObject()
+  document["schema_version"] = newJInt(1)
+  document["job_id"] = newJString(record.jobId)
+  document["pid"] = newJInt(pid)
+  document["start_ticks"] = newJString(ticks)
+  document["supervisor"] = newJString(record.supervisor)
+  document["executable"] = newJString(record.executablePath)
+  document["executable_digest"] = newJString(record.executableDigest)
+  document["source_commit"] = newJString(record.sourceCommit)
+  document["manifest"] = newJString(paths.manifest)
+  document["established_at"] = newJString(utcNow())
+  if not publishAtomic(paths.root / CustodyFileName,
+                       document.pretty(2) & "\n"):
+    result.reason = "the custody identity of this worker could not be " &
+      "published, so no admission is attempted"
+    return
+  result.ok = true
 
 proc runWorker*(jobDirectory: string): int =
   ## Execute the job of one service-owned directory.
@@ -137,6 +211,18 @@ proc runWorker*(jobDirectory: string): int =
     discard failure
     stderr.writeLine("service-worker: the frozen manifest is absent")
     return 4
+  # ---- custody before admission ----------------------------------------------
+  #
+  # The custody identity is established **before** the job is reported as
+  # running and before the guard is acquired. The service publishes the
+  # record first and starts the worker second, so the record always exists
+  # here; it is the worker's own durable identity that this step adds.
+  let custody = establishCustody(context.paths, current)
+  if not custody.ok:
+    discard publishDisposition(context.stateDirectory, context.jobId,
+      newJObject(), jsFailed, "no custody was established: " & custody.reason)
+    stderr.writeLine("service-worker: " & custody.reason)
+    return 5
   current.state = jsRunning
   current.workerPid = getCurrentProcessId()
   current.stateReason = "the worker is executing the frozen manifest"
