@@ -31,8 +31,9 @@ from ironkeeper/storage/scsitransport import interpretSense, classifySense,
   sooCompleted, sooDeviceRejected, sooTransportFailed, sooTimedOut,
   ScsiResponse, ScsiStatusGood, HostStatusOk, DriverStatusOk
 from ironkeeper/storage/types import DeviceRecord, osUnavailable, osObserved
-from ironkeeper/storage/diagreport import runDiagnostics, emitObservations,
-  assess, toJson
+from ironkeeper/storage/diagreport import runDiagnosticComposition,
+  evidenceRefOf, toJson
+from ironkeeper/service/diagnostic_plan import planQuestions
 from ironkeeper/storage/scsicapability import decodeSupportedPages, advertises,
   PageIdentity, candidatePages, doObserved, doTruncated, doMalformed,
   doUnavailable
@@ -233,10 +234,11 @@ proc advertisementWitnesses(t: TestSuite) =
                                                 subpageCode: 0x00)))
 
   let subpages = decodeSupportedPages(
-    bytesOf("00ff0006" & "0d00" & "1500" & "1501"), true)
+    bytesOf("40ff0006" & "0d00" & "1500" & "1501"), true)
   t.checkEq("a subpage advertisement is observed", subpages.outcome,
             doObserved)
   t.check("a subpage advertisement is honoured", subpages.honoured)
+  t.check("a subpage advertisement carries its SPF", subpages.spf)
   t.checkEq("the subpage advertisement carries three pairs",
             subpages.pairs.len, 3)
   t.check("the subpage advertisement names 0x15/0x01",
@@ -255,12 +257,39 @@ proc advertisementWitnesses(t: TestSuite) =
   t.checkEq("an unhonoured subpage enumeration invents no pairs",
             unhonoured.pairs.len, 0)
 
-  let truncated = decodeSupportedPages(bytesOf("00ff0008" & "0d00" & "1500"),
+  let truncated = decodeSupportedPages(bytesOf("40ff0008" & "0d00" & "1500"),
                                        true)
   t.checkEq("an over-declared enumeration is truncated", truncated.outcome,
             doTruncated)
   t.checkEq("a truncated enumeration keeps the pairs it carried",
             truncated.pairs.len, 2)
+  t.check("a truncated enumeration is never complete", not truncated.complete)
+
+  # AC04: the subpage-format bit and the pair boundary are part of the
+  # grammar, not decoration. An advertisement that claims the subpage form
+  # but does not carry it, and one whose declared payload cannot be a whole
+  # number of pairs, are rejected instead of being read as an enumeration.
+  let wrongSpf = decodeSupportedPages(bytesOf("00ff0004" & "0d00" & "1500"),
+                                      true)
+  t.checkEq("a subpage answer without SPF is malformed", wrongSpf.outcome,
+            doMalformed)
+  t.check("a subpage answer without SPF is not honoured", not wrongSpf.honoured)
+  t.checkEq("a subpage answer without SPF invents no pairs",
+            wrongSpf.pairs.len, 0)
+
+  let spfOnOrdinary = decodeSupportedPages(bytesOf("40000002" & "0d0f"),
+                                           false)
+  t.checkEq("SPF set in an ordinary answer is malformed",
+            spfOnOrdinary.outcome, doMalformed)
+  t.checkEq("an ordinary answer with SPF invents no pairs",
+            spfOnOrdinary.pairs.len, 0)
+
+  let oddLength = decodeSupportedPages(bytesOf("40ff0003" & "0d00" & "15"),
+                                       true)
+  t.checkEq("an odd-length complete subpage advertisement is malformed",
+            oddLength.outcome, doMalformed)
+  t.checkEq("an odd-length subpage advertisement invents no pair",
+            oddLength.pairs.len, 0)
 
   let foreign = decodeSupportedPages(bytesOf("15000002" & "0d00"), true)
   t.checkEq("an answer about another page is malformed", foreign.outcome,
@@ -274,7 +303,7 @@ proc pendingDefectWitnesses(t: TestSuite) =
   ## oracle: a four-byte header (page, subpage, page length), then parameters
   ## of a two-byte code, a control byte, a one-byte length and the data.
   let empty = decodePendingDefects(parseLogPage(
-    bytesOf("1501" & "0008" & "0000" & "0004" & "00000000"), 0x15, 0x01))
+    bytesOf("5501" & "0008" & "0000" & "0004" & "00000000"), 0x15, 0x01))
   t.checkEq("an observed empty count is observed", empty.outcome, doObserved)
   t.check("the empty count is an observed count", empty.countObserved)
   t.checkEq("an observed zero stays zero", empty.count, "0")
@@ -283,7 +312,7 @@ proc pendingDefectWitnesses(t: TestSuite) =
             "consistent")
 
   let two = decodePendingDefects(parseLogPage(
-    bytesOf("1501" & "0028" &
+    bytesOf("5501" & "0028" &
             "0000" & "0004" & "00000002" &
             "0001" & "000c" & "00000064" & "0000000000001234" &
             "0002" & "000c" & "000000c8" & "000000000000abcd"), 0x15, 0x01))
@@ -300,7 +329,7 @@ proc pendingDefectWitnesses(t: TestSuite) =
   # The count is its own quantity: a truncated record list keeps the count
   # that was parsed and reports the list as incomplete.
   let shortList = decodePendingDefects(parseLogPage(
-    bytesOf("1501" & "0028" &
+    bytesOf("5501" & "0028" &
             "0000" & "0004" & "00000005" &
             "0001" & "000c" & "00000064" & "0000000000001234"), 0x15, 0x01))
   t.checkEq("a truncated page is reported as truncated", shortList.outcome,
@@ -313,7 +342,7 @@ proc pendingDefectWitnesses(t: TestSuite) =
 
   # An absent count parameter is not a zero and not an empty observation.
   let absent = decodePendingDefects(parseLogPage(
-    bytesOf("1501" & "0000"), 0x15, 0x01))
+    bytesOf("5501" & "0000"), 0x15, 0x01))
   t.check("an absent count is not observed", not absent.countObserved)
   t.checkEq("an absent count is not a zero", absent.count, "")
   t.checkEq("an absent count is unavailable", absent.outcome, doUnavailable)
@@ -321,7 +350,7 @@ proc pendingDefectWitnesses(t: TestSuite) =
   # A record parameter that runs past the page is malformed, and the count
   # that was already parsed survives.
   let malformed = decodePendingDefects(parseLogPage(
-    bytesOf("1501" & "0010" &
+    bytesOf("5501" & "0010" &
             "0000" & "0004" & "00000007" &
             "0001" & "000c" & "00000064"), 0x15, 0x01))
   t.checkEq("a malformed record is malformed", malformed.outcome, doMalformed)
@@ -588,27 +617,39 @@ proc reportWitnesses(t: TestSuite) =
     # The command text of the production vocabulary is uppercase hex.
     let asked = text.toUpperAscii
     if asked == "LOG SENSE 0X00/0X00":
-      bodyResponse("00000006" & "00" & "03" & "05" & "0d" & "15" & "18", 252)
+      # The medium advertises exactly the pages it answers. A page that is
+      # neither advertised nor implemented is refused with the page-level
+      # field rejection below, which establishes its absence without
+      # contradicting the advertisement.
+      bodyResponse("00000003" & "00" & "0d" & "15", 252)
     elif asked == "LOG SENSE 0X00/0XFF":
       bodyResponse("00ff0006" & "0d00" & "1500" & "1501", 1020)
     elif asked == "LOG SENSE 0X15/0X01":
-      bodyResponse("1501" & "0008" & "0000" & "0004" & "00000000", 1024)
+      bodyResponse("5501" & "0008" & "0000" & "0004" & "00000000", 1024)
     elif asked == "LOG SENSE 0X15/0X00":
       bodyResponse(ScanBody, 1024)
     elif asked == "LOG SENSE 0X0D/0X00":
       bodyResponse("0d00" & "0006" & "0000" & "0002" & "0023", 1024)
     else:
-      rejectedResponse(0x20)
+      # A page this medium does not implement is refused with ILLEGAL
+      # REQUEST / INVALID FIELD IN CDB, which names the page field of the
+      # request. The operation-code rejection (0x20) is exercised separately,
+      # because it establishes something different.
+      rejectedResponse(0x24)
 
-  var report = runDiagnostics(send, DeviceRecord(), "2026-12-13T00:00:00Z",
-                              10000, clock)
-  emitObservations(report, "test")
-  assess(report)
+  let plan = planQuestions()
+  var report = runDiagnosticComposition(send, DeviceRecord(), plan,
+                                       "2026-12-13T00:00:00Z", clock)
 
   t.checkEq("every planned command carries evidence",
-            report.commandEvidence.len, 2 + candidatePages().len)
+            report.commandEvidence.len, plan.questions.len)
   t.checkEq("the assessment counts the same plan",
-            report.assessment.plannedCommands, report.commandEvidence.len)
+            report.assessment.plannedCommands, plan.questions.len)
+  # AC01: the composition returned a finalized document - the caller ran no
+  # stage of its own.
+  t.check("the composition emitted observations", report.observations.len > 0)
+  t.check("the composition assessed the operation",
+          report.assessment.completeness.len > 0)
   let first = report.commandEvidence[0]
   t.checkEq("the evidence carries the exact validated command", first.cdb,
             "4d00400000000000fc00")
@@ -621,9 +662,9 @@ proc reportWitnesses(t: TestSuite) =
             HostStatusOk)
   t.checkEq("the evidence carries the driver status", first.driverStatus,
             DriverStatusOk)
-  t.checkEq("the evidence carries the residual", first.residual, 252 - 10)
+  t.checkEq("the evidence carries the residual", first.residual, 252 - 7)
   t.checkEq("the evidence carries the received length",
-            first.availableLength, 10)
+            first.availableLength, 7)
   t.checkEq("the whole-response digest is a SHA-256", first.rawDigest.len, 64)
   t.checkEq("an untruncated response digests to its retained prefix",
             first.retainedDigest, first.rawDigest)
@@ -656,10 +697,8 @@ proc reportWitnesses(t: TestSuite) =
       rejectedResponse(0x11)
     else:
       send(built, text)
-  var partial = runDiagnostics(sendMissing, DeviceRecord(),
-                               "2026-12-13T00:00:00Z", 10000, clock)
-  emitObservations(partial, "test")
-  assess(partial)
+  var partial = runDiagnosticComposition(sendMissing, DeviceRecord(), plan,
+                                        "2026-12-13T00:00:00Z", clock)
   t.checkEq("a missing measurement makes the operation partial",
             partial.assessment.completeness, "partial")
   t.checkEq("the missing measurement is named",

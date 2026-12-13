@@ -48,8 +48,25 @@ sizeof(cdb)` = 10.
 Consequences that the witnesses pin down: the CDB is **ten** bytes, the
 allocation length lives at bytes 7–8 (not 6–7), byte 6 is reserved zero, and
 SP is **not** set even when the subpage field is non-zero. A subpage is
-selected by byte 3 alone; SP selects the *subpage format* of the whole
-command, which the diagnostic vocabulary does not use.
+selected by the subpage field in byte 3 alone.
+
+SP is the **save parameters** bit (SPC-4 §7.3): setting it asks the device to
+persist the log parameters of the page it was given to non-volatile memory.
+It is a *write* request to the device's parameter store. It has nothing to do
+with the subpage format, with the subpage field or with the encoding of the
+response, and the diagnostic vocabulary therefore leaves it clear on every
+command: a diagnostic operation reads, and it never asks a device to persist
+anything.
+
+The subpage format is a property of the **response**, not of the request: the
+log page header carries it in **SPF** (byte 0, bit 6). A response that sets
+SPF and reports subpage `0xff` is a supported-subpage advertisement
+(`40 FF`); an ordinary advertisement has SPF clear and subpage `0x00`
+(`00 00`); and a page that carries a subpage reports it with SPF set
+(`55 01` for `0x15/0x01`). Reading the request's SP bit as though it were the
+response's SPF bit, or vice versa, is the error this section corrects: the
+two bits live in different structures, in different directions, and mean
+different things.
 
 ### Golden CDBs (hand-computed from R1)
 
@@ -166,14 +183,20 @@ Descriptor format (response code `0x72` current, `0x73` deferred):
 | 1 (3:0) | sense key |
 | 2 | additional sense code |
 | 3 | additional sense code qualifier |
-| 4 | reserved |
-| 5 | reserved |
-| 6 | additional sense length |
-| 7 | descriptor type of the first descriptor |
+| 4–6 | reserved |
+| 7 | additional sense length |
+| 8 … | the sense-data descriptors, the first of which begins at byte 8 |
 
-The descriptor-format ASC/ASCQ live at bytes **2 and 3**; bytes 8 and 9 are the
-payload of the first sense-data descriptor and carry no additional sense code
-at all.
+The descriptor-format **header** is eight bytes: the response code, the sense
+key, ASC and ASCQ live in bytes 0 to 3, bytes 4 to 6 are reserved, and byte 7
+carries the additional sense length. The descriptors themselves begin at byte
+**8**, so bytes 8 and 9 are the type and the first payload byte of the first
+sense-data descriptor: they carry no additional sense code at all, and a
+decoder that reads them as one is reading a descriptor type and a descriptor
+payload as if they were an error code. An earlier revision of this table put
+the additional sense length at byte 6 and the first descriptor type at byte 7,
+which shifted the whole header by one byte; the golden buffers below are what
+settled the layout.
 
 Golden buffers:
 

@@ -50,6 +50,12 @@ const
     ## did not reach its terminal point. Each one denotes a **failed**
     ## execution, whatever the media verdict beside it says.
 
+  DiagnosticOperationName* = "sas_diagnostics"
+    ## The operation name a diagnostic receipt carries. The receipt of a
+    ## diagnostic operation is a **document shape** the incumbent classifier
+    ## recognises, not a second classification: it states its execution in an
+    ## `execution` block instead of a surface verdict and a coverage.
+
   InterruptionReasonCodes* = ["interrupted"]
     ## The reason codes the reader's outcome publishes when the read was
     ## interrupted by a signal. An interruption is not a completion.
@@ -151,6 +157,95 @@ func surfaceReadToTerminalPoint(document: JsonNode): bool =
     return complete.present and complete.value
   false
 
+func checkpointPublicationFailure(document: JsonNode): string
+
+func diagnosticExecutionOf(document: JsonNode):
+    tuple[present: bool, state: string, stop: string, reason: string,
+          admissionRefused: bool, completeness: string] =
+  ## The `execution` block of a diagnostic receipt.
+  ##
+  ## The block states what happened to the operation, separately from what
+  ## the diagnostic document established about the medium. `present` is false
+  ## when the document carries no such block, and an absent block is never
+  ## read as any state at all.
+  result.present = false
+  if document.kind != JObject:
+    return
+  if textField(document, "operation") != DiagnosticOperationName:
+    return
+  if not document.hasKey("execution") or document["execution"].kind != JObject:
+    return
+  let executionBlock = document["execution"]
+  result.present = true
+  result.state = textField(executionBlock, "state")
+  result.stop = textField(executionBlock, "stop")
+  result.reason = textField(executionBlock, "stop_reason")
+  let refused = optionalBoolField(executionBlock, "admission_refused")
+  result.admissionRefused = refused.present and refused.value
+  if document.hasKey("assessment") and document["assessment"].kind == JObject:
+    result.completeness = textField(document["assessment"], "completeness")
+
+func classifyDiagnosticReceipt(document: JsonNode,
+                              outcome: var ReceiptClassification): bool =
+  ## Whether the document is a diagnostic receipt, and the state it denotes.
+  ##
+  ## The rules are the same rules the surface receipts obey, applied to the
+  ## shape a diagnostic operation publishes: a decided refusal is a refusal,
+  ## an observed cancellation is a cancellation, a failed execution is a
+  ## failure, and an execution that ran - with complete **or** partial
+  ## diagnostic evidence - is a completion whose diagnostic completeness is
+  ## carried in the reason.
+  let execution = diagnosticExecutionOf(document)
+  if not execution.present:
+    return false
+  result = true
+  # ---- dismissed durability ------------------------------------------------
+  #
+  # A receipt that records that its own publication was not acknowledged is
+  # not a durable completion, whatever else it states.
+  let durabilityFailure = checkpointPublicationFailure(document)
+  if durabilityFailure.len > 0:
+    outcome.state = jsFailed
+    outcome.reason = "the diagnostic receipt was not acknowledged durable (" &
+      durabilityFailure & "), so it is not a durable completion"
+    return
+  if execution.admissionRefused or execution.state == "refused":
+    outcome.state = jsRefused
+    outcome.reason = "the admission authority refused the diagnostic " &
+      "operation" &
+      (if execution.reason.len > 0: ": " & execution.reason else: "") &
+      "; no command was issued and this is not an observation of the medium"
+    return
+  if execution.state == "cancelled":
+    outcome.state = jsCancelled
+    outcome.reason = "the diagnostic operation observed the cancellation" &
+      (if execution.reason.len > 0: ": " & execution.reason else: "") &
+      "; the questions that were answered are preserved as evidence, and " &
+      "the operation is not a failed execution"
+    return
+  if execution.state == "failed":
+    outcome.state = jsFailed
+    outcome.reason = "the diagnostic execution did not reach its terminal " &
+      "point" &
+      (if execution.reason.len > 0: ": " & execution.reason else: "")
+    return
+  if execution.state in ["completed", "partial"]:
+    outcome.state = jsCompleted
+    outcome.reason = "the diagnostic execution reached its terminal point " &
+      "with the diagnostic completeness " &
+      (if execution.completeness.len > 0: execution.completeness
+       else: "unstated") &
+      "; a diagnostic operation establishes no surface coverage and no media " &
+      "acceptance"
+    return
+  # A diagnostic receipt whose execution block states no recognised state has
+  # not said what happened, and that is not a completion.
+  outcome.state = jsFailed
+  outcome.reason = "the diagnostic receipt states no recognised execution " &
+    "state" &
+    (if execution.state.len > 0: " (it states \"" & execution.state & "\")"
+     else: "") & ", so it is not a completion"
+
 func checkpointPublicationFailure(document: JsonNode): string =
   ## The reason an acknowledged-durability publication failed, or the empty
   ## string.
@@ -183,6 +278,17 @@ func classifyReceipt*(document: JsonNode): ReceiptClassification =
   ## inferred from the prose of a mutable job record.
   result.mediaVerdict = mediaVerdictOf(document)
   let admission = admissionDecisionOf(document)
+
+  # ---- a diagnostic receipt -------------------------------------------------
+  #
+  # A diagnostic operation publishes a report with an `execution` block
+  # rather than a surface verdict and a coverage. The incumbent classifier
+  # recognises that shape here - there is no second classifier beside it -
+  # and applies the same precedence: a decided refusal, then an observed
+  # cancellation, then the execution's own recorded state. A diagnostic
+  # receipt carries no media verdict, so the surface rules below never see it.
+  if classifyDiagnosticReceipt(document, result):
+    return
 
   # An admission refusal is a decided denial, judged before a verdict: a
   # refusal carries no coverage, and its verdict is a property of the

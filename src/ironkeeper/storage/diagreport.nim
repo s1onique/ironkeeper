@@ -35,16 +35,18 @@ import std/[algorithm, strutils, json]
 from ironkeeper/storage/types import Observation, DeviceRecord, ObservationStatus,
   osObserved, osDerived, osUnavailable, osUnsupported, osInvalid, transportName,
   statusName
-from ironkeeper/storage/scsicdb import DiagnosticCommand, dckLogSense,
-  buildDiagnostic, commandText
+from ironkeeper/storage/scsicdb import DiagnosticCommand, BuiltCommand,
+  dckLogSense, buildDiagnostic, commandText
 from ironkeeper/storage/scsilog import parseLogPage
 from ironkeeper/storage/scsitransport import ScsiResponse, sooCompleted
 from ironkeeper/storage/scsicapability import DiagnosticTransport, probePage,
-  decodeSupportedPages, advertises, candidatePages, pageText, supportName,
-  outcomeName, senseText, CapabilitySupport, PageAdvertisement,
-  CapabilityRecord, DiagnosticOutcome, PageIdentity, csObservedSupported,
-  csObservedUnsupported, csAdvertised, csUnknown, csContradictory, doObserved,
-  doTruncated, doNotAttempted, DecoderIdentity
+  probeCommand, isEnumeration, decodeSupportedPages, advertises, candidatePages,
+  pageText, supportName, outcomeName, senseText, CapabilitySupport,
+  PageAdvertisement, CapabilityRecord, DiagnosticOutcome, PageIdentity,
+  csObservedSupported, csObservedUnsupported, csCommandUnsupported, csAdvertised,
+  csUnknown, csContradictory, doObserved, doTruncated, doNotAttempted,
+  doRefusedByAuthority, doMalformed, doUnavailable, doTransportFailed,
+  doTimedOut, doPermissionDenied, doDeviceRejected, DecoderIdentity
 from ironkeeper/storage/scsidefects import decodePendingDefects,
   decodeBackgroundScan, PendingDefects, BackgroundScan
 from ironkeeper/storage/scsiltl import decodeErrorCounters,
@@ -126,8 +128,23 @@ type
     ## for service.
     plannedCommands*: int
     executedCommands*: int
+      ## The commands that were actually issued. A question the guard
+      ## refused, or that the plan could not express, is not executed, and a
+      ## preserved evidence row for it does not make it one.
+    issuedCommands*: int
+      ## The same count, named for what it is.
+    answeredCommands*: int
+      ## The issued commands that carried a usable response.
+    refusedCommands*: int
+      ## The questions the operation guard refused before they reached the
+      ## device.
+    unattemptedCommands*: int
+      ## The questions no command was ever built for.
     observedPages*: int
     unsupportedPages*: int
+    commandUnsupported*: int
+      ## The probes whose operation code the device rejected. This is a
+      ## command-family statement and is never counted as a page statement.
     failedPages*: int
     pendingDefects*: string
       ## `observed`, `unsupported`, `unavailable`, `malformed`, `truncated`,
@@ -147,6 +164,11 @@ type
     subject*: DiagnosticSubject
     operation*: string
     timestamp*: string
+    plan*: seq[string]
+      ## The names of the questions the operation planned, in order. The
+      ## roster the operation planned is part of the document, so a reader
+      ## can compare it with the roster of commands in `commandEvidence`
+      ## without a second source.
     ordinaryEnumeration*: PageAdvertisement
     subpageEnumeration*: PageAdvertisement
     capabilities*: seq[CapabilityRecord]
@@ -164,6 +186,27 @@ type
     assessment*: DiagnosticAssessment
     evidenceBytes*: int
     evidenceComplete*: bool
+
+  DiagnosticQuestion* = object
+    ## One planned question of a diagnostic operation.
+    ##
+    ## The question carries the page it addresses and the **exact command**
+    ## it was validated into, so the composition asks the command the plan
+    ## established rather than one it rebuilt from a label.
+    name*: string
+    page*: PageIdentity
+    command*: DiagnosticCommand
+    built*: BuiltCommand
+    refusal*: string
+
+  DiagnosticQuestionSet* = object
+    ## The questions one diagnostic operation asks, in order.
+    ##
+    ## There is exactly one set. It is the operation's coverage: the
+    ## commands, their order and their allocations are read from here and
+    ## from nowhere else.
+    questions*: seq[DiagnosticQuestion]
+    refused*: seq[string]
 
 proc digestOf*(data: seq[byte]): string =
   ## The SHA-256 digest of a response, as lowercase hexadecimal.
@@ -237,46 +280,60 @@ proc evidenceOf*(id: string, record: CapabilityRecord, raw: seq[byte],
 
 
 
-proc enumeration(send: DiagnosticTransport, subpageForm: bool,
-                 timestamp: string, timeoutMs: int):
-    tuple[advertisement: PageAdvertisement, record: CapabilityRecord,
-          raw: seq[byte]] =
-  ## Ask the supported pages log, in its ordinary or its subpage form.
-  ##
-  ## A device that answers the subpage request with the ordinary form did
-  ## not honour it: the enumeration is recorded as not honoured, and the
-  ## ordinary enumeration keeps its own, separate validity.
-  let page = PageIdentity(pageCode: 0x00,
-                          subpageCode: (if subpageForm: 0xff else: 0x00))
-  let probed = probePage(send, page, timestamp,
-                         (if subpageForm: 1020 else: 252), timeoutMs)
-  result.record = probed.record
-  result.raw = probed.raw
-  if probed.record.outcome == doObserved or
-     probed.record.outcome == doTruncated:
-    result.advertisement = decodeSupportedPages(probed.raw, subpageForm)
-    if not result.advertisement.honoured:
-      result.record.support = csContradictory
-      result.record.evidence = "the device answered the subpage request " &
-        "without the subpage form"
-  else:
-    result.advertisement.subpageForm = subpageForm
-    result.advertisement.outcome = probed.record.outcome
-    result.advertisement.detail = probed.record.detail
+proc sourceOf(device: DeviceRecord): string =
+  ## The stable name of the device an observation was taken from.
+  if device.kernelName.len > 0: "/dev/" & device.kernelName
+  elif device.major.len > 0: device.major & ":" & device.minor
+  else: ""
 
-proc runDiagnostics*(send: DiagnosticTransport, device: DeviceRecord,
-                     timestamp: string, timeoutMs = 10000,
-                     clock: proc (): string {.closure, gcsafe.} = nil):
-    DiagnosticReport =
-  ## Ask every question of the diagnostic vocabulary, in a fixed order.
+proc evidenceRefOf*(report: DiagnosticReport, pageCode, subpageCode: int): string =
+  ## The command-evidence identity of one page, or the empty string.
   ##
-  ## The order is the enumeration first, then one probe per candidate page.
+  ## An observation that came from a decoded page names the command it came
+  ## from, so a reader can walk from the value to the exact response and its
+  ## digest without guessing which question produced it.
+  for record in report.capabilities:
+    if record.page.pageCode == pageCode and
+       record.page.subpageCode == subpageCode:
+      return record.evidenceId
+  ""
+
+proc boundTo(reference, field: string): string =
+  ## A source field, bound to the command evidence it came from.
+  if reference.len > 0: field & " via " & reference else: field
+
+# The composition below runs the finalization stages it owns. They are
+# declared here because the composition precedes them in the file and a
+# reader should meet the composition first.
+proc emitObservations*(report: var DiagnosticReport, source: string)
+proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet)
+
+proc runDiagnosticComposition*(send: DiagnosticTransport, device: DeviceRecord,
+                               plan: DiagnosticQuestionSet, timestamp: string,
+                               clock: proc (): string {.closure, gcsafe.} = nil):
+    DiagnosticReport =
+  ## Ask every question of the plan, in the order the plan gives, and return
+  ## the **finalized** document.
+  ##
+  ## This is the one authoritative composition of a diagnostic operation. It
+  ## performs the acquisition (one command per planned question, through the
+  ## transport it was given), the decoding, the observation emission and the
+  ## assessment, in that order, and it returns the document a reader can
+  ## recompute from the raw bytes it carries. The executor uses this
+  ## composition and nothing else: a caller that assembled the same stages by
+  ## hand would be exercising a composition production does not use.
+  ##
   ## Nothing here activates a scan, starts a test, resets a counter or writes
   ## to the medium: the transport is data-in by construction.
   result.schemaVersion = DiagnosticSchemaVersion
   result.subject = subjectOf(device)
   result.operation = DiagnosticOperation
   result.timestamp = timestamp
+  result.plan = @[]
+  for planned in plan.questions:
+    result.plan.add planned.name
+  result.ordinaryEnumeration = PageAdvertisement(declaredLength: -1)
+  result.subpageEnumeration = PageAdvertisement(declaredLength: -1)
   result.capabilities = @[]
   result.observations = @[]
   result.commandEvidence = @[]
@@ -299,119 +356,150 @@ proc runDiagnostics*(send: DiagnosticTransport, device: DeviceRecord,
   proc observedAt(): string =
     if clock.isNil: timestamp else: clock()
 
-  let ordinary = enumeration(send, false, observedAt(), timeoutMs)
-  inc sequence
-  result.ordinaryEnumeration = ordinary.advertisement
-  result.capabilities.add ordinary.record
-  result.commandEvidence.add evidenceOf("cmd-" & $sequence, ordinary.record,
-                                        ordinary.raw, budget)
-
-  let subpages = enumeration(send, true, observedAt(), timeoutMs)
-  inc sequence
-  result.subpageEnumeration = subpages.advertisement
-  result.capabilities.add subpages.record
-  result.commandEvidence.add evidenceOf("cmd-" & $sequence, subpages.record,
-                                        subpages.raw, budget)
-  if not subpages.advertisement.honoured:
-    result.limitations.add("the supported-subpage enumeration was not " &
-      "honoured by the device; the ordinary enumeration keeps its own " &
-      "validity")
-
-  for page in candidatePages():
+  for planned in plan.questions:
     if sequence >= MaxDiagnosticCommands:
       result.limitations.add("the command bound was reached: the remaining " &
-        "pages were not attempted")
+        "questions of the plan were not attempted")
       result.evidenceComplete = false
       break
-    let probed = probePage(send, page, observedAt(), 1024, timeoutMs)
     inc sequence
+    let evidenceId = "cmd-" & $sequence
+    var probed = probeCommand(send, planned.command, observedAt())
     var record = probed.record
-    let advertised = advertises(ordinary.advertisement, page) or
-                     advertises(subpages.advertisement, page)
-    if record.support == csUnknown and advertised:
-      record.support = csAdvertised
-      if record.evidence.len == 0:
-        record.evidence = "advertised in the supported pages enumeration"
-      else:
-        record.evidence = record.evidence & "; advertised in the supported " &
-          "pages enumeration"
-    elif advertised and record.support == csObservedUnsupported:
-      record.support = csContradictory
-      record.evidence = record.evidence & "; the page was advertised"
-    elif not advertised and record.support == csObservedSupported:
-      record.support = csContradictory
-      record.evidence = "the page answered but was not advertised"
-    result.capabilities.add record
-    result.commandEvidence.add evidenceOf("cmd-" & $sequence, record,
-                                          probed.raw, budget)
+    let raw = probed.raw
+    record.evidenceId = evidenceId
 
-    let answered = record.outcome == doObserved or
-                   record.outcome == doTruncated
-    case page.pageCode
+    if isEnumeration(record.page):
+      # The enumeration is decoded once, by its own grammar, and it is kept
+      # apart from the direct probes: an enumeration that failed says
+      # nothing about a page that answered.
+      if record.page.subpageCode == 0x00:
+        result.ordinaryEnumeration = record.advertisement
+      else:
+        result.subpageEnumeration = record.advertisement
+        if record.outcome in {doObserved, doTruncated} and
+           not record.advertisement.honoured:
+          result.limitations.add("the supported-subpage enumeration was not " &
+            "honoured by the device; the ordinary enumeration keeps its own " &
+            "validity")
+      result.capabilities.add record
+      result.commandEvidence.add evidenceOf(evidenceId, record, raw, budget)
+      continue
+
+    # ---- the advertisement is compared only when it is itself valid --------
+    #
+    # An enumeration that was malformed, unhonoured, truncated or never
+    # answered establishes neither the presence nor the absence of a page.
+    # Comparing a probe against it would turn a failed advertisement into a
+    # contradiction about a page that answered perfectly well.
+    let ordinaryValid = result.ordinaryEnumeration.complete
+    let subpageValid = result.subpageEnumeration.complete
+    let named =
+      (ordinaryValid and advertises(result.ordinaryEnumeration, record.page)) or
+      (subpageValid and advertises(result.subpageEnumeration, record.page))
+    let absentEverywhere = ordinaryValid and subpageValid and
+      not advertises(result.ordinaryEnumeration, record.page) and
+      not advertises(result.subpageEnumeration, record.page)
+    if record.support == csUnknown and named:
+      record.support = csAdvertised
+      record.evidence = if record.evidence.len == 0:
+                          "advertised in the supported pages enumeration"
+                        else:
+                          record.evidence & "; advertised in the supported " &
+                            "pages enumeration"
+    elif record.support == csObservedUnsupported and named:
+      record.support = csContradictory
+      record.evidence = record.evidence & "; the page was advertised by a " &
+        "complete enumeration"
+    elif record.support == csObservedSupported and absentEverywhere:
+      record.support = csContradictory
+      record.evidence = "the page answered but neither complete enumeration " &
+        "advertised it"
+    result.capabilities.add record
+    result.commandEvidence.add evidenceOf(evidenceId, record, raw, budget)
+
+    let answered = record.outcome in {doObserved, doTruncated}
+    case record.page.pageCode
     of 0x15:
-      if page.subpageCode == 0x01:
+      if record.page.subpageCode == 0x01:
         if answered:
           result.pendingDefects =
-            decodePendingDefects(parseLogPage(probed.raw, 0x15, 0x01))
+            decodePendingDefects(parseLogPage(raw, 0x15, 0x01))
         else:
           result.pendingDefects = PendingDefects(outcome: record.outcome,
-            detail: record.detail, decoder: record.decoder)
+            detail: (if record.detail.len > 0: record.detail
+                     else: record.evidence), decoder: record.decoder)
       else:
         if answered:
           result.backgroundScan =
-            decodeBackgroundScan(parseLogPage(probed.raw, 0x15, 0x00))
+            decodeBackgroundScan(parseLogPage(raw, 0x15, 0x00))
         else:
           result.backgroundScan = BackgroundScan(outcome: record.outcome,
-            detail: record.detail, decoder: record.decoder)
+            detail: (if record.detail.len > 0: record.detail
+                     else: record.evidence), decoder: record.decoder)
     of 0x02, 0x03, 0x05:
-      let direction = (if page.pageCode == 0x02: "write"
-                       elif page.pageCode == 0x03: "read" else: "verify")
+      let direction = (if record.page.pageCode == 0x02: "write"
+                       elif record.page.pageCode == 0x03: "read" else: "verify")
       if answered:
         result.errorCounters.add decodeErrorCounters(
-          parseLogPage(probed.raw, page.pageCode, 0x00), direction)
+          parseLogPage(raw, record.page.pageCode, 0x00), direction)
       else:
-        var counters = ErrorCounters(direction: direction,
-          outcome: record.outcome, detail: record.detail,
-          decoder: record.decoder)
-        counters.direction = direction
-        result.errorCounters.add counters
+        result.errorCounters.add ErrorCounters(direction: direction,
+          outcome: record.outcome,
+          detail: (if record.detail.len > 0: record.detail
+                   else: record.evidence), decoder: record.decoder)
     of 0x06:
       if answered:
         result.nonMediumErrors =
-          decodeNonMediumErrors(parseLogPage(probed.raw, 0x06, 0x00))
+          decodeNonMediumErrors(parseLogPage(raw, 0x06, 0x00))
       else:
         result.nonMediumErrors = NonMediumErrors(outcome: record.outcome,
-          detail: record.detail, decoder: record.decoder)
+          detail: (if record.detail.len > 0: record.detail
+                   else: record.evidence), decoder: record.decoder)
     of 0x0d:
       if answered:
         result.temperature =
-          decodeTemperature(parseLogPage(probed.raw, 0x0d, 0x00))
+          decodeTemperature(parseLogPage(raw, 0x0d, 0x00))
       else:
         result.temperature = TemperatureReading(outcome: record.outcome,
-          detail: record.detail, decoder: record.decoder)
+          detail: (if record.detail.len > 0: record.detail
+                   else: record.evidence), decoder: record.decoder)
     of 0x0e:
       if answered:
         result.lifetimeCycles =
-          decodeLifetimeCycles(parseLogPage(probed.raw, 0x0e, 0x00))
+          decodeLifetimeCycles(parseLogPage(raw, 0x0e, 0x00))
       else:
         result.lifetimeCycles = LifetimeCycles(outcome: record.outcome,
-          detail: record.detail, decoder: record.decoder)
+          detail: (if record.detail.len > 0: record.detail
+                   else: record.evidence), decoder: record.decoder)
     of 0x10:
       if answered:
-        result.selfTestHistory = decodeSelfTestHistory(probed.raw)
+        result.selfTestHistory = decodeSelfTestHistory(raw)
       else:
         result.selfTestHistory = SelfTestHistory(outcome: record.outcome,
-          detail: record.detail, decoder: record.decoder)
+          detail: (if record.detail.len > 0: record.detail
+                   else: record.evidence), decoder: record.decoder)
     of 0x18:
       if answered:
         result.portInventory =
-          decodePortInventory(parseLogPage(probed.raw, 0x18, 0x00))
+          decodePortInventory(parseLogPage(raw, 0x18, 0x00))
       else:
         result.portInventory = PortInventory(outcome: record.outcome,
-          detail: record.detail, decoder: record.decoder)
+          detail: (if record.detail.len > 0: record.detail
+                   else: record.evidence), decoder: record.decoder)
     else:
       discard
   result.evidenceBytes = MaxDiagnosticEvidenceBytes - budget
+
+  # ---- the finalized document ----------------------------------------------
+  #
+  # The observations are emitted from the decoded document and the
+  # assessment is computed from it, here, so that every consumer of the
+  # composition receives a document that states its own observations and its
+  # own completeness. A caller that had to run these stages itself would be
+  # running a composition production does not use.
+  emitObservations(result, sourceOf(device))
+  assess(result, plan)
 
 proc statusOf(outcome: DiagnosticOutcome, support: CapabilitySupport):
     ObservationStatus =
@@ -460,14 +548,25 @@ proc pendingDefectObservation*(report: DiagnosticReport, source: string):
   ## background scan result, from an empty event list, from a grown defect
   ## count or from the success of any other command.
   var support = csUnknown
+  var reference = ""
   for record in report.capabilities:
     if record.page.pageCode == 0x15 and record.page.subpageCode == 0x01:
       support = record.support
-  let status = statusOf(report.pendingDefects.outcome, support)
+      reference = record.evidenceId
+  # The count is observed only when the count parameter was actually read.
+  # A page that answered but did not carry the parameter - or carried it
+  # truncated or twice - establishes no count, and an empty observed value
+  # would be a fabricated zero in everything but name.
+  let status = if report.pendingDefects.countObserved:
+                 statusOf(report.pendingDefects.outcome, support)
+               elif report.pendingDefects.outcome in {doMalformed, doTruncated}:
+                 osInvalid
+               else:
+                 osUnavailable
   result = Observation(name: "scsi.pending_defect_count", status: status,
-    value: (if report.pendingDefects.countObserved:
-              report.pendingDefects.count else: ""),
-    unit: "defects", source: source, sourceField: "0x15/0x01 parameter 0x0000",
+    value: (if status == osObserved: report.pendingDefects.count else: ""),
+    unit: "defects", source: source,
+    sourceField: boundTo(reference, "0x15/0x01 parameter 0x0000"),
     collectedAt: report.timestamp, reason: report.pendingDefects.detail)
   if status != osObserved and result.reason.len == 0:
     result.reason = "the pending defect count was not established: " &
@@ -481,29 +580,34 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
   ## never published for a page that did not answer.
   report.observations = @[]
   report.observations.add pendingDefectObservation(report, source)
+  let scanRef = evidenceRefOf(report, 0x15, 0x00)
   let scan = report.backgroundScan
-  let scanStatus = statusOf(scan.outcome, csUnknown)
+  let scanStatus = if scan.statusPresent: statusOf(scan.outcome, csUnknown)
+                   elif scan.outcome in {doMalformed, doTruncated}: osInvalid
+                   else: statusOf(scan.outcome, csUnknown)
   report.observations.add Observation(name: "scsi.background_scan_status",
     status: (if scan.statusPresent: osObserved else: scanStatus),
-    value: scan.statusName, unit: "state", source: source,
-    sourceField: "0x15/0x00 status parameter", collectedAt: report.timestamp,
-    reason: scan.detail)
-  if scan.accumulatedPowerOnMinutes.len > 0:
+    value: (if scan.statusPresent: scan.statusName else: ""), unit: "state",
+    source: source,
+    sourceField: boundTo(scanRef, "0x15/0x00 status parameter"),
+    collectedAt: report.timestamp,
+    reason: (if scan.statusPresent: "" else: scan.detail))
+  if scan.statusPresent and scan.accumulatedPowerOnMinutes.len > 0:
     report.observations.add Observation(
       name: "scsi.background_power_on_minutes", status: osObserved,
       value: scan.accumulatedPowerOnMinutes, unit: "minutes", source: source,
-      sourceField: "0x15/0x00 accumulated power on time",
+      sourceField: boundTo(scanRef, "0x15/0x00 accumulated power on time"),
       collectedAt: report.timestamp)
     report.observations.add Observation(
       name: "scsi.background_power_on_hours", status: osDerived,
       value: scan.accumulatedPowerOnHours, unit: "hours", source: source,
-      sourceField: "0x15/0x00 accumulated power on time divided by 60",
-      collectedAt: report.timestamp)
+      sourceField: boundTo(scanRef, "0x15/0x00 accumulated power on time " &
+        "divided by 60"), collectedAt: report.timestamp)
   else:
     report.observations.add Observation(
       name: "scsi.background_power_on_minutes", status: scanStatus, value: "",
       unit: "minutes", source: source,
-      sourceField: "0x15/0x00 accumulated power on time",
+      sourceField: boundTo(scanRef, "0x15/0x00 accumulated power on time"),
       collectedAt: report.timestamp, reason: scan.detail)
   for counters in report.errorCounters:
     let prefix = "scsi." & counters.direction & "_errors"
@@ -528,28 +632,43 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
     report.lifetimeCycles.specifiedStartStopCycles, source, report.timestamp)
   report.observations.add observationOf("scsi.specified_load_unload_cycles",
     report.lifetimeCycles.specifiedLoadUnloadCycles, source, report.timestamp)
+  let lifetimeRef = evidenceRefOf(report, 0x0e, 0x00)
   if report.lifetimeCycles.manufacturedYear.len > 0:
     report.observations.add Observation(
       name: "scsi.manufactured_year", status: osObserved,
       value: report.lifetimeCycles.manufacturedYear, unit: "year",
-      source: source, sourceField: "0x0e/0x00 parameter 0x0001",
+      source: source,
+      sourceField: boundTo(lifetimeRef, "0x0e/0x00 parameter 0x0001"),
       collectedAt: report.timestamp)
     report.observations.add Observation(
       name: "scsi.manufactured_week", status: osObserved,
       value: report.lifetimeCycles.manufacturedWeek, unit: "week",
-      source: source, sourceField: "0x0e/0x00 parameter 0x0001",
+      source: source,
+      sourceField: boundTo(lifetimeRef, "0x0e/0x00 parameter 0x0001"),
       collectedAt: report.timestamp)
   let history = report.selfTestHistory
+  let historyRef = evidenceRefOf(report, 0x10, 0x00)
+  # The number of entries is a measurement only when the whole entry list was
+  # decoded. A truncated or malformed list has a prefix count, and publishing
+  # that prefix as "the self-test entries" would promote a fragment of the
+  # page to the page's answer.
+  let entriesStatus =
+    if history.outcome in {doObserved, doTruncated} and not history.complete:
+      osInvalid
+    else:
+      statusOf(history.outcome, csUnknown)
   report.observations.add Observation(name: "scsi.self_test_entries",
-    status: statusOf(history.outcome, csUnknown), value: $history.entries.len,
-    unit: "entries", source: source, sourceField: "0x10/0x00",
+    status: (if history.complete: osObserved else: entriesStatus),
+    value: (if history.complete: $history.entries.len else: ""),
+    unit: "entries", source: source,
+    sourceField: boundTo(historyRef, "0x10/0x00"),
     collectedAt: report.timestamp, reason: history.detail)
   for entry in history.entries:
     report.observations.add Observation(
       name: "scsi.self_test_" & $entry.index & ".result", status: osObserved,
       value: entry.resultName, unit: "state", source: source,
-      sourceField: "0x10/0x00 result code " & $entry.resultCode,
-      collectedAt: report.timestamp)
+      sourceField: boundTo(historyRef, "0x10/0x00 result code " &
+        $entry.resultCode), collectedAt: report.timestamp)
   for record in report.capabilities:
     report.observations.add Observation(
       name: "scsi.capability." & record.page.pageCode.toHex(2) & "_" &
@@ -557,32 +676,61 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
       status: (if record.support == csObservedSupported: osObserved
                else: statusOf(record.outcome, record.support)),
       value: supportName(record.support), unit: "capability",
-      source: source, sourceField: record.command,
+      source: source, sourceField: boundTo(record.evidenceId, record.command),
       collectedAt: record.timestamp, reason: record.evidence)
 
-proc assess*(report: var DiagnosticReport) =
+proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet) =
   ## State what the operation established, in terms of the operation.
   ##
   ## The completeness of a diagnostic operation is not a statement about the
   ## medium. A complete operation says that every planned question was asked
   ## and answered; it says nothing about surface readability and it is never
   ## a media acceptance.
-  let planned = 2 + candidatePages().len
-  let executed = report.commandEvidence.len
+  ##
+  ## The counts are counted, not inferred: a command the guard refused or the
+  ## builder could not express was never issued, so it is not an executed
+  ## command, and an evidence row that exists for it is a record of a
+  ## question that was not put to the device.
+  let planned = plan.questions.len
+  var issued = 0
+  var answered = 0
+  var refused = 0
+  var unattempted = 0
   var observed = 0
   var unsupported = 0
+  var commandUnsupported = 0
   var failed = 0
+  var truncatedPages = 0
   for record in report.capabilities:
     case record.support
     of csObservedSupported: inc observed
     of csObservedUnsupported: inc unsupported
+    of csCommandUnsupported: inc commandUnsupported
     else: discard
+    if record.outcome == doTruncated:
+      # A truncated answer carries a prefix of the page. The prefix can hold
+      # an independently valid count, but it cannot establish that the page
+      # was read in full, so it never lets the operation call itself
+      # complete.
+      inc truncatedPages
+    case record.outcome
+    of doRefusedByAuthority: inc refused
+    of doNotAttempted: inc unattempted
+    else:
+      inc issued
+      if record.outcome in {doObserved, doTruncated}:
+        inc answered
     if record.outcome in {doTransportFailed, doTimedOut, doPermissionDenied}:
       inc failed
   report.assessment.plannedCommands = planned
-  report.assessment.executedCommands = executed
+  report.assessment.issuedCommands = issued
+  report.assessment.executedCommands = issued
+  report.assessment.answeredCommands = answered
+  report.assessment.refusedCommands = refused
+  report.assessment.unattemptedCommands = unattempted
   report.assessment.observedPages = observed
   report.assessment.unsupportedPages = unsupported
+  report.assessment.commandUnsupported = commandUnsupported
   report.assessment.failedPages = failed
   report.assessment.pendingDefects = outcomeName(report.pendingDefects.outcome)
   report.assessment.backgroundScan = outcomeName(report.backgroundScan.outcome)
@@ -592,36 +740,76 @@ proc assess*(report: var DiagnosticReport) =
   # a missing measurement, and a missing measurement keeps the evidence from
   # being complete: a command that was answered is not a measurement that
   # was obtained.
+  #
+  # The list is derived from the plan, so every page the operation asked
+  # about - the three error-counter directions included - is accounted for,
+  # and no page outside the plan is.
+  # The decoded outcome of one planned measurement. A page that answered
+  # without the quantity it was asked for did not establish that quantity:
+  # the transport outcome says the answer arrived, the decoded outcome says
+  # whether the measurement was obtained.
+  proc measurementOutcome(report: DiagnosticReport,
+                          planned: DiagnosticQuestion):
+      tuple[known: bool, outcome: DiagnosticOutcome] =
+    result.known = true
+    case planned.page.pageCode
+    of 0x02, 0x03, 0x05:
+      let direction = (if planned.page.pageCode == 0x02: "write"
+                       elif planned.page.pageCode == 0x03: "read" else: "verify")
+      result.outcome = doNotAttempted
+      for counters in report.errorCounters:
+        if counters.direction == direction:
+          result.outcome = counters.outcome
+    of 0x06: result.outcome = report.nonMediumErrors.outcome
+    of 0x0d: result.outcome = report.temperature.outcome
+    of 0x0e: result.outcome = report.lifetimeCycles.outcome
+    of 0x10: result.outcome = report.selfTestHistory.outcome
+    of 0x15:
+      result.outcome = if planned.page.subpageCode == 0x01:
+                         report.pendingDefects.outcome
+                       else:
+                         report.backgroundScan.outcome
+    of 0x18: result.outcome = report.portInventory.outcome
+    else: result.known = false
+
   var missing: seq[string] = @[]
-  template consider(name: string, outcome: DiagnosticOutcome,
-                    wantedPage: int, wantedSubpage: int) =
-    var refused = false
+  for planned in plan.questions:
+    if isEnumeration(planned.page):
+      continue
+    let decoded = measurementOutcome(report, planned)
+    var established = false
     for record in report.capabilities:
-      if record.page.pageCode == wantedPage and
-         record.page.subpageCode == wantedSubpage and
-         record.support == csObservedUnsupported:
-        refused = true
-    if outcome notin {doObserved, doTruncated} and not refused:
-      missing.add name
-  consider("pending_defects", report.pendingDefects.outcome, 0x15, 0x01)
-  consider("background_scan", report.backgroundScan.outcome, 0x15, 0x00)
-  consider("temperature", report.temperature.outcome, 0x0d, 0x00)
-  consider("non_medium_errors", report.nonMediumErrors.outcome, 0x06, 0x00)
-  consider("self_test_history", report.selfTestHistory.outcome, 0x10, 0x00)
-  consider("lifetime_cycles", report.lifetimeCycles.outcome, 0x0e, 0x00)
-  consider("port_inventory", report.portInventory.outcome, 0x18, 0x00)
+      if record.page.pageCode == planned.page.pageCode and
+         record.page.subpageCode == planned.page.subpageCode:
+        if record.support == csObservedUnsupported:
+          # The device said in so many words that the page is not supported:
+          # the measurement does not exist, and its absence is established.
+          established = true
+        elif decoded.known:
+          # The measurement is established only when the decoded page
+          # produced it. A truncated page keeps its independently valid
+          # quantities, and the truncation is what makes the operation
+          # partial rather than missing.
+          established = decoded.outcome in {doObserved, doTruncated}
+        elif record.outcome in {doObserved, doTruncated}:
+          established = true
+    if not established:
+      missing.add planned.name
   report.assessment.missingMeasurements = missing
-  if executed == 0:
+  if issued == 0:
     report.assessment.completeness = "failed"
-  elif not report.evidenceComplete or executed < planned or failed > 0 or
-       missing.len > 0:
+  elif not report.evidenceComplete or issued < planned or failed > 0 or
+       missing.len > 0 or truncatedPages > 0:
     report.assessment.completeness = "partial"
   else:
     report.assessment.completeness = "complete"
-  report.assessment.detail = "the diagnostic operation established " &
-    $observed & " observed page(s), " & $unsupported & " unsupported " &
-    "page(s) and " & $failed & " failed transfer(s); it establishes no " &
-    "surface coverage and no media acceptance"
+  report.assessment.detail = "the diagnostic operation planned " & $planned &
+    " question(s), issued " & $issued & ", answered " & $answered &
+    ", was refused " & $refused & " and left " & $unattempted &
+    " unattempted; it established " & $observed & " observed page(s), " &
+    $unsupported & " unsupported page(s), " & $commandUnsupported &
+    " unsupported command(s) and " & $failed & " failed transfer(s); it " &
+    "establishes no surface coverage and no media acceptance"
 
 proc jsonOf(subject: DiagnosticSubject): JsonNode =
   ## The subject of a diagnostic document.
@@ -717,6 +905,10 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   result["subject"] = jsonOf(report.subject)
   result["operation"] = newJString(report.operation)
   result["observed_at"] = newJString(report.timestamp)
+  var planned = newJArray()
+  for name in report.plan:
+    planned.add newJString(name)
+  result["plan"] = planned
   var capabilities = newJArray()
   for record in report.capabilities:
     capabilities.add jsonOf(record)
@@ -839,10 +1031,17 @@ proc toJson*(report: DiagnosticReport): JsonNode =
 
   var assessment = newJObject()
   assessment["planned_commands"] = newJInt(report.assessment.plannedCommands)
+  assessment["issued_commands"] = newJInt(report.assessment.issuedCommands)
   assessment["executed_commands"] = newJInt(report.assessment.executedCommands)
+  assessment["answered_commands"] = newJInt(report.assessment.answeredCommands)
+  assessment["refused_commands"] = newJInt(report.assessment.refusedCommands)
+  assessment["unattempted_commands"] =
+    newJInt(report.assessment.unattemptedCommands)
   assessment["observed_pages"] = newJInt(report.assessment.observedPages)
   assessment["unsupported_pages"] =
     newJInt(report.assessment.unsupportedPages)
+  assessment["command_unsupported"] =
+    newJInt(report.assessment.commandUnsupported)
   assessment["failed_pages"] = newJInt(report.assessment.failedPages)
   assessment["pending_defects"] = newJString(report.assessment.pendingDefects)
   assessment["background_scan"] = newJString(report.assessment.backgroundScan)

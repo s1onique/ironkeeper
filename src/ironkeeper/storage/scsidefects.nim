@@ -40,7 +40,7 @@
 import std/strutils
 
 from ironkeeper/storage/scsilog import LogPage, LogParameter, be16, be32, be64,
-  parameterOf
+  parameterOf, selectParameter
 from ironkeeper/storage/scsicapability import DiagnosticOutcome, doObserved,
   doUnavailable, doMalformed, doTruncated, DecoderIdentity
 
@@ -177,9 +177,15 @@ proc decodePendingDefects*(page: LogPage): PendingDefects =
     result.detail = page.problem
     return
 
-  let countParameter = parameterOf(page, PendingDefectCountParameter)
+  # The count comes from the singleton parameter `0x0000` only. A page that
+  # publishes it twice has published an ambiguity, not a count: the selection
+  # refuses it, the count stays unobserved and the page is reported malformed.
+  let countParameter = selectParameter(page, PendingDefectCountParameter)
   if countParameter.found:
-    if countParameter.parameter.data.len < 4:
+    if not countParameter.usable:
+      result.malformed = true
+      result.detail = countParameter.detail
+    elif countParameter.parameter.data.len < 4:
       result.malformed = true
       result.detail = "the pending defect count parameter carries " &
         $countParameter.parameter.data.len & " bytes instead of a count"
@@ -258,7 +264,14 @@ proc decodeBackgroundScan*(page: LogPage): BackgroundScan =
     result.detail = page.problem
     return
 
-  let status = parameterOf(page, BackgroundScanStatusParameter)
+  # The status is a singleton parameter. A page that publishes it twice does
+  # not establish a scan state, so the status stays unobserved rather than
+  # taking whichever occurrence came first.
+  let status = selectParameter(page, BackgroundScanStatusParameter)
+  if status.found and not status.usable:
+    result.detail = status.detail
+    result.outcome = doMalformed
+    return
   if status.found:
     let data = status.parameter.data
     if data.len < 12:

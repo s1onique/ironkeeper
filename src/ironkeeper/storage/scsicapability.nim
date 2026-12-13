@@ -42,7 +42,8 @@ from ironkeeper/storage/scsilog import be16, parseLogPage
 from ironkeeper/storage/scsitransport import ScsiResponse, SenseData,
   ScsiOutcome, sooCompleted, sooDeviceRejected, sooTransportFailed,
   sooTimedOut, sooPermissionDenied, sooUnavailable, sooCommandRefused,
-  senseClassName, classifySense, refusesCommand, succeeded
+  senseClassName, classifySense, refusesCommand, succeeded, sclInvalidCommand,
+  sclInvalidField
 
 const
   DecoderIdentity* = "irk-scsi-log-v1"
@@ -60,7 +61,13 @@ type
     csObservedSupported
       ## A probe answered with a usable response of the requested page.
     csObservedUnsupported
-      ## A probe was refused with command-specific sense evidence.
+      ## A probe was refused with page-specific sense evidence.
+    csCommandUnsupported
+      ## The device rejected the **operation code** itself. This is a
+      ## statement about the command family, and it is deliberately kept
+      ## apart from `csObservedUnsupported`: an invalid operation code says
+      ## nothing about one page or one subpage, so it can never establish
+      ## that a particular page is unsupported.
     csContradictory
       ## The advertisement and the probe disagree.
 
@@ -91,6 +98,20 @@ type
       ## True when the response carried the page and subpage that were
       ## requested. A response that ignored the subpage field is not an
       ## enumeration of subpages.
+    spf*: bool
+      ## The subpage-format bit the response actually carried. It is
+      ## preserved because it is what distinguishes an honoured subpage
+      ## advertisement from an ordinary one that merely repeated the request.
+    declaredLength*: int
+      ## The page length the response declared, or `-1` when the response was
+      ## too short to carry one.
+    availableLength*: int
+      ## The payload bytes that were actually present after the header.
+    complete*: bool
+      ## True when the advertisement is honoured, carries its whole declared
+      ## payload and satisfies the pair boundary. Only a complete
+      ## advertisement can establish the **absence** of a page: an incomplete
+      ## enumeration says what it saw, never what it did not see.
     pairs*: seq[PageIdentity]
     detail*: string
 
@@ -125,6 +146,20 @@ type
       ## operation started.
     decoder*: string
     detail*: string
+    evidenceId*: string
+      ## The identity of the command evidence this record is bound to, set by
+      ## the composition that preserved the raw response. It is what lets an
+      ## observation name the exact command it came from instead of the
+      ## operation it happened to belong to.
+    advertisement*: PageAdvertisement
+      ## The decoded advertisement, when this probe was an enumeration. It is
+      ## decoded once, by the dedicated enumeration grammar, and never by the
+      ## parameter grammar.
+    commandRejected*: bool
+      ## True when the device rejected the operation code itself. It is
+      ## recorded beside the page support so that "LOG SENSE is not
+      ## implemented" and "this page is not supported" are never the same
+      ## conclusion.
 
 proc supportName*(s: CapabilitySupport): string =
   ## The stable wire name of a capability support state.
@@ -133,6 +168,7 @@ proc supportName*(s: CapabilitySupport): string =
   of csAdvertised: "advertised"
   of csObservedSupported: "observed_supported"
   of csObservedUnsupported: "observed_unsupported"
+  of csCommandUnsupported: "command_unsupported"
   of csContradictory: "contradictory"
 
 proc outcomeName*(o: DiagnosticOutcome): string =
@@ -153,67 +189,126 @@ proc pageText*(page: PageIdentity): string =
   ## The stable text of a page, `0x15/0x01`.
   "0x" & page.pageCode.toHex(2) & "/0x" & page.subpageCode.toHex(2)
 
+proc isEnumeration*(page: PageIdentity): bool =
+  ## True when the page is one of the two supported-pages enumerations.
+  ##
+  ## The two enumerations are the only responses whose payload is a run of
+  ## page codes rather than a parameter list. Dispatching on the page the
+  ## operation asked for - not on the shape of the answer - is what keeps a
+  ## well-formed advertisement out of the parameter grammar.
+  page.pageCode == 0x00 and page.subpageCode in {0x00, 0xff}
+
 proc decodeSupportedPages*(body: seq[byte], subpageForm: bool):
     PageAdvertisement =
   ## Decode a supported log pages response.
   ##
   ## The payload of this page is **not** a parameter list: it is a run of
-  ## one-byte page codes, or of two-byte page and subpage pairs. A device
-  ## that ignores the subpage field answers with the ordinary form, and that
-  ## is reported as `honoured: false` rather than silently read as a subpage
-  ## enumeration.
+  ## one-byte page codes, or of two-byte page and subpage pairs. The envelope
+  ## is therefore validated on its own terms before a single pair is read:
   ##
-  ## A truncated enumeration keeps the pairs that were present and reports
-  ## the truncation: it never claims to be complete.
+  ##   * the page code must be the supported-pages page;
+  ##   * the subpage-format bit must say which form the device answered in -
+  ##     `SPF` set with subpage `0xff` for the subpage form, `SPF` clear with
+  ##     subpage `0x00` for the ordinary form;
+  ##   * a subpage request answered in the ordinary form is **not honoured**,
+  ##     and its payload is not read as pairs;
+  ##   * the declared payload length must not exceed the bytes present, and a
+  ##     complete subpage advertisement must end on a pair boundary.
+  ##
+  ## A malformed or unhonoured advertisement establishes nothing: it neither
+  ## names a supported page nor establishes the absence of one. A truncated
+  ## advertisement keeps the pairs it carried and is never complete, so it
+  ## cannot establish absence either.
   result.pairs = @[]
   result.subpageForm = subpageForm
+  result.declaredLength = -1
+  result.availableLength = 0
   if body.len < 4:
     result.outcome = doMalformed
     result.detail = "the response is shorter than a log page header"
     return
-  let page = int(body[0] and 0x3f)
+  let pageField = int(body[0])
+  let page = pageField and 0x3f
+  result.spf = (pageField and 0x40) != 0
   let subpage = int(body[1])
   if page != 0:
     result.outcome = doMalformed
     result.detail = "the response reports page 0x" & page.toHex(2) &
       " instead of the supported pages page"
     return
-  result.honoured = (if subpageForm: subpage == 0xff else: subpage == 0)
   let declared = be16(body, 2)
-  let available = body.len - 4
   if declared < 0:
     result.outcome = doMalformed
     result.detail = "the declared page length is not available"
     return
-  if subpageForm and not result.honoured:
-    # The device answered the subpage request in the ordinary form. Its
-    # payload is a run of one-byte page codes, so reading it as pairs would
-    # invent page/subpage combinations the device never named. The answer is
-    # a valid ordinary enumeration that does not enumerate subpages, and it
-    # contributes no pair to this enumeration.
+  result.declaredLength = declared
+  result.availableLength = body.len - 4
+
+  if subpageForm:
+    if not result.spf:
+      # The device answered the subpage request in the ordinary form. Its
+      # payload is a run of one-byte page codes, so reading it as pairs would
+      # invent page/subpage combinations the device never named. The answer is
+      # a valid ordinary enumeration that does not enumerate subpages, and it
+      # contributes no pair to this enumeration.
+      if subpage != 0:
+        result.outcome = doMalformed
+        result.detail = "the response carries subpage 0x" & subpage.toHex(2) &
+          " with the subpage-format bit clear; it is neither form of the " &
+          "supported pages page"
+        return
+      result.outcome = doObserved
+      result.detail = "the device answered the subpage request in the " &
+        "ordinary form (SPF clear, subpage 0x00); the answer is not a " &
+        "subpage enumeration"
+      return
+    if subpage != 0xff:
+      result.outcome = doMalformed
+      result.detail = "the response sets the subpage-format bit and reports " &
+        "subpage 0x" & subpage.toHex(2) & " instead of the subpage 0xff it " &
+        "was asked for"
+      return
+    result.honoured = true
     result.outcome = doObserved
-    result.detail = "the device answered the subpage request in the " &
-      "ordinary form; the answer is not a subpage enumeration"
-    return
-  let limit = min(declared, available)
-  var offset = 0
-  while offset < limit:
-    if subpageForm:
-      if offset + 1 >= limit:
-        break
+    if declared > result.availableLength:
+      result.outcome = doTruncated
+      result.detail = "the enumeration declares " & $declared &
+        " bytes but carries " & $result.availableLength
+    elif (declared mod 2) != 0:
+      result.outcome = doMalformed
+      result.detail = "the subpage enumeration declares " & $declared &
+        " bytes, which is not a whole number of page/subpage pairs"
+      return
+    let limit = min(declared, result.availableLength)
+    var offset = 0
+    while offset + 1 < limit:
       result.pairs.add PageIdentity(pageCode: int(body[4 + offset] and 0x3f),
                                     subpageCode: int(body[4 + offset + 1]))
       offset += 2
-    else:
+  else:
+    if result.spf:
+      result.outcome = doMalformed
+      result.detail = "the response sets the subpage-format bit in answer to " &
+        "the ordinary enumeration"
+      return
+    if subpage != 0:
+      result.outcome = doMalformed
+      result.detail = "the response reports subpage 0x" & subpage.toHex(2) &
+        " in answer to the ordinary enumeration"
+      return
+    result.honoured = true
+    result.outcome = doObserved
+    if declared > result.availableLength:
+      result.outcome = doTruncated
+      result.detail = "the enumeration declares " & $declared &
+        " bytes but carries " & $result.availableLength
+    let limit = min(declared, result.availableLength)
+    var offset = 0
+    while offset < limit:
       result.pairs.add PageIdentity(pageCode: int(body[4 + offset] and 0x3f),
                                     subpageCode: 0)
-      offset += 1
-  if declared > available:
-    result.outcome = doTruncated
-    result.detail = "the enumeration declares " & $declared &
-      " bytes but carries " & $available
-  else:
-    result.outcome = doObserved
+      inc offset
+  result.complete = result.honoured and result.outcome == doObserved
 
 proc advertises*(advertisement: PageAdvertisement, page: PageIdentity): bool =
   ## True when an enumeration names the page.
@@ -302,26 +397,75 @@ proc classifyProbe*(response: ScsiResponse, page: PageIdentity,
     record.evidence = "the transfer did not reach the device"
   of sooCommandRefused:
     # The command never reached the device, so the question was not asked
-    # and nothing about the page was established.
+    # and nothing about the page was established. The outcome says exactly
+    # that: the operation guard refused it, and a refused command is not an
+    # executed command that happened to fail.
     record.support = csUnknown
-    record.outcome = doNotAttempted
+    record.outcome = doRefusedByAuthority
     record.evidence = "the command representation was refused at the " &
       "execution boundary: " & response.detail
   of sooDeviceRejected:
     record.outcome = doDeviceRejected
-    if refusesCommand(response.sense):
+    # The sense data is read as a whole - key, ASC **and** ASCQ - because
+    # the three say different things. Collapsing them would let "LOG SENSE
+    # is not implemented" masquerade as "this subpage is not supported".
+    let sense = response.sense
+    let senseClass = classifySense(sense)
+    if sense.deferred:
+      record.support = csUnknown
+      record.evidence = "the device returned a deferred sense, which " &
+        "describes an earlier command: " & senseText(sense)
+    elif senseClass == sclInvalidCommand and sense.ascq == 0x00:
+      # ILLEGAL REQUEST / INVALID COMMAND OPERATION CODE. This is a
+      # statement about the operation code of the command, not about the
+      # page or the subpage it addressed, so it never establishes that a
+      # page is unsupported.
+      record.support = csCommandUnsupported
+      record.commandRejected = true
+      record.evidence = "the device rejected the LOG SENSE operation code " &
+        "itself (" & senseText(sense) & "); no page support is established " &
+        "by it"
+    elif senseClass == sclInvalidField and sense.asc == 0x24:
+      # ILLEGAL REQUEST / INVALID FIELD IN CDB. For a LOG SENSE this names
+      # the addressing fields of the command - the page and subpage codes -
+      # so it is the page-level rejection.
       record.support = csObservedUnsupported
-      record.evidence = "the device refused the command itself: " &
-        senseText(response.sense)
+      record.evidence = "the device rejected the page field of this request (" &
+        senseText(sense) & ")"
+    elif senseClass == sclInvalidField:
+      # ILLEGAL REQUEST / INVALID FIELD IN PARAMETER LIST, and the other
+      # field codes: the request carried something the device would not
+      # accept, but the sense does not establish which field, so it is
+      # retained as indeterminate rather than as a page rejection.
+      record.support = csUnknown
+      record.evidence = "the device rejected a field of the request without " &
+        "naming the page: " & senseText(sense)
     else:
       record.support = csUnknown
       record.evidence = "the device refused the command without " &
-        "unambiguous command-specific evidence: " & senseText(response.sense)
+        "page-specific evidence: " & senseText(sense)
   of sooCompleted:
     if not succeeded(response):
       record.support = csUnknown
       record.outcome = doMalformed
       record.detail = "the transfer did not carry a usable length"
+      return
+    if isEnumeration(page):
+      # A supported-pages payload is a run of page codes, not a parameter
+      # list. It is dispatched to its own grammar immediately after the
+      # transport validation above, and it is never handed to the generic
+      # log-parameter parser.
+      let advertisement = decodeSupportedPages(response.data,
+                                               page.subpageCode == 0xff)
+      record.advertisement = advertisement
+      record.outcome = advertisement.outcome
+      case advertisement.outcome
+      of doObserved, doTruncated:
+        record.support = csObservedSupported
+      else:
+        record.support = csUnknown
+      if advertisement.detail.len > 0:
+        record.detail = advertisement.detail
       return
     let parsed = parseLogPage(response.data, page.pageCode, page.subpageCode)
     if parsed.truncated:
@@ -345,23 +489,26 @@ proc cdbHex*(built: BuiltCommand): string =
     result.add digits[int(cdb[i] shr 4)]
     result.add digits[int(cdb[i] and 0x0f)]
 
-proc probePage*(send: DiagnosticTransport, page: PageIdentity,
-                timestamp: string, allocationLength = 1024,
-                timeoutMs = 10000):
+proc probeCommand*(send: DiagnosticTransport, command: DiagnosticCommand,
+                   timestamp: string):
     tuple[record: CapabilityRecord, raw: seq[byte]] =
-  ## Ask one page and preserve everything the answer established.
+  ## Ask one **planned** command and preserve everything the answer
+  ## established.
+  ##
+  ## The command is the planned command itself, not a reconstruction of it:
+  ## the exact CDB that was validated for the plan is the exact CDB that is
+  ## issued, so the roster the operation planned and the roster it executed
+  ## cannot drift apart.
   ##
   ## The raw response is bounded: when it exceeds the evidence ceiling the
   ## record says so, and the preserved bytes are a prefix rather than a
   ## silently shortened page.
-  let command = DiagnosticCommand(kind: dckLogSense, pageCode: page.pageCode,
-                                  subpageCode: page.subpageCode,
-                                  allocationLength: allocationLength,
-                                  timeoutMs: timeoutMs)
+  let page = PageIdentity(pageCode: command.pageCode,
+                          subpageCode: command.subpageCode)
   var record = CapabilityRecord(page: page, command: commandText(command),
                                 support: csUnknown, outcome: doNotAttempted,
                                 decoder: DecoderIdentity, timestamp: timestamp,
-                                timeoutMs: timeoutMs)
+                                timeoutMs: command.timeoutMs)
   let built = buildDiagnostic(command)
   if not built.ok:
     record.outcome = doNotAttempted
@@ -377,5 +524,20 @@ proc probePage*(send: DiagnosticTransport, page: PageIdentity,
   record.rawBytes = raw.len
   record.evidenceRef = "scsi:" & record.command & ":" & $record.rawBytes & "B"
   (record, raw)
+
+proc probePage*(send: DiagnosticTransport, page: PageIdentity,
+                timestamp: string, allocationLength = 1024,
+                timeoutMs = 10000):
+    tuple[record: CapabilityRecord, raw: seq[byte]] =
+  ## Ask one page and preserve everything the answer established.
+  ##
+  ## This is the ad-hoc form of a probe, used where a page is examined on
+  ## its own. A diagnostic operation does not use it: the operation probes
+  ## the commands of its plan, through `probeCommand`.
+  let command = DiagnosticCommand(kind: dckLogSense, pageCode: page.pageCode,
+                                  subpageCode: page.subpageCode,
+                                  allocationLength: allocationLength,
+                                  timeoutMs: timeoutMs)
+  probeCommand(send, command, timestamp)
 
 

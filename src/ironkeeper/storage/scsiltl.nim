@@ -43,7 +43,7 @@
 import std/strutils
 
 from ironkeeper/storage/scsilog import LogPage, LogParameter, be16, be32, be64,
-  parameterOf, SubpageSupportedValue
+  parameterOf, selectParameter, duplicateCodes, SubpageSupportedValue
 from ironkeeper/storage/scsicapability import DiagnosticOutcome, doObserved,
   doUnavailable, doMalformed, doTruncated, DecoderIdentity
 
@@ -180,7 +180,7 @@ proc unsignedOf(data: seq[byte]): string =
   $value
 
 proc counterOf(page: LogPage, code: int, unit: string, kind: CounterKind,
-               maxWidth: int): Counter =
+               maxWidth: int, conflicts: var seq[string]): Counter =
   ## The counter of one parameter, or a counter that was not observed.
   ##
   ## The value is decoded from the length the device actually reported: a
@@ -189,13 +189,21 @@ proc counterOf(page: LogPage, code: int, unit: string, kind: CounterKind,
   ## truncated or negative number. A parameter longer than the documented
   ## maximum width is not decoded, because its extra bytes are not part of
   ## the counter.
+  ##
+  ## A code the page publishes more than once is **not** resolved by taking
+  ## the first occurrence: the ambiguity is appended to `conflicts` and no
+  ## counter is produced, because "the device reported this counter" and
+  ## "the decoder picked one of two candidates" are different statements.
   result = Counter(present: false, unit: unit, kind: kind)
-  let found = parameterOf(page, code)
-  if not found.found:
+  let selected = selectParameter(page, code)
+  if not selected.found:
     return
-  if found.parameter.data.len > maxWidth:
+  if not selected.usable:
+    conflicts.add selected.detail
     return
-  let value = unsignedOf(found.parameter.data)
+  if selected.parameter.data.len > maxWidth:
+    return
+  let value = unsignedOf(selected.parameter.data)
   if value.len == 0:
     return
   result.present = true
@@ -222,23 +230,35 @@ proc decodeErrorCounters*(page: LogPage, direction: string): ErrorCounters =
   ## property of the drive's history, not a fault.
   result.direction = direction
   result.decoder = DecoderIdentity
-  result.correctedWithoutDelay = counterOf(page, 0x0000, "errors", ckMonotonic, 4)
-  result.correctedWithDelay = counterOf(page, 0x0001, "errors", ckMonotonic, 4)
-  result.totalRereadsRewrites = counterOf(page, 0x0002, "operations", ckMonotonic, 4)
-  result.totalErrorsCorrected = counterOf(page, 0x0003, "errors", ckMonotonic, 4)
+  var conflicts: seq[string] = @[]
+  result.correctedWithoutDelay =
+    counterOf(page, 0x0000, "errors", ckMonotonic, 4, conflicts)
+  result.correctedWithDelay =
+    counterOf(page, 0x0001, "errors", ckMonotonic, 4, conflicts)
+  result.totalRereadsRewrites =
+    counterOf(page, 0x0002, "operations", ckMonotonic, 4, conflicts)
+  result.totalErrorsCorrected =
+    counterOf(page, 0x0003, "errors", ckMonotonic, 4, conflicts)
   result.correctionAlgorithmInvocations =
-    counterOf(page, 0x0004, "invocations", ckMonotonic, 4)
-  result.totalBytesProcessed = counterOf(page, 0x0005, "bytes", ckMonotonic, 8)
-  result.totalUncorrectedErrors = counterOf(page, 0x0006, "errors", ckMonotonic, 4)
+    counterOf(page, 0x0004, "invocations", ckMonotonic, 4, conflicts)
+  result.totalBytesProcessed =
+    counterOf(page, 0x0005, "bytes", ckMonotonic, 8, conflicts)
+  result.totalUncorrectedErrors =
+    counterOf(page, 0x0006, "errors", ckMonotonic, 4, conflicts)
 
   let observed = result.correctedWithoutDelay.present or
     result.totalErrorsCorrected.present or
     result.totalUncorrectedErrors.present
   result.outcome = pageOutcome(page, observed)
-  if page.declaredLength < 0:
+  if page.problem.len > 0:
     result.detail = page.problem
-  elif page.problem.len > 0:
-    result.detail = page.problem
+  if conflicts.len > 0:
+    # An error-counter page that publishes one of its counters twice states
+    # no usable value for it. The page is reported as malformed rather than
+    # as a partial observation, because the ambiguity is a property of the
+    # page and not of one counter.
+    result.outcome = doMalformed
+    result.detail = conflicts.join("; ")
 
 proc decodeNonMediumErrors*(page: LogPage): NonMediumErrors =
   ## Decode the non-medium error log page.
@@ -247,10 +267,14 @@ proc decodeNonMediumErrors*(page: LogPage): NonMediumErrors =
   ## medium. The count stays its own quantity: it is never added to a media
   ## error count and never subtracted from one.
   result.decoder = DecoderIdentity
-  result.count = counterOf(page, 0x0000, "errors", ckMonotonic, 4)
+  var conflicts: seq[string] = @[]
+  result.count = counterOf(page, 0x0000, "errors", ckMonotonic, 4, conflicts)
   result.outcome = pageOutcome(page, result.count.present)
   if page.problem.len > 0:
     result.detail = page.problem
+  elif conflicts.len > 0:
+    result.outcome = doMalformed
+    result.detail = conflicts.join("; ")
   elif not result.count.present:
     result.detail = "the page does not carry the non-medium error count"
 
@@ -261,18 +285,25 @@ const
   TemperatureUnavailable* = 0xff
     ## The byte that means the device does not report a temperature.
 
-proc temperatureOf(page: LogPage, code: int): Counter =
+proc temperatureOf(page: LogPage, code: int,
+                   conflicts: var seq[string]): Counter =
   ## The temperature of one parameter, or a counter that was not observed.
   ##
   ## The temperature is data byte 1 of a two-byte parameter. The byte `0x00`
   ## is the device's "zero degrees or less" and is observed as zero; the
   ## byte `0xff` is its explicit "not available" and is reported as no
   ## observation at all, never as 255 degrees.
+  ##
+  ## A temperature parameter the page publishes twice is ambiguous, and the
+  ## ambiguity is recorded instead of one of the two readings.
   result = Counter(present: false, unit: "celsius", kind: ckGauge)
-  let found = parameterOf(page, code)
-  if not found.found:
+  let selected = selectParameter(page, code)
+  if not selected.found:
     return
-  let data = found.parameter.data
+  if not selected.usable:
+    conflicts.add selected.detail
+    return
+  let data = selected.parameter.data
   if data.len < TemperatureParameterMinimum:
     return
   if int(data[1]) == TemperatureUnavailable:
@@ -286,15 +317,19 @@ proc decodeTemperature*(page: LogPage): TemperatureReading =
   ## The current temperature and the reference temperature are gauges: they
   ## describe a state and may move in either direction.
   result.decoder = DecoderIdentity
-  result.current = temperatureOf(page, 0x0000)
-  result.reference = temperatureOf(page, 0x0001)
+  var conflicts: seq[string] = @[]
+  result.current = temperatureOf(page, 0x0000, conflicts)
+  result.reference = temperatureOf(page, 0x0001, conflicts)
   result.outcome = pageOutcome(page, result.current.present)
   if page.problem.len > 0:
     result.detail = page.problem
+  elif conflicts.len > 0:
+    result.outcome = doMalformed
+    result.detail = conflicts.join("; ")
   elif not result.current.present:
-    let parameter = parameterOf(page, 0x0000)
-    if parameter.found and parameter.parameter.data.len >=
-        TemperatureParameterMinimum:
+    let parameter = selectParameter(page, 0x0000)
+    if parameter.found and parameter.usable and
+        parameter.parameter.data.len >= TemperatureParameterMinimum:
       result.detail = "the device reports the current temperature as not " &
         "available"
     else:
@@ -322,18 +357,22 @@ proc decodeLifetimeCycles*(page: LogPage): LifetimeCycles =
   ## and week the device reports. It is kept as its own fields, and it is
   ## never presented as a firmware date or as the date of the observation.
   result.decoder = DecoderIdentity
-  let manufactured = parameterOf(page, 0x0001)
-  if manufactured.found and manufactured.parameter.data.len >= 6:
+  var conflicts: seq[string] = @[]
+  let manufactured = selectParameter(page, 0x0001)
+  if manufactured.found and manufactured.usable and
+     manufactured.parameter.data.len >= 6:
     result.manufacturedYear = asciiField(manufactured.parameter.data, 0, 4)
     result.manufacturedWeek = asciiField(manufactured.parameter.data, 4, 2)
+  elif manufactured.found and not manufactured.usable:
+    conflicts.add manufactured.detail
   result.specifiedStartStopCycles =
-    counterOf(page, 0x0003, "cycles", ckMonotonic, 4)
+    counterOf(page, 0x0003, "cycles", ckMonotonic, 4, conflicts)
   result.accumulatedStartStopCycles =
-    counterOf(page, 0x0004, "cycles", ckMonotonic, 4)
+    counterOf(page, 0x0004, "cycles", ckMonotonic, 4, conflicts)
   result.specifiedLoadUnloadCycles =
-    counterOf(page, 0x0005, "cycles", ckMonotonic, 4)
+    counterOf(page, 0x0005, "cycles", ckMonotonic, 4, conflicts)
   result.accumulatedLoadUnloadCycles =
-    counterOf(page, 0x0006, "cycles", ckMonotonic, 4)
+    counterOf(page, 0x0006, "cycles", ckMonotonic, 4, conflicts)
   let observed = result.accumulatedStartStopCycles.present or
     result.accumulatedLoadUnloadCycles.present
   result.outcome = pageOutcome(page, observed)

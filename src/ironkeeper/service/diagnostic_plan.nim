@@ -14,24 +14,22 @@
 ## asked.
 
 import ironkeeper/storage/scsicdb
+from ironkeeper/storage/diagreport import DiagnosticQuestion, DiagnosticQuestionSet
+from ironkeeper/storage/scsicapability import PageIdentity
 
 type
-  PlannedQuestion* = object
-    ## One question of the plan, with the command it produced.
-    name*: string
-      ## The stable name of the question, for the report and the receipt.
-    built*: BuiltCommand
-      ## The validated command, or an empty command when refused.
-    refusal*: string
-      ## Why the builder refused the question. Empty when `built` is usable.
-
-  DiagnosticPlan* = object
+  PlannedQuestion* = DiagnosticQuestion
+    ## One question of the plan, with the page it addresses, the command it
+    ## produced and the allocation and deadline it carries.
+  DiagnosticPlan* = DiagnosticQuestionSet
     ## The questions one diagnostic operation asks, in order.
-    questions*: seq[PlannedQuestion]
-    refused*: seq[string]
-      ## The questions this plan could not express. A plan with a refused
-      ## question is not executable: the report would otherwise claim a
-      ## coverage the operation never asked for.
+    ##
+    ## There is exactly one plan, and it is the same type the composition
+    ## executes. It determines the commands, their order, their allocations,
+    ## the timeout budget, the evidence roster, the completeness assessment
+    ## and the witnesses that exercise them: a second list would let the
+    ## operation ask questions its report does not account for, or claim a
+    ## coverage it never asked.
 
 const
   ## The allocation of the ordinary supported-page enumeration. A page header
@@ -59,10 +57,17 @@ const
 proc question(name: string, page, subpage, allocation: int):
               PlannedQuestion =
   ## Build one question through the closed builder.
+  ##
+  ## The page, the command and the deadline are carried beside the validated
+  ## bytes, so that the composition, the report and the receipt all name the
+  ## same question rather than reconstructing it from a label.
   result.name = name
-  let verdict = buildDiagnostic(DiagnosticCommand(kind: dckLogSense,
-    pageCode: page, subpageCode: subpage,
-    allocationLength: allocation, timeoutMs: QuestionTimeoutMs))
+  result.page = PageIdentity(pageCode: page, subpageCode: subpage)
+  result.command = DiagnosticCommand(kind: dckLogSense, pageCode: page,
+                                     subpageCode: subpage,
+                                     allocationLength: allocation,
+                                     timeoutMs: QuestionTimeoutMs)
+  let verdict = buildDiagnostic(result.command)
   if verdict.ok:
     result.built = verdict.command
   else:
@@ -76,14 +81,27 @@ proc planQuestions*(): DiagnosticPlan =
   ## than a refusal, and the pages that carry media evidence come last, so
   ## that a truncated run still answers the questions that decide whether the
   ## operation can say anything at all.
+  ##
+  ## The thirteen questions are the diagnostic coverage of the ACT: both
+  ## supported-pages enumerations, the three error-counter directions, the
+  ## non-medium error page, temperature, lifetime cycles, self-test history,
+  ## both background-media pages, the protocol-specific port page and the
+  ## vendor page the original campaign targeted. Nothing here leaves the
+  ## coverage of the operation to a second list of candidate pages.
   result.questions = @[
     question("supported_pages", 0x00, 0x00, EnumerationAllocation),
     question("supported_subpages", 0x00, 0xff, SubpageEnumerationAllocation),
+    question("write_error_counters", 0x02, 0x00, NumericPageAllocation),
+    question("read_error_counters", 0x03, 0x00, NumericPageAllocation),
+    question("verify_error_counters", 0x05, 0x00, NumericPageAllocation),
+    question("non_medium_errors", 0x06, 0x00, NumericPageAllocation),
     question("temperature", 0x0d, 0x00, NumericPageAllocation),
-    question("error_counters", 0x03, 0x00, NumericPageAllocation),
+    question("lifetime_cycles", 0x0e, 0x00, NumericPageAllocation),
     question("self_test_results", 0x10, 0x00, SelfTestAllocation),
+    question("background_scan", 0x15, 0x00, BackgroundScanAllocation),
     question("pending_defects", 0x15, 0x01, PendingDefectAllocation),
-    question("background_scan", 0x15, 0x00, BackgroundScanAllocation)]
+    question("protocol_port", 0x18, 0x00, BackgroundScanAllocation),
+    question("vendor_page_2f", 0x2f, 0x00, BackgroundScanAllocation)]
 
   for planned in result.questions:
     if planned.refusal.len > 0:

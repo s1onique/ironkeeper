@@ -37,9 +37,10 @@ from ironkeeper/storage/safety/maintenance import MaintenanceSource,
 from ironkeeper/storage/ownership/collect import CollectionRequest
 from ironkeeper/storage/ownership/metadataprobe import ProbeRequest
 from ironkeeper/storage/ownership/providers import passiveUndertaking,
-  pvResidualSignature
+  pvResidualSignature, providerName, outcomeName
 from ironkeeper/storage/diagreport import toJson
 from ironkeeper/storage/types import DeviceRecord
+from ironkeeper/service/diagnostic_guard import GuardStop, gsCancelled
 
 import std/times
 from ironkeeper/service/workers import processStartTicks
@@ -785,36 +786,94 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
     {.cast(gcsafe).}:
       attestmod.supervisorCancelRequested()
 
-  let execution = runDiagnosticOperation(guardContext, device,
-    times.now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'"), remainingMs, cancelled)
+  # The clock is the production clock: every command of the operation is
+  # stamped with the instant it was observed, not with the instant the
+  # operation started.
+  let clock = proc (): string {.closure, gcsafe.} =
+    {.cast(gcsafe).}:
+      times.now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")
 
-  # The receipt carries the whole report, so the evidence of every command
-  # survives the operation, and it carries the guard's stop separately, so a
-  # run that was cut short says so instead of reading as a clean observation.
+  let execution = runDiagnosticOperation(guardContext, device,
+    clock(), remainingMs, cancelled, clock)
+
+  # The receipt carries the whole report - observations, assessment and the
+  # preserved command evidence - so that nothing the operation established is
+  # discarded on publication. The `execution` block states what happened to
+  # the execution, separately from what the report established about the
+  # medium, and it is the block the incumbent classifier reads.
   var receipt = toJson(execution.report)
-  receipt["questions_asked"] = newJInt(execution.questionsAsked)
-  receipt["stop"] = newJString($execution.stop)
+  var executionBlock = newJObject()
+  let state =
+    if execution.admissionRefused or
+       (execution.refused.len > 0 and execution.questionsAsked == 0):
+      "refused"
+    elif execution.stop == gsCancelled:
+      "cancelled"
+    elif not execution.ok or
+         execution.report.assessment.completeness != "complete":
+      "partial"
+    else:
+      "completed"
+  executionBlock["schema_version"] = newJInt(1)
+  executionBlock["state"] = newJString(state)
+  executionBlock["admission_refused"] = newJBool(execution.admissionRefused)
+  executionBlock["stop"] = newJString($execution.stop)
+  executionBlock["questions_asked"] = newJInt(execution.questionsAsked)
+  executionBlock["planned_questions"] = newJInt(execution.plan.len)
+  executionBlock["completeness"] =
+    newJString(execution.report.assessment.completeness)
   if execution.stopReason.len > 0:
-    receipt["stop_reason"] = newJString(execution.stopReason)
+    executionBlock["stop_reason"] = newJString(execution.stopReason)
+  if execution.refused.len > 0:
+    executionBlock["reason"] = newJString(execution.refused)
+  receipt["execution"] = executionBlock
+  var planned = newJArray()
+  for name in execution.plan:
+    planned.add newJString(name)
+  receipt["plan"] = planned
   if execution.refused.len > 0:
     receipt["error"] = newJString(execution.refused)
+  # ---- the admission evidence, preserved as evidence ------------------------
+  #
+  # A refusal is not published as a joined sentence: the authority's own
+  # reasons stay separate statements, and the provider table the guard
+  # observed is preserved row by row beside them.
+  var refusal = newJObject()
+  var reasons = newJArray()
+  for reason in execution.reasons:
+    reasons.add newJString(reason)
+  refusal["reasons"] = reasons
+  var providers = newJArray()
+  for row in execution.providerRows:
+    var item = newJObject()
+    item["provider"] = newJString(providerName(row.provider))
+    item["outcome"] = newJString(outcomeName(row.outcome))
+    item["reason"] = newJString(row.reason)
+    item["source"] = newJString(row.source)
+    providers.add item
+  refusal["provider_rows"] = providers
+  refusal["preserved"] = newJBool(execution.providerRows.len > 0)
+  receipt["admission"] = refusal
 
-  if execution.ok:
-    discard publishDisposition(stateDirectory, jobId, receipt, jsSucceeded,
-      "the diagnostic operation asked the whole question plan")
-    return exitStatusFor(jsSucceeded)
-  let reason =
-    if execution.refused.len > 0: execution.refused
-    else: "the diagnostic operation stopped at " & $execution.stop &
-      ": " & execution.stopReason
-  if execution.admissionRefused:
-    discard publishDisposition(stateDirectory, jobId, receipt, jsRefused,
-      "the admission authority refused the diagnostic operation: " & reason)
-    stderr.writeLine("service-worker: " & reason)
-    return exitStatusFor(jsRefused)
-  discard publishDisposition(stateDirectory, jobId, receipt, jsFailed, reason)
-  stderr.writeLine("service-worker: " & reason)
-  exitStatusFor(jsFailed)
+  # ---- the one deterministic classification ---------------------------------
+  #
+  # The receipt is classified by the incumbent machinery, which recognises
+  # the diagnostic receipt shape: an execution that ran with partial
+  # diagnostic evidence is a completion, an observed cancellation is a
+  # cancellation and a refused admission is a refusal. Nothing here decides a
+  # state beside the classifier.
+  let classification = classifyReceipt(receipt)
+  let published = publishDisposition(stateDirectory, jobId, receipt,
+    classification.state, classification.reason)
+  if not published:
+    # A receipt that could not be published established no durable
+    # disposition: the completion is withheld and the worker says so.
+    stderr.writeLine("service-worker: the diagnostic terminal receipt could " &
+      "not be published, so no durable disposition is claimed")
+    return 1
+  if classification.state in {jsFailed, jsRefused}:
+    stderr.writeLine("service-worker: " & classification.reason)
+  exitStatusFor(classification.state)
 
 proc runWorker*(jobDirectory: string): int =
   ## Execute the job of one service-owned directory.

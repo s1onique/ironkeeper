@@ -25,6 +25,8 @@ import ironkeeper/storage/scsicapability
 import ironkeeper/storage/scsicdb
 import ironkeeper/storage/scsitransport
 import ironkeeper/storage/safety/guard
+from ironkeeper/storage/ownership/providers import ProviderResult, providerName,
+  outcomeName
 
 import ironkeeper/service/diagnostic_guard
 import ironkeeper/service/diagnostic_io
@@ -44,6 +46,18 @@ type
       ## No descriptor was held and no command was issued.
     refused*: string
       ## Why the operation could not run, when it could not.
+    reasons*: seq[string]
+      ## The admission authority's own reasons, kept as separate statements.
+      ## A refusal is published from this list and never from a joined
+      ## string: a reader must still be able to name the obligations that
+      ## were unresolved.
+    providerRows*: seq[ProviderResult]
+      ## The per-provider outcome table of the admission boundary the guard
+      ## evaluated. It is preserved on every path, so that a refusal carries
+      ## the provider evidence the incumbent guard observed rather than a
+      ## paraphrase of it.
+    plan*: seq[string]
+      ## The questions the operation planned, in order.
     report*: DiagnosticReport
     questionsAsked*: int
     stop*: GuardStop
@@ -61,6 +75,9 @@ proc runDiagnosticOperation*(context: GuardContext, device: DeviceRecord,
   result.stop = gsAuthorised
 
   let plan = planQuestions()
+  result.plan = @[]
+  for planned in plan.questions:
+    result.plan.add planned.name
   if not executable(plan):
     result.refused = "the diagnostic question plan is not expressible: " &
       plan.refused.join("; ")
@@ -70,10 +87,17 @@ proc runDiagnosticOperation*(context: GuardContext, device: DeviceRecord,
     return
 
   let admission = acquireGuard(context)
+  # The provider table of the boundary the guard evaluated is preserved
+  # whatever the decision was: a refusal that reports only that it *was* a
+  # refusal withholds the evidence of why.
+  result.providerRows = admission.providerRows
   if not admission.granted:
     result.admissionRefused = true
-    result.refused = if admission.reasons.len > 0: admission.reasons.join("; ")
-                     else: "the admission authority refused the operation"
+    result.reasons = admission.reasons
+    result.refused = if admission.reasons.len > 0:
+                       admission.reasons.join("; ")
+                     else:
+                       "the admission authority refused the operation"
     return
 
   let capability = admission.capability
@@ -107,8 +131,12 @@ proc runDiagnosticOperation*(context: GuardContext, device: DeviceRecord,
         {.closure, gcsafe.} =
       execute(fd, built, commandText)
 
-  result.report = runDiagnostics(guardedTransport(onDevice, operationGuard),
-                                 device, timestamp, QuestionTimeoutMs, clock)
+  # One authoritative composition performs the acquisition, the decoding, the
+  # observation emission and the assessment, and it returns the finalized
+  # report. The executor does not re-run any of those stages afterwards.
+  let report = runDiagnosticComposition(
+    guardedTransport(onDevice, operationGuard), device, plan, timestamp, clock)
+  result.report = report
   result.questionsAsked = operationGuard.asked
   result.stop = operationGuard.stop
   result.stopReason = operationGuard.reason

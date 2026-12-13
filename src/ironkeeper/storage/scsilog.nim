@@ -179,10 +179,86 @@ proc parameterOf*(page: LogPage, code: int): tuple[found: bool,
                                                    parameter: LogParameter] =
   ## The first parameter with the given code.
   ##
-  ## Duplicate parameters are not merged: the first one is returned, and the
-  ## caller can see the duplicates by inspecting the page.
+  ## This is a **lookup**, not a selection: a caller that reads a singleton
+  ## value must use `selectParameter`, which refuses a parameter the device
+  ## published twice instead of silently taking the first occurrence.
   for p in page.parameters:
     if p.code == code:
       return (true, p)
   (false, LogParameter())
+
+type
+  ParameterSelection* = object
+    ## The result of selecting one **singleton** parameter.
+    ##
+    ## A log parameter code that denotes one quantity is a singleton: the
+    ## page either carries it once or the page does not establish it. A
+    ## device that publishes the code twice has published something this
+    ## decoder cannot read as one value, and the selection therefore reports
+    ## the duplicate instead of choosing one of the occurrences. Choosing the
+    ## first would turn an ambiguous page into a confident measurement.
+    found*: bool
+      ## True when at least one parameter carries the code.
+    usable*: bool
+      ## True when exactly one usable parameter carries the code. The value
+      ## fields below are only meaningful when this is true.
+    parameter*: LogParameter
+    occurrences*: int
+      ## How many parameters carry the code.
+    duplicate*: bool
+      ## True when the code occurs more than once with identical data.
+    conflicting*: bool
+      ## True when the code occurs more than once with different data.
+    detail*: string
+      ## Why the selection is not usable, or the empty string.
+
+proc selectParameter*(page: LogPage, code: int): ParameterSelection =
+  ## Select the singleton parameter `code`, or say why it cannot be selected.
+  ##
+  ## A duplicate is not resolved by precedence, by position or by magnitude:
+  ## the page is reported as ambiguous, and the caller records that fact
+  ## instead of a value. That is the difference between "the device reported
+  ## the count" and "the decoder picked one of two counts".
+  result.occurrences = 0
+  var first = LogParameter()
+  for p in page.parameters:
+    if p.code != code:
+      continue
+    if result.occurrences == 0:
+      first = p
+    elif p.control != first.control or p.data != first.data:
+      result.conflicting = true
+    else:
+      result.duplicate = true
+    inc result.occurrences
+  result.found = result.occurrences > 0
+  if not result.found:
+    return
+  result.parameter = first
+  if result.occurrences > 1:
+    result.detail = "parameter 0x" & code.toHex(4) & " occurs " &
+      $result.occurrences & " times" &
+      (if result.conflicting: " with different data"
+       else: " with identical data") &
+      "; one value cannot be established from it"
+    return
+  result.usable = true
+
+proc duplicateCodes*(page: LogPage): seq[int] =
+  ## Every parameter code the page publishes more than once, in first-seen
+  ## order.
+  ##
+  ## The list is what a decoder reports when it cannot tell which occurrence
+  ## is the answer: it names the codes rather than a count, so that a reader
+  ## can see exactly which quantities became ambiguous.
+  result = @[]
+  var seen: seq[int] = @[]
+  var reported: seq[int] = @[]
+  for p in page.parameters:
+    if p.code in seen:
+      if p.code notin reported:
+        reported.add p.code
+        result.add p.code
+    else:
+      seen.add p.code
 
