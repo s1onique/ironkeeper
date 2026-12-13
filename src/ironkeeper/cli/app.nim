@@ -35,6 +35,8 @@ import ironkeeper/cli/attest as attestmod
 import ironkeeper/cli/ownership as ownershipmod
 import ironkeeper/cli/mediaqual as mediaqualmod
 import ironkeeper/storage/identity as identitymod
+import ironkeeper/service/daemon as servicemod
+import ironkeeper/service/worker as workermod
 
 const
   SupportedSchemaVersion* = 1
@@ -210,6 +212,34 @@ under the guard. It is an intrusive operation: it needs the maintenance
 authority, the ownership evidence and the exclusive claim on the device.
 A successful surface read alone is a surface attestation and not a full
 SAS attestation; the verdict says which of the two it is.
+"""
+
+  ServiceUsage = """
+Usage: ironkeeper serve --config <path> [--http-address <address>]
+                       [--http-port <port>] [--refresh-seconds <n>]
+
+Runs the persistent Ironkeeper service. It discovers the physical block
+devices of the host passively, refreshes that inventory periodically,
+supervises the storage-operation workers it starts and answers two
+surfaces:
+
+  * an AF_UNIX/SOCK_STREAM control socket carrying newline-delimited
+    JSON-RPC 2.0 (default /run/ironkeeper/control.sock, mode 0600), which
+    is where an operation is prepared, submitted, inspected and cancelled;
+  * a read-only dashboard on 127.0.0.1:9187, which represents the
+    detected devices and the progress of the operations.
+
+Startup never launches a storage operation and never opens a device: the
+service observes, and an operation is submitted explicitly through the
+control socket.
+"""
+
+  WorkerUsage = """
+Usage: ironkeeper service-worker --job <directory>
+
+Executes the frozen manifest of one service-owned job directory. This
+command is started by `ironkeeper serve`; it is not an operator command,
+and it accepts no device, no manifest path and no command of its own.
 """
 
 type
@@ -898,10 +928,49 @@ proc dispatch(ctx: var CliContext, argv: seq[string]) =
       return
     cmdAttestRun(ctx, sub)
   of "daemon":
-    # The daemon is not implemented. It is named explicitly so that the
-    # failure is honest rather than "unknown command".
+    # The daemon is not implemented under this name. It is named explicitly
+    # so that the failure is honest rather than "unknown command". The
+    # persistent service is `ironkeeper serve`, which is a different
+    # surface: it owns a control socket and a dashboard, and it never
+    # executes an operation at startup.
     raise newIrkError(EUnsupportedOperation,
-      "the daemon is not implemented in this build; no background mode exists")
+      "there is no `daemon` command; the persistent service is " &
+      "`ironkeeper serve --config <path>`")
+  of "serve":
+    let sub = argmod.parseArgs(argv[1 .. ^1],
+      @["config", "http-address", "http-port", "refresh-seconds"], @[])
+    if sub.help:
+      ctx.writeOut(ServiceUsage.strip())
+      return
+    let configPath = sub.requireOption("config")
+    let loaded = servicemod.loadServiceConfig(configPath)
+    if not loaded.ok:
+      raise newIrkError(EInputUnavailable, loaded.reason)
+    var port = 0
+    let portText = sub.optionalOption("http-port")
+    if portText.len > 0:
+      try:
+        port = parseInt(portText)
+      except ValueError:
+        failInvocation("--http-port is not a number: " & portText)
+    var refresh = 0
+    let refreshText = sub.optionalOption("refresh-seconds")
+    if refreshText.len > 0:
+      try:
+        refresh = parseInt(refreshText)
+      except ValueError:
+        failInvocation("--refresh-seconds is not a number: " & refreshText)
+    quit(servicemod.runService(loaded.config,
+      sub.optionalOption("http-address"), port, refresh))
+  of "service-worker":
+    # The worker entry point. It is named by the service itself when it
+    # starts a worker, and it is not an operator command: it executes the
+    # frozen manifest of one service-owned job directory.
+    let sub = argmod.parseArgs(argv[1 .. ^1], @["job"], @[])
+    if sub.help:
+      ctx.writeOut(WorkerUsage.strip())
+      return
+    quit(workermod.runWorker(sub.requireOption("job")))
   of "help":
     ctx.writeOut(UsageText.strip())
   else:
