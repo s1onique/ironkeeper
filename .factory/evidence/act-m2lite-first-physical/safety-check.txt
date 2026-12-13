@@ -1,0 +1,291 @@
+ACT-IRONKEEPER-M2-LITE-FIRST-PHYSICAL-CAMPAIGN-01  --  section 2 evidence
+==========================================================================
+recorded:          2026-12-13 (workstation + native laboratory root@192.168.50.201)
+subject examined:  7c8cd85 (the committed tree: source 6a3f2ab + section-1 evidence)
+laboratory:        Linux 7.0.2-6-pve, x86_64, Nim 2.2.4
+test tree:         /root/irk-fp (rsync of the committed worktree; src and tests only,
+                   .git/build/out/gate-logs/.factory/.nimcache excluded)
+test build flags:  nim c -d:release -d:ironkeeperTesting -d:ironkeeperTestSeams
+                   --define:ironkeeperBlkid --mm:orc --path:src --path:tests/unit
+                   --path:.deps/jschema --passC:-Isrc --passC:-D_GNU_SOURCE
+                   --passC:-pthread --passL:-pthread --passL:-lblkid
+                   (a TEST build: the production executable is built separately and
+                    contains neither -d:ironkeeperTesting nor -d:ironkeeperTestSeams)
+
+1. THE SIX PROPERTIES, EACH WITH ITS PRODUCTION SEAM AND WITNESS
+---------------------------------------------------------------
+P1  Stage A does not invoke an active metadata probe before its required
+    authority.
+    Seam: safety/guard.nim acquireGuard runs the boundaries in this order:
+      (4) deployment observed (guard.nim:769-779),
+      (5) maintenance authority observed from the host and matched to the
+          device, registration, operation and policy version (781-806),
+      (6) geometry stated (809-816),
+      (7) the initial collection (819-837), which is the only place the pass
+          can reach the active backend.
+      storage/ownership/metadataprobe.nim:696-707 refuses to enter the backend
+      unless the probe was both requested and woken; the wake authorisation is
+      the invocation's own --allow-wake, and the maintenance authority is
+      read from the host, never supplied by a caller.
+    Witnesses (tests/unit/storage_ownership_tests.nim):
+      * "a refused maintenance authority caused no collection" (issuedCount
+        unchanged, so the pass never ran: line 1738)
+      * "the guard never reached the descriptor for a subject the window does
+        not cover" (1735)
+      * "the metadata backend was never entered for the substituted subject"
+        / "... for it either" / "... for it" (probeInvocationCount 0, 0, 0:
+        lines 1361, 1382, 1413) with the positive control "... entered the
+        metadata backend exactly once" (1394-1396), so the zero counts are not
+        vacuous.
+    Result: HOLDS. Observation recorded without hiding it: on the staged media
+    path the stage A pass does perform the authorised bounded probe, through a
+    descriptor the probe opens itself, because no descriptor is held yet; the
+    kernel-exclusive claim is taken in stage B. The probe is authorised by the
+    maintenance document and the explicit wake authorisation, but the exclusion
+    the document names is not yet in force during that first read. See section 5.
+
+P2  Every known positive active ownership blocker prevents the corresponding
+    acquisition or consumer entry.
+    Seam: the single evaluator assessEligibility is applied at every boundary:
+      initial evaluation (guard.nim:836-870: assessment.denies -> dDenied
+      before any acquisition), post-acquisition revalidation (993-1010), and
+      consumer entry (1231-1242: a denial REVOKES the capability instead of
+      entering the consumer). safety/mediapolicy.nim mrNoKnownActiveConflict
+      makes any positive blocker a dDenied and keeps every blocker.
+    Witnesses: storage_ownership_tests "the guard refuses a subject with a
+      positive ownership blocker" (1796), "the consumer is refused when a
+      positive blocker appeared after the acquisition" (2114), "the complete
+      collection of the held device reports a blocker" (1790), "a positive
+      finding before an incomplete acquisition is a blocker" (2537).
+    Result: HOLDS, and the witnesses executed (they are in the 504-check pass
+    below).
+
+P3  An invalid held descriptor cannot cause a pathname-reopening fallback.
+    Seam: metadataprobe.nim:726-749 selects the held descriptor when
+      `held != nil and held.fd >= 0` and otherwise opens the access pathname.
+      The guard passes its verified handle to every later pass (guard.nim:990-992
+      and 1209-1212) and verifies it again after the refreshed pass (1003) and at
+      the consumer boundary (1167-1174), so the staged path never supplies an
+      invalid descriptor; devicehandle.close sets fd = -1 and the guard returns
+      on every close path before another pass runs.
+    Result: HOLDS ON THE LAUNCH PATH; the module-level invariant is narrower
+      than the ACT's wording: a handle that is supplied but already closed
+      (fd = -1) is treated exactly like "no handle supplied" and the probe would
+      reopen the pathname rather than refuse. Not reachable from the guard and
+      therefore not a launch-critical violation; recorded in section 5 as an
+      open hardening item rather than silently changed on the launch path.
+
+P4  A failed required mount-namespace observation cannot be interpreted as
+    complete merely because it returned partial nonempty output.
+    Seam: ownership/mounts.nim - an unreadable `ns/mnt` link increments
+      namespacesInaccessible (mounts.nim:678-688); an EMPTY mountinfo is not a
+      namespace without mounts (393-398); malformed records and truncation are
+      counted (711-735); the coverage is complete only when
+      `namespacesInaccessible == 0 and not truncated` (738-739). A namespace
+      neither the pinned helper nor a member could establish stays unresolved
+      and is never turned into a successful observation (716-736).
+    Witnesses: storage_ownership_tests "the restricted view is published as a
+      partial obligation" (1570), "the namespace of the synthetic tree is read"
+      (397), "the namespace coverage is complete when every namespace is read"
+      (399); the raw-consumer counterpart "an unknown descriptor inventory is
+      not a completely read scope".
+    Result: HOLDS.
+
+P5  Cancellation and maintenance expiry prevent unconditional successful
+    attestation.
+    Seam: cli/attest.nim:1078-1083 makes the reader's cancellation the UNION
+      of the run's stop policy and the supervisor callback, and
+      storage/attestation/surface.nim consults it at every transfer boundary
+      (state srCancelled); the maintenance authority is re-observed at the
+      consumer boundary and a lapsed window REVOKES the capability
+      (guard.nim:1190-1203); surface.revalidate stops a read whose authority
+      lapsed.
+    Witnesses: attestation_surface_tests "a cancelled read is cancelled / not
+      complete / read nothing" (354-356), "a revoked run is cancelled / is not
+      complete / cannot be attested" (462-474), "a lapsed authority stops the
+      read / is not complete / records the revocation / reads less than the
+      whole surface" (530-535).
+    Result: HOLDS; the suite reports ok attestation-surface (21 checks).
+
+P6  No unresolved metadata worker can outlive the release of its required
+    custody.
+    Seam: safety/custody.nim - releaseRecord releases the descriptor and the
+      admission reservation together and only once (110-121), and it is only
+      called after blkid.unresolvedWorkerFinished returns true (135, 152); the
+      guard transfers the resources at revocation (guard.nim:250-262) and calls
+      reclaimCompletedCustody in the runGuarded finally (1259), which releases
+      nothing while the worker is unresolved; blkidapi.jobFinished observes the
+      boundary's own completion (sem_trywait on the job's semaphore,
+      blkidapi.nim:359-371).
+    Witnesses: storage_ownership_tests W2 (2004-2090): the guarded operation is
+      entered, an unresolved worker is produced, the capability gives the
+      resources up, a conflicting reservation is refused, reclamation before
+      completion is REFUSED, the descriptor stays open, then the completion is
+      observed and every resource is reclaimed exactly once with a second
+      reclamation refused; storage_blkid_native_tests custodyWitnesses (576:
+      "custody-witness: bound=8 released-at-completion=8").
+    Result: HOLDS AFTER A REPAIR - see sections 3 and 4. Before the repair this
+    witness crashed instead of observing the invariant.
+
+2. THE PRESERVED FAILURE (exactly as it occurred at 7c8cd85)
+------------------------------------------------------------
+The aggregate native suite crashed in `storage-blkid-native`, and the same
+defect also crashed the ownership suite. Neither suite was reported green.
+
+  $ ./build/unit_tests            (aggregate, pre-repair, at 7c8cd85)
+  ok   attestation-qualification (94 checks, 27 ms)
+  ok   attestation-surface (21 checks, 0 ms)
+  ok   boundedread (23 checks, 0 ms)
+  ok   cli-args (15 checks, 0 ms)
+  ok   config-semantics (16 checks, 0 ms)
+  ok   outputbounds (35 checks, 4 ms)
+  ok   qualification (27 checks, 0 ms)
+  ok   schemapolicy (24 checks, 0 ms)
+  blkid-backend: linked=yes library_version=2.41.5 library_date=16-Jun-2026 superblock_flags=480 partition_flags=4
+  blkid-refused-descriptor: outcome=bkBoundaryError matches=0 configured=no channel_bytes=0 errno=9 boundary_status=2 reason=libblkid refused to bind the probe to the opened descriptor
+  blkid-authority: performed=false ok=false evidence=0 providers=1 coverage=covPartial reason=the opened descriptor does not name the device the pass resolved: the opened descriptor is not a block device
+  SIGSEGV: Illegal storage access. (Attempt to read from nil?)
+  RUN_EXIT=139
+
+  Same binary rebuilt with --stackTrace:on --lineTrace:on:
+  Traceback (most recent call last)
+  all_unit_tests.nim(61)   all_unit_tests
+  all_unit_tests.nim(40)   main
+  system.nim(655)          runSuite
+  storage_blkid_native_tests.nim(576) custodyWitnesses
+  blkidapi.nim(1247)       reclaimUnresolvedProbe
+  blkidapi.nim(1142)       jobFinished
+  SIGSEGV: Illegal storage access. (Attempt to read from nil?)
+
+  $ ./build/storage_ownership_tests   (pre-repair, at 7c8cd85)
+  Traceback (most recent call last)
+  storage_ownership_tests.nim(3017) storage_ownership_tests
+  storage_ownership_tests.nim(2041) runSuite
+  guard.nim(1259)          runGuarded
+  custody.nim(152)         reclaimCompletedCustody
+  blkidapi.nim(1156)       unresolvedWorkerFinished
+  blkidapi.nim(1142)       jobFinished
+  SIGSEGV: Illegal storage access. (Attempt to read from nil?)
+  RUN_EXIT=139
+
+3. THE DEFECT AND THE REPAIR (test-seam boundary, production code unchanged)
+---------------------------------------------------------------------------
+Defect: `jobFinished` (blkidapi.nim) asked the REAL completion boundary about a
+token the test seam had invented. The seam registers a worker token and states
+when that worker has finished; while it has not been reported finished, the
+procedure fell through to `irk_blkid_job_is_done(token)`, whose contract is
+that the token is the job's own ADDRESS (blkidapi.nim:357-361). A token the seam
+invented (8101 in the ownership witness) was therefore dereferenced as a
+pointer, and the process died with SIGSEGV - inside the one observation that
+decides whether the descriptor and the admission reservation of an unresolved
+worker may be released.
+
+Repair (three additions, all inside `when defined(ironkeeperTestSeams)`):
+  * `seamKnownJobs` - every token the seam ever registered. It deliberately
+    survives `detachUnresolvedWorker`, because the custody owner observes the
+    completion of a token that was already detached from the boundary's list;
+  * `seamRegisterUnresolvedWorker` records the token;
+  * `jobFinished` returns false for a token the seam issued and has not reported
+    finished, so the real boundary is never asked about a token it did not
+    issue. Real tokens (the boundary's own job addresses) are not in the
+    registry and are observed exactly as before.
+
+`seamClearCustody` also clears the registry.
+
+
+4. NON-VACUITY AND THE POST-REPAIR RESULT
+-----------------------------------------
+The witnesses are the regression witness: they crashed without the repair and
+pass with it, and they exercise the production procedures (the seam supplies
+only "a worker exists" and "this worker has finished"; the reclamation, custody
+transfer and release are the production code).
+
+  post-repair, /root/irk-fp, same test build flags:
+  $ ./build/storage_ownership_tests
+  ok   storage-ownership (504 checks, 164 ms)          (was RUN_EXIT=139)
+
+  $ ./build/all_unit_tests
+  ok   attestation-qualification (94 checks, 26 ms)
+  ok   attestation-surface (21 checks, 0 ms)
+  ok   boundedread (23 checks, 0 ms)
+  ok   cli-args (15 checks, 0 ms)
+  ok   config-semantics (16 checks, 0 ms)
+  ok   outputbounds (35 checks, 4 ms)
+  ok   qualification (27 checks, 0 ms)
+  ok   schemapolicy (24 checks, 0 ms)
+  blkid-backend: linked=yes library_version=2.41.5 library_date=16-Jun-2026 superblock_flags=480 partition_flags=4
+  blkid-refused-descriptor: outcome=bkBoundaryError matches=0 configured=no channel_bytes=0 errno=9 boundary_status=2 reason=libblkid refused to bind the probe to the opened descriptor
+  blkid-authority: performed=false ok=false evidence=0 providers=1 coverage=covPartial reason=the opened descriptor does not name the device the pass resolved: the opened descriptor is not a block device
+  custody-witness: bound=8 released-at-completion=8
+  blkid-native: not-executed (IRONKEEPER_BLKID_QUALIFICATION is not mandatory, so no fixture of a producer was created)
+  ok   storage-blkid-native (35 checks, 0 ms)
+  ok   storage-coverage (39 checks, 81 ms)
+  ok   storage-devicehandle (79 checks, 3 ms)
+  ok   storage-invariant (52 checks, 843 ms)
+  ok   storage-native (80 checks, 6481 ms)
+  ok   storage-ownership (504 checks, 163 ms)
+  ok   storage-provider-merge (17 checks, 0 ms)
+  ok   storage-zfs-real-interface (319 checks, 194 ms)
+  ok   storage-profiles (43 checks, 0 ms)
+  ok   storage-scsi-serial (39 checks, 4 ms)
+  ok   storage (74 checks, 827 ms)
+  ok   storage-witness (82 checks, 3309 ms)
+  ok   strictjson (82 checks, 38 ms)
+  ok   validator-adapter (51 checks, 5 ms)
+
+5. EXECUTABLE IDENTITY AFTER THE REPAIR (controlled experiment)
+---------------------------------------------------------------
+The repair touches source, so the identity question was answered by experiment,
+not by assertion, in a controlled A/B build on the laboratory host:
+
+  * pre-repair source and post-repair source, built in the SAME directory
+    (/root/irk-fp) with the SAME command and the SAME nimcache:
+        build/ironkeeper-prod-prefix  sha256 8c42cbc8fec4398331d46a432c945104bc18d8fcb2fd291920841d63fe659a64
+        build/ironkeeper-prod         sha256 8c42cbc8fec4398331d46a432c945104bc18d8fcb2fd291920841d63fe659a64
+    -> BYTE-IDENTICAL. The repair is invisible to the production executable: it
+       lives entirely inside `when defined(ironkeeperTestSeams)`.
+  * the repaired source rebuilt in the predecessor's own build directory
+    (/root/irk-ms-src1, same command, same nimcache-prod) reproduced
+        sha256 b0b884dd23128dd62c7c7745a6673368ed787c88bc8e8192a249c5d70c74bb0d
+    -> IDENTICAL to the reported predecessor digest. The digest the campaign is
+       bound to therefore does not change; the 8c42cbc8 difference is the build
+       path embedded by the /root/irk-fp build, not a behavioural difference, and
+       that was demonstrated rather than assumed.
+
+The production binary remains seam-free (`strings | grep -c ironkeeperTestSeams`
+= 0, `test-seam` = 0) and links libblkid.so.1. The residual `@fixture-authority`
+CLI token of section 1 is unchanged and still inert.
+
+6. RESIDUAL OBSERVATIONS (recorded, not silently absorbed)
+----------------------------------------------------------
+R1 The staged media path performs the authorised bounded probe in stage A,
+   through a descriptor the probe opens itself, because no descriptor exists
+   before stage B. The probe is authorised (maintenance document + explicit
+   --allow-wake), read-only and bounded, but the exclusion mechanism the
+   maintenance document names (`kernel-exclusive-claim`) is taken in stage B, so
+   the stage A read is not covered by that claim. The operator coordinates the
+   trusted participants around this device; this residual concurrency
+   uncertainty is preserved, not claimed away.
+R2 A held descriptor that is supplied but already closed (fd = -1) is treated as
+   "no descriptor supplied" and the probe reopens the pathname. Not reachable
+   from the guard (which verifies before every pass and returns on every close
+   path), so not launch-critical; left unchanged on the launch path and recorded
+   as an open hardening item for the engineering workstream.
+
+7. WHAT WAS NOT DONE
+--------------------
+No physical device was opened, read or qualified by this section. No complete
+mutation inventory was rerun, no arm64 qualification was initiated, and no
+production behaviour was changed: the only repair is inside the test seam that
+already existed, and it was shown to leave the production executable
+byte-identical.
+
+  unit-suites
+  RUN_EXIT=0
+
+  The native half of storage-blkid-native reports itself NOT EXECUTED because
+  IRONKEEPER_BLKID_QUALIFICATION is not mandatory in this invocation: the suite
+  states that honestly instead of claiming a qualification it did not run. The
+  complete mutation inventory was NOT rerun and no arm64 qualification was
+  initiated.
+

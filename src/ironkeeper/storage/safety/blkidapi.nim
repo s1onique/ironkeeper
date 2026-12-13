@@ -1080,10 +1080,25 @@ when BlkidBoundaryCompiled:
       ## The job tokens the seam reports as finished. A token that is absent
       ## is a worker the boundary still considers running.
 
+    var seamKnownJobs: seq[uint64] = @[]
+      ## Every job token the seam ever registered, for the whole life of the
+      ## process.
+      ##
+      ## A token the seam issued belongs to the seam and to nothing else. It is
+      ## **not** the address of a job the linked library allocated, so the real
+      ## completion observation must never be asked about it: the boundary
+      ## dereferences the token as the job's own address, and a token the seam
+      ## invented is not one. The list survives `detachUnresolvedWorker`,
+      ## because the custody owner observes completion of exactly such a
+      ## detached token; a registry that forgot the transfer would send the
+      ## detached token back to the boundary and reintroduce the fault.
+
     proc seamRegisterUnresolvedWorker*(jobToken: uint64, descriptor: cint) =
       ## Register the custody record of one worker that is still running.
       unresolvedCustody.add BlkidProbeCustody(jobToken: jobToken,
                                              descriptor: descriptor)
+      if jobToken notin seamKnownJobs:
+        seamKnownJobs.add jobToken
 
     proc seamReportWorkerFinished*(jobToken: uint64) =
       ## State, as the boundary would, that one worker has finished.
@@ -1097,6 +1112,10 @@ when BlkidBoundaryCompiled:
       ## Remove every custody record and every finished marker.
       unresolvedCustody.setLen(0)
       seamFinishedJobs.setLen(0)
+      # The registry of issued tokens survives the clearing of the running
+      # records: a token the seam issued is never handed to the real boundary.
+      seamKnownJobs.setLen(0)
+
 
   proc unresolvedProbeCount*(): int =
     ## How many probes this process started and could not reclaim.
@@ -1139,6 +1158,12 @@ when BlkidBoundaryCompiled:
     when defined(ironkeeperTestSeams):
       if seamWorkerFinished(jobToken):
         return true
+      if jobToken in seamKnownJobs:
+        # The seam issued this token, so it names no job the linked library
+        # allocated: the worker the seam registered is still running, and the
+        # real boundary must not be asked about a token it never issued (it
+        # reads the token as the job's own address).
+        return false
     c_job_is_done(culonglong(jobToken)) != 0
 
   proc unresolvedWorkerFinished*(jobToken: uint64): bool =
