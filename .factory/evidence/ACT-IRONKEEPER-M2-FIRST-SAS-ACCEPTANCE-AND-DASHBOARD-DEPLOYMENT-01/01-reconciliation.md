@@ -168,4 +168,3 @@ worker to have terminated. W2 (native dashboard qualification) and W4
 (fleet reconciliation) do not depend on the worker and were executed
 while it ran; they are recorded in `03-native-dashboard-qualification.md`
 and `05-fleet-readiness.md`.
-

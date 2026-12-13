@@ -143,4 +143,3 @@ passing live witness.
   accepted implementation; it does not establish what a browser paints.
 * The side instance's own socket was exercised only for the read-only
   routes listed above; no submission of any kind was attempted.
-

@@ -1720,9 +1720,10 @@ archive convention is:
   erased; its contradictions are corrected in place and marked.
 ### ACT-IRONKEEPER-M2-FIRST-SAS-ACCEPTANCE-AND-DASHBOARD-DEPLOYMENT-01
 
-* **Status:** execution-complete for what a running operation allows;
-  physical acceptance and production deployment **deferred**
-* **Disposition:** `FIRST_PHYSICAL_SAS_STILL_RUNNING`
+* **Status:** execution-complete; physical acceptance **assessed** and
+  production deployment **performed and verified**
+* **Disposition:**
+  `FIRST_PHYSICAL_SAS_TERMINAL_RESULT_ASSESSED_AND_DASHBOARD_DEPLOYED`
 * **Priority:** P0
 * **Scope:** Collect and assess the first physical SAS surface
   qualification result, qualify the accepted dashboard implementation on
@@ -1751,11 +1752,43 @@ archive convention is:
   window `2026-12-13T15:36:03Z..23:36:03Z` — **unchanged**.
   `attestation.report` refused with error `1002`: the job has published no
   terminal receipt.
-* **W1 — first physical evidence assessment: DEFERRED.** A running
-  operation is not terminal acceptance. No coverage, read-error count,
-  SMART delta, thermal extreme, media verdict or execution disposition was
-  asserted, and none was invented. The successor reads
-  `attestation.report` and the terminal `checkpoint.json` when they exist.
+* **W1 — first physical evidence assessment: EXECUTED.** The worker
+  terminated at `2026-12-13T17:36:32Z` (unit `inactive`/`dead`,
+  `MainPID=0`, `ps -p 64546` empty) and published `terminal.json`
+  (`171595` bytes, sha256
+  `09a383002d8bbe065682d30dc50ea845093190fc45382a251d780d643255f36a`),
+  claimed once through `terminal.json.claim`.
+  `attestation.report` now returns the same document instead of error
+  `1002`. **Execution disposition `completed`; `sas-used-v1` media verdict
+  `INCOMPLETE` (preserved, not repaired).** Coverage: `900185481216` bytes
+  read of `900185481216` requested and of capacity, `complete true`,
+  `10000` basis points, `858484` transfers, `direct_io true`. Duration
+  `7198956` ms (`7198.956` s, `1 h 59 m 58.96 s`), `scan_duration_ms`
+  equal, mean `125043892` B/s computed from bytes and duration. Read
+  errors: **none observed** — `scsi.read_uncorrected` `0→0`,
+  `scsi.verify_uncorrected` `0→0`, `grown_defect_count` `2→2`,
+  `non_medium_errors` `55887→55887` (pre-existing, no growth), health
+  `pass→pass`, eight SAS phy counters `0→0` on two ports; no failed
+  offsets, coverage contiguous from `0`. The durable checkpoint's
+  `read_errors` is empty — **unavailable, not zero**. Comparisons: `15`
+  total, `7` mandatory, `14` `unchanged`, exactly one `unknown`
+  (`scsi.pending_defect_count` unavailable at both points), which is the
+  receipt's **only** reason code (`mandatory_observation_missing`).
+  Thermal: `122/122` observations `observed`, minimum `29 °C`, maximum
+  `31 °C`, approved limit `60 °C`, all `within_limit`. Terminal
+  checkpoint: sequence `240`, `stage terminal`, `coverage_source
+  terminal_outcome`, `covered_bytes = next_offset = 900185481216`,
+  `complete true`, observed `2026-12-13T17:36:31Z`, publication
+  `acknowledged true`; `publication_digest` is **historically absent**
+  (this worker predates it) and was not manufactured — so the deployed
+  dashboard conservatively reports checkpoint durability `unverified`.
+  Custody and reservation settled: worker process gone, job `completed`,
+  `active_job_count 0`. Independent assessment: the full surface read
+  produced no media error, so `INCOMPLETE` reflects an **unavailable
+  device capability**, not a media deficiency and not an observation
+  failure; `PASS` would overstate the evidence and `FAIL` would invent a
+  defect. The complete receipt and the `attestation.report` response are
+  exported under `receipts/` in the evidence bundle.
 * **W2 — native dashboard qualification: PASSED** on the laboratory host
   (Nim 2.2.4, Linux amd64) at the exact subject, built with the incumbent
   production recipe (`-d:release --opt:speed`, `IRK_BLKID=1`, embedded
@@ -1777,13 +1810,38 @@ archive convention is:
   durability `unavailable` rather than acknowledged, `abandoned` rather
   than `completed` for a job without a receipt. Browser acceptance remains
   operator-owned.
-* **W3 — production deployment: DEFERRED.** Preconditions "worker has
-  terminated" and "custody and reservation settled" are unmet; restarting
-  the control plane during an in-flight physical operation is forbidden by
-  the ACT. The qualified artefact is staged with its identity established,
-  and the incumbent executable, all job records, pinned executables,
-  maintenance authority, detector qualification record and service
-  configuration are preserved and recorded.
+* **W3 — production deployment: PERFORMED AND VERIFIED.** Both unmet
+  preconditions became satisfied when the worker terminated and published
+  its receipt, so the recorded procedure in `04-deployment.md` was
+  executed in order at `2026-12-13T17:39:58Z–17:40:20Z`. The staged
+  artefact's identity was re-verified immediately before installation
+  (digest `aca024b4…0b8`, embedded source `8a20f589…`, `d516ba2…` absent,
+  `libblkid.so.1` resolved), the incumbent was preserved with
+  `cp --preserve` to `/usr/local/lib/ironkeeper/custody/ironkeeper-d516ba2`
+  (digest `d9a5fd83…ee948`), the new binary was installed atomically via
+  `.ironkeeper.new` + `mv`, and **only** `ironkeeper.service` was
+  restarted. Live verification: unit `active`/`running`, `MainPID 133248`,
+  InvocationID `5460c6b01cea4309a31a46664491703f`; `system.status` reports
+  commit `8a20f589…`, `production`, executable digest `aca024b4…0b8`,
+  `executable.failure` empty; dashboard `GET /` returns HTTP `200`
+  (`28631` bytes) and `/api/v1/status|devices|jobs|jobs/<id>` all `200`;
+  control socket answers; inventory `15` devices; `job_count 3`,
+  `active_job_count 0`, so **no job was created or replayed**. The
+  campaign is presented with `identity_confirmed` association on
+  `naa.5000c50059ad07db`, execution state `completed` **separately** from
+  media verdict `INCOMPLETE` and its single reason, terminal coverage
+  `900185481216` of `900185481216` (`10000` bp), thermal `29–31 °C`
+  against `60 °C`, and checkpoint durability conservatively `unverified`
+  because this worker's receipt states no `publication_digest`. The
+  receipt (sha256 `09a38300…`), checkpoint (sha256 `8cc1cbd8…`),
+  maintenance authority (`868c96cb…`), detector record (`06f55ea2…`,
+  4 records) and service configuration are unchanged. No rollback was
+  required. Noted honestly: `/usr/local/bin/ironkeeper.prev-d516ba2` is
+  **not** a copy of the incumbent (it hashes to `a4a14451…`), so the
+  custody copy and the content-addressed pinned executable are the
+  authoritative rollback sources. Operator URL unchanged:
+  `http://127.0.0.1:9187/` (`ssh -L 9187:127.0.0.1:9187
+  root@192.168.50.201`).
 * **W4 — remaining SAS fleet:** eight SAS devices reconciled by stable
   identity (`sdf` `naa.5000cca0570377c4`, `sdg` `naa.5000cca07f2dcfc4`,
   `sdh` `naa.5000cca05701ce24`, `sdi` `naa.5000cca01646f504`, `sdj`
@@ -1797,13 +1855,23 @@ archive convention is:
   named, not implemented: a **per-device authority set**
   (`maintenance.d/<key>-<registration>.json`) plus a `max_workers` bound
   defaulting to `1`.
-* **Not claimed:** no terminal verdict, no media acceptance, no deployment,
-  no browser acceptance, no live Witness C. The product is **not**
-  qualified as a whole.
+* **Not claimed:** no media qualification — the verdict is `INCOMPLETE` and
+  `storage_admission`/`pool_approval` are `not_granted`, so the medium is
+  **not** returned to service. No browser acceptance: the deployed
+  dashboard serves HTTP `200` and its API documents are verified, but no
+  operator has confirmed the rendered page, and the **8 JavaScript-host
+  `transportBadge()` checks remain inconclusive** because no JavaScript
+  host exists on the qualification machine. No live Witness C. No
+  evaluator correction was made. The product is **not** qualified as a
+  whole.
 * **Evidence:**
   `.factory/evidence/ACT-IRONKEEPER-M2-FIRST-SAS-ACCEPTANCE-AND-DASHBOARD-DEPLOYMENT-01/`
-* **Next step:** when the worker terminates, read the terminal receipt and
-  complete W1 (coverage, read errors, SMART pair, thermal extremes,
-  checkpoint reconciliation, independent media assessment), then perform
-  the W3 deployment exactly as `04-deployment.md` records it.
+  (including `receipts/` — the complete original terminal receipt and the
+  `attestation.report` response, byte-identical to the host)
+* **Next step:** record operator browser acceptance against the deployed
+  service, and decide as a **separate** backlog item whether
+  `scsi.pending_defect_count` availability and the missing
+  `publication_digest` in this worker generation warrant an
+  evaluator/worker correction. The seven unauthorised SAS candidates stay
+  unauthorised until an authority document names each of them.
 

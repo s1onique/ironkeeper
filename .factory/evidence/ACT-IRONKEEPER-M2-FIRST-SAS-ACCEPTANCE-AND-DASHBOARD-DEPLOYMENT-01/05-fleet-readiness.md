@@ -133,4 +133,3 @@ and neither is established today:
   assessed against this campaign (`02-first-sas-result.md`); running seven
   more media through an evaluator whose weaknesses are not yet closed
   would multiply the same defect rather than test it.
-
