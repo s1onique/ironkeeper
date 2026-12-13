@@ -1072,7 +1072,74 @@ storage device.
   laboratory host, and submit the first authorised physical operation
   through the socket.
 
-### IRK-06 — Durable job engine and restart reconciliation
+### ACT-IRONKEEPER-M2-DURABLE-WORKER-SUPERVISION-01 — durable worker supervision and terminal disposition (C2)
+
+* **Status:** deployed to the laboratory production service; one live witness
+  obligation open
+* **Priority:** P0
+* **Scope:** Correct the terminal execution classification and close the
+  residual durability gaps of the supervised worker. Disposition is derived
+  from the immutable terminal receipt and its admission decision, never from
+  the exit code or a `stateReason` substring. A recovered checkpoint is
+  synchronised, file and directory, before its coverage is adopted, and the
+  durability it gains is reported as a reconciliation observation rather than
+  as retrospective acknowledgement of the original publication. The checkpoint
+  binding demands the attempt, medium, registration, device boot identity,
+  capacity, authority digest, manifest path and digest, worker unit, invocation
+  and boot, and the pinned executable, and it validates geometry against the
+  completeness the checkpoint claims. Worker custody is taken only after that
+  binding is validated against the durable submission and the authoritative
+  record is re-read at the custody boundary. A pin retry completes the byte
+  check, the naming record and the directory synchronisation before the pin is
+  acknowledged, and a mismatched pin is never overwritten.
+* **Committed identity:** `6e3ddd51d8622ff644df38663f53cde06b4f125f`
+* **Deployed identity:** `/usr/local/bin/ironkeeper`, digest
+  `a4a1445171bb13b59b61628ef6012172932b8c27273f1b1e4209442a5fcf102a`, built
+  from that commit with the native libblkid backend and
+  `-d:ironkeeperSourceCommit`; `system.status` reports the commit and the
+  embedded digest, the artefact resolves `libblkid.so.1`, and it contains no
+  test-seam identifier. The C1 executable is preserved at
+  `/usr/local/lib/ironkeeper/custody/ironkeeper-c1-2b867e3c`
+  (`2b867e3cc7f7586e9b055e0b0be23d813f3411ac8d0519146458dad1e593ee67`).
+* **Accepted capabilities:** a completed scan is reported `completed` whether
+  its media verdict is `SURFACE_ATTESTED`, `INCOMPLETE`, `CONDITIONAL` or
+  `REJECTED`; an observed reader cancellation is `cancelled` with a `CANCELLED`
+  receipt; an admission refusal is `refused`; a cancellation request without an
+  observed cancellation is not proof of cancellation; a stale mutable record
+  cannot override its receipt, and `completed`, `cancelled` and `refused` are
+  all recovered from the published receipt across a restart. Witness A
+  (completed, verdict `INCOMPLETE`, terminal checkpoint coverage equal to the
+  receipt) and Witness B (`cancelled`, verdict `CANCELLED`, receipt coverage
+  226492416 equal to the terminal checkpoint, receipt digest unchanged across a
+  control-plane restart, no replay) passed against the corrected subject. The
+  `service-durability` suite (193 checks), `service-disposition` (59),
+  `service-jobs/custody` (17) and `service-jobs/terminal-publication` (12) pass,
+  each with a demonstrated non-vacuity witness; the whole unit suite is 28
+  suites green at the committed subject.
+* **Open obligation:** Witness C — the interrupted-recovery and
+  checkpoint-identity boundary against the live fixture registry — could not be
+  admitted. From `2026-12-13T14:41:52Z` the ownership guard refused every
+  submission with one unresolved provider, the mount-namespace provider
+  reporting a restricted host view, while reading no sector
+  (`capacity_bytes 0`). Three remediations (idle worker plane gating, a launch
+  session held past the admission boundary, and claim-paced resubmission with a
+  fresh authority digest) did not obtain an admitted scan, and the fixture
+  control plane was confirmed to share init's mount namespace
+  (`mnt:[4026531832]`), so the restriction is the worker's own host enumeration
+  racing transient processes rather than an inherited fixture namespace. The
+  guard failed closed, as designed; no sector was read and no disposition was
+  produced. The same recovery boundary is proven by `service-durability` (six
+  checks fail when the recovered file and directory synchronisation is
+  disabled) and by the accepted predecessor interrupted-worker recovery
+  evidence, so this is a live-registry witnessing obligation and not a known
+  product defect.
+* **Cleanup:** the invocation-owned fixture control plane is stopped, its
+  ephemeral runtime directory removed, the campaign evidence preserved, and the
+  original operator maintenance authority restored byte-for-byte
+  (`c93abb4ebd36fb86fa626b0b0d042a5daff8ebf10b8ae860ac406f2195e3bb16`).
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-DURABLE-WORKER-SUPERVISION-01-C2/`
+
+
 
 * **Status:** planned
 * **Priority:** P0
