@@ -26,8 +26,6 @@ from ironkeeper/service/net import Listener, openUnixListener,
 import ironkeeper/service/control as controlplane
 import ironkeeper/service/http as websurface
 from ironkeeper/service/operations import recoverJobs, superviseJobs
-from ironkeeper/service/workers import WorkerHandle, terminateWorker,
-  processAlive
 from ironkeeper/service/jobs import isTerminal
 from ironkeeper/contracts/validator import newValidator, validateAgainst
 from ironkeeper/contracts/schemaregistry import schemaText
@@ -195,31 +193,11 @@ proc runService*(config: ServiceConfig, dashboardAddress: string,
       lastRefresh = epochTime()
   # ---- orderly shutdown ----------------------------------------------------
   #
-  # A running worker is asked to stop, and the service waits a bounded time
-  # for the receipt it publishes. It never kills a worker silently and never
-  # writes a completion on a worker's behalf: a worker that does not answer
-  # leaves a job whose custody the next start classifies as unresolved.
-  for record in state.jobs:
-    if record.workerPid <= 0 or record.terminalAt.len > 0:
-      continue
-    if isTerminal(record.state):
-      continue
-    let alive = processAlive(record.workerPid, record.workerStartTicks)
-    if alive.ok and alive.alive:
-      discard terminateWorker(WorkerHandle(pid: record.workerPid,
-        startTicks: record.workerStartTicks))
-  let deadline = epochTime() + float(ShutdownGraceSeconds)
-  while epochTime() < deadline:
-    var active = 0
-    for record in state.jobs:
-      if not isTerminal(record.state) and record.workerPid > 0:
-        let alive = processAlive(record.workerPid, record.workerStartTicks)
-        if alive.ok and alive.alive:
-          inc active
-    if active == 0:
-      break
-    discard waitReadable(@[], 200)
-    superviseJobs(state)
+  # A worker is **not** asked to stop. It belongs to its own unit, in its own
+  # cgroup, under systemd's supervision: stopping this service must not
+  # interrupt an admitted operation, and a control-plane restart must leave
+  # the job, its coverage and its authority exactly where they were. The
+  # worker and its unit are reconciled by the next start.
   controlplane.closeAll(controlConnections)
   websurface.closeAll(httpConnections)
   closeListener(controlListener)

@@ -11,7 +11,7 @@
 ## publishes keeps the coverage it really achieved. Restart recovery
 ## classifies what was left behind; it never resumes a physical scan.
 
-import std/[json, os, strutils]
+import std/[json, os, strutils, times]
 
 from ironkeeper/service/atomic import publishAtomic, readBounded, utcNow, textField
 from ironkeeper/service/jobs import JobRecord, JobState,
@@ -19,8 +19,12 @@ from ironkeeper/service/jobs import JobRecord, JobState,
   isActive, newJobId, stateName, parseState, readProgress
 from ironkeeper/service/inventory import DeviceObservation, findDevice
 from ironkeeper/service/state import ServiceState, findJob
-from ironkeeper/service/workers import WorkerHandle, spawnWorker,
-  terminateWorker, reapWorker, processAlive
+from ironkeeper/service/workers import WorkerHandle, processAlive,
+  processStartTicks
+from ironkeeper/service/units import UnitSpec, SubmissionKind, submitWorker,
+  stopUnit, readUnitState, unitName, bootIdentity, usSubmitted, usRejected,
+  usUnknown, JobsSlice
+from ironkeeper/service/worker import FixtureAuthorityEnv
 from ironkeeper/storage/evidence import sha256Hex
 from ironkeeper/storage/attestation/profile import SasUsedProfile
 from ironkeeper/storage/safety/maintenance import MaintenanceScope,
@@ -361,40 +365,83 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
   #
   # A record that cannot be published suspends the reservation: nothing was
   # started, so there is no job to supervise and no state to invent.
+  # ---- the durable intent precedes the submission ----------------------------
+  #
+  # The record is published **before** the unit exists, and it already names
+  # the unit the job intends to acquire. A control plane that dies between
+  # the publication and systemd's acknowledgement therefore leaves a record
+  # from which the next start can reconcile - it never leaves an anonymous
+  # unit nobody planned.
   record.state = jsAccepted
-  record.stateReason = "the job identity was reserved; no worker has been " &
-    "started yet"
+  record.workerUnit = unitName(jobId)
+  record.workerInvocationId = ""
+  record.workerBootId = ""
+  record.stateReason = "the job identity was reserved and the intended unit " &
+    record.workerUnit & " was recorded; no unit has been submitted yet"
   record.updatedAt = utcNow()
   if not publishRecord(state.config.stateDirectory, record):
     return (false, "", "the job record of " & jobId & " could not be " &
-      "published, so no worker was started", newJNull())
-  let spawned = spawnWorker(state.executablePath, paths.root,
-                            paths.stdoutLog, paths.stderrLog)
-  if not spawned.ok:
+      "published, so no worker was submitted", newJNull())
+  var spec = UnitSpec(jobId: jobId, executable: state.executablePath,
+                      stateDirectory: state.config.stateDirectory,
+                      authorityExpiresAt: record.authorityExpiresAt)
+  when defined(ironkeeperTestSeams):
+    # Only a test build forwards the fixture authority, and only the entry
+    # the worker itself reads. It is forwarded to the unit explicitly because
+    # a transient unit does not inherit this process's environment.
+    let fixture = getEnv(FixtureAuthorityEnv)
+    if fixture.len > 0:
+      spec.extraEnvironment = @[FixtureAuthorityEnv & "=" & fixture]
+  let submitted = submitWorker(spec, epochTime())
+  case submitted.kind
+  of usRejected:
     record.state = jsFailed
-    record.stateReason = "the worker could not be started: " & spawned.reason
+    record.stateReason = "the worker unit could not be submitted: " &
+      submitted.reason
     record.updatedAt = utcNow()
     record.terminalAt = record.updatedAt
     discard publishRecord(state.config.stateDirectory, record)
     state.jobs.insert(record, 0)
     return (false, jobId, record.stateReason, newJNull())
+  of usUnknown:
+    # systemd did not refuse, and the unit's identity could not be read back.
+    # The outcome is unresolved: the job is not a failure, not a success and
+    # not absent. It is never resubmitted by this process.
+    record.workerBootId = submitted.bootId
+    record.stateReason = "the submission outcome of " & submitted.unit &
+      " is unresolved: " & submitted.reason
+    record.updatedAt = utcNow()
+    discard publishRecord(state.config.stateDirectory, record)
+    state.jobs.insert(record, 0)
+    return (false, jobId, record.stateReason, newJNull())
+  of usSubmitted:
+    discard
   # The identity of the worker is durable before the job is reported as
-  # accepted: the record names the pid **and** the kernel start time, because
-  # a pid alone is not an identity.
+  # accepted: the unit, its invocation, the boot it belongs to and the pid
+  # the unit reported at the moment its entry point was executed.
+  record.workerInvocationId = submitted.state.invocationId
+  record.workerBootId = submitted.bootId
+  record.workerPid = submitted.state.mainPid
+  record.workerStartTicks =
+    if submitted.state.mainPid > 0: processStartTicks(submitted.state.mainPid)
+    else: ""
+  record.stateReason = "the unit " & submitted.unit & " was submitted and is " &
+    "supervised by systemd; admission is decided by the worker before it " &
+    "acquires the device"
+  record.updatedAt = utcNow()
   var identity = newJObject()
   identity["schema_version"] = newJInt(1)
-  identity["pid"] = newJInt(spawned.worker.pid)
-  identity["start_ticks"] = newJString(spawned.worker.startTicks)
+  identity["unit"] = newJString(submitted.unit)
+  identity["slice"] = newJString(JobsSlice)
+  identity["invocation_id"] = newJString(submitted.state.invocationId)
+  identity["boot_id"] = newJString(submitted.bootId)
+  identity["main_pid"] = newJInt(submitted.state.mainPid)
+  identity["main_pid_start_ticks"] = newJString(record.workerStartTicks)
   identity["executable"] = newJString(state.executablePath)
   identity["executable_digest"] = newJString(state.executableDigest)
-  identity["supervisor"] = newJString("ironkeeper-service")
-  identity["started_at"] = newJString(utcNow())
+  identity["supervisor"] = newJString("systemd")
+  identity["submitted_at"] = newJString(utcNow())
   discard publishAtomic(paths.workerIdentity, identity.pretty(2) & "\n")
-  record.workerPid = spawned.worker.pid
-  record.workerStartTicks = spawned.worker.startTicks
-  record.stateReason = "the worker was started; admission is decided by the " &
-    "worker before it acquires the device"
-  record.updatedAt = utcNow()
   discard publishRecord(state.config.stateDirectory, record)
   state.jobs.insert(record, 0)
   (true, jobId, "", planDocument(record, checks.scope))
@@ -415,18 +462,32 @@ proc cancelJob*(state: var ServiceState, jobId, operatorIdentity: string):
   if isTerminal(record.state):
     return (false, stateName(record.state),
       "the job " & jobId & " is already terminal; its receipt is immutable")
-  if record.workerPid <= 0:
+  if record.workerUnit.len == 0:
     return (false, stateName(record.state),
-      "the job " & jobId & " has no worker to cancel")
-  let alive = processAlive(record.workerPid, record.workerStartTicks)
-  if not alive.ok or not alive.alive:
+      "the job " & jobId & " has no worker unit to cancel")
+  # Cancellation is delivered to the **unit**, by its identity. A historical
+  # pid is never signalled: the kernel reuses numbers, and a signal to a
+  # reused number would reach a stranger.
+  let observed = readUnitState(record.workerUnit)
+  if not observed.ok:
     return (false, stateName(record.state),
-      "the worker of the job " & jobId & " is not running: " & alive.reason)
-  let requested = terminateWorker(WorkerHandle(pid: record.workerPid,
-    startTicks: record.workerStartTicks))
-  if not requested:
+      "the state of the unit " & record.workerUnit & " could not be observed: " &
+      observed.reason)
+  if not observed.state.found or
+     observed.state.activeState notin ["active", "activating", "reloading"]:
     return (false, stateName(record.state),
-      "the cancellation could not be delivered to the worker of " & jobId)
+      "the unit " & record.workerUnit & " of the job " & jobId &
+      " is not running: it is " & observed.state.activeState)
+  if record.workerInvocationId.len > 0 and
+     observed.state.invocationId.len > 0 and
+     observed.state.invocationId != record.workerInvocationId:
+    return (false, stateName(record.state),
+      "the unit " & record.workerUnit & " now carries the invocation " &
+      observed.state.invocationId & " and not the invocation " &
+      record.workerInvocationId & " this job owns, so it is not signalled")
+  let requested = stopUnit(record.workerUnit)
+  if not requested.ok:
+    return (false, stateName(record.state), requested.reason)
   record.stateReason = "cancellation requested by " & operatorIdentity &
     "; the worker stops at its next transfer boundary and the receipt keeps " &
     "the coverage it achieved"
@@ -451,9 +512,12 @@ proc dispositionOf(receipt: JsonNode): tuple[ok: bool, state: JobState] =
 proc reconcileRecord(state: var ServiceState, index: int): bool =
   ## Reconcile one job against what is durable and what is running.
   ##
-  ## A job is never moved to a completion by this procedure. It is moved to
-  ## the disposition its receipt publishes, or to an explicit `abandoned` /
-  ## `unresolved` state that says no receipt exists.
+  ## The live worker of a job is identified by its **unit**, not by a
+  ## historical pid. The unit is what systemd supervises and what outlives
+  ## this process, so it is what can be asked whether the worker still runs.
+  ## A job is never moved to a completion by this procedure: it is moved to
+  ## the disposition its receipt publishes, or to an explicit state that says
+  ## no receipt exists.
   var record = state.jobs[index]
   if isTerminal(record.state):
     return false
@@ -462,7 +526,48 @@ proc reconcileRecord(state: var ServiceState, index: int): bool =
   let receipt = readTerminal(state.config.stateDirectory, record.jobId)
   var workerAlive = false
   var workerStateReason = ""
-  if record.workerPid > 0:
+  if record.workerUnit.len > 0:
+    let observed = readUnitState(record.workerUnit)
+    if not observed.ok:
+      newState = jsUnresolved
+      reason = "the supervision of the unit " & record.workerUnit &
+        " is unresolved: " & observed.reason
+    elif observed.state.found and
+         observed.state.activeState in ["active", "activating", "reloading"]:
+      let invocation = observed.state.invocationId
+      if record.workerInvocationId.len == 0 and invocation.len > 0:
+        # The submission was never acknowledged. The unit carries the name
+        # this job reserved, and systemd refuses a second unit of that name,
+        # so an active unit under it is this job's own submission.
+        record.workerInvocationId = invocation
+        record.workerBootId = bootIdentity()
+        workerAlive = true
+      elif record.workerInvocationId.len > 0 and invocation.len > 0 and
+           invocation != record.workerInvocationId:
+        newState = jsUnresolved
+        reason = "the unit " & record.workerUnit & " carries the invocation " &
+          invocation & " and not the invocation " & record.workerInvocationId &
+          " this job owns, so its custody is unresolved"
+      else:
+        workerAlive = true
+      if workerAlive:
+        record.workerPid = observed.state.mainPid
+        if observed.state.mainPid > 0:
+          record.workerStartTicks = processStartTicks(observed.state.mainPid)
+    elif record.workerInvocationId.len == 0:
+      # The unit was never acknowledged and it is not there. That is not
+      # absence: the submission's outcome was never established, so the job
+      # stays unresolved and is never replayed.
+      newState = jsUnresolved
+      reason = "the submission outcome of " & record.workerUnit & " is " &
+        "unresolved: the unit is not present and no acknowledgement was " &
+        "published, so the job is neither absent nor failed"
+    else:
+      workerStateReason = "the unit " & record.workerUnit & " is " &
+        observed.state.activeState & " (" & observed.state.subState & ")"
+  elif record.workerPid > 0:
+    # A record written before units existed is reconciled on the pid and the
+    # kernel start time it recorded, and on nothing else.
     let alive = processAlive(record.workerPid, record.workerStartTicks)
     if not alive.ok:
       newState = jsUnresolved
@@ -526,18 +631,15 @@ proc recoverJobs*(state: var ServiceState) =
         "unresolved custody: " & record.stateReason
 
 proc superviseJobs*(state: var ServiceState) =
-  ## Reconcile the active jobs with their workers and their receipts.
+  ## Reconcile the active jobs with their units and their receipts.
   ##
-  ## A worker that has terminated is reaped here, so the service never
-  ## leaves an unreaped child behind, and a terminated worker's job receives
-  ## the disposition its receipt publishes.
+  ## Nothing is reaped here, because nothing is a child of this process: the
+  ## workers belong to their own units. A terminated worker's job receives the
+  ## disposition its receipt publishes, and a job whose unit is still active
+  ## keeps its coverage and its identity.
   for index in 0 ..< state.jobs.len:
     let record = state.jobs[index]
     if isTerminal(record.state):
       continue
-    if record.workerPid > 0:
-      let reaped = reapWorker(WorkerHandle(pid: record.workerPid,
-                                           startTicks: record.workerStartTicks))
-      discard reaped
     discard reconcileRecord(state, index)
   state.lastTickAt = utcNow()

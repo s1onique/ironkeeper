@@ -1,0 +1,23 @@
+[Unit]
+Description=Ironkeeper storage operation workers
+Documentation=https://github.com/SPbNIX/ironkeeper
+# Every worker of the Ironkeeper control plane lives in this slice.
+#
+# The slice exists so that the workers have a supervision boundary that is
+# **not** the control plane's cgroup. A worker that runs inside
+# `ironkeeper.service` is killed by that service's `KillMode=mixed` whenever
+# the control plane is stopped or restarted, which makes a multi-hour
+# attestation impossible to survive an upgrade.
+#
+# Deliberately absent:
+#
+#   * no `PartOf=`, `BindsTo=` or `Requires=` on `ironkeeper.service` - the
+#     control plane's lifecycle must not reach a worker;
+#   * no `MemoryMax=`/`CPUQuota=` guess - the worker reads a disk for hours
+#     and the acceptance campaign must not be throttled into a false
+#     timeout. Resource policy for the slice is a separate decision and is
+#     not made here.
+#
+# The slice holds workers only. It is not a place for the control plane, and
+# the control plane's own containment is unchanged (see
+# `ironkeeper.service`).

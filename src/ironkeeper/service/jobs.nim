@@ -96,6 +96,17 @@ type
     workerStartTicks*: string
       ## The kernel start time of the worker, used to distinguish it from
       ## an unrelated process that later received the same pid.
+    workerUnit*: string
+      ## The systemd unit that supervises the worker, when one was submitted.
+      ##
+      ## The unit, not the pid, is the supervision identity: a worker outlives
+      ## the control plane that submitted it, so its pid is a historical
+      ## observation while its unit identity is what can be reconciled.
+    workerInvocationId*: string
+      ## The systemd invocation identity of that unit.
+    workerBootId*: string
+      ## The boot identity the unit was submitted on. A unit name and an
+      ## invocation identity mean nothing across a reboot.
     supervisor*: string
     stateReason*: string
     createdAt*: string
@@ -210,6 +221,9 @@ proc recordJson*(record: JobRecord): JsonNode =
   root["supervision"]["worker_pid"] = newJInt(record.workerPid)
   root["supervision"]["worker_start_ticks"] = newJString(record.workerStartTicks)
   root["supervision"]["supervisor"] = newJString(record.supervisor)
+  root["supervision"]["unit"] = newJString(record.workerUnit)
+  root["supervision"]["invocation_id"] = newJString(record.workerInvocationId)
+  root["supervision"]["boot_id"] = newJString(record.workerBootId)
   root["created_at"] = newJString(record.createdAt)
   root["updated_at"] = newJString(record.updatedAt)
   root["terminal_at"] = newJString(record.terminalAt)
@@ -271,6 +285,9 @@ proc recordFromJson*(node: JsonNode): tuple[ok: bool, record: JobRecord,
       record.workerPid = supervision["worker_pid"].getInt
     record.workerStartTicks = textField(supervision, "worker_start_ticks")
     record.supervisor = textField(supervision, "supervisor")
+    record.workerUnit = textField(supervision, "unit")
+    record.workerInvocationId = textField(supervision, "invocation_id")
+    record.workerBootId = textField(supervision, "boot_id")
   record.createdAt = textField(node, "created_at")
   record.updatedAt = textField(node, "updated_at")
   record.terminalAt = textField(node, "terminal_at")
