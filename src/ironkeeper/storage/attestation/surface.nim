@@ -49,7 +49,7 @@
 ## A cancelled or interrupted scan is **never** a successful scan, and
 ## the reader never reports `complete` for one.
 
-import std/[posix, os, times, monotimes]
+import std/[posix, os, strutils, times, monotimes]
 
 from ironkeeper/storage/safety.devicehandle import DeviceHandle,
   DeviceHandleIdentity, observeHandle, verifyHandle, GeometryExpectation, isOpen
