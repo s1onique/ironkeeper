@@ -22,6 +22,7 @@ from ironkeeper/service/state import ServiceState, findJob
 from ironkeeper/service/workers import WorkerHandle, spawnWorker,
   terminateWorker, reapWorker, processAlive
 from ironkeeper/storage/evidence import sha256Hex
+from ironkeeper/storage/attestation/profile import SasUsedProfile
 from ironkeeper/storage/safety/maintenance import MaintenanceScope,
   MaintenanceSource, observeMaintenance, isCoordinated, parseScopeDocument,
   parseInstant
@@ -167,7 +168,7 @@ proc baseRecord*(state: ServiceState, jobId, operatorIdentity: string,
   result.capacityBytes = device.capacityBytes
   result.operation = selection.name
   result.policyVersion = selection.policyVersion
-  result.profile = (if profile.len > 0: profile else: "sas-used")
+  result.profile = (if profile.len > 0: profile else: SasUsedProfile)
   result.authorityPath = authorityReference
   result.authorityDigest = authorityDigest
   result.authorityOperator = scope.operator

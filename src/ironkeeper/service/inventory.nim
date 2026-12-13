@@ -17,7 +17,7 @@
 
 import std/[json, os, strutils, sets]
 
-from ironkeeper/storage/types import DeviceRecord, Inventory, dcPhysical,
+from ironkeeper/storage/types import DeviceRecord, Inventory, dcPhysical, dcLoop,
   transportName, confidenceName
 from ironkeeper/storage/sysfs import discover, defaultRoots, DiscoveryRoots
 from ironkeeper/storage/identity import reconcile
@@ -154,6 +154,35 @@ proc memberMounted*(kernelName: string,
       return true
   false
 
+when defined(ironkeeperTestSeams):
+  const FixtureBackingRoot {.strdefine: "ironkeeperFixtureRoot".} =
+    "/var/lib/ironkeeper-fixture/"
+    ## The only place a fixture-backed loop device may live.
+    ##
+    ## The seam admits nothing else: a loop device whose backing file lies
+    ## outside this root stays excluded from the inventory, so the seam cannot
+    ## be used to reach a real disk.
+
+proc fixtureBackedLoop(device: DeviceRecord): bool =
+  ## Whether a loop device is an invocation-owned fixture of *this* build.
+  ##
+  ## This is the only concession the service makes to a fixture, and it exists
+  ## only in a build that was given `-d:ironkeeperTestSeams`. A production
+  ## build compiles the body below to `false`, so no fixture can be admitted
+  ## by it at all.
+  when defined(ironkeeperTestSeams):
+    if device.deviceClass != dcLoop:
+      return false
+    try:
+      let backing = readFile("/sys/block/" & device.kernelName &
+                             "/loop/backing_file").strip
+      return backing.startsWith(FixtureBackingRoot)
+    except CatchableError, OSError:
+      return false
+  else:
+    discard device
+    false
+
 proc observeInventory*(roots: DiscoveryRoots): InventorySnapshot =
   ## Observe every physical block device of the host, passively.
   result.observedAt = utcNow()
@@ -173,7 +202,7 @@ proc observeInventory*(roots: DiscoveryRoots): InventorySnapshot =
   let mounted = mountedDeviceNumbers()
   result.devices = @[]
   for device in inventory.devices:
-    if device.deviceClass != dcPhysical:
+    if device.deviceClass != dcPhysical and not fixtureBackedLoop(device):
       continue
     var observation = DeviceObservation()
     observation.key = device.major & ":" & device.minor

@@ -7,10 +7,14 @@ The client sends one newline-delimited JSON-RPC 2.0 request and prints the
 whole response. It is a *client*: it authorises nothing and decides nothing.
 """
 import json
+import os
 import socket
 import sys
 
-SOCKET_PATH = "/run/ironkeeper/control.sock"
+# The default control socket. IRONKEEPER_SOCKET lets the same client drive a
+# second instance (for example a fixture instance on its own socket); it
+# changes nothing about authority -- the kernel still decides who may connect.
+SOCKET_PATH = os.environ.get("IRONKEEPER_SOCKET", "/run/ironkeeper/control.sock")
 
 
 def call(method, params=None, request_id=1):
