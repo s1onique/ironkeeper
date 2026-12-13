@@ -26,6 +26,7 @@ from ironkeeper/service/jobs import JobRecord, JobState, JobPaths, pathsOf,
 from ironkeeper/service/worker import runWorker, publishDisposition,
   CustodyFileName
 from ironkeeper/service/executor import selectExecutor
+from ironkeeper/storage/safety/policy import opSasDiagnostics
 
 const
   TestJobId = "job-20260101T000000Z-0001"
@@ -218,14 +219,18 @@ proc witnessExecutorSeparation(): int =
           qualification.mediaQualification)
 
   # The hazard this pins: a diagnostic job recorded durably must not be run
-  # by the surface-read executor. The name is in the operation vocabulary, so
-  # the refusal is the second question: this build has no executor for it.
+  # by the surface-read executor. The operation now has its own executor, and
+  # the selection says so: it is neither a surface read nor a media
+  # qualification, so the worker takes the diagnostic branch before the
+  # surface options are built and cannot reach `cmdAttestRun`.
   let diagnostic = selectExecutor("sas_diagnostics")
-  t.check("the diagnostic operation selects no executor", not diagnostic.ok)
-  t.checkContains("the refusal names the missing executor",
-                  diagnostic.reason, "no executor in this build")
-  t.check("a refused executor is not a media qualification",
+  t.check("the diagnostic operation selects an executor", diagnostic.ok)
+  t.check("the diagnostic executor is not a media qualification",
           not diagnostic.mediaQualification)
+  t.checkEq("the diagnostic executor is the diagnostic operation",
+            diagnostic.operation, opSasDiagnostics)
+  t.check("an admitted executor carries no refusal reason",
+          diagnostic.reason.len == 0)
 
   # A name the vocabulary does admit, but which this build cannot execute, is
   # refused at the second question with a different reason, so the branch is

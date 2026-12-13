@@ -27,6 +27,21 @@ from ironkeeper/service/jobs import JobPaths, pathsOf, readRecord,
 from ironkeeper/service/submission import readSubmission
 from ironkeeper/service/disposition import classifyReceipt, exitStatusFor
 from ironkeeper/service/executor import selectExecutor
+from ironkeeper/service/diagnostic_executor import runDiagnosticOperation
+from ironkeeper/storage/safety/policy import opSasDiagnostics, OperationIntent,
+  policyVersionOf
+from ironkeeper/storage/safety/guard import GuardContext
+from ironkeeper/storage/safety/scope import DeploymentSource
+from ironkeeper/storage/safety/maintenance import MaintenanceSource,
+  observeMaintenance, parseInstant
+from ironkeeper/storage/ownership/collect import CollectionRequest
+from ironkeeper/storage/ownership/metadataprobe import ProbeRequest
+from ironkeeper/storage/ownership/providers import passiveUndertaking,
+  pvResidualSignature
+from ironkeeper/storage/diagreport import toJson
+from ironkeeper/storage/types import DeviceRecord
+
+import std/times
 from ironkeeper/service/workers import processStartTicks
 from ironkeeper/service/progressmath import basisPoints, humanDuration
 from ironkeeper/storage/attestation/surface import SurfaceProgress
@@ -667,6 +682,140 @@ proc establishCustody*(paths: JobPaths, record: JobRecord):
     "the process " & $heldPid & " with the start time " & heldTicks &
     ", and this process is " & $pid & " with " & ticks
 
+proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
+                           current: JobRecord, jobDirectory: string): int =
+  ## Execute one diagnostic job under the incumbent admission authority.
+  ##
+  ## The job record was re-read at the custody boundary, so the operation it
+  ## carries is the frozen one. The manifest names the subject, the
+  ## registration and the operator authorisation, and the device is resolved
+  ## again from the live inventory: a manifest that names a device which is no
+  ## longer that device is refused.
+  ##
+  ## The dispatch belongs here rather than in a second module because the
+  ## worker owns the custody identity and the terminal receipt: a diagnostic
+  ## executor in its own module would have to re-enter both, and the receipt
+  ## would then have two publishers.
+  proc refuse(reason: string): int =
+    var refusal = newJObject()
+    refusal["schema_version"] = newJInt(1)
+    refusal["operation"] = newJString(current.operation)
+    refusal["error"] = newJString(reason)
+    discard publishDisposition(stateDirectory, jobId, refusal, jsRefused,
+      "the worker refused the diagnostic operation " & current.operation &
+      ": " & reason)
+    stderr.writeLine("service-worker: " & reason)
+    exitStatusFor(jsRefused)
+
+  let options = attestmod.AttestOptions(
+    selector: Selector(kind: skPath, value: ""),
+    profile: current.profile,
+    manifest: paths.manifest,
+    evidenceDir: jobDirectory,
+    roots: defaultRoots(),
+    mediaQualification: false,
+    allowWake: current.allowWake)
+
+  var manifest: JsonNode
+  try:
+    manifest = attestmod.manifestDocument(options.manifest)
+  except CatchableError as failure:
+    return refuse("the manifest of the job is not readable: " & failure.msg)
+  let subject = attestmod.manifestSubject(manifest)
+  let registration = attestmod.manifestField(manifest, "registration")
+  let campaign = attestmod.manifestField(manifest, "campaign_id")
+  if attestmod.manifestField(manifest, "authorized") != "true":
+    return refuse("the manifest does not carry the explicit operator " &
+                  "authorisation of the diagnostic operation")
+
+  var device: DeviceRecord
+  try:
+    device = attestmod.resolveDevice(options, subject)
+  except CatchableError as failure:
+    return refuse("the subject of the job could not be resolved: " &
+                  failure.msg)
+  if device.major & ":" & device.minor != subject:
+    return refuse("the manifest names the subject " & subject & " and the " &
+                  "selection resolved the device " & device.major & ":" &
+                  device.minor)
+  if device.diskSequence != registration:
+    return refuse("the manifest names the registration " & registration &
+                  " and the device reports the registration " &
+                  device.diskSequence)
+
+  var undertaken = passiveUndertaking()
+  undertaken.add pvResidualSignature
+  # The maintenance authority is re-observed from the deployment root, exactly
+  # as the surface path observes it, and the remaining window is measured from
+  # the document's own expiry rather than from a deadline the caller invented.
+  let authoritySource = MaintenanceSource(root: "/")
+  let guardContext = GuardContext(
+    intent: OperationIntent(operation: opSasDiagnostics, target: subject,
+      scope: campaign, policyVersion: policyVersionOf(opSasDiagnostics),
+      authorized: true, allowedSideEffects: @[]),
+    major: device.major, minor: device.minor, registration: registration,
+    path: (if device.paths.len > 0: device.paths[0] else: ""),
+    subject: subject,
+    request: CollectionRequest(subjectKey: subject, undertaken: undertaken,
+      expectedRegistration: registration,
+      probe: ProbeRequest(requested: true,
+                          wakeAuthorized: current.allowWake)),
+    deploymentSource: DeploymentSource(root: "/"),
+    maintenanceSource: authoritySource,
+    geometry: attestmod.geometryOf(device))
+
+  let remainingMs = proc (): int {.closure, gcsafe.} =
+    {.cast(gcsafe).}:
+      let observed = observeMaintenance(authoritySource)
+      if not observed.ok:
+        return 0
+      let expires = parseInstant(observed.scope.expiresAt)
+      if not expires.ok:
+        return 0
+      let leftSeconds = times.toUnix(expires.at) -
+                        times.toUnix(times.getTime())
+      if leftSeconds <= 0: 0 else: int(leftSeconds * 1000)
+
+  # The supervisor's cancellation is the one the surface path uses: the same
+  # handler, the same flag and the same observation at every command boundary.
+  # A cancelled operation stops before its next question and says which one it
+  # did not ask.
+  discard attestmod.installSupervisorCancellation()
+  let cancelled = proc (): bool {.closure, gcsafe.} =
+    {.cast(gcsafe).}:
+      attestmod.supervisorCancelRequested()
+
+  let execution = runDiagnosticOperation(guardContext, device,
+    times.now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'"), remainingMs, cancelled)
+
+  # The receipt carries the whole report, so the evidence of every command
+  # survives the operation, and it carries the guard's stop separately, so a
+  # run that was cut short says so instead of reading as a clean observation.
+  var receipt = toJson(execution.report)
+  receipt["questions_asked"] = newJInt(execution.questionsAsked)
+  receipt["stop"] = newJString($execution.stop)
+  if execution.stopReason.len > 0:
+    receipt["stop_reason"] = newJString(execution.stopReason)
+  if execution.refused.len > 0:
+    receipt["error"] = newJString(execution.refused)
+
+  if execution.ok:
+    discard publishDisposition(stateDirectory, jobId, receipt, jsSucceeded,
+      "the diagnostic operation asked the whole question plan")
+    return exitStatusFor(jsSucceeded)
+  let reason =
+    if execution.refused.len > 0: execution.refused
+    else: "the diagnostic operation stopped at " & $execution.stop &
+      ": " & execution.stopReason
+  if execution.admissionRefused:
+    discard publishDisposition(stateDirectory, jobId, receipt, jsRefused,
+      "the admission authority refused the diagnostic operation: " & reason)
+    stderr.writeLine("service-worker: " & reason)
+    return exitStatusFor(jsRefused)
+  discard publishDisposition(stateDirectory, jobId, receipt, jsFailed, reason)
+  stderr.writeLine("service-worker: " & reason)
+  exitStatusFor(jsFailed)
+
 proc runWorker*(jobDirectory: string): int =
   ## Execute the job of one service-owned directory.
   ##
@@ -770,6 +919,15 @@ proc runWorker*(jobDirectory: string): int =
       ": " & executor.reason)
     stderr.writeLine("service-worker: " & executor.reason)
     return exitStatusFor(jsRefused)
+
+  # The diagnostic operation has its own executor. It asks the closed question
+  # plan under the incumbent admission authority and it never reaches
+  # `attestmod.cmdAttestRun` or the surface reader: the branch is taken before
+  # the surface options are built, so a diagnostic job cannot be executed as a
+  # surface read.
+  if executor.operation == opSasDiagnostics:
+    return runDiagnosticDispatch(context.stateDirectory, context.jobId,
+                                 context.paths, current, jobDirectory)
 
   var options = attestmod.AttestOptions(
     selector: Selector(kind: skPath, value: ""),

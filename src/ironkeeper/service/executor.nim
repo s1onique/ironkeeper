@@ -27,11 +27,13 @@ type
     reason*: string
 
 const
-  ## The operations this build can execute. `sas_diagnostics` is absent on
-  ## purpose: this build collects the protocol evidence but has no
-  ## authorised diagnostic executor, so the operation is not advertised
-  ## rather than exposed half-implemented.
-  executableOperations* = [opSurfaceRead, opMediaQualification]
+  ## The operations this build can execute. `sas_diagnostics` is present only
+  ## because the authorised executor exists: it asks the closed question plan
+  ## under the incumbent admission authority and never reaches the surface
+  ## reader. An operation without an executor is not advertised here, because a
+  ## name that is admitted but cannot be executed must be refused before a
+  ## descriptor is opened rather than executed by whatever code is next.
+  executableOperations* = [opSurfaceRead, opMediaQualification, opSasDiagnostics]
 
 proc selectExecutor*(name: string): ExecutorSelection =
   ## The executor of one recorded operation name, from a closed table.

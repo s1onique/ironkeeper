@@ -409,7 +409,7 @@ proc resolveDevice*(options: AttestOptions,
     raise newIrkError(EInvalidInvocation, selection.message)
   selection.device
 
-proc geometryOf(device: DeviceRecord): GeometryExpectation =
+proc geometryOf*(device: DeviceRecord): GeometryExpectation =
   ## The geometry the operation requires of the subject.
   ##
   ## The geometry is stated from the **observed** record, never from a
@@ -513,7 +513,7 @@ proc manifestDocument*(path: string): JsonNode =
       "the attestation manifest is not valid JSON: " & parsed.error.message)
   parsed.node
 
-proc manifestField(node: JsonNode, name: string): string =
+proc manifestField*(node: JsonNode, name: string): string =
   ## One required string field of the manifest.
   if node.kind != JObject or not node.hasKey(name):
     raise newIrkError(EInvalidInvocation,
@@ -524,7 +524,7 @@ proc manifestField(node: JsonNode, name: string): string =
       "the attestation manifest states no " & name)
   field.getStr
 
-proc manifestSubject(node: JsonNode): string =
+proc manifestSubject*(node: JsonNode): string =
   ## The canonical device number the manifest names.
   let subject = manifestField(node, "subject")
   if not isCanonicalDeviceNumber(subject):
@@ -1222,6 +1222,14 @@ proc controlHandler(sig: cint) {.noconv.} =
   ## really achieved.
   discard sig
   supervisorCancelled = true
+
+proc supervisorCancelRequested*(): bool =
+  ## True when the supervisor asked this process to stop.
+  ##
+  ## The flag is set by the signal handler and is a **pure observation**: a
+  ## consumer that observes it stops at its next boundary and records why, and
+  ## nothing in this module decides what a cancellation means.
+  supervisorCancelled
 
 proc installSupervisorCancellation*(): bool =
   ## Install the handler that records the supervisor's cancellation.
