@@ -218,13 +218,12 @@ proc witnessExecutorSeparation(): int =
           qualification.mediaQualification)
 
   # The hazard this pins: a diagnostic job recorded durably must not be run
-  # by the surface-read executor. In this build the diagnostic name is not
-  # even in the closed vocabulary, so it is refused at the first question and
-  # can never select an executor at all.
+  # by the surface-read executor. The name is in the operation vocabulary, so
+  # the refusal is the second question: this build has no executor for it.
   let diagnostic = selectExecutor("sas_diagnostics")
   t.check("the diagnostic operation selects no executor", not diagnostic.ok)
-  t.checkContains("the refusal names the closed vocabulary",
-                  diagnostic.reason, "closed operation vocabulary")
+  t.checkContains("the refusal names the missing executor",
+                  diagnostic.reason, "no executor in this build")
   t.check("a refused executor is not a media qualification",
           not diagnostic.mediaQualification)
 

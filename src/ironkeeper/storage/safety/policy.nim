@@ -64,6 +64,19 @@ type
       ## discard, format, firmware update or pool operation of any kind.
       ## See ADR-0018 for the policy that governs it and for the
       ## relationship between it and the storage-operation policy.
+    opSasDiagnostics
+      ## A **SAS diagnostic** of one device: a bounded, read-only
+      ## interrogation of the diagnostic log pages of a unit, producing
+      ## protocol evidence and nothing else.
+      ##
+      ## The operation issues data-in commands only. It never starts a
+      ## self-test, never activates a background scan, never resets a counter
+      ## and never saves a parameter, and the closed builder of
+      ## `storage/scsicdb` has no command that could express any of those. It
+      ## is nevertheless a **guarded** operation: it holds a verified
+      ## descriptor on the unit and asks the unit questions, so it is judged
+      ## against the same staged admission path as a media qualification, and
+      ## it rests on the same residual-metadata obligations.
 
   OperationIntent* = object
     ## An explicit, invocation-scoped statement of what an operator wants.
@@ -125,6 +138,7 @@ proc operationName*(op: OperationType): string =
   of opSmartExtendedSelfTest: "smart_extended_self_test"
   of opSurfaceRead: "surface_read"
   of opMediaQualification: "media_qualification"
+  of opSasDiagnostics: "sas_diagnostics"
 
 proc parseOperation*(text: string): tuple[ok: bool, operation: OperationType] =
   ## Parse the wire name of an operation intent.
@@ -157,7 +171,7 @@ proc requiresGuard*(op: OperationType): bool =
   ## A passive operation needs no descriptor authority. The media
   ## qualification does need it: it holds a verified descriptor on the
   ## medium and reads it through that descriptor.
-  isIntrusive(op) or op == opMediaQualification
+  isIntrusive(op) or op in {opMediaQualification, opSasDiagnostics}
 
 proc requiresIdentity*(op: OperationType): bool =
   ## True when the operation requires an authoritative identity.
@@ -179,7 +193,7 @@ proc requiresMetadataProbe*(op: OperationType): bool =
   ## residual metadata would produce media evidence that says nothing about
   ## the residual ownership of the medium, which is the very thing the
   ## evidence exists to say.
-  isIntrusive(op) or op == opMediaQualification
+  isIntrusive(op) or op in {opMediaQualification, opSasDiagnostics}
 
 proc requiresResidualObligations*(op: OperationType): bool =
   ## True when the operation rests on the **residual** ownership obligations.
@@ -201,7 +215,7 @@ proc requiresResidualObligations*(op: OperationType): bool =
   ## operation does. The **stage** decides when they are due, never a flag:
   ## the initial evaluation names them as open, and the post-acquisition
   ## revalidation requires them.
-  isIntrusive(op) or op == opMediaQualification
+  isIntrusive(op) or op in {opMediaQualification, opSasDiagnostics}
 
 proc PolicyDecisionFor*(op: OperationType, identityAuthoritative: bool,
                         identityUsable: bool, intentPresent: bool,
