@@ -1,0 +1,139 @@
+ACT-IRONKEEPER-M2-LITE-FIRST-PHYSICAL-CAMPAIGN-01  --  section 3 evidence
+==========================================================================
+recorded:      2026-12-13 (native laboratory root@192.168.50.201, Linux 7.0.2-6-pve)
+observed by:   the host's own configuration authorities (sysfs, procfs, systemd,
+               zpool/zfs, LVM, PVE, cron/timers) and the product's own binary
+               /root/irk-ms-src1/build/ironkeeper-prod (sha256 b0b884dd..., the
+               committed campaign executable)
+read-only:     no sector of the candidate was read, written or re-signed by this
+               section. `device ownership` is documented as passive (sysfs/procfs
+               only) and was invoked WITHOUT --probe-metadata/--allow-wake.
+
+1. CANDIDATE RECONCILIATION (by WWN, serial, registration and geometry)
+-----------------------------------------------------------------------
+  /dev/disk/by-id/wwn-0x5000c50059ad07db  -> ../../sdj
+  /dev/disk/by-id/scsi-35000c50059ad07db  -> ../../sdj
+  /dev/sdj                      block 8:144        (stat %t:%T = 8:90)
+  /sys/block/sdj/diskseq        18                 (the ACT's registration: 18)
+  /sys/block/sdj/size           1758174768 sectors
+  logical/physical block size   512 / 512
+  1758174768 x 512           =  900185481216 bytes  (the ACT's capacity, exactly)
+  udev ID_SCSI_SERIAL          6XS362L10000B2399EB6 (the ACT's serial)
+  udev ID_WWN / ID_SERIAL      0x5000c50059ad07db / 35000c50059ad07db
+  udev ID_MODEL / ID_VENDOR    ST9900805SS / IBM-ESXS
+  /dev/disk/by-diskseq/18      -> ../../sdj
+  /sys/block/sdj/rotational    not published by this kernel (empty field)
+  -> the device at 8:144 IS the candidate the ACT names, and its registration is
+     18; any older declaration naming another registration is stale.
+
+2. THE EXCLUSION CONDITIONS, EACH WITH ITS OBSERVED EVIDENCE
+-----------------------------------------------------------
+2a NOT MOUNTED AND NOT SWAP
+   lsblk /dev/sdj                 FSTYPE and MOUNTPOINT are EMPTY
+   /proc/swaps                    header only (no swap area on this host)
+   /proc/self/mountinfo           no line mentions sdj or 59ad07db
+   /etc/fstab                     only `proc /proc proc defaults 0 0`
+   /etc/crypttab                  does not exist
+2b NO ACTIVE ZFS / LVM / MD / MULTIPATH / DEVICE-MAPPER MEMBERSHIP
+   /sys/block/sdj/holders         EMPTY (nothing stacked on the disk)
+   /sys/block/sdj/slaves          EMPTY (the disk is not itself stacked)
+   /proc/mdstat                   "Personalities:" / "unused devices: <none>"
+   dmsetup ls                     "No devices found"
+   pvs                            only /dev/loop1 (the ZFS witness fixture)
+   zpool status -P | grep sdj     NONE
+     rpool  = mirror of nvme-...-part3 devices
+     tank   = raidz2 of 5 ata SATA disks (partition 1 of each)
+     irk-zfs-witness = /dev/loop2 (a loop fixture)
+   multipath                      not installed; no multipathd
+2c NOT ASSIGNED TO A PROXMOX VM OR CONTAINER
+   /etc/pve/qemu-server/          200.conf, 201.conf
+     200: scsi0/scsi1 on tank zvols, ide2 tank cloudinit, hostpci0 tesla-p40
+     201: scsi0/scsi1 on tank zvols, ide2 tank cloudinit
+   /etc/pve/lxc/                  EMPTY (no containers)
+   grep -rniE "59ad07db|6XS362L|sdj|8:144" /etc/pve/   NO MATCHES
+   -> no guest names the candidate by WWN, serial, kernel name or device
+      number; the disks the guests use are zvols of pool `tank`, none of whose
+      members is the candidate.
+2d NOT PART OF CONFIGURED HOST STORAGE
+   /etc/pve/storage.cfg           dir local (/var/lib/vz), zfspool local-zfs
+                                  (rpool/data), zfspool tank (pool tank)
+   pvesm status                   local / local-zfs / tank all active; none is
+                                  backed by the candidate
+   no /etc/systemd/system unit, mount or automount references the device
+2e NOT EXPORTED TO ANOTHER STORAGE CONSUMER
+   /etc/exports                   does not exist (no NFS exports)
+   /sys/kernel/config/target      does not exist; targetcli not installed;
+   systemctl is-active iscsitarget tgt -> inactive; inactive
+   no Fibre-Channel target tooling is present
+   -> the host exports the candidate to nobody.
+2f NO SCHEDULED OR DEFERRED ASSIGNMENT THAT COULD BECOME ACTIVE
+   systemctl list-units --all | grep dev-sdj
+       only dev-sdj.device and its sysfs-aliased .device unit: kernel device
+       units, not mounts and not services
+   systemctl list-timers --all
+       apt-daily, dpkg-db-backup, logrotate, fstrim, systemd-tmpfiles-clean,
+       man-db, pve-daily-update, apt-daily-upgrade, e2scrub_all, xfs_scrub_all
+       -> all act on packages or on MOUNTED filesystems; none names the disk
+   /etc/cron.d/                   e2scrub_all, vzdump, zfsutils-linux;
+       vzdump.cron contains no jobs; e2scrub/xfs scrub act on mounted
+       filesystems, and the candidate carries none
+   crontab -l                     "no crontab for root"; atq/at not installed
+   /etc/pve/jobs.cfg, replication.cfg   do not exist
+   /etc/pve/mapping               only the tesla-p40 PCI mapping
+2g NO CONFLICTING MAINTENANCE CAMPAIGN
+   /etc/ironkeeper/maintenance-scope.json (schema_version 2)
+       subject_key 7:3, registration 37, operations [media_qualification],
+       policy irk-media-qualification-policy-1, exclusion kernel-exclusive-claim,
+       window 2026-12-13T06:12:37Z..07:02:37Z, operator
+       act-m2lite-media-surface-integration
+       -> names a DIFFERENT device (a loop fixture) and is EXPIRED. It does not
+          cover the candidate and it is not reused.
+   /etc/ironkeeper/maintenance-scope.json.saved  the same document, kept aside
+   /var/lib/ironkeeper/run/ironkeeper/locks/  device-7-0.lock and device-7-3.lock
+       only (reservations of the two loop fixtures; no lock for device-8-144)
+   /var/lib/ironkeeper/qualification/residual-detectors.record  producer-created
+       detector witnesses, unchanged
+   no ironkeeper systemd unit, service or timer exists, and ps shows no
+   ironkeeper process: there is no running campaign to conflict with.
+
+3. IRONKEEPER'S OWN OWNERSHIP OBSERVATION (and one product defect)
+------------------------------------------------------------------
+  /root/irk-ms-src1/build/ironkeeper-prod device ownership \
+      --wwn naa.5000c50059ad07db --json        (passive: no --probe-metadata)
+  exit 2
+  {"schema_version":1,"error":{"code":"invalid_invocation","message":"the
+   ownership document does not satisfy its contract: string is longer than 32
+   characters"}}
+
+  The same refusal reproduces for /dev/sda and /dev/nvme0n1, so it is HOST-WIDE
+  and independent of the candidate: the `device ownership` DOCUMENT contract
+  (cli/ownership.nim:293 against schemas/v1/ownership.schema.json) rejects a
+  string field bounded at 32 characters that this host's evidence populates
+  longer. It is a defect of the document contract, not of the collection: the
+  same collectSubjectOwnership pass is the one the guard runs, and it completed
+  (the refusal is raised only after the pass finalised).
+  The defect does NOT sit on the campaign path: `ownershipDocument(` is composed
+  and validated only in cli/ownership.nim, and neither cli/mediaqual.nim nor
+  cli/attest.nim contains any contract validation of that document (checked by
+  search). It is recorded here as a product-qualification backlog item, not as
+  an ownership uncertainty about the device.
+
+4. RESIDUAL CONCURRENCY UNCERTAINTY (preserved, not claimed away)
+----------------------------------------------------------------
+The operator coordinates the trusted maintenance participants around this one
+device. Nothing in this reconciliation is a universal exclusion: the kernel
+exclusive claim excludes the device's other users only while the descriptor is
+held (stage B onwards), the admission reservation coordinates only this
+programme's own invocations, and stage A of the media path reads before the
+claim is taken (see safety-check.txt R1). The reconciliation establishes that no
+CONFIGURED owner, guest, pool, export, scheduled assignment or maintenance
+campaign is attached to the candidate at this instant; it does not prove that no
+unconfigured process on a shared host can appear during the scan.
+
+5. UNRESOLVED MATERIAL OWNERSHIP UNCERTAINTY
+--------------------------------------------
+None was found: every exclusion condition of the ACT is answered by a positive
+observation above, and the only unresolved item is the product's inability to
+publish its own ownership DOCUMENT on this host (section 3), which is not an
+ownership uncertainty about the device.
+
