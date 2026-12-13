@@ -742,6 +742,27 @@ proc readSurface*(handle: DeviceHandle, expected: SurfaceExpectation,
       sinceProgress += uint64(got)
       sinceRevalidation += uint64(got)
 
+      when defined(ironkeeperTestSeams):
+        # ---- the test-only pacing of a fixture campaign ----------------------
+        #
+        # A fixture scan of a loop device finishes in seconds, which makes the
+        # observation of a control-plane restart a race. This seam slows the
+        # transfer boundary down, so the campaign has a window long enough to
+        # interrupt deliberately.
+        #
+        # It exists **only** in a test-enabled compilation unit: the production
+        # artefact has no such branch, so no environment variable can slow, or
+        # otherwise change, a real scan.
+        block:
+          let pacing = getEnv("IRONKEEPER_TEST_PACING_MICROSECONDS")
+          if pacing.len > 0:
+            try:
+              let micros = parseInt(pacing)
+              if micros > 0:
+                discard usleep(Useconds(micros))
+            except ValueError:
+              discard
+
       # ---- the live progress of the running read --------------------------------
       #
       # The callback is invoked at the **transfer boundary**, so that the
