@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ironkeeper</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#c9d1d9;
+--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--info:#58a6ff;
+--transport-nvme:#a371f7;--transport-sata:#79c0ff;--transport-sas:#39c5cf;
+--transport-unknown:#8b949e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;
+padding:16px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;letter-spacing:.06em}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.1em;
+color:var(--dim);margin:24px 0 10px}
+main{padding:0 20px 60px}
+.pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;
+font-size:12px;color:var(--dim)}
+.pill.ok{color:var(--ok);border-color:var(--ok)}
+.pill.warn{color:var(--warn);border-color:var(--warn)}
+.pill.bad{color:var(--bad);border-color:var(--bad)}
+/* The transport badge changes the colour of the pill and nothing else: the
+   geometry, the typography and the placement belong to `.pill`. These
+   classes carry no health, ownership, eligibility or operational meaning,
+   and they never reuse a status token. */
+.pill.t-nvme{color:var(--transport-nvme);border-color:var(--transport-nvme)}
+.pill.t-sata{color:var(--transport-sata);border-color:var(--transport-sata)}
+.pill.t-sas{color:var(--transport-sas);border-color:var(--transport-sas)}
+.pill.t-unknown{color:var(--transport-unknown);border-color:var(--transport-unknown)}
+.grid{display:grid;gap:14px;
+grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.disk{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+padding:14px 16px;cursor:pointer;border-left:4px solid var(--line)}
+.disk.member{border-left-color:var(--ok)}
+.disk.candidate{border-left-color:var(--info)}
+.disk.running{border-left-color:var(--warn)}
+.disk.failed{border-left-color:var(--bad)}
+.disk.unknown{border-left-color:var(--dim);border-style:dashed}
+.disk.refused{border-left-color:var(--bad);border-style:dashed}
+/* A disk an operation is running on is highlighted. The highlight says
+   only that an operation owns the disk right now: it is not a verdict
+   about the medium and it is not a lifecycle state. */
+.disk.operating{outline:1px solid var(--warn);outline-offset:-1px}
+.disk .name{display:flex;justify-content:space-between;align-items:baseline;
+gap:8px}
+.disk .k{font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:12px;
+color:var(--dim);padding:1px 0}
+.row b{color:var(--text);font-weight:500;text-align:right;
+overflow-wrap:anywhere}
+.unavailable{color:var(--warn);font-style:italic}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td{padding:3px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--dim);white-space:nowrap}
+.op{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+padding:12px 16px;margin-bottom:12px;border-left:4px solid var(--line)}
+.op.active{border-left-color:var(--warn)}
+.op.terminal{border-left-color:var(--ok)}
+.op.failed{border-left-color:var(--bad)}
+.op.focus{outline:2px solid var(--info);outline-offset:2px}
+.op .head{display:flex;justify-content:space-between;align-items:baseline;
+gap:8px}
+.op .title{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.op .opname{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.link{color:var(--info);cursor:pointer;text-decoration:underline;
+text-underline-offset:2px}
+.bar{height:10px;background:#21262d;border-radius:6px;overflow:hidden;
+margin:8px 0}
+.bar span{display:block;height:100%;width:0;background:var(--info);
+transition:width .4s}
+.bar.terminal span{background:var(--ok)}
+.bar.failed span{background:var(--bad)}
+.note{color:var(--dim);font-size:12px;margin:6px 0 0}
+summary{cursor:pointer;color:var(--dim);font-size:12px;margin:0 0 10px}
+#detail{background:var(--panel);border:1px solid var(--line);
+border-radius:14px;padding:16px 20px;margin-top:16px}
+.hidden{display:none}
+</style></head><body>
+<header><h1>IRONKEEPER</h1>
+<span class="pill" id="status-pill">connecting</span>
+<span class="pill" id="inventory-pill">inventory</span>
+<span class="pill" id="jobs-pill">jobs</span>
+<span class="pill" id="stamp">-</span></header>
+<main>
+<h2>Active operations</h2>
+<div class="note" id="operations-note"></div>
+<div id="active-jobs"></div>
+<h2>Detected media</h2>
+<div class="note" id="inventory-note"></div>
+<div class="grid" id="devices"></div>
+<div id="detail" class="hidden"></div>
+<h2>Historical operations</h2>
+<details id="history">
+<summary id="history-summary">historical operations</summary>
+<div id="history-jobs"></div>
+</details>
+</main>
+<script>
+"use strict";
+function el(tag,cls,text){var n=document.createElement(tag);
+ if(cls){n.className=cls}
+ if(text!==undefined&&text!==null){n.textContent=text}return n}
+function known(v){return v!==undefined&&v!==null&&String(v).length>0}
+function value(parent,label,v){var row=el("div","row");
+ row.appendChild(el("span",null,label));
+ if(known(v)){row.appendChild(el("b",null,String(v)))}
+ else{row.appendChild(el("b","unavailable","unavailable"))}
+ parent.appendChild(row)}
+function bytes(n){n=Number(n);if(!isFinite(n)||n<=0){return ""}
+ var u=["B","KiB","MiB","GiB","TiB"],i=0;
+ while(n>=1024&&i<u.length-1){n=n/1024;i++}
+ return (Math.round(n*10)/10)+" "+u[i]}
+function pct(bp){bp=Number(bp);if(!isFinite(bp)){return "unavailable"}
+ return (Math.floor(bp/100)+"."+String(bp%100).padStart(2,"0"))+"%"}
+function deviceClass(d){
+ /* An operation on the disk is a state of the operation, not a verdict
+    about the medium; the highlight says only that the disk is busy. */
+ if(known(d.job_id)){return "disk running operating"}
+ if(d.usage&&d.usage.state==="mounted"){return "disk member"}
+ if(d.eligibility&&d.eligibility.state==="refused"){return "disk refused"}
+ if(d.usage&&d.usage.state==="not_observed"){return "disk unknown"}
+ if(d.usage&&d.usage.state==="no_mount_observed"){return "disk candidate"}
+ return "disk unknown"}
+var transportBadgeClasses={"":"t-unknown","nvme":"t-nvme","sata":"t-sata","sas":"t-sas"};
+function transportBadge(protocol){var key=String(protocol||"").toLowerCase();
+ /* Only an own key of the table names a transport: `constructor`,
+    `__proto__` and every other inherited property resolve to a built-in,
+    and reading one would dress an unrecognized transport as a classified
+    one. */
+ if(!Object.prototype.hasOwnProperty.call(transportBadgeClasses,key)){key=""}
+ return "pill "+transportBadgeClasses[key]}
+var lastJobs=[],lastDevices=[];
+function observedOf(j){return (j&&j.device&&j.device.observed)||{}}
+function associatedWith(j,d){
+ /* The service decides the association from a stable identity; the card
+    only reads that decision. A job whose identity is unconfirmed is not
+    listed against a card, whatever its kernel device number says. */
+ var o=observedOf(j);
+ return o.present===true&&o.key===d.key}
+function deviceCardId(d){return "device-"+String(d.key||d.kernel_name||"unknown")
+ .replace(/[^A-Za-z0-9_-]/g,"-")}
+function operationCardId(jobId){return "operation-"+String(jobId)
+ .replace(/[^A-Za-z0-9_-]/g,"-")}
+function flash(node){if(!node){return}
+ node.classList.add("focus");
+ setTimeout(function(){node.classList.remove("focus")},1600)}
+function focusOperation(jobId){
+ var node=document.getElementById(operationCardId(jobId));
+ if(!node){return}
+ if(node.parentNode===document.getElementById("history-jobs")){
+  document.getElementById("history").open=true}
+ if(node.scrollIntoView){node.scrollIntoView({block:"center"})}
+ flash(node)}
+function focusDevice(key){
+ var node=document.getElementById("device-"+
+  String(key||"").replace(/[^A-Za-z0-9_-]/g,"-"));
+ if(!node){return}
+ if(node.scrollIntoView){node.scrollIntoView({block:"center"})}
+ flash(node);
+ for(var i=0;i<lastDevices.length;i++){
+  if(lastDevices[i].key===key){showDevice(lastDevices[i]);break}}}
+function appendProgress(parent,p,state){
+ var bar=el("div","bar"+
+  (state==="completed"||state==="succeeded"||state==="cancelled"?
+    " terminal":"")+
+  (state==="failed"||state==="refused"?" failed":"")),fill=el("span");
+ /* The width and the percentage are the service's exact basis points of
+    the byte counts of one published observation. A disk card and its
+    operation therefore show the same coverage, not two roundings of it. */
+ fill.style.width=(p.percent_available===true&&known(p.percent_basis_points)?
+  (Number(p.percent_basis_points)/100):0)+"%";
+ bar.appendChild(fill);parent.appendChild(bar);
+ value(parent,"coverage",known(p.bytes_read)&&known(p.capacity_bytes)?
+  bytes(p.bytes_read)+" of "+bytes(p.capacity_bytes):null);
+ value(parent,"percentage",p.percent_available===true&&
+  known(p.percent_basis_points)?pct(p.percent_basis_points):null);
+ value(parent,"throughput",known(p.bytes_per_second)?
+  bytes(p.bytes_per_second)+"/s":null);
+ value(parent,"elapsed",known(p.elapsed_human)?p.elapsed_human:null);
+ value(parent,"remaining",p.remaining_available===true&&
+  known(p.remaining_human)?p.remaining_human:null)}
+function latestThermal(thermal){
+ var observations=(thermal&&thermal.terminal&&
+  thermal.terminal.observations)||[];
+ for(var i=observations.length-1;i>=0;i--){
+  if(known(observations[i].value_celsius)){
+   return observations[i].value_celsius+" C ("+
+    (observations[i].status||"observed")+")"}}
+ return null}
+function appendTelemetry(parent,j){
+ /* Only observed telemetry is shown. A value the worker did not publish is
+    rendered as unavailable, never as a zero and never as a safe one. */
+ var t=(j&&j.telemetry)||{};
+ value(parent,"admission",t.admission&&known(t.admission.decision)?
+  t.admission.decision:null);
+ var thermal=t.thermal||{};
+ value(parent,"temperature",known(thermal.celsius)?thermal.celsius+" C":
+  latestThermal(thermal));
+ value(parent,"read errors",t.read_errors&&known(t.read_errors.count)?
+  t.read_errors.count:null)}
+function renderDevices(doc){
+ var box=document.getElementById("devices");box.textContent="";
+ var devices=doc.devices||[];lastDevices=devices;
+ document.getElementById("inventory-pill").textContent=
+  devices.length+" device"+(devices.length===1?"":"s");
+ document.getElementById("inventory-note").textContent=doc.complete?"":
+  ("the inventory is incomplete: "+((doc.findings||[]).join("; ")||
+   "no reason was published"));
+ devices.forEach(function(d){
+  var card=el("div",deviceClass(d));card.id=deviceCardId(d);
+  var head=el("div","name");
+  head.appendChild(el("span","k",known(d.heading)?d.heading:
+   (d.kernel_name||"device identity unavailable")));
+  head.appendChild(el("span",transportBadge(d.protocol),d.protocol||"unknown"));
+  card.appendChild(head);
+  if(known(d.job_id)){
+   var running=el("div","row");
+   running.appendChild(el("span",null,"operation"));
+   var open=el("span","link",(d.operation||"operation")+" - open");
+   open.addEventListener("click",function(event){
+    if(event&&event.stopPropagation){event.stopPropagation()}
+    focusOperation(d.job_id)});
+   running.appendChild(open);card.appendChild(running);
+   var job=d.job||{};
+   appendProgress(card,job.progress||{},job.state);
+   value(card,"execution",(job.progress||{}).execution_state);
+   appendTelemetry(card,job)}
+  else if(d.operation_unattributed){
+   card.appendChild(el("p","note","an operation names this device number "+
+    "but is not attributed to it: "+
+    (d.operation_unattributed.reason||"no stable identity was compared")))}
+  value(card,"wwn",d.wwn);value(card,"serial",d.serial);
+  value(card,"capacity",bytes(d.capacity_bytes));
+  value(card,"protocol",d.protocol);
+  value(card,"drive temperature",d.temperature&&known(d.temperature.celsius)?
+   d.temperature.celsius+" C":null);
+  value(card,"smart health",d.smart&&known(d.smart.health)?d.smart.health:null);
+  value(card,"usage",d.usage?d.usage.state:null);
+  value(card,"ownership",d.ownership?d.ownership.state:null);
+  value(card,"eligibility",d.eligibility?d.eligibility.state:null);
+  card.appendChild(el("div","note","device number "+
+   (known(d.key)?d.key:"unavailable")+" - registration "+
+   (known(d.registration)?d.registration:"unavailable")));
+  card.addEventListener("click",function(){showDevice(d)});
+  box.appendChild(card)})}
+function showDevice(d){
+ var box=document.getElementById("detail");box.textContent="";
+ box.classList.remove("hidden");
+ box.appendChild(el("h2",null,"Device "+(known(d.heading)?d.heading:
+  (d.kernel_name||"identity unavailable"))));
+ var t=el("table");
+ [["stable identity",d.wwn],["serial",d.serial],["vendor",d.vendor],
+  ["model",d.model],["protocol",d.protocol],
+  ["capacity",bytes(d.capacity_bytes)],
+  ["device number",d.key],["registration",d.registration],
+  ["identity confidence",d.identity_confidence],["observed",d.observed_at],
+  ["usage",d.usage?d.usage.state+" - "+d.usage.detail:null],
+  ["smart",d.smart?d.smart.health+" - "+d.smart.reason:null],
+  ["temperature",d.temperature&&known(d.temperature.celsius)?
+    d.temperature.celsius+" C observed "+(d.temperature.observed_at||""):null],
+  ["ownership",d.ownership?d.ownership.state+" - "+d.ownership.reason:null],
+  ["eligibility",d.eligibility?
+    d.eligibility.state+" - "+d.eligibility.reason:null]
+ ].forEach(function(p){var tr=el("tr");
+  tr.appendChild(el("td",null,p[0]));
+  tr.appendChild(el("td",known(p[1])?null:"unavailable",
+   known(p[1])?p[1]:"unavailable"));t.appendChild(tr)});
+ box.appendChild(t);
+ if(known(d.job_id)){
+  var line=el("p","note");
+  line.appendChild(el("span",null,"operation: "));
+  var link=el("span","link",(d.operation||"operation")+" - open");
+  link.addEventListener("click",function(){focusOperation(d.job_id)});
+  line.appendChild(link);box.appendChild(line)}
+ /* The history is the service's validated association, not a number
+    comparison: an operation recorded against another disk that has since
+    taken this number is listed separately and truthfully. */
+ var history=lastJobs.filter(function(j){return associatedWith(j,d)});
+ box.appendChild(el("h2",null,"Operation history"));
+ if(history.length===0){box.appendChild(el("p","note",
+  "no operation is attributed to this device by a stable identity"))}
+ else{var ht=el("table");history.forEach(function(j){var tr=el("tr");
+  tr.appendChild(el("td",null,j.created_at||""));
+  tr.appendChild(el("td",null,j.job_id+" ["+j.state+"]"+
+   (known(j.state_reason)?" - "+j.state_reason:"")));
+  ht.appendChild(tr)});box.appendChild(ht)}
+ var replaced=lastJobs.filter(function(j){var o=observedOf(j);
+  return o.association==="identity_conflict"&&o.key===d.key});
+ if(replaced.length>0){
+  box.appendChild(el("h2",null,
+   "Operations recorded against another disk at this number"));
+  var rt=el("table");replaced.forEach(function(j){var tr=el("tr");
+   tr.appendChild(el("td",null,j.created_at||""));
+   tr.appendChild(el("td",null,j.job_id+" ["+j.state+"] - "+
+    (observedOf(j).reason||"the identity does not match this device")));
+   rt.appendChild(tr)});box.appendChild(rt)}}
+function terminalState(state){
+ return ["refused","succeeded","completed","failed","cancelled","abandoned",
+  "unresolved"].indexOf(state)>=0}
+function operationCard(j){
+ var active=!terminalState(j.state);
+ var card=el("div","op "+(active?"active":"terminal")+
+  (j.state==="failed"||j.state==="refused"?" failed":""));
+ card.id=operationCardId(j.job_id);
+ var o=observedOf(j),heading=(j.device&&j.device.heading)||"";
+ var head=el("div","head"),left=el("div");
+ /* The primary heading is the device identity: its kernel name, its
+    vendor and its model. When no stable identity ties the operation to a
+    card, the heading says what the record states and the note says why. */
+ left.appendChild(el("div","title",known(heading)?heading:
+  (o.present===true&&known(o.kernel_name)?o.kernel_name:
+   "device identity unavailable")));
+ left.appendChild(el("div","opname",
+  j.operation+" - "+j.state+" - "+j.job_id));
+ head.appendChild(left);
+ head.appendChild(el("span","pill "+(active?"warn":
+  (j.state==="failed"||j.state==="refused"?"bad":"ok")),j.state));
+ card.appendChild(head);
+ if(o.association!=="identity_confirmed"&&known(o.reason)){
+  card.appendChild(el("p","note","not attributed to a disk card: "+o.reason))}
+ else if(known(o.registration_note)){
+  card.appendChild(el("p","note",o.registration_note))}
+ var row=el("div","row");row.appendChild(el("span",null,"disk"));
+ if(o.present===true&&known(o.key)){
+  var link=el("span","link",(known(o.kernel_name)?o.kernel_name:o.key)+
+   " - open");
+  link.addEventListener("click",function(){focusDevice(o.key)});
+  row.appendChild(link)}
+ else{row.appendChild(el("b","unavailable","unavailable"))}
+ card.appendChild(row);
+ appendProgress(card,j.progress||{},j.state);
+ value(card,"execution",(j.progress||{}).execution_state);
+ appendTelemetry(card,j);
+ value(card,"verdict",j.terminal&&j.terminal.published?j.terminal.verdict:null);
+ if(known(j.state_reason)){card.appendChild(el("p","note",j.state_reason))}
+ return card}
+function renderJobs(doc){
+ var jobs=doc.jobs||[];lastJobs=jobs;
+ var active=[],history=[];
+ jobs.forEach(function(j){(terminalState(j.state)?history:active).push(j)});
+ document.getElementById("jobs-pill").textContent=
+  active.length+" active / "+history.length+" historical";
+ document.getElementById("operations-note").textContent=active.length===0?
+  "no operation is active; historical operations are collapsed below":
+  "ordered newest first; each operation links to its disk card";
+ var box=document.getElementById("active-jobs");box.textContent="";
+ active.forEach(function(j){box.appendChild(operationCard(j))});
+ var hbox=document.getElementById("history-jobs");hbox.textContent="";
+ history.forEach(function(j){hbox.appendChild(operationCard(j))});
+ document.getElementById("history-summary").textContent=
+  "historical operations ("+history.length+")"}
+function fetchJson(url){return fetch(url,{cache:"no-store"}).then(function(r){
+ if(!r.ok){throw new Error(url+" returned "+r.status)}return r.json()})}
+function tick(){
+ fetchJson("/api/v1/status").then(function(s){
+  var pill=document.getElementById("status-pill");
+  pill.textContent=s.status==="running"?"service running":"service "+s.status;
+  pill.className="pill "+(s.status==="running"?"ok":"bad");
+  document.getElementById("stamp").textContent=s.observed_at||"-";
+  document.getElementById("inventory-pill").textContent=
+   "inventory "+(s.inventory_complete?"complete":"incomplete")})
+  .catch(function(){var pill=document.getElementById("status-pill");
+   pill.textContent="unreachable";pill.className="pill bad"});
+ fetchJson("/api/v1/devices").then(renderDevices).catch(function(){});
+ fetchJson("/api/v1/jobs").then(renderJobs).catch(function(){})}
+tick();setInterval(tick,3000);
+</script></body></html>

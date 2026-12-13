@@ -1248,6 +1248,116 @@ storage device.
 * **Next step:** the operator reads the badge against the deployed
   dashboard; no further work is required for this ACT.
 
+### ACT-IRONKEEPER-M2-DASHBOARD-OPERATION-UX-01 — operation presentation and device association
+
+* **Status:** done (qualification on this workstation; deployment deferred)
+* **Priority:** P1
+* **Dependencies:** ACT-IRONKEEPER-M2-SERVICE-AND-VISUAL-ATTESTATION-01,
+  ACT-IRONKEEPER-M2-TRANSPORT-BADGE-STYLING-01
+* **Scope:** Make an active operation legible and bind it to the disk it
+  actually touches. The primary operation heading is the device's kernel
+  name, vendor and model; serial, WWN, capacity and protocol are shown, and
+  the kernel major/minor and registration are retained as secondary
+  diagnostic information. An operation is attributed to a device card only
+  by a validated **stable identity** (WWN first, unit serial second), never
+  by the kernel device number: a replacement that took the number is
+  reported as a conflict and the historical operation is not moved to it.
+  Disks with an active operation are highlighted and carry the operation's
+  embedded progress bar, throughput, coverage, percentage, execution state
+  and human-readable elapsed/ETA; device cards and operation cards link to
+  each other. Active operations are above the inventory and history is
+  collapsed. The percentage is exact basis points of the byte counts of one
+  published observation, and the worker publishes exact basis points rather
+  than a whole percent. Worker admission (from the terminal receipt),
+  thermal and read-error observations are shown only when they exist; a
+  missing observation stays unavailable and is never zero. The visual
+  style, the embedded frontend, the CSP and the read-only HTTP interface are
+  unchanged.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-OPERATION-UX-01/`
+* **Witnesses:** the bounded suite `dashboard-operation-presentation` (90
+  checks) pins the basis-point conversion against exact division, the
+  human duration table, the association table (renamed disk, serial-only
+  disk, re-registration, replacement at the same number, incomparable
+  identity, absent disk), and the production `jobView`/`devicesDocument`
+  path over a seeded registry: the derived 2499 basis points rather than the
+  worker's published 3300, the one progress object on both surfaces, the
+  observed admission decision and thermal observations, the absent live
+  temperature and read-error count, the replacement conflict and the
+  unattributed position, plus the document's order, collapsed history,
+  identity heading, embedded card progress, bidirectional links and
+  unchanged CSP with no write request. Reversing the association to the
+  kernel position, reverting to the whole percent and raw seconds, and
+  rendering the history expanded each fail the suite
+  (`reversal-association.log`, `reversal-progress.log`,
+  `reversal-history.log`); `dashboard-transport-badge` (44 checks) still
+  passes.
+* **Not changed:** inventory discovery, device classification, ownership,
+  attestation, the guard, the worker unit, the admission reservation, the
+  checkpoint and the evidence of the running campaign. No physical
+  operation was started, stopped or restarted; the running SAS scan keeps
+  its own pinned worker.
+* **Open (environment):** the aggregate unit suite reports
+  `service-durability` failing 6 of 177 checks because the systemd unit
+  state cannot be observed on this macOS workstation. It is an environment
+  failure of that predecessor workstream, recorded here and neither
+  repaired nor hidden.
+* **Next step:** when the physical scan finishes, or the operator
+  authorises a control-plane-only upgrade, deploy the service binary and
+  read the page against the live campaign.
+
+### ACT-IRONKEEPER-M2-DASHBOARD-OPERATION-UX-01 — FINALIZATION
+
+* **Status:** **source-qualified** (focused regression on this
+  workstation); **not deployed**
+* **Scope:** Close six bounded presentation defects of the operation and
+  disk surfaces. (1) The disk card and the operation card render **one**
+  fetched job observation: the service publishes the identity of a
+  progress observation and the page indexes one observation per job from
+  the same tick's two fetches. (2) The operation card states the world-wide
+  name, the serial, the protocol, the capacity, the kernel major/minor and
+  the registration, under the unchanged kernel-name/vendor/model heading.
+  (3) An operation is attributed only to a device the whole observed
+  inventory singles out: a duplicated world-wide name, a duplicated serial
+  or any other ambiguity attributes nothing to any card, and a matching
+  world-wide name beside two differing serials is a conflict. (4) A
+  finished operation is presented from its validated terminal receipt
+  coverage and terminal execution state; stale periodic progress is never
+  substituted, and the execution disposition stays separate from the media
+  verdict. (5) An unavailable observation shows the reason the service
+  published for it, and a measured zero stays a value. (6) A readable
+  checkpoint exposes its sequence, its coverage and its observation instant
+  separately from reader progress, and acknowledged durability is claimed
+  only when the terminal receipt names exactly that coverage.
+* **Source qualification:** `dashboard-operation-presentation` runs **167**
+  checks — the original 90 preserved (one of them retargeted from the
+  production literal that *was* the defect) plus 77 new witnesses — and
+  `dashboard-transport-badge` still runs its **44**; both pass through a
+  focused runner built with the flags `tools/build.sh` uses. Reversing four
+  of the corrections fails the suite: withheld snapshot identity (4
+  checks), first-match attribution (8 checks), acknowledged durability
+  inferred from a file's existence (1 check) and a trusted
+  self-contradicting receipt (2 checks). The aggregate suite and the
+  mutation campaign were not re-run.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-OPERATION-UX-01/`
+  (`focused-pass.log`, `reversal-finalization-snapshot.log`,
+  `reversal-finalization-association.log`,
+  `reversal-finalization-durability.log`,
+  `reversal-finalization-terminal.log`, `README.md`).
+* **Scope boundary:** no new architecture, dependency or frontend
+  framework; no device was opened; no physical operation was started.
+* **Not changed:** the running worker, the pinned executable, the
+  checkpoint, the maintenance authority, the admission reservation and the
+  campaign evidence.
+* **Deployed:** **no.** The production control plane was not deployed or
+  restarted, because the current physical campaign is still running.
+  Deployment remains pending until the campaign finishes or the operator
+  explicitly authorises a control-plane-only upgrade.
+* **Next step:** after the campaign finishes or the operator authorises a
+  control-plane-only upgrade, deploy the service binary and read the page
+  against the live campaign.
+
 
 
 * **Status:** planned

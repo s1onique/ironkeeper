@@ -13,9 +13,18 @@ import std/[json, os, strutils, times, algorithm]
 from ironkeeper/core/version import Version, BuildVariant
 from ironkeeper/service/atomic import utcNow
 from ironkeeper/service/inventory import InventorySnapshot,
-  observeInventory, deviceDocument, DeviceObservation
+  observeInventory, deviceDocument, deviceHeading, DeviceObservation
 from ironkeeper/service/jobs import JobRecord, JobState, stateName,
-  isTerminal, readProgress, readTerminal, listJobIds, readRecord, recordJson
+  isTerminal, readProgress, readTerminal, listJobIds, readRecord, recordJson,
+  pathsOf
+from ironkeeper/service/association import DeviceIdentity, Association,
+  AssociationState, associate, resolveAssociation, stateName, confirmed,
+  evidenceRank, asNotObserved, asConflict, asUnavailable, asAmbiguous
+from ironkeeper/service/progressmath import basisPointsFromText, humanDuration,
+  parseExactBytes
+from ironkeeper/service/disposition import admissionDecisionOf, classifyReceipt
+from ironkeeper/service/checkpoint import Checkpoint, readCheckpoint,
+  coverageConsistent
 
 from ironkeeper/storage/sysfs import DiscoveryRoots
 from ironkeeper/storage/evidence import sha256Hex
@@ -158,37 +167,211 @@ proc findJob*(state: ServiceState, jobId: string):
       return (true, record)
   (false, JobRecord())
 
+func recordedIdentity(record: JobRecord): DeviceIdentity =
+  ## The device identity a job record states.
+  DeviceIdentity(key: record.deviceKey, wwn: record.deviceWwn,
+                 serial: record.deviceSerial,
+                 registration: record.registration)
+
+func observedIdentity(observation: DeviceObservation): DeviceIdentity =
+  ## The device identity an inventory observation states.
+  DeviceIdentity(key: observation.key, kernelName: observation.kernelName,
+                 wwn: observation.wwn, serial: observation.serial,
+                 registration: observation.registration)
+
+proc observedDevice(state: ServiceState, record: JobRecord):
+    tuple[found: bool, observation: DeviceObservation, association: Association] =
+  ## The observed device a recorded operation belongs to, and why.
+  ##
+  ## The association is resolved across the **whole** observed inventory: it
+  ## is an attribution only when exactly one device confirms the recorded
+  ## stable identity. A duplicated world-wide name, a serial that two cards
+  ## share and any other ambiguity attribute nothing, so an operation is never
+  ## given to the first card that happens to match. A non-confirmed
+  ## comparison is returned with the observation that produced it, so that a
+  ## surface can say truthfully why an operation is not attributed to a card.
+  let recorded = recordedIdentity(record)
+  var identities = newSeq[DeviceIdentity](state.inventory.devices.len)
+  for index, observation in state.inventory.devices:
+    identities[index] = observedIdentity(observation)
+  let resolved = resolveAssociation(recorded, identities)
+  var observation = DeviceObservation()
+  if resolved.deviceIndex >= 0 and resolved.deviceIndex < identities.len:
+    observation = state.inventory.devices[resolved.deviceIndex]
+  (resolved.unique, observation, resolved.association)
+
+func integerText(node: JsonNode, key: string): string =
+  ## The exact decimal text of a non-negative integer member, or the empty
+  ## string when the member is absent or is not one.
+  if node.kind == JObject and node.hasKey(key) and node[key].kind == JInt and
+     node[key].getInt >= 0:
+    return $node[key].getInt
+  ""
+
+func progressSnapshotId(jobId, publishedAt, bytesRead, capacityBytes: string): string =
+  ## The identity of **one** published progress observation.
+  ##
+  ## It names the job and the exact byte counts of that observation. Two
+  ## independent reads of a job view can return two different observations -
+  ## the worker replaces the snapshot between them - so a surface that wants
+  ## one observation on two cards has to compare this identity rather than
+  ## assume that two derivations agree.
+  if jobId.len == 0 or bytesRead.len == 0 or capacityBytes.len == 0:
+    return ""
+  jobId & "@" & (if publishedAt.len > 0: publishedAt else: "unstated") & "#" &
+    bytesRead & "/" & capacityBytes
+
+func receiptField(node: JsonNode, key: string): string =
+  ## One text member of a receipt document, or the empty string.
+  if node.kind == JObject and node.hasKey(key) and node[key].kind == JString:
+    return node[key].getStr
+  ""
+
+func durabilityOf(receipt: JsonNode, published: bool,
+                  checkpoint: Checkpoint): tuple[status, reason: string] =
+  ## Whether the acknowledged durability of one readable checkpoint is
+  ## established, and why.
+  ##
+  ## A visible file is not an acknowledgement. The publisher synchronises the
+  ## file and its directory and only then reports the publication complete,
+  ## and the only evidence this service holds for that is the terminal
+  ## receipt's own statement - accepted only when the coverage it acknowledges
+  ## is the coverage this checkpoint states. Everything else is `unverified`.
+  if not published or receipt.kind != JObject or
+     not receipt.hasKey("checkpoint_publication") or
+     receipt["checkpoint_publication"].kind != JObject:
+    return ("unverified", "the checkpoint file was read, but no terminal " &
+      "receipt states that its publication was acknowledged durable; a file " &
+      "that exists is not an acknowledged durable checkpoint")
+  let publication = receipt["checkpoint_publication"]
+  if not publication.hasKey("acknowledged") or
+     publication["acknowledged"].kind != JBool:
+    return ("unverified", "the terminal receipt states no acknowledged " &
+      "durability for its checkpoint, so only the existence of the file is " &
+      "known")
+  if not publication["acknowledged"].getBool:
+    let stated = receiptField(publication, "reason")
+    return ("failed", (if stated.len > 0: stated
+      else: "the terminal receipt states that its checkpoint publication was " &
+        "not acknowledged durable"))
+  let acknowledged = receiptField(publication, "covered_bytes")
+  if acknowledged.len == 0:
+    return ("unverified", "the terminal receipt acknowledges a durable " &
+      "publication without stating the coverage it acknowledged, so the " &
+      "acknowledgement cannot be bound to this checkpoint")
+  if acknowledged != checkpoint.coveredBytes:
+    return ("unverified", "the terminal receipt acknowledges the coverage of " &
+      acknowledged & " bytes and this checkpoint covers " &
+      checkpoint.coveredBytes & " bytes, so the acknowledgement is not " &
+      "evidence for this checkpoint")
+  ("acknowledged", "the terminal receipt states that the publication of a " &
+    "checkpoint covering these bytes was acknowledged durable")
+
+proc checkpointCoverage(stateDirectory: string, record: JobRecord,
+                        receipt: JsonNode, published: bool): JsonNode =
+  ## The durable coverage a readable checkpoint states, apart from the live
+  ## reader progress.
+  ##
+  ## A checkpoint is a different artefact from `progress.json`: it is the
+  ## record a restart reads, published on its own schedule and synchronised.
+  ## Its sequence, its coverage and its observation instant are therefore
+  ## published beside the reader's progress and never merged with it. A
+  ## checkpoint that cannot be read, that belongs to another job or attempt,
+  ## or that contradicts its own extents is reported unavailable, and nothing
+  ## about it is presented as coverage.
+  var root = newJObject()
+  root["available"] = newJBool(false)
+  root["durability"] = newJObject()
+  let read = readCheckpoint(pathsOf(stateDirectory, record.jobId).checkpoint)
+  var reason = read.reason
+  if read.ok:
+    let checkpoint = read.checkpoint
+    let attempt = if record.attempt > 0: record.attempt else: 1
+    let consistent = coverageConsistent(checkpoint)
+    if checkpoint.jobId != record.jobId or checkpoint.attempt != attempt:
+      reason = "the checkpoint names the job " & checkpoint.jobId &
+        " attempt " & $checkpoint.attempt & " and this job is " &
+        record.jobId & " attempt " & $attempt & ", so the checkpoint is not " &
+        "this job's coverage"
+    elif not consistent.ok:
+      reason = "the checkpoint contradicts its own extents, so its coverage " &
+        "is not presented: " & consistent.reason
+    else:
+      root["available"] = newJBool(true)
+      root["sequence"] = newJInt(checkpoint.sequence)
+      root["covered_bytes"] = newJString(checkpoint.coveredBytes)
+      root["capacity_bytes"] = newJString(checkpoint.capacityBytes)
+      root["complete"] = newJBool(checkpoint.complete)
+      root["observed_at"] = newJString(checkpoint.observedAt)
+      root["coverage_source"] = newJString(checkpoint.coverageSource)
+      let coverage = basisPointsFromText(checkpoint.coveredBytes,
+                                         checkpoint.capacityBytes)
+      root["coverage_available"] = newJBool(coverage.ok)
+      if coverage.ok:
+        root["coverage_basis_points"] = newJInt(coverage.basisPoints)
+      else:
+        root["coverage_reason"] = newJString(coverage.reason)
+      let durability = durabilityOf(receipt, published, checkpoint)
+      root["durability"]["status"] = newJString(durability.status)
+      root["durability"]["reason"] = newJString(durability.reason)
+      return root
+  root["reason"] = newJString(reason)
+  root["durability"]["status"] = newJString("unavailable")
+  root["durability"]["reason"] = newJString(reason)
+  root
+
 proc jobView*(state: ServiceState, record: JobRecord): JsonNode =
   ## One job as the surfaces publish it.
   ##
-  ## The view carries the **published** progress snapshot and the
-  ## **terminal** summary when they exist. A value that was never observed
-  ## is the empty string, which the dashboard renders as unavailable: it is
-  ## never replaced by zero.
+  ## The view carries the **published** progress snapshot, the **terminal**
+  ## summary, the observation the worker made and the **observed** device
+  ## the record belongs to. A value that was never observed is the empty
+  ## string, which the dashboard renders as unavailable: it is never
+  ## replaced by zero.
   var root = record.recordJson
   root.delete("schema_version")
   var progress = newJObject()
   let published = readProgress(state.config.stateDirectory, record.jobId)
   if published.ok:
-    progress["published_at"] = newJString(published.progress.publishedAt)
-    progress["stage"] = newJString(published.progress.stage)
-    progress["bytes_read"] = newJString(published.progress.bytesRead)
-    progress["capacity_bytes"] = newJString(published.progress.capacityBytes)
-    progress["percent_basis_points"] =
-      newJInt(published.progress.percentBasisPoints)
+    let measured = published.progress
+    progress["published_at"] = newJString(measured.publishedAt)
+    progress["stage"] = newJString(measured.stage)
+    progress["bytes_read"] = newJString(measured.bytesRead)
+    progress["capacity_bytes"] = newJString(measured.capacityBytes)
+    # The percentage is derived from the exact byte counts of **this**
+    # observation. It is not the worker's rounded whole percent and it is
+    # never a ratio of counts from two snapshots. `percent_available`
+    # separates an absent percentage from a percentage of zero.
+    let coverage = basisPointsFromText(measured.bytesRead,
+                                       measured.capacityBytes)
+    progress["percent_available"] = newJBool(coverage.ok)
+    progress["percent_source"] = newJString("bytes_read/capacity_bytes")
+    if coverage.ok:
+      progress["percent_basis_points"] = newJInt(coverage.basisPoints)
+    else:
+      progress["percent_reason"] = newJString(coverage.reason)
     progress["bytes_per_second"] =
-      newJString(published.progress.throughputBytesPerSecond)
-    progress["elapsed_seconds"] = newJInt(published.progress.elapsedSeconds)
-    progress["remaining_seconds"] =
-      newJString(published.progress.remainingSeconds)
-    progress["temperature_celsius"] =
-      newJString(published.progress.temperature)
-    progress["temperature_status"] =
-      newJString(published.progress.temperatureStatus)
-    progress["read_errors"] = newJString(published.progress.readErrors)
-    progress["admission_state"] = newJString(published.progress.admissionState)
-    progress["execution_state"] = newJString(published.progress.executionState)
-    progress["reason"] = newJString(published.progress.reason)
+      newJString(measured.throughputBytesPerSecond)
+    progress["elapsed_seconds"] = newJInt(measured.elapsedSeconds)
+    progress["elapsed_human"] =
+      newJString(humanDuration(measured.elapsedSeconds))
+    let remaining = parseExactBytes(measured.remainingSeconds)
+    progress["remaining_available"] = newJBool(remaining.ok)
+    if remaining.ok:
+      progress["remaining_seconds"] = newJString(measured.remainingSeconds)
+      progress["remaining_human"] = newJString(
+        humanDuration(int(min(remaining.value, uint64(high(int))))))
+    progress["temperature_celsius"] = newJString(measured.temperature)
+    progress["temperature_status"] = newJString(measured.temperatureStatus)
+    progress["read_errors"] = newJString(measured.readErrors)
+    progress["admission_state"] = newJString(measured.admissionState)
+    progress["execution_state"] = newJString(measured.executionState)
+    progress["reason"] = newJString(measured.reason)
+    # The identity of this observation, so that two surfaces can establish
+    # that they are showing the same one instead of assuming it.
+    progress["snapshot_id"] = newJString(
+      progressSnapshotId(record.jobId, measured.publishedAt,
+                         measured.bytesRead, measured.capacityBytes))
     root["progress_published"] = newJBool(true)
   else:
     root["progress_published"] = newJBool(false)
@@ -197,16 +380,135 @@ proc jobView*(state: ServiceState, record: JobRecord): JsonNode =
   let receipt = readTerminal(state.config.stateDirectory, record.jobId)
   if receipt.ok and receipt.node.kind == JObject:
     for key in ["verdict", "stage", "admission_decision", "policy_version",
-                "coverage", "reasons", "failure", "thermal_failure",
+                "coverage", "reasons", "failure", "thermal", "thermal_failure",
                 "final_revalidation", "evidence_publication_failure"]:
       if receipt.node.hasKey(key):
         terminal[key] = receipt.node[key]
     terminal["published"] = newJBool(true)
+    # ---- the terminal coverage and the terminal execution state --------------
+    #
+    # The receipt is the last word the execution produced; the periodic
+    # progress beside it is an older observation. A finished operation is
+    # therefore presented with the coverage the receipt states, and that
+    # coverage is validated here: the percentage is derived from the receipt's
+    # own two byte counts, and a receipt whose stated basis points disagree
+    # with those counts has no validated percentage at all. The execution
+    # disposition and the media verdict stay two separate members.
+    var coverage = newJObject()
+    if terminal.hasKey("coverage") and terminal["coverage"].kind == JObject:
+      let stated = terminal["coverage"]
+      let bytesRead = integerText(stated, "bytes_read")
+      let capacityBytes = integerText(stated, "capacity_bytes")
+      coverage["bytes_read"] = newJString(bytesRead)
+      coverage["capacity_bytes"] = newJString(capacityBytes)
+      coverage["complete"] = newJBool(
+        stated.hasKey("complete") and stated["complete"].kind == JBool and
+        stated["complete"].getBool)
+      let derived = basisPointsFromText(bytesRead, capacityBytes)
+      var available = derived.ok
+      var coverageReason = derived.reason
+      let quoted = integerText(stated, "coverage_basis_points")
+      if available and quoted.len > 0 and quoted != $derived.basisPoints:
+        available = false
+        coverageReason = "the receipt states " & quoted &
+          " basis points and its own byte counts give " &
+          $derived.basisPoints & ", so the receipt contradicts itself and no " &
+          "percentage is presented"
+      coverage["percent_available"] = newJBool(available)
+      coverage["percent_source"] = newJString(
+        "terminal_receipt.coverage.bytes_read/coverage.capacity_bytes")
+      if available:
+        coverage["percent_basis_points"] = newJInt(derived.basisPoints)
+      else:
+        coverage["percent_reason"] = newJString(coverageReason)
+    else:
+      coverage["percent_available"] = newJBool(false)
+      coverage["percent_reason"] = newJString("the terminal receipt states no " &
+        "coverage, so the execution's coverage is not established and the " &
+        "last periodic snapshot is not put in its place")
+    terminal["validated_coverage"] = coverage
+    var execution = newJObject()
+    let classification = classifyReceipt(receipt.node)
+    execution["disposition"] = newJString(stateName(classification.state))
+    execution["reason"] = newJString(classification.reason)
+    execution["media_verdict"] = newJString(classification.mediaVerdict)
+    terminal["execution"] = execution
   else:
     terminal["published"] = newJBool(false)
     if receipt.reason.len > 0:
       terminal["reason"] = newJString(receipt.reason)
   root["terminal"] = terminal
+  # ---- the telemetry the worker actually observed --------------------------
+  #
+  # A telemetry block states what was observed and, when nothing was, why.
+  # It never substitutes a plausible value: a temperature that was not
+  # observed is absent, and a read-error count that was not published is
+  # absent, never zero.
+  var telemetry = newJObject()
+  var admission = newJObject()
+  let decision = if receipt.ok: admissionDecisionOf(receipt.node) else: ""
+  admission["decision"] = newJString(decision)
+  admission["source"] =
+    newJString(if decision.len > 0: "terminal_receipt" else: "")
+  admission["reason"] = newJString(if decision.len > 0: "" else:
+    "no admission decision has been published for this operation; the worker " &
+    "publishes the decision in its terminal receipt")
+  telemetry["admission"] = admission
+  var thermal = newJObject()
+  thermal["celsius"] = newJString(published.progress.temperature)
+  thermal["live_status"] = newJString(published.progress.temperatureStatus)
+  thermal["reason"] = newJString(
+    if published.ok and published.progress.temperature.len > 0: ""
+    else: "the worker has published no live temperature for this operation")
+  if receipt.ok and receipt.node.kind == JObject and
+     receipt.node.hasKey("thermal") and receipt.node["thermal"].kind == JObject:
+    thermal["terminal"] = receipt.node["thermal"]
+  telemetry["thermal"] = thermal
+  var readErrors = newJObject()
+  readErrors["count"] = newJString(published.progress.readErrors)
+  readErrors["reason"] = newJString(
+    if published.ok and published.progress.readErrors.len > 0: ""
+    else: "the worker has published no read-error count for this operation")
+  telemetry["read_errors"] = readErrors
+  root["telemetry"] = telemetry
+  # ---- the durable coverage a checkpoint states ----------------------------
+  #
+  # The checkpoint is the record a restart reads, and it is a different
+  # observation from the reader's progress: its sequence, its coverage and its
+  # observation instant are published separately, and its durability is stated
+  # only when the terminal receipt acknowledges it.
+  root["checkpoint"] = checkpointCoverage(state.config.stateDirectory, record,
+                                          receipt.node, receipt.ok)
+  # ---- the observed device the record belongs to ---------------------------
+  let device = observedDevice(state, record)
+  var observed = newJObject()
+  observed["association"] = newJString(stateName(device.association.state))
+  observed["basis"] = newJString(device.association.basis)
+  observed["reason"] = newJString(device.association.reason)
+  observed["registration_note"] =
+    newJString(device.association.registrationNote)
+  observed["present"] = newJBool(device.found)
+  if device.observation.key.len > 0:
+    observed["key"] = newJString(device.observation.key)
+    observed["kernel_name"] = newJString(device.observation.kernelName)
+    observed["vendor"] = newJString(device.observation.vendor)
+    observed["model"] = newJString(device.observation.model)
+    observed["wwn"] = newJString(device.observation.wwn)
+    observed["serial"] = newJString(device.observation.serial)
+    observed["registration"] = newJString(device.observation.registration)
+    observed["capacity_bytes"] =
+      newJString(device.observation.capacityBytes)
+    observed["protocol"] = newJString(device.observation.protocol)
+    observed["observed_at"] = newJString(device.observation.observedAt)
+  root["device"]["observed"] = observed
+  root["device"]["heading"] = newJString(
+    if device.found:
+      deviceHeading(device.observation.kernelName, device.observation.vendor,
+                    device.observation.model)
+    elif record.deviceModel.len > 0:
+      deviceHeading("", "", record.deviceModel)
+    else:
+      "")
   root
 
 proc jobsDocument*(state: ServiceState): JsonNode =
@@ -260,30 +562,97 @@ proc statusDocument*(state: ServiceState): JsonNode =
   root["findings"] = findings
   root
 
+func includesIndex(indices: seq[int], index: int): bool =
+  ## Whether an index appears in a list of indices.
+  for candidate in indices:
+    if candidate == index:
+      return true
+  false
+
 proc devicesDocument*(state: ServiceState): JsonNode =
   ## The inventory as the surfaces publish it.
+  ##
+  ## An active operation is attributed to a card only when a **stable**
+  ## identity matches, and the card carries the same view that
+  ## `/api/v1/jobs` publishes, so that the card and the operation cannot
+  ## disagree about coverage, throughput or execution state. The association
+  ## is resolved once across the whole inventory: an operation that more than
+  ## one observed device confirms is attributed to none of them, and a kernel
+  ## number that names another disk is reported as such and attributes
+  ## nothing.
+  type
+    ActiveOperation = object
+      ## One active job and the device, if any, the inventory singled out.
+      record: JobRecord
+      unique: bool
+      deviceIndex: int
+      matchIndices: seq[int]
+      association: Association
   var root = newJObject()
   root["schema_version"] = newJInt(1)
   root["observed_at"] = newJString(state.inventory.observedAt)
   root["complete"] = newJBool(state.inventory.complete)
   root["failure"] = newJString(state.inventoryFailure)
   var devices = newJArray()
-  for observation in state.inventory.devices:
+  var activeOperations: seq[ActiveOperation] = @[]
+  for record in state.jobs:
+    if isTerminal(record.state):
+      continue
+    var identities = newSeq[DeviceIdentity](state.inventory.devices.len)
+    for index, observation in state.inventory.devices:
+      identities[index] = observedIdentity(observation)
+    let resolved = resolveAssociation(recordedIdentity(record), identities)
+    activeOperations.add ActiveOperation(record: record, unique: resolved.unique,
+      deviceIndex: resolved.deviceIndex, matchIndices: resolved.matchIndices,
+      association: resolved.association)
+  for index, observation in state.inventory.devices:
     var document = deviceDocument(observation)
-    # The operation currently running on this device is the operation of the
-    # job that owns it, if a job owns it. It is read from the registry, so
-    # the dashboard never invents an operation.
     document["operation"] = newJString("")
-    for record in state.jobs:
-      if not isTerminal(record.state) and record.deviceKey == observation.key:
-        document["operation"] = newJString(record.operation)
-        document["job_id"] = newJString(record.jobId)
+    document["job_id"] = newJString("")
+    document["job"] = newJObject()
+    var unattributed = newJObject()
+    var attributed = false
+    for entry in activeOperations:
+      if entry.unique and entry.deviceIndex == index:
+        let association = entry.association
+        document["operation"] = newJString(entry.record.operation)
+        document["job_id"] = newJString(entry.record.jobId)
+        document["job"] = state.jobView(entry.record)
+        var link = newJObject()
+        link["state"] = newJString(stateName(association.state))
+        link["basis"] = newJString(association.basis)
+        link["reason"] = newJString(association.reason)
+        link["registration_note"] = newJString(association.registrationNote)
+        document["operation_association"] = link
         var eligibility = newJObject()
         eligibility["state"] = newJString("submitted")
         eligibility["reason"] =
           newJString("the worker decides admission before it acquires the " &
                      "device; acceptance is submission, not admission")
         document["eligibility"] = eligibility
+        attributed = true
+        break
+      if not entry.unique and entry.association.state == asAmbiguous and
+         includesIndex(entry.matchIndices, index):
+        # More than one observed device confirms the operation. This card is
+        # one of them and is therefore given nothing: the ambiguity says the
+        # inventory cannot single out the disk the operation touched.
+        unattributed["job_id"] = newJString(entry.record.jobId)
+        unattributed["association"] =
+          newJString(stateName(entry.association.state))
+        unattributed["reason"] = newJString(entry.association.reason)
+      elif not entry.unique and
+           entry.association.state in {asConflict, asUnavailable} and
+           entry.record.deviceKey == observation.key:
+        # The kernel position matches, the identity does not. The operation
+        # is **not** attributed to this card; the card states why, so that
+        # an operator is never told a replacement disk is being scanned.
+        unattributed["job_id"] = newJString(entry.record.jobId)
+        unattributed["association"] =
+          newJString(stateName(entry.association.state))
+        unattributed["reason"] = newJString(entry.association.reason)
+    if not attributed and unattributed.len > 0:
+      document["operation_unattributed"] = unattributed
     devices.add document
   root["devices"] = devices
   var findings = newJArray()

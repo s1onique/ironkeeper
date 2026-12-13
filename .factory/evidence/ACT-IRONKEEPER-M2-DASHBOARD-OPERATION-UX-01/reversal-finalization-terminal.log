@@ -1,0 +1,9 @@
+# Reversal witness: a self-contradicting receipt is trusted (defect 4)
+# reversed line:
+411:      if false and available and quoted.len > 0 and quoted != $derived.basisPoints:
+
+FAIL dashboard-operation-presentation (2 of 167 checks failed)
+  - T: expected a receipt whose basis points disagree with its byte counts has no percentage
+  - T: the disagreement is stated: expected to find contradicts itself in 
+ok   dashboard-transport-badge (44 checks, 256 ms)
+exit=1

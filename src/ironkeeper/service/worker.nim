@@ -27,6 +27,7 @@ from ironkeeper/service/jobs import JobPaths, pathsOf, readRecord,
 from ironkeeper/service/submission import readSubmission
 from ironkeeper/service/disposition import classifyReceipt, exitStatusFor
 from ironkeeper/service/workers import processStartTicks
+from ironkeeper/service/progressmath import basisPoints, humanDuration
 from ironkeeper/storage/attestation/surface import SurfaceProgress
 from ironkeeper/storage/identity import Selector, skPath
 from ironkeeper/storage/sysfs import defaultRoots
@@ -73,10 +74,21 @@ proc publishProgressSnapshot(stateDirectory, jobId: string,
   root["stage"] = newJString(stage)
   root["bytes_read"] = newJString($progress.bytesRead)
   root["capacity_bytes"] = newJString($progress.capacityBytes)
-  root["percent_basis_points"] = newJInt(progress.percentComplete * 100)
+  # The percentage is exact basis points of **these two counts**. The
+  # reader's whole-percent field is not published in its place: a whole
+  # percent loses the hundredths a card and an operation are compared on.
+  let coverage = basisPoints(progress.bytesRead, progress.capacityBytes)
+  root["percent_available"] = newJBool(coverage.ok)
+  root["percent_source"] = newJString("bytes_read/capacity_bytes")
+  if coverage.ok:
+    root["percent_basis_points"] = newJInt(coverage.basisPoints)
+  else:
+    root["percent_reason"] = newJString(coverage.reason)
   root["elapsed_seconds"] = newJInt(progress.elapsedMs div 1000)
+  root["elapsed_human"] = newJString(humanDuration(progress.elapsedMs div 1000))
   root["bytes_per_second"] = newJString("")
   root["remaining_seconds"] = newJString("")
+  root["remaining_available"] = newJBool(false)
   if progress.elapsedMs > 0 and progress.bytesRead > 0:
     let bytesPerSecond = (progress.bytesRead * 1000'u64) div
       uint64(progress.elapsedMs)
@@ -84,7 +96,10 @@ proc publishProgressSnapshot(stateDirectory, jobId: string,
     if bytesPerSecond > 0 and progress.capacityBytes > progress.bytesRead:
       let remaining = (progress.capacityBytes - progress.bytesRead) div
         bytesPerSecond
-      root["remaining_seconds"] = newJString($remaining)
+      if remaining <= uint64(high(int)):
+        root["remaining_seconds"] = newJString($remaining)
+        root["remaining_available"] = newJBool(true)
+        root["remaining_human"] = newJString(humanDuration(int(remaining)))
   # The temperature of the running scan is observed on the incumbent
   # schedule and published in the receipt; the transfer boundary itself
   # carries no thermal observation, so none is claimed here.

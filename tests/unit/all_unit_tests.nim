@@ -10,6 +10,7 @@ import boundedread_tests
 import cli_args_tests
 import config_semantics_tests
 import dashboard_badge_tests
+import dashboard_operation_tests
 import outputbounds_tests
 import qualification_tests
 import schemapolicy_tests
@@ -40,6 +41,7 @@ proc main(): int =
   failures += cli_args_tests.runSuite()
   failures += config_semantics_tests.runSuite()
   failures += dashboard_badge_tests.runSuite()
+  failures += dashboard_operation_tests.runSuite()
   failures += outputbounds_tests.runSuite()
   failures += qualification_tests.runSuite()
   failures += schemapolicy_tests.runSuite()

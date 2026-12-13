@@ -1,0 +1,716 @@
+## Witnesses for the operation presentation and the validated association.
+##
+## The witnesses exercise the **production** procedures: `associate`,
+## `basisPoints`, `humanDuration`, `jobView` and `devicesDocument`. The job
+## view and the device document are read back from a service state whose job
+## artefacts were published through the production registry, so the figure a
+## card shows is the figure the service actually derives.
+##
+## Three properties are load-bearing and each has a witness that fails
+## without the rule it pins:
+##
+##   * a kernel device number alone never associates an operation with a
+##     disk, because the number can name a replacement;
+##   * the percentage is exact basis points of the byte counts of **one**
+##     published observation, not of the worker's rounded whole percent;
+##   * telemetry that was not observed is absent, never zero.
+
+import std/[json, os, strutils]
+
+import testkit
+
+from ironkeeper/service/association import DeviceIdentity, associate,
+  resolveAssociation, confirmed, stateName, asConfirmed, asConflict,
+  asUnavailable, asNotObserved
+from ironkeeper/service/checkpoint import Checkpoint, publishCheckpoint
+from ironkeeper/service/dashboard import DashboardHtml
+from ironkeeper/service/inventory import DeviceObservation, InventorySnapshot
+from ironkeeper/service/jobs import JobRecord, JobState, publishRecord,
+  publishProgress, publishTerminalOnce, pathsOf
+from ironkeeper/service/progressmath import basisPoints, basisPointsFromText,
+  parseExactBytes, percentText, humanDuration
+from ironkeeper/service/state import ServiceConfig, ServiceState, jobView,
+  devicesDocument
+
+const
+  Capacity = "4000787030016"
+    ## Four terabytes, as an exact canonical decimal string.
+  JobOne = "job-20260101T000000Z-0001"
+  JobTwo = "job-20260101T000000Z-0002"
+
+proc observation(key, kernel, wwn, serial, model: string,
+                 vendor = "", registration = "",
+                 capacity = Capacity): DeviceObservation =
+  ## One passive observation of one device.
+  DeviceObservation(key: key, kernelName: kernel, vendor: vendor, wwn: wwn,
+                    serial: serial, model: model, protocol: "sas",
+                    capacityBytes: capacity, registration: registration,
+                    identityConfidence: "strong",
+                    observedAt: "2026-01-01T00:01:00Z",
+                    usage: "no_mount_observed",
+                    usageDetail: "no device number of this disk appears in " &
+                      "the mount table",
+                    smartHealth: "not_observed",
+                    smartReason: "no SMART observation has been made",
+                    ownership: "not_established",
+                    ownershipReason: "no ownership collection has been made",
+                    eligibility: "not_evaluated",
+                    eligibilityReason: "no operation was proposed")
+
+proc newRecord(jobId, key, wwn, serial, model: string,
+               state = jsRunning): JobRecord =
+  ## One durable job record, as the service publishes it.
+  JobRecord(jobId: jobId, state: state, operation: "surface_read",
+            deviceKey: key, deviceWwn: wwn, deviceSerial: serial,
+            deviceModel: model, registration: "41", capacityBytes: Capacity,
+            profile: "sas-used-v1", createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z")
+
+proc progressDocument(bytesRead: string): JsonNode =
+  ## A progress snapshot as the incumbent worker publishes it.
+  ##
+  ## The snapshot carries the worker's own whole-percent derivation, which
+  ## is 3300 here while the exact coverage of these counts is 2499 basis
+  ## points: a view that repeats the worker's figure is visible.
+  %*{"published_at": "2026-01-01T00:01:05Z", "stage": "READING",
+     "bytes_read": bytesRead, "capacity_bytes": Capacity,
+     "percent_basis_points": 3300, "bytes_per_second": "104857600",
+     "elapsed_seconds": 65, "remaining_seconds": "130",
+     "temperature_celsius": "",
+     "temperature_status": "observed_periodically_in_receipt",
+     "read_errors": "", "admission_state": "decided_by_the_worker",
+     "execution_state": "running", "worker_pid": 4242}
+
+proc receiptDocument(): JsonNode =
+  ## A terminal receipt with an admission decision and two thermal
+  ## observations.
+  %*{"schema_version": 1, "verdict": "SURFACE_ATTESTED", "stage": "TERMINAL",
+     "authority": {"admission_decision": "granted"},
+     "thermal": {"approved_limit_celsius": "55",
+       "observations": [
+         {"bytes_read": 0, "elapsed_ms": 0, "status": "observed",
+          "within_limit": true, "value_celsius": "31"},
+         {"bytes_read": 1048576, "elapsed_ms": 1000, "status": "observed",
+          "within_limit": true, "value_celsius": "34"}]}}
+
+proc receiptWithCoverage(bytesRead, quoted: int): JsonNode =
+  ## A terminal receipt with a coverage block, as the composition publishes it.
+  ##
+  ## `quoted` is the basis-point figure the receipt itself states, so a
+  ## receipt can be built that disagrees with its own byte counts.
+  %*{"schema_version": 1, "verdict": "SURFACE_ATTESTED", "stage": "TERMINAL",
+     "authority": {"admission_decision": "granted"},
+     "coverage": {"capacity_bytes": 4000787030016, "bytes_read": bytesRead,
+                  "bytes_requested": 4000787030016, "complete": true,
+                  "coverage_basis_points": quoted, "transfers": 10,
+                  "direct_io": true}}
+
+proc receiptWithCheckpoint(acknowledged: bool, covered: string): JsonNode =
+  ## A terminal receipt that states whether its checkpoint publication was
+  ## acknowledged durable, and the coverage it acknowledged.
+  %*{"schema_version": 1, "verdict": "SURFACE_ATTESTED", "stage": "TERMINAL",
+     "authority": {"admission_decision": "granted"},
+     "coverage": {"capacity_bytes": 4000787030016,
+                  "bytes_read": 4000787030016, "complete": true,
+                  "coverage_basis_points": 10000},
+     "checkpoint_publication": {
+       "acknowledged": acknowledged,
+       "coverage_source": (if acknowledged: "terminal_outcome" else: "not_sealed"),
+       "covered_bytes": covered}}
+
+proc checkpointFor(jobId: string, sequence: int, covered, capacity: string,
+                   observedAt = "2026-01-01T00:01:30Z"): Checkpoint =
+  ## One durable checkpoint of a job, as the production publisher writes it.
+  Checkpoint(jobId: jobId, attempt: 1, sequence: sequence, deviceKey: "8:16",
+             registration: "41", capacityBytes: capacity,
+             coveredBytes: covered, nextOffset: covered,
+             complete: covered == capacity,
+             coverageSource: "last_observed_progress", stage: "READING",
+             observedAt: observedAt)
+
+proc stateOf(directory: string, devices: seq[DeviceObservation],
+             jobs: seq[JobRecord]): ServiceState =
+  ## A service state over a synthetic inventory and registry.
+  ServiceState(config: ServiceConfig(stateDirectory: directory),
+               inventory: InventorySnapshot(observedAt: "2026-01-01T00:01:00Z",
+                                            devices: devices, complete: true),
+               jobs: jobs)
+
+proc textOf(node: JsonNode, path: varargs[string]): string =
+  ## The string at a path of a document, or the empty string when the path
+  ## is absent, so that a missing member is reported as a failed check
+  ## rather than as a crash.
+  var current = node
+  for key in path:
+    if current.kind != JObject or not current.hasKey(key):
+      return ""
+    current = current[key]
+  if current.kind == JString:
+    current.getStr
+  else:
+    ""
+
+proc witnessBasisPoints(t: TestSuite) =
+  ## The percentage is exact basis points of two counts of one observation.
+  let half = basisPoints(512'u64, 1024'u64)
+  t.check("half of a capacity has a percentage", half.ok)
+  t.checkEq("half is 5000 basis points", half.basisPoints, 5000)
+  t.checkEq("a third truncates to 3333 basis points",
+            basisPoints(1'u64, 3'u64).basisPoints, 3333)
+  t.checkEq("a full read is 10000 basis points",
+            basisPoints(1024'u64, 1024'u64).basisPoints, 10000)
+  t.checkEq("a zero read is zero basis points, not an absence",
+            basisPoints(0'u64, 1024'u64).basisPoints, 0)
+  t.check("a zero capacity has no percentage",
+          not basisPoints(0'u64, 0'u64).ok)
+  t.check("a read above the capacity is refused",
+          not basisPoints(2048'u64, 1024'u64).ok)
+  t.check("a capacity beyond the exact bound is refused",
+          not basisPoints(1'u64, high(uint64)).ok)
+  # An independent expression of the definition, exact at this magnitude:
+  # 1.7e12 * 1e4 is well inside the 64-bit range.
+  let read = 1_700_000_000_000'u64
+  let capacity = 4_000_787_030_016'u64
+  t.checkEq("a four-terabyte conversion agrees with exact division",
+            basisPoints(read, capacity).basisPoints,
+            int(read * 10_000'u64 div capacity))
+  let derived = basisPointsFromText("1000000000000", Capacity)
+  t.check("two exact counts yield a percentage", derived.ok)
+  t.checkEq("one terabyte of four is 2499 basis points",
+            derived.basisPoints, 2499)
+  t.check("the rounded published figure is not the derived figure",
+          derived.basisPoints != 3300)
+  for text in ["", "-1", "1.5", "12 MiB", " 1", "1e6", "+1"]:
+    t.check("'" & text & "' is not an exact byte count",
+            not parseExactBytes(text).ok)
+  t.checkEq("a canonical count is read", int(parseExactBytes("00042").value), 42)
+  t.check("an overflowing count is refused",
+          not parseExactBytes("18446744073709551616").ok)
+  t.checkEq("the percentage text is truncated, not rounded",
+            percentText(2499), "24.99%")
+  t.checkEq("a whole percentage is rendered with its hundredths",
+            percentText(10000), "100.00%")
+
+  const Durations = [(0, "0s"), (59, "59s"), (60, "1m"), (61, "1m 01s"),
+                     (130, "2m 10s"), (3599, "59m 59s"), (3600, "1h 00m"),
+                     (3661, "1h 01m 01s"), (90061, "1d 01h")]
+  for (seconds, text) in Durations:
+    t.checkEq($seconds & " seconds render as a duration",
+              humanDuration(seconds), text)
+  t.checkEq("a negative duration is not a duration", humanDuration(-1), "")
+
+proc witnessAssociation(t: TestSuite) =
+  ## A stable identity decides; a kernel position never does.
+  let recorded = DeviceIdentity(key: "8:16", kernelName: "sdb",
+                                wwn: "0x5000", serial: "SN1",
+                                registration: "41")
+  let renamed = DeviceIdentity(key: "8:32", kernelName: "sdc",
+                               wwn: "0x5000", serial: "SN1",
+                               registration: "41")
+  let confirmedLink = associate(recorded, renamed)
+  t.check("the same world-wide name confirms a renamed disk",
+          confirmedLink.confirmed)
+  t.checkEq("a confirmed association names its basis", confirmedLink.basis,
+            "wwn")
+
+  let replaced = DeviceIdentity(key: "8:16", kernelName: "sdb",
+                                wwn: "0x6000", serial: "SN2",
+                                registration: "77")
+  let conflict = associate(recorded, replaced)
+  t.check("a replacement at the same kernel number is not confirmed",
+          not conflict.confirmed)
+  t.checkEq("the replacement is reported as a conflict",
+            stateName(conflict.state), "identity_conflict")
+  t.checkContains("the conflict names the disk that took the number",
+                  conflict.reason, "different disk")
+
+  let anonymous = associate(DeviceIdentity(key: "8:16", kernelName: "sdb"),
+                            DeviceIdentity(key: "8:16", kernelName: "sdb"))
+  t.check("a matching kernel number alone never confirms an association",
+          not anonymous.confirmed)
+  t.checkEq("an incomparable identity is reported as unavailable",
+            stateName(anonymous.state), "identity_unavailable")
+
+  let viaSerial = associate(DeviceIdentity(key: "8:16", serial: "SN1"),
+                            DeviceIdentity(key: "8:48", kernelName: "sdd",
+                                           serial: "SN1"))
+  t.check("the unit serial confirms a disk with no world-wide name",
+          viaSerial.confirmed)
+  t.checkEq("a serial association names its basis", viaSerial.basis, "serial")
+
+  let again = associate(recorded, DeviceIdentity(key: "8:16", wwn: "0x5000",
+                                                 serial: "SN1",
+                                                 registration: "99"))
+  t.check("a re-registration of the same disk still confirms", again.confirmed)
+  t.check("the re-registration is reported beside the association",
+          again.registrationNote.len > 0)
+
+  let absent = associate(recorded, DeviceIdentity(key: "9:0", wwn: "0x7000",
+                                                  serial: "SN3"))
+  t.checkEq("an absent disk is reported as not observed",
+            stateName(absent.state), "not_observed")
+
+
+proc witnessView(t: TestSuite) =
+  ## The job view and the device document publish one observation.
+  let directory = uniqueTempDir("irk-dashboard-operation")
+  defer: removeDir(directory)
+  let record = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023")
+  doAssert publishRecord(directory, record)
+  doAssert publishProgress(directory, record.jobId,
+                           progressDocument("1000000000000"))
+  let published = publishTerminalOnce(directory, record.jobId,
+                                      receiptDocument())
+  doAssert published.ok, published.reason
+  let device = observation("8:16", "sdb", "0x5000", "SN1", "ST4000NM0023",
+                           vendor = "SEAGATE", registration = "41")
+  let state = stateOf(directory, @[device], @[record])
+  let view = jobView(state, record)
+  let progress = view["progress"]
+  t.checkEq("the percentage is the exact basis points of the byte counts",
+            progress["percent_basis_points"].getInt, 2499)
+  t.check("the percentage is not the worker's rounded whole percent",
+          progress["percent_basis_points"].getInt != 3300)
+  t.check("the percentage is marked available",
+          progress["percent_available"].getBool)
+  t.checkEq("the percentage names its basis",
+            progress["percent_source"].getStr, "bytes_read/capacity_bytes")
+  t.checkEq("the elapsed duration is human readable",
+            progress["elapsed_human"].getStr, "1m 05s")
+  t.checkEq("the remaining duration is human readable",
+            progress["remaining_human"].getStr, "2m 10s")
+  t.check("the remaining duration is marked available",
+          progress["remaining_available"].getBool)
+  t.checkEq("the heading is the kernel name, vendor and model",
+            view["device"]["heading"].getStr,
+            "sdb \xc2\xb7 SEAGATE \xc2\xb7 ST4000NM0023")
+  t.checkEq("the operation is associated by its stable identity",
+            view["device"]["observed"]["association"].getStr,
+            "identity_confirmed")
+  t.check("the association reports the disk as present",
+          view["device"]["observed"]["present"].getBool)
+  t.checkEq("the admission decision is the observed one",
+            view["telemetry"]["admission"]["decision"].getStr, "granted")
+  t.checkEq("the live temperature is absent, not zero",
+            view["telemetry"]["thermal"]["celsius"].getStr, "")
+  t.check("the thermal observations of the receipt are exposed",
+          view["telemetry"]["thermal"]["terminal"]["observations"].len == 2)
+  t.checkEq("the read-error count is absent, not zero",
+            view["telemetry"]["read_errors"]["count"].getStr, "")
+  t.check("the absence of a read-error count states why",
+          view["telemetry"]["read_errors"]["reason"].getStr.len > 0)
+
+  let devices = devicesDocument(state)["devices"]
+  t.checkEq("the inventory publishes one card", devices.len, 1)
+  let card = devices[0]
+  t.checkEq("the card names the running operation", card["job_id"].getStr,
+            JobOne)
+  t.checkEq("the card and the operation publish one progress object",
+            card["job"]["progress"].pretty, progress.pretty)
+  t.checkEq("the card states the validated association",
+            card["operation_association"]["state"].getStr,
+            "identity_confirmed")
+  t.checkEq("the card carries the operation", card["operation"].getStr,
+            "surface_read")
+
+  let bareDirectory = uniqueTempDir("irk-dashboard-operation-bare")
+  defer: removeDir(bareDirectory)
+  let bareRecord = newRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER")
+  doAssert publishRecord(bareDirectory, bareRecord)
+  let bare = jobView(stateOf(bareDirectory, @[], @[bareRecord]), bareRecord)
+  t.check("an unpublished progress is reported as absent",
+          not bare["progress_published"].getBool)
+  t.checkEq("an unpublished admission decision is absent",
+            bare["telemetry"]["admission"]["decision"].getStr, "")
+  t.check("an unpublished admission states why",
+          bare["telemetry"]["admission"]["reason"].getStr.len > 0)
+  t.check("an unobserved device is not associated",
+          not bare["device"]["observed"]["present"].getBool)
+
+proc witnessReplacement(t: TestSuite) =
+  ## A historical operation is never moved to the replacement disk.
+  let directory = uniqueTempDir("irk-dashboard-replacement")
+  defer: removeDir(directory)
+  let historical = newRecord(JobOne, "8:16", "0xOLD", "SNOLD", "OLD MODEL",
+                             jsCompleted)
+  doAssert publishRecord(directory, historical)
+  let replacement = observation("8:16", "sdb", "0xNEW", "SNNEW", "NEW MODEL",
+                                vendor = "OTHER", registration = "77")
+  let state = stateOf(directory, @[replacement], @[historical])
+  let view = jobView(state, historical)
+  t.checkEq("a historical operation is not moved to the replacement disk",
+            view["device"]["observed"]["association"].getStr,
+            "identity_conflict")
+  t.check("the historical operation is not attributed to the card",
+          not view["device"]["observed"]["present"].getBool)
+  t.checkContains("the conflict names the replacement",
+                  view["device"]["observed"]["reason"].getStr,
+                  "different disk")
+  let card = devicesDocument(state)["devices"][0]
+  t.checkEq("no operation is attributed to the replacement",
+            card["job_id"].getStr, "")
+
+  let renameDirectory = uniqueTempDir("irk-dashboard-rename")
+  defer: removeDir(renameDirectory)
+  let moving = newRecord(JobTwo, "8:16", "0xSAME", "SN1", "ST4000NM0023")
+  doAssert publishRecord(renameDirectory, moving)
+  let renamed = observation("8:64", "sdz", "0xSAME", "SN1",
+                            "ST4000NM0023", vendor = "SEAGATE")
+  let renamedCard = devicesDocument(
+    stateOf(renameDirectory, @[renamed], @[moving]))["devices"][0]
+  t.checkEq("a renamed disk keeps its operation",
+            renamedCard["job_id"].getStr, JobTwo)
+
+  let anonymousDirectory = uniqueTempDir("irk-dashboard-unavailable")
+  defer: removeDir(anonymousDirectory)
+  let anonymous = newRecord(JobTwo, "8:16", "", "", "")
+  doAssert publishRecord(anonymousDirectory, anonymous)
+  let anonymousCard = devicesDocument(stateOf(anonymousDirectory,
+    @[observation("8:16", "sdb", "", "", "")], @[anonymous]))["devices"][0]
+  t.checkEq("an incomparable operation is not attributed",
+            anonymousCard["job_id"].getStr, "")
+  t.checkEq("the card reports the unattributed position",
+            textOf(anonymousCard, "operation_unattributed", "association"),
+            "identity_unavailable")
+
+proc witnessDocument(t: TestSuite) =
+  ## The served document keeps its shape, its policy and its navigation.
+  let doc = DashboardHtml
+  t.checkContains("the content security policy is unchanged", doc,
+    "default-src 'none'; style-src 'unsafe-inline'; " &
+    "script-src 'unsafe-inline'; connect-src 'self'")
+  let activeAt = doc.find("<h2>Active operations</h2>")
+  let devicesAt = doc.find("<h2>Detected media</h2>")
+  let historyAt = doc.find("<h2>Historical operations</h2>")
+  t.check("active operations are above the inventory",
+          activeAt >= 0 and devicesAt > activeAt)
+  t.check("historical operations follow the inventory",
+          historyAt > devicesAt)
+  t.checkContains("historical operations are collapsed by default", doc,
+                  "<details id=\"history\">")
+  t.checkContains("the operation heading is the device identity", doc,
+    "left.appendChild(el(\"div\",\"title\",known(heading)?heading:")
+  t.checkContains("a disk card embeds its operation's progress", doc,
+                  "appendProgress(card,progressFor(job),job.state)")
+  t.checkContains("a disk card links to its operation", doc,
+                  "focusOperation(d.job_id)")
+  t.checkContains("an operation links to its disk card", doc,
+                  "focusDevice(o.key)")
+  t.checkContains("the cards share one progress derivation", doc,
+    "fill.style.width=(p.percent_available===true&&known(" &
+    "p.percent_basis_points)?")
+  t.checkContains("elapsed is rendered as a published duration", doc,
+                  "known(p.elapsed_human)")
+  t.checkContains("the remaining time is rendered as a duration", doc,
+                  "known(p.remaining_human)")
+  t.checkNotContains("no whole-second formatting remains", doc,
+                     "elapsed_seconds+\" s\"")
+  t.checkContains("the replacement is reported truthfully", doc,
+                  "Operations recorded against another disk at this number")
+  t.checkNotContains("the dashboard has no write request", doc, "POST")
+
+proc witnessSnapshotIdentity(t: TestSuite) =
+  ## Two independent derivations do not establish snapshot equality; the
+  ## published identity does, and one index feeds both cards.
+  let directory = uniqueTempDir("irk-dashboard-snapshot")
+  defer: removeDir(directory)
+  let record = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023")
+  doAssert publishRecord(directory, record)
+  doAssert publishProgress(directory, record.jobId,
+                           progressDocument("1000000000000"))
+  let device = observation("8:16", "sdb", "0x5000", "SN1", "ST4000NM0023",
+                           vendor = "SEAGATE", registration = "41")
+  let state = stateOf(directory, @[device], @[record])
+  let before = jobView(state, record)["progress"]
+  let firstId = before["snapshot_id"].getStr
+  t.check("a published observation has a snapshot identity", firstId.len > 0)
+  # The worker replaces the snapshot between the two observations.
+  var updated = progressDocument("2000000000000")
+  updated["published_at"] = %"2026-01-01T00:02:05Z"
+  doAssert publishProgress(directory, record.jobId, updated)
+  let after = jobView(state, record)["progress"]
+  let secondId = after["snapshot_id"].getStr
+  t.check("a progress update between observations changes the identity",
+          secondId != firstId)
+  t.check("the second identity names the new byte count",
+          secondId.contains("2000000000000"))
+  t.checkEq("the earlier observation is 2499 basis points",
+            before["percent_basis_points"].getInt, 2499)
+  t.checkEq("the later observation is 4999 basis points",
+            after["percent_basis_points"].getInt, 4999)
+  let card = devicesDocument(state)["devices"][0]
+  t.check("the card embeds the identity of the observation it presents",
+          card["job"]["progress"]["snapshot_id"].getStr.len > 0)
+  let doc = DashboardHtml
+  t.checkContains("both surfaces are fetched in one tick", doc,
+    "Promise.all([fetchJson(\"/api/v1/devices\"),fetchJson(\"/api/v1/jobs\")])")
+  t.checkContains("one observation per job is indexed", doc,
+    "jobSnapshots[key]=newestObservation(jobSnapshots[key],j.progress)")
+  t.checkContains("two observations are ordered by their own identity", doc,
+    "if(snapshotOf(a)===snapshotOf(b)){return a}")
+  t.checkContains("the disk card renders the indexed observation", doc,
+    "appendProgress(card,progressFor(job),job.state)")
+  t.checkContains("the operation card renders the same observation", doc,
+    "appendProgress(card,progressFor(j),j.state)")
+  t.checkNotContains("the operation card no longer renders raw progress", doc,
+    "appendProgress(card,j.progress||{},j.state)")
+
+proc witnessOperationIdentity(t: TestSuite) =
+  ## The operation card carries the whole identity, headed by the name.
+  let directory = uniqueTempDir("irk-dashboard-identity")
+  defer: removeDir(directory)
+  let record = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023")
+  doAssert publishRecord(directory, record)
+  let device = observation("8:16", "sdb", "0x5000", "SN1", "ST4000NM0023",
+                           vendor = "SEAGATE", registration = "41")
+  let view = jobView(stateOf(directory, @[device], @[record]), record)
+  let observed = view["device"]["observed"]
+  t.checkEq("the operation publishes the world-wide name", observed["wwn"].getStr,
+            "0x5000")
+  t.checkEq("the operation publishes the serial", observed["serial"].getStr, "SN1")
+  t.checkEq("the operation publishes the protocol", observed["protocol"].getStr,
+            "sas")
+  t.checkEq("the operation publishes the capacity",
+            observed["capacity_bytes"].getStr, Capacity)
+  t.checkEq("the operation publishes the kernel number", observed["key"].getStr,
+            "8:16")
+  t.checkEq("the operation publishes the registration",
+            observed["registration"].getStr, "41")
+  t.checkEq("the primary heading stays the kernel name, vendor and model",
+            view["device"]["heading"].getStr,
+            "sdb \xc2\xb7 SEAGATE \xc2\xb7 ST4000NM0023")
+  let doc = DashboardHtml
+  t.checkContains("the operation card renders the identity", doc,
+                  "appendOperationIdentity(card,j)")
+  for label in ["wwn", "serial", "protocol", "device number", "registration"]:
+    t.checkContains("the operation card renders the " & label & " row", doc,
+                    "value(parent,\"" & label & "\",")
+  t.checkContains("the operation card renders the capacity row", doc,
+                  "value(parent,\"capacity\",bytes(id.capacity_bytes),missing)")
+  let bareDirectory = uniqueTempDir("irk-dashboard-identity-bare")
+  defer: removeDir(bareDirectory)
+  let bareRecord = newRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER")
+  doAssert publishRecord(bareDirectory, bareRecord)
+  let bare = jobView(stateOf(bareDirectory, @[], @[bareRecord]), bareRecord)
+  t.checkEq("the record's own world-wide name stays available",
+            bare["device"]["wwn"].getStr, "0x5001")
+  t.checkEq("the record's own registration stays available",
+            bare["device"]["registration"].getStr, "41")
+  t.check("the card says that no device was attributed to the operation",
+          doc.contains("these identity values are what the job record stated " &
+                       "at acceptance"))
+
+proc witnessAssociationUniqueness(t: TestSuite) =
+  ## A duplicated stable identity attributes nothing to either card.
+  let directory = uniqueTempDir("irk-dashboard-ambiguous")
+  defer: removeDir(directory)
+  let record = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023")
+  doAssert publishRecord(directory, record)
+  let first = observation("8:16", "sdb", "0x5000", "SN1", "ST4000NM0023",
+                          registration = "41")
+  let second = observation("8:32", "sdc", "0x5000", "SN1", "ST4000NM0023",
+                           registration = "42")
+  let resolved = resolveAssociation(
+    DeviceIdentity(key: "8:16", wwn: "0x5000", serial: "SN1"),
+    @[DeviceIdentity(key: "8:16", wwn: "0x5000", serial: "SN1"),
+      DeviceIdentity(key: "8:32", wwn: "0x5000", serial: "SN1")])
+  t.check("a duplicated world-wide name is not a unique association",
+          not resolved.unique)
+  t.checkEq("the ambiguity is named", stateName(resolved.association.state),
+            "identity_ambiguous")
+  t.checkEq("both matching devices are named", resolved.matchIndices.len, 2)
+  t.checkContains("the ambiguity names the duplicated identity",
+                  resolved.association.reason, "0x5000")
+  let cards = devicesDocument(stateOf(directory, @[first, second],
+                                      @[record]))["devices"]
+  t.checkEq("the inventory publishes both cards", cards.len, 2)
+  t.checkEq("the first card is given no ambiguous operation",
+            cards[0]["job_id"].getStr, "")
+  t.checkEq("the second card is given no ambiguous operation either",
+            cards[1]["job_id"].getStr, "")
+  t.checkEq("the first card reports the ambiguity",
+            textOf(cards[0], "operation_unattributed", "association"),
+            "identity_ambiguous")
+  t.checkEq("the second card reports the ambiguity",
+            textOf(cards[1], "operation_unattributed", "association"),
+            "identity_ambiguous")
+  let contradictory = associate(
+    DeviceIdentity(key: "8:16", wwn: "0x5000", serial: "SN1"),
+    DeviceIdentity(key: "8:64", wwn: "0x5000", serial: "SN2"))
+  t.check("a matching world-wide name beside differing serials is not confirmed",
+          not contradictory.confirmed)
+  t.checkEq("contradictory evidence is a conflict",
+            stateName(contradictory.state), "identity_conflict")
+  t.checkContains("the contradiction is stated", contradictory.reason,
+                  "contradicts itself")
+  let serialOnly = resolveAssociation(
+    DeviceIdentity(key: "", serial: "SN1"),
+    @[DeviceIdentity(key: "8:16", serial: "SN1"),
+      DeviceIdentity(key: "8:32", serial: "SN1")])
+  t.check("a duplicated serial is not a unique association", not serialOnly.unique)
+  t.checkEq("the duplicated serial is ambiguous",
+            stateName(serialOnly.association.state), "identity_ambiguous")
+  let single = devicesDocument(stateOf(directory, @[first],
+                                       @[record]))["devices"][0]
+  t.checkEq("a single match is still attributed", single["job_id"].getStr, JobOne)
+
+proc witnessTerminalPresentation(t: TestSuite) =
+  ## A finished operation is presented from its validated receipt.
+  let directory = uniqueTempDir("irk-dashboard-terminal")
+  defer: removeDir(directory)
+  let record = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023",
+                         jsCompleted)
+  doAssert publishRecord(directory, record)
+  doAssert publishProgress(directory, record.jobId,
+                           progressDocument("1000000000000"))
+  let published = publishTerminalOnce(directory, record.jobId,
+                                      receiptWithCoverage(4000787030016, 10000))
+  doAssert published.ok, published.reason
+  let view = jobView(stateOf(directory, @[], @[record]), record)
+  let coverage = view["terminal"]["validated_coverage"]
+  t.check("the terminal coverage is validated",
+          coverage["percent_available"].getBool)
+  t.checkEq("the terminal coverage is one hundred percent",
+            coverage["percent_basis_points"].getInt, 10000)
+  t.checkEq("the terminal coverage names its own source",
+            coverage["percent_source"].getStr,
+            "terminal_receipt.coverage.bytes_read/coverage.capacity_bytes")
+  t.checkEq("the terminal execution is the classified disposition",
+            view["terminal"]["execution"]["disposition"].getStr, "completed")
+  t.checkEq("the media verdict stays separate from the execution",
+            view["terminal"]["execution"]["media_verdict"].getStr,
+            "SURFACE_ATTESTED")
+  t.checkEq("the stale periodic progress is still published for comparison",
+            view["progress"]["percent_basis_points"].getInt, 2499)
+  let doc = DashboardHtml
+  t.checkContains("a finished operation is presented from its receipt", doc,
+    "if(terminalState(j.state)){return terminalCoverage(j)||")
+  t.checkContains("the execution disposition prefers the receipt", doc,
+    "if(t&&t.published===true&&t.execution&&known(t.execution.disposition)){")
+  t.checkContains("the media verdict has its own row", doc,
+                  "value(card,\"media verdict\",")
+  let contradictingDirectory = uniqueTempDir("irk-dashboard-terminal-quoted")
+  defer: removeDir(contradictingDirectory)
+  let contradicting = newRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER",
+                                jsCompleted)
+  doAssert publishRecord(contradictingDirectory, contradicting)
+  let quoted = publishTerminalOnce(contradictingDirectory, contradicting.jobId,
+                                   receiptWithCoverage(1000000000000, 9999))
+  doAssert quoted.ok, quoted.reason
+  let contradicted = jobView(
+    stateOf(contradictingDirectory, @[], @[contradicting]),
+    contradicting)["terminal"]["validated_coverage"]
+  t.check("a receipt whose basis points disagree with its byte counts has no " &
+          "percentage", not contradicted["percent_available"].getBool)
+  t.checkContains("the disagreement is stated",
+                  textOf(contradicted, "percent_reason"), "contradicts itself")
+
+proc witnessMissingTelemetry(t: TestSuite) =
+  ## A measured zero is a value; an unavailable one carries its reason.
+  let directory = uniqueTempDir("irk-dashboard-telemetry")
+  defer: removeDir(directory)
+  let record = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023")
+  doAssert publishRecord(directory, record)
+  var measured = progressDocument("1000000000000")
+  measured["read_errors"] = %"0"
+  measured["temperature_celsius"] = %"41"
+  doAssert publishProgress(directory, record.jobId, measured)
+  let view = jobView(stateOf(directory, @[], @[record]), record)
+  t.checkEq("a measured zero read-error count is published as zero",
+            view["telemetry"]["read_errors"]["count"].getStr, "0")
+  t.checkEq("a measured zero states no reason for absence",
+            view["telemetry"]["read_errors"]["reason"].getStr, "")
+  t.checkEq("an observed temperature is published",
+            view["telemetry"]["thermal"]["celsius"].getStr, "41")
+  t.checkEq("an observed temperature states no reason for absence",
+            view["telemetry"]["thermal"]["reason"].getStr, "")
+  let bareDirectory = uniqueTempDir("irk-dashboard-telemetry-bare")
+  defer: removeDir(bareDirectory)
+  let bareRecord = newRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER")
+  doAssert publishRecord(bareDirectory, bareRecord)
+  let bare = jobView(stateOf(bareDirectory, @[], @[bareRecord]), bareRecord)
+  t.check("an unpublished read-error count states no count",
+          bare["telemetry"]["read_errors"]["count"].getStr == "")
+  t.check("an unpublished read-error count states its reason",
+          bare["telemetry"]["read_errors"]["reason"].getStr.len > 0)
+  t.check("an unpublished temperature states its reason",
+          bare["telemetry"]["thermal"]["reason"].getStr.len > 0)
+  let doc = DashboardHtml
+  t.checkContains("an unavailable value renders its published reason", doc,
+    "if(!known(v)&&known(reason)){parent.appendChild(el(\"div\",\"note\",reason))}")
+  t.checkContains("the telemetry rows pass their published reasons", doc,
+    "value(parent,\"read errors\",known(readErrors.count)?readErrors.count:null,")
+
+proc witnessDurableCoverage(t: TestSuite) =
+  ## A readable checkpoint is its own observation, and its durability is
+  ## claimed only as far as the receipt establishes it.
+  let directory = uniqueTempDir("irk-dashboard-checkpoint")
+  defer: removeDir(directory)
+  let record = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023")
+  doAssert publishRecord(directory, record)
+  doAssert publishProgress(directory, record.jobId,
+                           progressDocument("2000000000000"))
+  let written = publishCheckpoint(pathsOf(directory, record.jobId).checkpoint,
+                                  checkpointFor(record.jobId, 7,
+                                                "1000000000000", Capacity))
+  doAssert written.ok, written.reason
+  let view = jobView(stateOf(directory, @[], @[record]), record)
+  let checkpoint = view["checkpoint"]
+  t.check("a readable checkpoint is published", checkpoint["available"].getBool)
+  t.checkEq("the checkpoint sequence is published", checkpoint["sequence"].getInt, 7)
+  t.checkEq("the checkpoint coverage is published",
+            checkpoint["covered_bytes"].getStr, "1000000000000")
+  t.checkEq("the checkpoint capacity is published",
+            checkpoint["capacity_bytes"].getStr, Capacity)
+  t.checkEq("the checkpoint percentage is its own",
+            checkpoint["coverage_basis_points"].getInt, 2499)
+  t.checkEq("the checkpoint observation instant is published",
+            checkpoint["observed_at"].getStr, "2026-01-01T00:01:30Z")
+  t.checkEq("the checkpoint states where its coverage came from",
+            checkpoint["coverage_source"].getStr, "last_observed_progress")
+  t.checkEq("a file that exists is not acknowledged durable",
+            checkpoint["durability"]["status"].getStr, "unverified")
+  t.check("the unverified durability states why",
+          checkpoint["durability"]["reason"].getStr.len > 0)
+  t.checkEq("the reader progress stays a separate observation",
+            view["progress"]["bytes_read"].getStr, "2000000000000")
+  let doc = DashboardHtml
+  t.checkContains("the durable coverage is rendered separately", doc,
+                  "appendCheckpoint(card,j)")
+  t.checkContains("a file that merely exists is not claimed durable", doc,
+                  "checkpoint durability")
+  let acknowledgedDirectory = uniqueTempDir("irk-dashboard-checkpoint-ack")
+  defer: removeDir(acknowledgedDirectory)
+  let acknowledgedRecord = newRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER",
+                                     jsCompleted)
+  doAssert publishRecord(acknowledgedDirectory, acknowledgedRecord)
+  let sealed = publishCheckpoint(
+    pathsOf(acknowledgedDirectory, acknowledgedRecord.jobId).checkpoint,
+    checkpointFor(acknowledgedRecord.jobId, 9, Capacity, Capacity))
+  doAssert sealed.ok, sealed.reason
+  let receipt = publishTerminalOnce(acknowledgedDirectory,
+                                    acknowledgedRecord.jobId,
+                                    receiptWithCheckpoint(true, Capacity))
+  doAssert receipt.ok, receipt.reason
+  let acknowledged = jobView(
+    stateOf(acknowledgedDirectory, @[], @[acknowledgedRecord]),
+    acknowledgedRecord)["checkpoint"]
+  t.checkEq("an acknowledged terminal checkpoint is acknowledged",
+            acknowledged["durability"]["status"].getStr, "acknowledged")
+
+proc runSuite*(): int =
+  var t = newTestSuite("dashboard-operation-presentation")
+  witnessBasisPoints(t)
+  witnessAssociation(t)
+  witnessView(t)
+  witnessReplacement(t)
+  witnessDocument(t)
+  witnessSnapshotIdentity(t)
+  witnessOperationIdentity(t)
+  witnessAssociationUniqueness(t)
+  witnessTerminalPresentation(t)
+  witnessMissingTelemetry(t)
+  witnessDurableCoverage(t)
+  t.finish()
+
+

@@ -1,0 +1,11 @@
+# Reversal witness: the published snapshot identity is withheld (defect 1)
+# reversed line:
+219:  if jobId.len == 0 or true:
+
+FAIL dashboard-operation-presentation (4 of 167 checks failed)
+  - T: expected a published observation has a snapshot identity
+  - T: expected a progress update between observations changes the identity
+  - T: expected the second identity names the new byte count
+  - T: expected the card embeds the identity of the observation it presents
+ok   dashboard-transport-badge (44 checks, 255 ms)
+exit=1

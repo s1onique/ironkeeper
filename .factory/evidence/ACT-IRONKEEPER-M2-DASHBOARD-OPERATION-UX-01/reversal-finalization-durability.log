@@ -1,0 +1,8 @@
+# Reversal witness: an existing checkpoint file is reported acknowledged (defect 6)
+# reversed line:
+243:    return ("acknowledged", "the checkpoint file was read, but no terminal " &
+
+FAIL dashboard-operation-presentation (1 of 167 checks failed)
+  - T: a file that exists is not acknowledged durable: expected unverified but got acknowledged
+ok   dashboard-transport-badge (44 checks, 274 ms)
+exit=1

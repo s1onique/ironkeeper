@@ -1,0 +1,798 @@
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(35, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(35, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(37, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(37, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(38, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/profile.nim(30, 13) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(38, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(44, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(42, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/policy.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/policy.nim(35, 13) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(42, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(43, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(43, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(44, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(44, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(45, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(45, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(49, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(49, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(50, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(50, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(52, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/surface.nim(54, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/surface.nim(54, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(52, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/compose.nim(42, 31) Warning: imported and not used: 'policy' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(44, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(49, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(49, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(52, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(45, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(45, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(46, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(46, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(47, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(47, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/attestation/evidence.nim(41, 23) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(52, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(55, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(299, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(505, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(506, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(514, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(515, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(521, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(525, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(528, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(529, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(533, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(536, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(537, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(542, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(566, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(584, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(585, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(586, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(587, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(588, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(589, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(614, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(615, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(620, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(621, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/mounts.nim(624, 3) Warning: unreachable code after 'return' statement or '{.noReturn.}' proc [UnreachableCode]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(55, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(57, 20) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(41, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(41, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/sysfs.nim(246, 63) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(43, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(44, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/identity.nim(38, 31) Warning: imported and not used: 'sets' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(44, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(47, 26) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(47, 26) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(49, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(49, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(53, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(53, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(56, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(56, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(59, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(59, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(62, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(62, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(63, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(63, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(65, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/mediapolicy.nim(52, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/mediapolicy.nim(52, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/mediapolicy.nim(53, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/mediapolicy.nim(53, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/mediapolicy.nim(54, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/reconcile.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/graph.nim(136, 59) Warning: unsafe conversion to 'cstring' from 'ptr char'; Use a `cast` operation like `cast[cstring](x)`; this will become a compile time error in the future [PtrToCstringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/reconcile.nim(28, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collection.nim(27, 13) Warning: imported and not used: 'os' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/mediapolicy.nim(54, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/mediapolicy.nim(56, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/mediapolicy.nim(56, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(65, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(67, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(12, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(13, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(25, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsstatus.nim(60, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsstatus.nim(60, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsstatus.nim(63, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(54, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(54, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(56, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(56, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(58, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(58, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(60, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(60, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsmembership.nim(279, 20) Warning: implicit conversion to 'cstring' from a non-const location: current; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsstatus.nim(63, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsstatus.nim(65, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/zfsstatus.nim(65, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/procexec.nim(36, 52) Warning: imported and not used: 'sets' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(42, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(42, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(46, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(46, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/blkidapi.nim(79, 20) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/admissionlock.nim(90, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/admissionlock.nim(90, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(52, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(52, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(56, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(56, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/metadataprobe.nim(35, 24) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(54, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(54, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(56, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(56, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(58, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(58, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(60, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(60, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(52, 52) Warning: imported and not used: 'posix' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/rawconsumers.nim(52, 35) Warning: imported and not used: 'sets' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(43, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/ownership/collect.nim(43, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/maintenance.nim(34, 27) Warning: imported and not used: 'sequtils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/preflight.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/preflight.nim(19, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/custody.nim(31, 12) Warning: imported and not used: 'posix' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/safety/guard.nim(61, 32) Warning: imported and not used: 'preflight' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(67, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(69, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(69, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(70, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(70, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(72, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(72, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(74, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(74, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(75, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(75, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(76, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(76, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(77, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(77, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(79, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(79, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(80, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/toolpaths.nim(19, 17) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/externaljson.nim(336, 7) Warning: Special variable 'result' is shadowed. [ResultShadowed]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/json/exactdecimal.nim(20, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/smartstatus.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(80, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(81, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(81, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(83, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(83, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(84, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(84, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(85, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(85, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(87, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(87, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(88, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(88, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(89, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(89, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(90, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/cli/attest.nim(90, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(57, 20) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(59, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(59, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(61, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(61, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(62, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(62, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(63, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(63, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(64, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(64, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(65, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(65, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(31, 33) Warning: imported and not used: 'posix' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_qualification_tests.nim(31, 46) Warning: imported and not used: 'tables' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(27, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(27, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(29, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(29, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(30, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(30, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(35, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(35, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(39, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(39, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(29, 21) Warning: imported and not used: 'strictjson' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(23, 33) Warning: imported and not used: 'posix' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/attestation_surface_tests.nim(23, 27) Warning: imported and not used: 'json' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/service/atomic.nim(13, 30) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/service/disposition.nim(23, 19) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/service/state.nim(11, 23) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/outputbounds_tests.nim(16, 26) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/outputbounds_tests.nim(16, 26) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/service/pinning.nim(18, 30) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/service/submission.nim(33, 34) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/service/worker.nim(769, 9) Warning: Special variable 'result' is shadowed. [ResultShadowed]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/service_jobs_tests.nim(19, 23) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_coverage_tests.nim(16, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_coverage_tests.nim(16, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_coverage_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_coverage_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_coverage_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_coverage_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_coverage_tests.nim(9, 13) Warning: imported and not used: 'json' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_coverage_tests.nim(9, 23) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(42, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(42, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(51, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(51, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(52, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(52, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(54, 33) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(54, 33) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(55, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(55, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(57, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(57, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(59, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(59, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(60, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(60, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(61, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(61, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(62, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(62, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(63, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(63, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_devicehandle_tests.nim(459, 35) Warning: implicit conversion to 'cstring' from a non-const location: fixture.path; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(23, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(23, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(27, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(27, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(28, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/scsicap.nim(40, 12) Warning: imported and not used: 'strutils' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/src/ironkeeper/storage/collect.nim(22, 13) Warning: imported and not used: 'json' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(28, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_invariant_tests.nim(8, 33) Warning: imported and not used: 'times' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(29, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(30, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(33, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(34, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(34, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(35, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(35, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(36, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(38, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(38, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(39, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(39, 21) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(366, 21) Warning: implicit conversion to 'cstring' from a non-const location: linkTarget; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(366, 49) Warning: implicit conversion to 'cstring' from a non-const location: linkedDirectory / "smartctl.stdout"; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(105, 19) Warning: implicit conversion to 'cstring' from a non-const location: regular; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(105, 28) Warning: implicit conversion to 'cstring' from a non-const location: link; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(146, 19) Warning: implicit conversion to 'cstring' from a non-const location: ordinary; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(146, 29) Warning: implicit conversion to 'cstring' from a non-const location: linkParent; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(156, 19) Warning: implicit conversion to 'cstring' from a non-const location: regular; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(156, 28) Warning: implicit conversion to 'cstring' from a non-const location: linkToFile; this will become a compile time error in the future [CStringConv]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(39, 21) Warning: imported and not used: 'exactdecimal' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_native_tests.nim(33, 24) Warning: imported and not used: 'smartnorm' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(14, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(14, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(22, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(22, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(23, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(26, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(26, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(27, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(29, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(29, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(31, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(31, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(38, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(38, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(43, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(43, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(45, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(45, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(53, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(53, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(55, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(55, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(95, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(95, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(96, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(96, 31) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(102, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(102, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(104, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(104, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(106, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(106, 36) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_ownership_tests.nim(63, 25) Warning: imported and not used: 'documents' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_provider_merge_tests.nim(19, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_provider_merge_tests.nim(19, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_provider_merge_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_provider_merge_tests.nim(20, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_provider_merge_tests.nim(21, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_provider_merge_tests.nim(21, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_provider_merge_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_provider_merge_tests.nim(22, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_zfs_tests.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_zfs_tests.nim(38, 34) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_profiles_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_profiles_tests.nim(18, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_profiles_tests.nim(19, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_profiles_tests.nim(19, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_profiles_tests.nim(20, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_profiles_tests.nim(20, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_profiles_tests.nim(10, 13) Warning: imported and not used: 'json' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_scsi_serial_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_scsi_serial_tests.nim(24, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_scsi_serial_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_scsi_serial_tests.nim(25, 24) Warning: using '.' instead of '/' in import paths is deprecated [Deprecated]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_tests.nim(33, 22) Warning: imported and not used: 'sha256' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_tests.nim(31, 25) Warning: imported and not used: 'documents' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_tests.nim(8, 27) Warning: imported and not used: 'json' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_tests.nim(30, 25) Warning: imported and not used: 'smartfields' [UnusedImport]
+/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/unit/storage_witness_tests.nim(8, 27) Warning: imported and not used: 'json' [UnusedImport]
+ok   attestation-qualification (91 checks, 6 ms)
+ok   attestation-surface (19 checks, 0 ms)
+ok   boundedread (23 checks, 1 ms)
+ok   cli-args (15 checks, 0 ms)
+ok   config-semantics (16 checks, 0 ms)
+ok   dashboard-transport-badge (44 checks, 255 ms)
+FAIL dashboard-operation-presentation (1 of 90 checks failed)
+  - T: historical operations are collapsed by default: expected to find <details id="history"> in <!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ironkeeper</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#c9d1d9;
+--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--info:#58a6ff;
+--transport-nvme:#a371f7;--transport-sata:#79c0ff;--transport-sas:#39c5cf;
+--transport-unknown:#8b949e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;
+padding:16px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;letter-spacing:.06em}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.1em;
+color:var(--dim);margin:24px 0 10px}
+main{padding:0 20px 60px}
+.pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;
+font-size:12px;color:var(--dim)}
+.pill.ok{color:var(--ok);border-color:var(--ok)}
+.pill.warn{color:var(--warn);border-color:var(--warn)}
+.pill.bad{color:var(--bad);border-color:var(--bad)}
+/* The transport badge changes the colour of the pill and nothing else: the
+   geometry, the typography and the placement belong to `.pill`. These
+   classes carry no health, ownership, eligibility or operational meaning,
+   and they never reuse a status token. */
+.pill.t-nvme{color:var(--transport-nvme);border-color:var(--transport-nvme)}
+.pill.t-sata{color:var(--transport-sata);border-color:var(--transport-sata)}
+.pill.t-sas{color:var(--transport-sas);border-color:var(--transport-sas)}
+.pill.t-unknown{color:var(--transport-unknown);border-color:var(--transport-unknown)}
+.grid{display:grid;gap:14px;
+grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.disk{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+padding:14px 16px;cursor:pointer;border-left:4px solid var(--line)}
+.disk.member{border-left-color:var(--ok)}
+.disk.candidate{border-left-color:var(--info)}
+.disk.running{border-left-color:var(--warn)}
+.disk.failed{border-left-color:var(--bad)}
+.disk.unknown{border-left-color:var(--dim);border-style:dashed}
+.disk.refused{border-left-color:var(--bad);border-style:dashed}
+/* A disk an operation is running on is highlighted. The highlight says
+   only that an operation owns the disk right now: it is not a verdict
+   about the medium and it is not a lifecycle state. */
+.disk.operating{outline:1px solid var(--warn);outline-offset:-1px}
+.disk .name{display:flex;justify-content:space-between;align-items:baseline;
+gap:8px}
+.disk .k{font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:12px;
+color:var(--dim);padding:1px 0}
+.row b{color:var(--text);font-weight:500;text-align:right;
+overflow-wrap:anywhere}
+.unavailable{color:var(--warn);font-style:italic}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td{padding:3px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--dim);white-space:nowrap}
+.op{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+padding:12px 16px;margin-bottom:12px;border-left:4px solid var(--line)}
+.op.active{border-left-color:var(--warn)}
+.op.terminal{border-left-color:var(--ok)}
+.op.failed{border-left-color:var(--bad)}
+.op.focus{outline:2px solid var(--info);outline-offset:2px}
+.op .head{display:flex;justify-content:space-between;align-items:baseline;
+gap:8px}
+.op .title{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.op .opname{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.link{color:var(--info);cursor:pointer;text-decoration:underline;
+text-underline-offset:2px}
+.bar{height:10px;background:#21262d;border-radius:6px;overflow:hidden;
+margin:8px 0}
+.bar span{display:block;height:100%;width:0;background:var(--info);
+transition:width .4s}
+.bar.terminal span{background:var(--ok)}
+.bar.failed span{background:var(--bad)}
+.note{color:var(--dim);font-size:12px;margin:6px 0 0}
+summary{cursor:pointer;color:var(--dim);font-size:12px;margin:0 0 10px}
+#detail{background:var(--panel);border:1px solid var(--line);
+border-radius:14px;padding:16px 20px;margin-top:16px}
+.hidden{display:none}
+</style></head><body>
+<header><h1>IRONKEEPER</h1>
+<span class="pill" id="status-pill">connecting</span>
+<span class="pill" id="inventory-pill">inventory</span>
+<span class="pill" id="jobs-pill">jobs</span>
+<span class="pill" id="stamp">-</span></header>
+<main>
+<h2>Active operations</h2>
+<div class="note" id="operations-note"></div>
+<div id="active-jobs"></div>
+<h2>Detected media</h2>
+<div class="note" id="inventory-note"></div>
+<div class="grid" id="devices"></div>
+<div id="detail" class="hidden"></div>
+<h2>Historical operations</h2>
+<details id="history" open>
+<summary id="history-summary">historical operations</summary>
+<div id="history-jobs"></div>
+</details>
+</main>
+<script>
+"use strict";
+function el(tag,cls,text){var n=document.createElement(tag);
+ if(cls){n.className=cls}
+ if(text!==undefined&&text!==null){n.textContent=text}return n}
+function known(v){return v!==undefined&&v!==null&&String(v).length>0}
+function value(parent,label,v){var row=el("div","row");
+ row.appendChild(el("span",null,label));
+ if(known(v)){row.appendChild(el("b",null,String(v)))}
+ else{row.appendChild(el("b","unavailable","unavailable"))}
+ parent.appendChild(row)}
+function bytes(n){n=Number(n);if(!isFinite(n)||n<=0){return ""}
+ var u=["B","KiB","MiB","GiB","TiB"],i=0;
+ while(n>=1024&&i<u.length-1){n=n/1024;i++}
+ return (Math.round(n*10)/10)+" "+u[i]}
+function pct(bp){bp=Number(bp);if(!isFinite(bp)){return "unavailable"}
+ return (Math.floor(bp/100)+"."+String(bp%100).padStart(2,"0"))+"%"}
+function deviceClass(d){
+ /* An operation on the disk is a state of the operation, not a verdict
+    about the medium; the highlight says only that the disk is busy. */
+ if(known(d.job_id)){return "disk running operating"}
+ if(d.usage&&d.usage.state==="mounted"){return "disk member"}
+ if(d.eligibility&&d.eligibility.state==="refused"){return "disk refused"}
+ if(d.usage&&d.usage.state==="not_observed"){return "disk unknown"}
+ if(d.usage&&d.usage.state==="no_mount_observed"){return "disk candidate"}
+ return "disk unknown"}
+var transportBadgeClasses={"":"t-unknown","nvme":"t-nvme","sata":"t-sata","sas":"t-sas"};
+function transportBadge(protocol){var key=String(protocol||"").toLowerCase();
+ /* Only an own key of the table names a transport: `constructor`,
+    `__proto__` and every other inherited property resolve to a built-in,
+    and reading one would dress an unrecognized transport as a classified
+    one. */
+ if(!Object.prototype.hasOwnProperty.call(transportBadgeClasses,key)){key=""}
+ return "pill "+transportBadgeClasses[key]}
+var lastJobs=[],lastDevices=[];
+function observedOf(j){return (j&&j.device&&j.device.observed)||{}}
+function associatedWith(j,d){
+ /* The service decides the association from a stable identity; the card
+    only reads that decision. A job whose identity is unconfirmed is not
+    listed against a card, whatever its kernel device number says. */
+ var o=observedOf(j);
+ return o.present===true&&o.key===d.key}
+function deviceCardId(d){return "device-"+String(d.key||d.kernel_name||"unknown")
+ .replace(/[^A-Za-z0-9_-]/g,"-")}
+function operationCardId(jobId){return "operation-"+String(jobId)
+ .replace(/[^A-Za-z0-9_-]/g,"-")}
+function flash(node){if(!node){return}
+ node.classList.add("focus");
+ setTimeout(function(){node.classList.remove("focus")},1600)}
+function focusOperation(jobId){
+ var node=document.getElementById(operationCardId(jobId));
+ if(!node){return}
+ if(node.parentNode===document.getElementById("history-jobs")){
+  document.getElementById("history").open=true}
+ if(node.scrollIntoView){node.scrollIntoView({block:"center"})}
+ flash(node)}
+function focusDevice(key){
+ var node=document.getElementById("device-"+
+  String(key||"").replace(/[^A-Za-z0-9_-]/g,"-"));
+ if(!node){return}
+ if(node.scrollIntoView){node.scrollIntoView({block:"center"})}
+ flash(node);
+ for(var i=0;i<lastDevices.length;i++){
+  if(lastDevices[i].key===key){showDevice(lastDevices[i]);break}}}
+function appendProgress(parent,p,state){
+ var bar=el("div","bar"+
+  (state==="completed"||state==="succeeded"||state==="cancelled"?
+    " terminal":"")+
+  (state==="failed"||state==="refused"?" failed":"")),fill=el("span");
+ /* The width and the percentage are the service's exact basis points of
+    the byte counts of one published observation. A disk card and its
+    operation therefore show the same coverage, not two roundings of it. */
+ fill.style.width=(p.percent_available===true&&known(p.percent_basis_points)?
+  (Number(p.percent_basis_points)/100):0)+"%";
+ bar.appendChild(fill);parent.appendChild(bar);
+ value(parent,"coverage",known(p.bytes_read)&&known(p.capacity_bytes)?
+  bytes(p.bytes_read)+" of "+bytes(p.capacity_bytes):null);
+ value(parent,"percentage",p.percent_available===true&&
+  known(p.percent_basis_points)?pct(p.percent_basis_points):null);
+ value(parent,"throughput",known(p.bytes_per_second)?
+  bytes(p.bytes_per_second)+"/s":null);
+ value(parent,"elapsed",known(p.elapsed_human)?p.elapsed_human:null);
+ value(parent,"remaining",p.remaining_available===true&&
+  known(p.remaining_human)?p.remaining_human:null)}
+function latestThermal(thermal){
+ var observations=(thermal&&thermal.terminal&&
+  thermal.terminal.observations)||[];
+ for(var i=observations.length-1;i>=0;i--){
+  if(known(observations[i].value_celsius)){
+   return observations[i].value_celsius+" C ("+
+    (observations[i].status||"observed")+")"}}
+ return null}
+function appendTelemetry(parent,j){
+ /* Only observed telemetry is shown. A value the worker did not publish is
+    rendered as unavailable, never as a zero and never as a safe one. */
+ var t=(j&&j.telemetry)||{};
+ value(parent,"admission",t.admission&&known(t.admission.decision)?
+  t.admission.decision:null);
+ var thermal=t.thermal||{};
+ value(parent,"temperature",known(thermal.celsius)?thermal.celsius+" C":
+  latestThermal(thermal));
+ value(parent,"read errors",t.read_errors&&known(t.read_errors.count)?
+  t.read_errors.count:null)}
+function renderDevices(doc){
+ var box=document.getElementById("devices");box.textContent="";
+ var devices=doc.devices||[];lastDevices=devices;
+ document.getElementById("inventory-pill").textContent=
+  devices.length+" device"+(devices.length===1?"":"s");
+ document.getElementById("inventory-note").textContent=doc.complete?"":
+  ("the inventory is incomplete: "+((doc.findings||[]).join("; ")||
+   "no reason was published"));
+ devices.forEach(function(d){
+  var card=el("div",deviceClass(d));card.id=deviceCardId(d);
+  var head=el("div","name");
+  head.appendChild(el("span","k",known(d.heading)?d.heading:
+   (d.kernel_name||"device identity unavailable")));
+  head.appendChild(el("span",transportBadge(d.protocol),d.protocol||"unknown"));
+  card.appendChild(head);
+  if(known(d.job_id)){
+   var running=el("div","row");
+   running.appendChild(el("span",null,"operation"));
+   var open=el("span","link",(d.operation||"operation")+" - open");
+   open.addEventListener("click",function(event){
+    if(event&&event.stopPropagation){event.stopPropagation()}
+    focusOperation(d.job_id)});
+   running.appendChild(open);card.appendChild(running);
+   var job=d.job||{};
+   appendProgress(card,job.progress||{},job.state);
+   value(card,"execution",(job.progress||{}).execution_state);
+   appendTelemetry(card,job)}
+  else if(d.operation_unattributed){
+   card.appendChild(el("p","note","an operation names this device number "+
+    "but is not attributed to it: "+
+    (d.operation_unattributed.reason||"no stable identity was compared")))}
+  value(card,"wwn",d.wwn);value(card,"serial",d.serial);
+  value(card,"capacity",bytes(d.capacity_bytes));
+  value(card,"protocol",d.protocol);
+  value(card,"drive temperature",d.temperature&&known(d.temperature.celsius)?
+   d.temperature.celsius+" C":null);
+  value(card,"smart health",d.smart&&known(d.smart.health)?d.smart.health:null);
+  value(card,"usage",d.usage?d.usage.state:null);
+  value(card,"ownership",d.ownership?d.ownership.state:null);
+  value(card,"eligibility",d.eligibility?d.eligibility.state:null);
+  card.appendChild(el("div","note","device number "+
+   (known(d.key)?d.key:"unavailable")+" - registration "+
+   (known(d.registration)?d.registration:"unavailable")));
+  card.addEventListener("click",function(){showDevice(d)});
+  box.appendChild(card)})}
+function showDevice(d){
+ var box=document.getElementById("detail");box.textContent="";
+ box.classList.remove("hidden");
+ box.appendChild(el("h2",null,"Device "+(known(d.heading)?d.heading:
+  (d.kernel_name||"identity unavailable"))));
+ var t=el("table");
+ [["stable identity",d.wwn],["serial",d.serial],["vendor",d.vendor],
+  ["model",d.model],["protocol",d.protocol],
+  ["capacity",bytes(d.capacity_bytes)],
+  ["device number",d.key],["registration",d.registration],
+  ["identity confidence",d.identity_confidence],["observed",d.observed_at],
+  ["usage",d.usage?d.usage.state+" - "+d.usage.detail:null],
+  ["smart",d.smart?d.smart.health+" - "+d.smart.reason:null],
+  ["temperature",d.temperature&&known(d.temperature.celsius)?
+    d.temperature.celsius+" C observed "+(d.temperature.observed_at||""):null],
+  ["ownership",d.ownership?d.ownership.state+" - "+d.ownership.reason:null],
+  ["eligibility",d.eligibility?
+    d.eligibility.state+" - "+d.eligibility.reason:null]
+ ].forEach(function(p){var tr=el("tr");
+  tr.appendChild(el("td",null,p[0]));
+  tr.appendChild(el("td",known(p[1])?null:"unavailable",
+   known(p[1])?p[1]:"unavailable"));t.appendChild(tr)});
+ box.appendChild(t);
+ if(known(d.job_id)){
+  var line=el("p","note");
+  line.appendChild(el("span",null,"operation: "));
+  var link=el("span","link",(d.operation||"operation")+" - open");
+  link.addEventListener("click",function(){focusOperation(d.job_id)});
+  line.appendChild(link);box.appendChild(line)}
+ /* The history is the service's validated association, not a number
+    comparison: an operation recorded against another disk that has since
+    taken this number is listed separately and truthfully. */
+ var history=lastJobs.filter(function(j){return associatedWith(j,d)});
+ box.appendChild(el("h2",null,"Operation history"));
+ if(history.length===0){box.appendChild(el("p","note",
+  "no operation is attributed to this device by a stable identity"))}
+ else{var ht=el("table");history.forEach(function(j){var tr=el("tr");
+  tr.appendChild(el("td",null,j.created_at||""));
+  tr.appendChild(el("td",null,j.job_id+" ["+j.state+"]"+
+   (known(j.state_reason)?" - "+j.state_reason:"")));
+  ht.appendChild(tr)});box.appendChild(ht)}
+ var replaced=lastJobs.filter(function(j){var o=observedOf(j);
+  return o.association==="identity_conflict"&&o.key===d.key});
+ if(replaced.length>0){
+  box.appendChild(el("h2",null,
+   "Operations recorded against another disk at this number"));
+  var rt=el("table");replaced.forEach(function(j){var tr=el("tr");
+   tr.appendChild(el("td",null,j.created_at||""));
+   tr.appendChild(el("td",null,j.job_id+" ["+j.state+"] - "+
+    (observedOf(j).reason||"the identity does not match this device")));
+   rt.appendChild(tr)});box.appendChild(rt)}}
+function terminalState(state){
+ return ["refused","succeeded","completed","failed","cancelled","abandoned",
+  "unresolved"].indexOf(state)>=0}
+function operationCard(j){
+ var active=!terminalState(j.state);
+ var card=el("div","op "+(active?"active":"terminal")+
+  (j.state==="failed"||j.state==="refused"?" failed":""));
+ card.id=operationCardId(j.job_id);
+ var o=observedOf(j),heading=(j.device&&j.device.heading)||"";
+ var head=el("div","head"),left=el("div");
+ /* The primary heading is the device identity: its kernel name, its
+    vendor and its model. When no stable identity ties the operation to a
+    card, the heading says what the record states and the note says why. */
+ left.appendChild(el("div","title",known(heading)?heading:
+  (o.present===true&&known(o.kernel_name)?o.kernel_name:
+   "device identity unavailable")));
+ left.appendChild(el("div","opname",
+  j.operation+" - "+j.state+" - "+j.job_id));
+ head.appendChild(left);
+ head.appendChild(el("span","pill "+(active?"warn":
+  (j.state==="failed"||j.state==="refused"?"bad":"ok")),j.state));
+ card.appendChild(head);
+ if(o.association!=="identity_confirmed"&&known(o.reason)){
+  card.appendChild(el("p","note","not attributed to a disk card: "+o.reason))}
+ else if(known(o.registration_note)){
+  card.appendChild(el("p","note",o.registration_note))}
+ var row=el("div","row");row.appendChild(el("span",null,"disk"));
+ if(o.present===true&&known(o.key)){
+  var link=el("span","link",(known(o.kernel_name)?o.kernel_name:o.key)+
+   " - open");
+  link.addEventListener("click",function(){focusDevice(o.key)});
+  row.appendChild(link)}
+ else{row.appendChild(el("b","unavailable","unavailable"))}
+ card.appendChild(row);
+ appendProgress(card,j.progress||{},j.state);
+ value(card,"execution",(j.progress||{}).execution_state);
+ appendTelemetry(card,j);
+ value(card,"verdict",j.terminal&&j.terminal.published?j.terminal.verdict:null);
+ if(known(j.state_reason)){card.appendChild(el("p","note",j.state_reason))}
+ return card}
+function renderJobs(doc){
+ var jobs=doc.jobs||[];lastJobs=jobs;
+ var active=[],history=[];
+ jobs.forEach(function(j){(terminalState(j.state)?history:active).push(j)});
+ document.getElementById("jobs-pill").textContent=
+  active.length+" active / "+history.length+" historical";
+ document.getElementById("operations-note").textContent=active.length===0?
+  "no operation is active; historical operations are collapsed below":
+  "ordered newest first; each operation links to its disk card";
+ var box=document.getElementById("active-jobs");box.textContent="";
+ active.forEach(function(j){box.appendChild(operationCard(j))});
+ var hbox=document.getElementById("history-jobs");hbox.textContent="";
+ history.forEach(function(j){hbox.appendChild(operationCard(j))});
+ document.getElementById("history-summary").textContent=
+  "historical operations ("+history.length+")"}
+function fetchJson(url){return fetch(url,{cache:"no-store"}).then(function(r){
+ if(!r.ok){throw new Error(url+" returned "+r.status)}return r.json()})}
+function tick(){
+ fetchJson("/api/v1/status").then(function(s){
+  var pill=document.getElementById("status-pill");
+  pill.textContent=s.status==="running"?"service running":"service "+s.status;
+  pill.className="pill "+(s.status==="running"?"ok":"bad");
+  document.getElementById("stamp").textContent=s.observed_at||"-";
+  document.getElementById("inventory-pill").textContent=
+   "inventory "+(s.inventory_complete?"complete":"incomplete")})
+  .catch(function(){var pill=document.getElementById("status-pill");
+   pill.textContent="unreachable";pill.className="pill bad"});
+ fetchJson("/api/v1/devices").then(renderDevices).catch(function(){});
+ fetchJson("/api/v1/jobs").then(renderJobs).catch(function(){})}
+tick();setInterval(tick,3000);
+</script></body></html>
+
+ok   outputbounds (35 checks, 16 ms)
+ok   qualification (27 checks, 0 ms)
+ok   schemapolicy (24 checks, 0 ms)
+ok   service-jobs/terminal-publication (12 checks, 4 ms)
+skip service-jobs/custody (the kernel start time requires /proc)
+ok   service-disposition/terminal-classification (83 checks, 8 ms)
+service-worker: the durable checkpoint 2 of the job job-20260101T000000Z-0001 could not be published, so no advancement is acknowledged: the file /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-fyG5aJ/irk-durable-sync-failure-11340-27/jobs/job-20260101T000000Z-0001/checkpoint.json.tmp.11340.1797176986.237176000 could not be synchronised, so nothing is published
+service-worker: the durable checkpoint 2 of the job job-20260101T000000Z-0001 could not be published, so no advancement is acknowledged: the directory /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-fyG5aJ/irk-durable-sync-failure-11340-27/jobs/job-20260101T000000Z-0001 could not be synchronised, so the publication of /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-fyG5aJ/irk-durable-sync-failure-11340-27/jobs/job-20260101T000000Z-0001/checkpoint.json is not reported as complete
+service-worker: the durable checkpoint 1 of the job job-20260101T000000Z-0001 could not be published, so no advancement is acknowledged: the directory /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-fyG5aJ/irk-durable-sync-failure-11340-27/jobs/job-20260101T000000Z-0001 could not be synchronised, so the publication of /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-fyG5aJ/irk-durable-sync-failure-11340-27/jobs/job-20260101T000000Z-0001/checkpoint.json is not reported as complete
+FAIL service-durability (6 of 177 checks failed)
+  - T: expected the checkpoint of this job conserves its identity
+  - T: the unresolved reason names the durability: expected to find durability in the supervision of the unit ironkeeper-job-20260101T000000Z-0001.service is unresolved: the state of the unit ironkeeper-job-20260101T000000Z-0001.service could not be observed: 
+  - T: a checkpoint whose durability the reconciliation establishes requires recovery: expected recovery_required but got unresolved
+  - T: the conserved coverage is the checkpoint's own: expected 1048576 but got 
+  - T: the durability is reported as a reconciliation observation: expected to find not a retrospective in the supervision of the unit ironkeeper-job-20260101T000000Z-0001.service is unresolved: the state of the unit ironkeeper-job-20260101T000000Z-0001.service could not be observed: 
+  - T: nothing is resumed: expected to find not resumed in the supervision of the unit ironkeeper-job-20260101T000000Z-0001.service is unresolved: the state of the unit ironkeeper-job-20260101T000000Z-0001.service could not be observed: 
+ok   service-units (54 checks, 0 ms)
+blkid-backend: linked=no library_version=unreported library_date=unreported superblock_flags=0 partition_flags=0 reason=this build does not link libblkid, so the residual signature backend is unavailable; this is not a signature observation
+blkid-refused-descriptor: outcome=bkUnavailable matches=0 configured=no channel_bytes=0 reason=this build does not link libblkid, so the residual signature backend is unavailable; this is not a signature observation
+blkid-authority: performed=false ok=false evidence=0 providers=1 coverage=covPartial reason=the opened descriptor does not name the device the pass resolved: the opened descriptor is not a block device
+custody-witness: bound=8 released-at-completion=8
+blkid-native: not-executed (this build does not link libblkid)
+ok   storage-blkid-native (36 checks, 0 ms)
+ok   storage-coverage (39 checks, 967 ms)
+ok   storage-devicehandle (78 checks, 12 ms)
+ok   storage-invariant (53 checks, 908 ms)
+ok   storage-native (80 checks, 6569 ms)
+ok   storage-ownership (515 checks, 875 ms)
+provider-merge witness: the pass establishes block_graph | observed: complete@sysfs
+provider-merge witness: an additional result fills the residual-signature obligation | observed: complete@synthetic-probe
+provider-merge witness: the residual-signature obligation without an additional result | observed: not_reported
+provider-merge witness: an additional partial result against the established complete one | observed: complete@sysfs,partial@synthetic-probe
+provider-merge witness: three claims about block_dependencies are all preserved | observed: complete@sysfs,complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: two contradictory results of raw_consumers | observed: complete@synthetic-probe,unavailable@synthetic-probe,not_reported@collection
+provider-merge witness: the duplicated lvm_residual obligation is left open | observed: complete@synthetic-probe,not_reported@collection
+provider-merge witness: the coherent pass is complete | observed: 0 missing, 0 unresolved
+ok   storage-provider-merge (17 checks, 3 ms)
+ok   storage-zfs-real-interface (261 checks, 1497 ms)
+ok   storage-profiles (43 checks, 0 ms)
+ok   storage-scsi-serial (39 checks, 21 ms)
+ok   storage (74 checks, 845 ms)
+ok   storage-witness (82 checks, 3324 ms)
+ok   strictjson (82 checks, 67 ms)
+ok   validator-adapter (51 checks, 27 ms)
+FAIL unit-suites (2 suite(s) failed)
+Error: execution of an external program failed: '/Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/build/unit_tests'

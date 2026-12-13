@@ -1,0 +1,22 @@
+# Focused regression: operation presentation and transport badge (finalization)
+# base commit: ff2fceab4e799f7184789924f7476ceda6578ad1
+# subject identity: base commit plus the subject file digests below.
+# Two modules and the suite are new (untracked at run time), so no git tree
+# object covers them; the digests are the identity of what was exercised.
+# host: Darwin arm64, Nim Compiler Version 2.2.4 [MacOSX: arm64]
+# build flags: --mm:orc -d:ironkeeperTestSeams --path:.deps/jschema (as tools/build.sh)
+# build exit: 0
+# subject files:
+ce934b3f0e48b504fae683dcb7f1aaa9b4f0bce8d38791187ef7d1a2066f73c1  src/ironkeeper/service/dashboard.nim
+efe2cf3343b1214cc3014c315b3395d309f93c313fb297b4fc6b753a303dff9d  src/ironkeeper/service/state.nim
+0d032f7c0603926a532c02ff225600f31dcacd8602d1456920ea0afe59ad15f2  src/ironkeeper/service/association.nim
+2bc87247ffb8af9f3c15e25c5399ff806dd57449d6513ea08859cde069894329  src/ironkeeper/service/progressmath.nim
+72cae567409cebd1e3825db7ac0c612ff96e90d4bb29a24895683465d820f3e8  src/ironkeeper/service/worker.nim
+62af78808a5b6f1ef797d61569142aaf59cc2c86e3df704a7667ea2e06993a8e  src/ironkeeper/service/inventory.nim
+5f00cf1111e7b7c27e435bb61532565e911acd36c89da0f5768000671ba52e4d  tests/unit/dashboard_operation_tests.nim
+0936691e7adfa819673bc967d978c0ce1866fc8f6347d6934b0408e35d66f6d5  tests/unit/all_unit_tests.nim
+5c3ad205f1e3613263873cf8f2304bc51489e9c1e282fd972413d5e6c37646c2  EPICS.md
+
+ok   dashboard-operation-presentation (167 checks, 43 ms)
+ok   dashboard-transport-badge (44 checks, 262 ms)
+run exit=0

@@ -40,6 +40,8 @@ type
     key*: string
       ## The canonical device number, `major:minor`.
     kernelName*: string
+    vendor*: string
+      ## The vendor the kernel or udev reported, empty when neither did.
     wwn*: string
     serial*: string
     model*: string
@@ -97,6 +99,24 @@ proc serviceRoots*(): DiscoveryRoots =
   else:
     DiscoveryRoots(sysfsRoot: defaults.sysfsRoot, devRoot: defaults.devRoot,
                    udevDataDir: defaults.udevDataDir)
+
+func deviceHeading*(kernelName, vendor, model: string): string =
+  ## The human-readable identity heading of a device.
+  ##
+  ## The kernel name comes first because it is the name the operator uses on
+  ## the host, and the vendor and the model follow because they are what an
+  ## operator recognises on a shelf. A component the device did not report is
+  ## left out instead of being replaced by a placeholder; a heading with no
+  ## component at all is the empty string, which a surface renders as
+  ## unavailable.
+  var parts: seq[string] = @[]
+  if kernelName.len > 0:
+    parts.add kernelName
+  if vendor.len > 0:
+    parts.add vendor
+  if model.len > 0:
+    parts.add model
+  parts.join(" \xc2\xb7 ")
 
 # ---- usage observations ----------------------------------------------------
 
@@ -207,6 +227,7 @@ proc observeInventory*(roots: DiscoveryRoots): InventorySnapshot =
     var observation = DeviceObservation()
     observation.key = device.major & ":" & device.minor
     observation.kernelName = device.kernelName
+    observation.vendor = device.vendor
     observation.wwn = device.wwn
     observation.serial = device.serial
     observation.model = device.model
@@ -245,6 +266,10 @@ proc deviceDocument*(observation: DeviceObservation): JsonNode =
   var root = newJObject()
   root["key"] = newJString(observation.key)
   root["kernel_name"] = newJString(observation.kernelName)
+  root["vendor"] = newJString(observation.vendor)
+  root["heading"] = newJString(deviceHeading(observation.kernelName,
+                                             observation.vendor,
+                                             observation.model))
   root["wwn"] = newJString(observation.wwn)
   root["serial"] = newJString(observation.serial)
   root["model"] = newJString(observation.model)

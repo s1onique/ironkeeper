@@ -1,0 +1,16 @@
+# Reversal witness: the first confirmed match is attributed again (defect 3)
+# reversed line:
+271:  if matches.len >= 1:
+
+FAIL dashboard-operation-presentation (9 of 167 checks failed)
+  - T: expected a duplicated world-wide name is not a unique association
+  - T: the ambiguity is named: expected identity_ambiguous but got identity_confirmed
+  - T: both matching devices are named: expected 2 but got 1
+  - T: the ambiguity names the duplicated identity: expected to find 0x5000 in the world-wide name of the operation and of the device are the same
+  - T: the first card is given no ambiguous operation: expected  but got job-20260101T000000Z-0001
+  - T: the first card reports the ambiguity: expected identity_ambiguous but got 
+  - T: the second card reports the ambiguity: expected identity_ambiguous but got 
+  - T: expected a duplicated serial is not a unique association
+  - T: the duplicated serial is ambiguous: expected identity_ambiguous but got identity_confirmed
+ok   dashboard-transport-badge (44 checks, 267 ms)
+exit=1
