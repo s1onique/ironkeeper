@@ -35,7 +35,8 @@ from ironkeeper/storage/scsiltl import decodeSelfTestHistory,
   strcUnknown, stsUnused, stsEstablished, stsMalformed, stsDuplicate
 from ironkeeper/storage/scsiinfoexc import decodeInformationalExceptions,
   InformationalExceptionsCanonicalName, InformationalExceptionsLegacyName,
-  informationalExceptionsPageName, informationalExceptionsAscText
+  informationalExceptionsPageName, informationalExceptionsAscText,
+  informationalExceptionsTemperatureText
 from ironkeeper/storage/scsitransport import ScsiResponse, sooCompleted,
   sooDeviceRejected, sooTransportFailed, sooCommandRefused, ScsiStatusGood,
   HostStatusOk, DriverStatusOk
@@ -723,25 +724,26 @@ proc observationWitnesses(t: TestSuite) =
                     noTemperature, osUnavailable, "")
   checkNoFabricatedValues(t, "E07", noTemperature)
 
-  # E08: the zero temperature sentinel. The page carries three data bytes and
-  # the temperature byte is the standard's "not reported" value, so the ASC and
-  # ASCQ are established and the temperature is not.
-  let sentinel = ieComposition(
+  # E08: the zero temperature encoding. The standard gives 0x00 to the
+  # saturated "at or below zero degrees Celsius" reading, not to an absence, so
+  # the ASC and ASCQ are established and the temperature is an observation with
+  # a lower bound rather than a missing field.
+  let saturatedZero = ieComposition(
     completed(bytesOf("af00" & "0007" & "0000" & "03" & "03" & "031100"), 1024))
-  expectObservation(t, "E08 the sentinel ASC", AscName, sentinel, osObserved,
-                    "0x03")
-  expectObservation(t, "E08 the sentinel ASCQ", AscqName, sentinel, osObserved,
-                    "0x11")
-  expectObservation(t, "E08 the sentinel temperature", InfoTemperatureName,
-                    sentinel, osUnavailable, "")
-  checkNoFabricatedValues(t, "E08", sentinel)
-  let sentinelJson = toJson(sentinel)["observations"]
-  var sentinelTemperatureStatus = ""
-  for observation in sentinelJson:
+  expectObservation(t, "E08 the saturated-zero ASC", AscName, saturatedZero,
+                    osObserved, "0x03")
+  expectObservation(t, "E08 the saturated-zero ASCQ", AscqName, saturatedZero,
+                    osObserved, "0x11")
+  expectObservation(t, "E08 the saturated-zero temperature",
+                    InfoTemperatureName, saturatedZero, osObserved, "0")
+  checkNoFabricatedValues(t, "E08", saturatedZero)
+  let saturatedJson = toJson(saturatedZero)["observations"]
+  var saturatedTemperatureStatus = ""
+  for observation in saturatedJson:
     if observation["name"].getStr == InfoTemperatureName:
-      sentinelTemperatureStatus = observation["status"].getStr
-  t.checkEq("E08 the document publishes the sentinel as unavailable",
-            sentinelTemperatureStatus, statusName(osUnavailable))
+      saturatedTemperatureStatus = observation["status"].getStr
+  t.checkEq("E08 the document publishes the saturated zero as observed",
+            saturatedTemperatureStatus, statusName(osObserved))
 
   # E09: a valid zero-valued ASC/ASCQ is an observation, not an absence. The
   # same page reports the zero temperature sentinel, so the pair is observed
@@ -750,8 +752,8 @@ proc observationWitnesses(t: TestSuite) =
     completed(bytesOf("af00" & "0008" & "0000" & "03" & "04" & "00000000"), 1024))
   expectObservation(t, "E09 the zero ASC", AscName, zeros, osObserved, "0x00")
   expectObservation(t, "E09 the zero ASCQ", AscqName, zeros, osObserved, "0x00")
-  expectObservation(t, "E09 the zero-temperature page", InfoTemperatureName,
-                    zeros, osUnavailable, "")
+  expectObservation(t, "E09 the saturated-zero page temperature",
+                    InfoTemperatureName, zeros, osObserved, "0")
   checkNoFabricatedValues(t, "E09", zeros)
 
   # E10: the physical page's measured temperature is observed, and its zero
@@ -1090,7 +1092,7 @@ proc accountingWitnesses(t: TestSuite) =
   t.check("G05 the inherited list states the acquisition limit",
           derived["inherited_limitations"].len > 1)
   t.checkEq("G05 the decoder limitations are a separate list",
-            derived["decoder_limitations"].len, 3)
+            derived["decoder_limitations"].len, 4)
   t.checkEq("G05 the union is inherited plus decoder",
             derived["remaining_limitations"].len,
             derived["inherited_limitations"].len +
@@ -1106,6 +1108,359 @@ proc accountingWitnesses(t: TestSuite) =
   t.check("G05 a receipt without preserved self-test bytes carries no counts",
           not derived["correction"].hasKey("self_test_established_corrected"))
 
+## ---- informational-exceptions protocol semantics -----------------------------
+##
+## The oracle for this group is external: Seagate SCSI Commands Reference Manual,
+## Revision J, document 100293068, section 5.2.12, Table 312, page 338, read
+## together with smartmontools scsiCheckIE(). Neither the decoder nor an earlier
+## expectation of this file supplied these values.
+##
+## Table 312 says of the temperature byte: "Temperatures equal to or less than
+## zero degrees Celsius shall be indicated by a value of zero", and "If the
+## device server is unable to detect a valid temperature ... the value returned
+## shall be FFh". It says of the ASC: "If the INFORMATIONAL EXCEPTION
+## ADDITIONAL SENSE CODE field contains zero, no informational exception
+## condition is pending and contents of the ... QUALIFIER field are
+## unspecified."
+##
+## Unattempted, guard-refused, device-rejected and transport-failed commands are
+## witnessed by E01-E04 and are deliberately not repeated here.
+
+proc informationalExceptionsProtocolWitnesses(t: TestSuite) =
+  # T01: an absent temperature field. The parameter establishes ASC and ASCQ and
+  # carries no third data byte, so no reading exists and no encoding is kept.
+  let absent = decodeInformationalExceptions(
+    bytesOf("2f00" & "0006" & "0000" & "00" & "02" & "0000"))
+  t.checkEq("T01 an absent temperature establishes no reading",
+            absent.temperature, "")
+  t.checkEq("T01 an absent temperature keeps no encoding",
+            absent.temperatureRawEncoding, -1)
+  t.check("T01 an absent temperature is not the unavailable sentinel",
+          not absent.temperatureUnavailableSentinel)
+  t.checkEq("T01 an absent field has no display text",
+            informationalExceptionsTemperatureText(absent), "")
+
+  # T02: the saturated zero encoding is an observation bounded above by zero,
+  # published as such and never as an absence.
+  let saturated = decodeInformationalExceptions(
+    bytesOf("2f00" & "0008" & "0000" & "00" & "04" & "00000000"))
+  t.checkEq("T02 the saturated zero is an observed reading",
+            saturated.temperature, "0")
+  t.checkEq("T02 the saturated zero keeps its raw encoding",
+            saturated.temperatureRawEncoding, 0x00)
+  t.check("T02 the saturated zero is marked at or below zero",
+          saturated.temperatureAtOrBelowZero)
+  t.check("T02 the saturated zero is not the sentinel",
+          not saturated.temperatureUnavailableSentinel)
+  t.checkEq("T02 the saturated zero is displayed as a bound",
+            informationalExceptionsTemperatureText(saturated), "≤ 0")
+
+  # T03: an ordinary positive reading, exact.
+  let ordinary = decodeInformationalExceptions(
+    bytesOf("2f00" & "0008" & "0000" & "00" & "04" & "00002100"))
+  t.checkEq("T03 0x21 is 33 degrees", ordinary.temperature, "33")
+  t.check("T03 an ordinary reading is not bounded at zero",
+          not ordinary.temperatureAtOrBelowZero)
+  t.checkEq("T03 an ordinary reading is displayed exactly",
+            informationalExceptionsTemperatureText(ordinary), "33")
+
+  # T04: the highest non-sentinel encoding stays an exact observation. A
+  # plausibility filter that discarded it would delete valid evidence.
+  let highest = decodeInformationalExceptions(
+    bytesOf("2f00" & "0008" & "0000" & "00" & "04" & "0000fe00"))
+  t.checkEq("T04 the highest non-sentinel encoding is 254",
+            highest.temperature, "254")
+  t.check("T04 the highest non-sentinel encoding is not the sentinel",
+          not highest.temperatureUnavailableSentinel)
+  t.checkEq("T04 the highest non-sentinel encoding keeps its raw value",
+            highest.temperatureRawEncoding, 0xfe)
+
+  # T05: the unavailable sentinel states that the device could not detect a
+  # valid temperature, so no measurement exists - and the raw encoding is kept
+  # so a reader can see which byte produced the absence.
+  let sentinelBytes = bytesOf("2f00000800000004" & "0000ff00")
+  let sentinel = decodeInformationalExceptions(sentinelBytes)
+  t.checkEq("T05 the sentinel establishes no reading", sentinel.temperature,
+            "")
+  t.check("T05 the sentinel is marked unavailable",
+          sentinel.temperatureUnavailableSentinel)
+  t.checkEq("T05 the sentinel keeps its raw encoding",
+            sentinel.temperatureRawEncoding, 0xff)
+  t.checkEq("T05 the sentinel has no display text",
+            informationalExceptionsTemperatureText(sentinel), "")
+  let sentinelReport = ieComposition(completed(sentinelBytes, 1024))
+  expectObservation(t, "T05 the sentinel temperature observation",
+                    InfoTemperatureName, sentinelReport, osUnavailable, "")
+  checkNoFabricatedValues(t, "T05", sentinelReport)
+
+  # T06: a malformed parameter is not promoted to a page because one field can
+  # be decoded.
+  let malformed = decodeInformationalExceptions(
+    bytesOf("2f00" & "0006" & "0000" & "00" & "3f" & "0000"))
+  t.checkEq("T06 a parameter that runs past the page is malformed",
+            malformed.outcome, doMalformed)
+  t.checkEq("T06 a malformed parameter establishes no ASC", malformed.asc, -1)
+  t.checkEq("T06 a malformed parameter establishes no temperature",
+            malformed.temperature, "")
+
+  # T07: a truncated response is truncated, and the fields its bytes do
+  # establish are still established: structure and interpretation stay separate.
+  let truncated = decodeInformationalExceptions(
+    bytesOf("2f00" & "0010" & "0000" & "00" & "04" & "00001d00"))
+  t.checkEq("T07 a short response is truncated", truncated.outcome, doTruncated)
+  t.checkEq("T07 a truncated response still establishes its temperature",
+            truncated.temperature, "29")
+
+  # X01: an observed zero ASC with a zero qualifier reports no exception.
+  let zeroZero = decodeInformationalExceptions(
+    bytesOf("2f00" & "0008" & "0000" & "00" & "04" & "00001d00"))
+  t.check("X01 00/00 reports no exception", zeroZero.noExceptionReported)
+  t.check("X01 00/00 reports no exception condition",
+          not zeroZero.reportedException)
+
+  # X02: a zero ASC decides the question on its own. Table 312 states that when
+  # the ASC is zero the qualifier's contents are unspecified, so a nonzero
+  # qualifier beside a zero ASC is preserved and is NOT an exception.
+  let zeroSeventeen = decodeInformationalExceptions(
+    bytesOf("2f00" & "0008" & "0000" & "00" & "04" & "00171d00"))
+  t.check("X02 00/17 reports no exception", zeroSeventeen.noExceptionReported)
+  t.check("X02 00/17 is not a reported exception",
+          not zeroSeventeen.reportedException)
+  t.checkEq("X02 00/17 keeps the raw qualifier", zeroSeventeen.ascq, 0x17)
+  t.check("X02 the qualifier beside a zero ASC has no specified meaning",
+          not zeroSeventeen.ascqMeaningEstablished)
+
+  # X03: a nonzero ASC is an informational exception, with its qualifier.
+  let fiveDZeroZero = decodeInformationalExceptions(
+    bytesOf("2f00" & "0008" & "0000" & "00" & "04" & "5d001d00"))
+  t.check("X03 5D/00 reports an exception", fiveDZeroZero.reportedException)
+  t.check("X03 5D/00 is not a normal page",
+          not fiveDZeroZero.noExceptionReported)
+  t.check("X03 5D/00 carries a qualified condition",
+          fiveDZeroZero.ascqMeaningEstablished)
+
+  let fiveDTen = decodeInformationalExceptions(
+    bytesOf("2f00" & "0008" & "0000" & "00" & "04" & "5d101d00"))
+  t.check("X04 5D/10 reports an exception", fiveDTen.reportedException)
+  t.checkEq("X04 5D/10 keeps its qualifier", fiveDTen.ascq, 0x10)
+  t.check("X04 5D/10 carries a qualified condition",
+          fiveDTen.ascqMeaningEstablished)
+
+  # X05: no ASC at all. The exception status is indeterminate and neither claim
+  # is made.
+  let noAsc = decodeInformationalExceptions(
+    bytesOf("2f00" & "0004" & "0000" & "00" & "00"))
+  t.checkEq("X05 a parameter without data establishes no ASC", noAsc.asc, -1)
+  t.check("X05 an absent ASC claims no exception absence",
+          not noAsc.noExceptionReported)
+  t.check("X05 an absent ASC claims no exception",
+          not noAsc.reportedException)
+
+  # X06: a nonzero ASC with no qualifier. The condition is reported; the absent
+  # qualifier is not invented.
+  let noQualifier = decodeInformationalExceptions(
+    bytesOf("2f00" & "0005" & "0000" & "00" & "01" & "03"))
+  t.check("X06 an ASC without a qualifier still reports the exception",
+          noQualifier.reportedException)
+  t.checkEq("X06 an absent qualifier stays absent", noQualifier.ascq, -1)
+  t.check("X06 an absent qualifier is not invented",
+          not noQualifier.ascqMeaningEstablished)
+
+  # X07: the parameter that carries these fields is absent altogether. The page
+  # is unavailable, which is not the same as a page reporting nothing.
+  let noParameter = decodeInformationalExceptions(bytesOf("2f000000"))
+  t.checkEq("X07 a page without parameter 0x0000 is unavailable",
+            noParameter.outcome, doUnavailable)
+  t.check("X07 an unavailable parameter claims no exception absence",
+          not noParameter.noExceptionReported)
+
+## ---- evidence-derived offline reinterpretation -------------------------------
+##
+## `reinterpretReceipt` is a pure function over a parsed receipt, so everything it
+## publishes about history must come from that receipt. The rule these witnesses
+## pin: an inherited limitation is stated only when the input evidence
+## establishes it, a complete acquired roster is not called incomplete, a missing
+## log is not a log containing zero events, and an unavailable count is never a
+## zero count.
+
+proc provenance(): ReinterpretationProvenance =
+  ReinterpretationProvenance(receiptPath: "synthetic-receipt.json",
+                             receiptDigest: "digest-of-the-input",
+                             interpretationTimestamp: clock())
+
+proc capturedHex(id: string): string =
+  ## The response bytes the historical receipt preserved for one command, as the
+  ## hexadecimal text a receipt carries.
+  let document = fixture()
+  for command in document["commands"]:
+    if command["id"].getStr == id:
+      return command["raw_hex"].getStr
+  ""
+
+proc evidenceRow(command, outcome, support, rawHex: string): JsonNode =
+  ## One command-evidence row with the fields a receipt actually carries.
+  result = %*{"id": "cmd-x", "command": command, "outcome": outcome,
+              "support": support}
+  if rawHex.len > 0:
+    result["raw_hex"] = %newJString(rawHex)
+
+proc receiptWith(rows: seq[JsonNode]): JsonNode =
+  ## A receipt carrying exactly the given command-evidence rows.
+  result = %*{"schema_version": 1, "job_id": "job-synthetic",
+              "operation": "sas_diagnostics"}
+  var evidence = newJArray()
+  for row in rows:
+    evidence.add row
+  result["command_evidence"] = evidence
+
+proc inheritedText(document: JsonNode): string =
+  ## Every inherited limitation joined, so a witness can assert about the whole
+  ## list without depending on its order.
+  var parts: seq[string] = @[]
+  for limitation in document["inherited_limitations"]:
+    parts.add limitation.getStr
+  parts.join("\n")
+
+proc reinterpretationWitnesses(t: TestSuite) =
+  # U01: the historical physical evidence. The bytes are the ones the fixture
+  # preserved and the outcomes and support are the ones the receipt recorded, so
+  # this is the reading of that operation rather than of a device it does not
+  # describe.
+  let physical = reinterpretReceipt(receiptWith(@[
+    evidenceRow("LOG SENSE 0x15/0x00", "truncated", "observed_supported",
+                capturedHex("cmd-10")),
+    evidenceRow("LOG SENSE 0x15/0x01", "device_rejected", "observed_unsupported",
+                ""),
+    evidenceRow("LOG SENSE 0x2F/0x00", "observed", "observed_supported",
+                capturedHex("cmd-13"))]), provenance())
+  let physicalInherited = inheritedText(physical)
+  let physicalScan = physical["corrected_observations"]["background_scan"]
+  t.checkEq("U01 the acquired bytes are stated",
+            physicalScan["captured_bytes"].getInt, 1024)
+  t.checkEq("U01 the declared total is stated",
+            physicalScan["declared_total_bytes"].getInt, 49172)
+  t.checkEq("U01 the unretrieved bytes are stated",
+            physicalScan["unretrieved_bytes"].getInt, 48148)
+  t.checkEq("U01 the acquired roster is the 41 preserved events",
+            physicalScan["events"].getInt, 41)
+  t.check("U01 the acquired roster is not complete",
+          not physicalScan["events_complete"].getBool)
+  t.check("U01 the prefix statement is inherited from the evidence",
+          physicalInherited.contains("retrieved a prefix"))
+  t.check("U01 the unsupported capability is stated as unsupported",
+          physicalInherited.contains("conclusively rejected") and
+            physicalInherited.contains("unsupported"))
+  t.checkEq("U01 an unavailable count is never a zero count",
+            physical["corrected_observations"]["pending_defects"]["count"].getStr,
+            "")
+  t.check("U01 the unavailable count is not observed",
+          not physical["corrected_observations"]["pending_defects"]["count_observed"].getBool)
+  let physicalInfo = physical["corrected_observations"]["informational_exceptions"]
+  t.checkEq("U01 the physical page reports ASC 0x00", physicalInfo["asc"].getStr,
+            "0x00")
+  t.checkEq("U01 the physical page reports raw ASCQ 0x00",
+            physicalInfo["ascq"].getStr, "0x00")
+  t.checkEq("U01 the physical page reports 29 degrees",
+            physicalInfo["temperature"].getStr, "29")
+  t.check("U01 the physical page reports no informational exception",
+          physicalInfo["no_exception_reported"].getBool)
+  t.checkEq("U01 the document is explicitly offline",
+            physical["origin"].getStr, "offline_reinterpretation")
+
+  # U02: a receipt with no command evidence acquires no device-specific claim.
+  let empty = reinterpretReceipt(parseJson("{}"), provenance())
+  t.checkEq("U02 an empty receipt inherits no device-specific limitation",
+            empty["inherited_limitations"].len, 1)
+  let emptyInherited = inheritedText(empty)
+  t.check("U02 the empty receipt states only that it carries no evidence",
+          emptyInherited.contains("carries no command evidence"))
+  for forbidden in ["conclusively rejected", "retrieved a prefix",
+                    "remains incomplete", "unsupported"]:
+    t.check("U02 an empty receipt does not claim " & forbidden,
+            not emptyInherited.contains(forbidden))
+
+  # U03: a supported pending-defect measurement publishes the observed count and
+  # inherits no pending-defect limitation.
+  let supported = reinterpretReceipt(receiptWith(@[
+    evidenceRow("LOG SENSE 0x15/0x01", "observed", "observed_supported",
+                "1501" & "0008" & "0000" & "00" & "04" & "0000002a")]),
+    provenance())
+  t.check("U03 the supported measurement publishes an observed count",
+          supported["corrected_observations"]["pending_defects"]["count_observed"].getBool)
+  t.checkEq("U03 the observed count is the actual count",
+            supported["corrected_observations"]["pending_defects"]["count"].getStr,
+            "42")
+  t.check("U03 a supported measurement inherits no pending-defect limitation",
+          not inheritedText(supported).contains("pending-defect"))
+
+  # U04: an inconclusive transport failure. The acquisition failed, so support is
+  # unknown - which is not a statement that the capability is unsupported.
+  let failed = reinterpretReceipt(receiptWith(@[
+    evidenceRow("LOG SENSE 0x15/0x01", "transport_failed", "unknown", "")]),
+    provenance())
+  let failedInherited = inheritedText(failed)
+  t.check("U04 a failed acquisition is reported as a failure",
+          failedInherited.contains("acquisition failed"))
+  t.check("U04 a failed acquisition leaves support unknown",
+          failedInherited.contains("unknown"))
+  t.check("U04 a failed acquisition does not claim unsupported",
+          not failedInherited.contains("conclusively rejected"))
+  t.checkEq("U04 a failed acquisition publishes no count",
+            failed["corrected_observations"]["pending_defects"]["count"].getStr, "")
+
+  # U05: a conclusive subpage rejection is an unsupported capability, and the
+  # statement carries the provenance of the command that established it.
+  let unsupported = reinterpretReceipt(receiptWith(@[
+    evidenceRow("LOG SENSE 0x15/0x01", "device_rejected", "observed_unsupported",
+                "")]), provenance())
+  let unsupportedInherited = inheritedText(unsupported)
+  t.check("U05 a conclusive rejection is stated as unsupported",
+          unsupportedInherited.contains("conclusively rejected"))
+  t.check("U05 the unsupported statement carries its source command",
+          unsupportedInherited.contains("cmd-x"))
+  t.checkEq("U05 an unsupported capability has no zero count",
+            unsupported["corrected_observations"]["pending_defects"]["count"].getStr,
+            "")
+  let indeterminate = reinterpretReceipt(receiptWith(@[
+    evidenceRow("LOG SENSE 0x15/0x01", "device_rejected", "advertised", "")]),
+    provenance())
+  t.check("U05 an inconclusive rejection leaves support indeterminate",
+          inheritedText(indeterminate).contains("indeterminate"))
+
+  # U06: a complete acquired roster is never called incomplete.
+  let complete = reinterpretReceipt(receiptWith(@[
+    evidenceRow("LOG SENSE 0x15/0x00", "observed", "observed_supported",
+                CompleteScanPage)]), provenance())
+  let completeInherited = inheritedText(complete)
+  t.check("U06 a complete roster is not described as a prefix",
+          not completeInherited.contains("retrieved a prefix"))
+  t.check("U06 a complete roster carries no incompleteness claim",
+          not completeInherited.contains("remains incomplete"))
+  t.checkEq("U06 a complete roster retrieved every declared byte",
+            complete["corrected_observations"]["background_scan"]["unretrieved_bytes"].getInt,
+            0)
+
+  # U07: the truncated roster is described as a prefix, with the arithmetic the
+  # evidence makes unavoidable (witnessed through U01's scan document above).
+  t.check("U07 the prefix statement states the unretrieved bytes",
+          physicalInherited.contains("never retrieved"))
+  t.check("U07 the prefix statement does not invent a lifetime claim",
+          not physicalInherited.contains("recorded no further events"))
+
+  # U08: no background-scan evidence at all. A missing log is not a log that
+  # contains zero events.
+  let noScan = reinterpretReceipt(receiptWith(@[
+    evidenceRow("LOG SENSE 0x2F/0x00", "observed", "observed_supported",
+                capturedHex("cmd-13"))]), provenance())
+  let noScanInherited = inheritedText(noScan)
+  t.check("U08 a missing log is reported as no evidence",
+          noScanInherited.contains("carries no background-scan evidence"))
+  t.check("U08 a missing log makes no zero-event claim",
+          not noScanInherited.contains("zero events"))
+  t.checkEq("U08 a missing log is unavailable",
+            noScan["corrected_observations"]["background_scan"]["outcome"].getStr,
+            "unavailable")
+
 proc runSuite*(): int =
   ## Run every acquisition and decoding witness of the correction.
   var t = newTestSuite("scsi_diagnostic_correction")
@@ -1114,6 +1469,8 @@ proc runSuite*(): int =
   observationWitnesses(t)
   accountingWitnesses(t)
   largeResponseWitnesses(t)
+  informationalExceptionsProtocolWitnesses(t)
+  reinterpretationWitnesses(t)
   t.finish()
 
 

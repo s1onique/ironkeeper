@@ -217,6 +217,7 @@ def write_transport(key, seq, bodies=None, allocation_limited=False):
 
 LARGE_EVENTS = 2048
 LARGE_TOTAL = 49172
+LARGE_OPERATING_MINUTES = 3600
 
 
 def large_scan_page():
@@ -227,13 +228,21 @@ def large_scan_page():
     own parameter code. Every parameter is written at its defined length and
     the run ends exactly on the declared boundary, so the page is
     protocol-correct rather than padded with oversized filler.
+
+    The chronology is the protocol's own: an event timestamp is **accumulated
+    power-on minutes**, not hours, and no event may claim to have happened after
+    the accumulated operating time the status parameter reports. The status
+    parameter reports LARGE_OPERATING_MINUTES = 3600 minutes, and the events are
+    stamped 1..2,048 minutes, so every timestamp is distinct and inside that
+    window.
     """
     payload = bytearray()
-    payload += bytes.fromhex("0000" + "03" + "0c" + "00000e10" + "00" + "00"
-                             + "0001" + "ffff" + "0000")
+    payload += bytes.fromhex("0000" + "03" + "0c"
+                             + LARGE_OPERATING_MINUTES.to_bytes(4, "big").hex()
+                             + "00" + "00" + "0001" + "ffff" + "0000")
     for index in range(1, LARGE_EVENTS + 1):
         payload += bytes([(index >> 8) & 0xFF, index & 0xFF, 0x03, 0x14])
-        payload += (3600 + index).to_bytes(4, "big")
+        payload += index.to_bytes(4, "big")
         payload += bytes([0x51, 0x17, 0x01, 0x30, 0x00, 0x00, 0x00, 0x00])
         payload += (index * 8 + 0x1000).to_bytes(8, "big")
     header = bytes([0x15, 0x00, (len(payload) >> 8) & 0xFF,
@@ -246,32 +255,77 @@ def large_event_lba(index):
     return str(index * 8 + 0x1000)
 
 
+RPC_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+RPC_DEADLINE_SECONDS = 180
+
+
+def validate_rpc(document):
+    """Refuse a response that is not a complete JSON-RPC 2.0 document."""
+    if not isinstance(document, dict):
+        raise RuntimeError("the JSON-RPC response is not a document")
+    if document.get("jsonrpc") != "2.0":
+        raise RuntimeError("the JSON-RPC response does not state protocol 2.0")
+    if "result" not in document and "error" not in document:
+        raise RuntimeError("the JSON-RPC response carries neither result nor error")
+    return document
+
+
 def rpc(method, params):
+    """One JSON-RPC call over the control socket, with a bounded reader.
+
+    The reader states its three limits explicitly, because a reader that waits
+    for "a chunk" is how a large response is silently truncated and how a
+    defective client is mistaken for a service defect:
+
+      * the response may never exceed RPC_MAX_RESPONSE_BYTES;
+      * the whole exchange has one absolute monotonic deadline;
+      * a frame is complete only when the whole document parses, whatever the
+        socket chunk boundaries were - the receipt of the realistic 49,172-byte
+        page is a roughly 467 KB document, and a newline inside a preserved
+        payload string is not the end of the frame.
+    """
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
+                          "params": params}) + chr(10)
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    client.settimeout(60)
-    client.connect(SOCK)
-    client.sendall((json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
-                                "params": params}) + "\n").encode())
+    deadline = time.monotonic() + RPC_DEADLINE_SECONDS
     buffer = b""
-    while True:
-        chunk = client.recv(65536)
-        if not chunk:
-            break
-        buffer += chunk
-        # A response is newline-delimited, but the delimiter is the *last*
-        # byte of the document and not the last byte of a chunk: the receipt
-        # of a realistic 49,172-byte page is a 467 KB document, so a chunk
-        # boundary - or a newline inside a preserved payload string - is not
-        # the end of the frame. The frame is complete when the whole document
-        # parses.
+    try:
+        client.connect(SOCK)
+        client.sendall(request.encode())
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(
+                    "the JSON-RPC response to %s exceeded its %ds deadline after %d bytes"
+                    % (method, RPC_DEADLINE_SECONDS, len(buffer)))
+            client.settimeout(remaining)
+            try:
+                chunk = client.recv(65536)
+            except socket.timeout:
+                raise RuntimeError(
+                    "the JSON-RPC response to %s timed out after %d bytes"
+                    % (method, len(buffer)))
+            if not chunk:
+                break
+            buffer += chunk
+            if len(buffer) > RPC_MAX_RESPONSE_BYTES:
+                raise RuntimeError(
+                    "the JSON-RPC response to %s exceeded the %d byte bound"
+                    % (method, RPC_MAX_RESPONSE_BYTES))
+            try:
+                document = json.loads(buffer.decode())
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            return validate_rpc(document)
         try:
             document = json.loads(buffer.decode())
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            continue
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise RuntimeError(
+                "the JSON-RPC response to %s ended incomplete after %d bytes: %s"
+                % (method, len(buffer), error))
+        return validate_rpc(document)
+    finally:
         client.close()
-        return document
-    client.close()
-    return json.loads(buffer.decode())
 
 
 def http(path):
@@ -483,8 +537,8 @@ def main():
               sha(PRODUCTION_AUTHORITY))
         duplicate_active(key, seq)
         negatives(key, seq)
-        large_response(key, seq)
-        conserve(name)
+        conserve(name, globals().get("POSITIVE_IDENTITY", {}))
+        large_response(key, seq, name)
     finally:
         if globals().get("SERVICE") is not None:
             stop_service(globals()["SERVICE"])
@@ -556,6 +610,7 @@ def positive(key):
     check("an immutable terminal receipt was published", os.path.exists(path))
     receipt = json.load(open(path))
     globals()["POSITIVE_RECEIPT_DIGEST"] = sha(path)
+    globals()["POSITIVE_IDENTITY"] = evidence_identity(job_id, key, path)
     check("the receipt states the diagnostic operation",
           receipt.get("operation") == "sas_diagnostics", str(receipt.get("operation")))
     evidence = receipt.get("command_evidence", [])
@@ -824,7 +879,7 @@ def negatives(key, seq):
     write_authority(key, seq, OPS)
 
 
-def large_response(key, seq):
+def large_response(key, seq, name):
     """Carry a realistic 49,172-byte page through the production boundary.
 
     The fixture transport is declared `allocation_limited`, so the planned
@@ -903,36 +958,130 @@ def large_response(key, seq):
     check("the large-response execution completed",
           served.get("execution", {}).get("disposition") == "completed",
           str(served.get("execution", {}).get("disposition")))
+    # The chronology the synthetic page carries is the protocol's own unit:
+    # accumulated power-on minutes, not hours, and no event may claim to have
+    # happened after the accumulated operating time the status parameter
+    # reports. These 2,048 events are a synthetic fixture roster: they are not
+    # observations taken from the physical SAS device, and nothing here claims
+    # they are.
+    def event_minutes(event):
+        value = event.get("accumulated_power_on_minutes",
+                          event.get("power_on_minutes"))
+        return int(value) if value is not None else -1
+
+    minutes = [event_minutes(event) for event in events]
+    check("every synthetic event is stamped in accumulated power-on minutes",
+          bool(minutes) and all(0 <= value <= LARGE_OPERATING_MINUTES
+                                for value in minutes),
+          "%s..%s" % (min(minutes), max(minutes)) if minutes else "none")
+    check("the synthetic chronology uses distinct event timestamps",
+          len(set(minutes)) == LARGE_EVENTS, "%d distinct" % len(set(minutes)))
+    # ---- the same job, across the restart boundary ---------------------------
+    # The identity is captured here, for **this** job, and the conservation
+    # witness is handed it: the large response is conserved against its own
+    # evidence, never against the ordinary positive job.
+    identity = evidence_identity(job_id, key, path)
+    print("  large-response evidence identity: job %s, unit %s, invocation %s,"
+          " executable %s, receipt sha256 %s, journal position %d"
+          % (identity["job_id"], identity["worker_unit"],
+             identity["worker_invocation_id"], identity["executable_digest"],
+             identity["receipt_digest"], identity["journal_position"]), flush=True)
+    check("the large-response witness retains the job's two attempt identities",
+          identity["attempts"] == [1, 2], str(identity["attempts"]))
+    check("the large-response witness pins the executable it ran",
+          bool(identity["executable_path"])
+          and identity["executable_digest"] == sha(identity["executable_path"]),
+          identity["executable_path"])
+    conserve(name, identity)
 
 
-def conserve(name):
-    """The positive job's receipt survives a control-plane restart.
+def sha_text(text):
+    """The sha256 of a text, for identities that live inside a document."""
+    return hashlib.sha256(text.encode()).hexdigest()
 
-    This body was indented inside `large_response`, so after the
-    large-response witness it ran with `name` unresolved and with a receipt
-    digest the large job never set - the campaign could not terminate. It is
-    its own witness, and `main` calls it as `conserve(name)`.
+
+def evidence_identity(job_id, device, receipt_path):
+    """The complete evidence identity of one job.
+
+    A conservation witness must be able to name everything it conserves, and it
+    must never verify one operation against another operation's job. This record
+    carries the job id, the durable request identity, the attempt identities the
+    receipt recorded, the worker unit and its systemd InvocationID, the pinned
+    executable, the receipt path and digest, the transport journal position and
+    the registry and invocation roster at the moment the evidence was captured.
     """
-    job_id = globals().get("POSITIVE_JOB")
-    digest = globals().get("POSITIVE_RECEIPT_DIGEST")
+    directory = job_dir(job_id)
+    submission = json.load(open(os.path.join(directory, "submission.json")))
+    worker = json.load(open(os.path.join(directory, "worker.json")))
+    receipt = json.load(open(receipt_path))
+    registry = sorted(os.listdir(os.path.join(STATE, "jobs")))
+    executable = submission.get("executable", {})
+    attempts = sorted({row.get("attempt") for row in receipt.get("command_evidence", [])
+                       if row.get("attempt") is not None})
+    literals = {}
+    for row in receipt.get("command_evidence", []):
+        raw = row.get("raw_hex", "")
+        if raw:
+            literals[str(row.get("attempt")) + ":" + str(row.get("id"))] = sha_text(raw)
+    return {"job_id": job_id, "device": device,
+            "request_identity": sha(os.path.join(directory, "submission.json")),
+            "attempts": attempts,
+            "worker_unit": worker.get("unit", ""),
+            "worker_invocation_id": worker.get("invocation_id", ""),
+            "executable_path": executable.get("path", ""),
+            "executable_digest": executable.get("digest", ""),
+            "receipt_path": receipt_path, "receipt_digest": sha(receipt_path),
+            "journal_position": journal_calls(), "registry": registry,
+            "roster": worker_roster(registry), "authority_text": open(AUTH).read(),
+            "receipt": receipt, "raw_literals": literals}
+
+
+def conserve(name, identity):
+    """One job's evidence survives a control-plane restart and a replay.
+
+    The witness is parameterised by the job and its evidence identity, so it
+    conserves the job it names and never an ordinary job standing in for a
+    different operation. It conserves the exact terminal disposition, the
+    receipt bytes and digest, the RPC and HTTP retrievals and every raw response
+    literal; then it replays the identical request and requires that nothing
+    durable moved.
+    """
+    job_id = identity.get("job_id")
     if not job_id:
         check("the restart conservation could not be attempted", False)
         return
-    path = os.path.join(job_dir(job_id), "terminal.json")
+    digest = identity.get("receipt_digest")
+    path = identity.get("receipt_path") or os.path.join(job_dir(job_id),
+                                                        "terminal.json")
     preserved = json.load(open(path))
+    # The identity was captured when the evidence was produced. If it no longer
+    # describes the durable state, this witness conserves something other than
+    # the job it names.
+    registry_now = sorted(os.listdir(os.path.join(STATE, "jobs")))
+    check("the conservation witness names the registry it observed",
+          registry_now == identity.get("registry", []),
+          "%d -> %d" % (len(identity.get("registry", [])), len(registry_now)))
+    roster_now = worker_roster(registry_now)
+    check("the conservation witness names the worker roster it observed",
+          roster_now == identity.get("roster", []), str(roster_now)[:200])
+    check("the conservation witness names the job's own worker unit and invocation",
+          any(entry["job_id"] == job_id
+              and entry["unit"] == identity.get("worker_unit")
+              and entry["invocation_id"] == identity.get("worker_invocation_id")
+              for entry in roster_now),
+          str(identity.get("worker_unit")) + " "
+          + str(identity.get("worker_invocation_id")))
     # The durable identities a replay must not disturb: the journal the fixture
-    # transport actually wrote, the jobs registry, each job's worker identity
-    # and the roster of submitted units. They are snapshotted before the control
-    # plane is restarted so the replay is compared against the pre-restart state.
+    # transport actually wrote, the jobs registry, each job's worker identity and
+    # the roster of submitted units, snapshotted before the restart.
     journal_before = journal_calls()
-    registry_before = sorted(os.listdir(os.path.join(STATE, "jobs")))
-    roster_before = worker_roster(registry_before)
+    registry_before = registry_now
+    roster_before = roster_now
     stop_service(globals()["SERVICE"])
     globals()["SERVICE"] = start_service(name)
     status = rpc("job.status", {"job_id": job_id})
     # The restart must conserve the **exact** terminal state, not merely a
-    # terminal one: a control plane that came back reporting any other terminal
-    # classification would have changed the meaning of the job across a restart.
+    # terminal one.
     check("the restarted control plane conserves the exact terminal state",
           "result" in status and status["result"]["state"] == "completed",
           json.dumps(status.get("result", status))[:200])
@@ -942,18 +1091,35 @@ def conserve(name):
     check("the receipt retrieved after the restart equals the preserved receipt",
           "result" in report and report["result"] == preserved,
           json.dumps(report.get("error", report))[:200])
-    # ---- a replay, not a new maintenance window -------------------------------
+    # The large response itself has to cross the restart boundary. The raw
+    # response literals are compared by digest, so a truncated or re-encoded
+    # acquisition is visible even when the event roster happens to match.
+    after = json.load(open(path))
+    literals_after = {}
+    for row in after.get("command_evidence", []):
+        raw = row.get("raw_hex", "")
+        if raw:
+            literals_after[str(row.get("attempt")) + ":" + str(row.get("id"))] = sha_text(raw)
+    check("every raw acquisition response is conserved across the restart",
+          literals_after == identity.get("raw_literals", {}),
+          "%d literals" % len(literals_after))
+    served = http("/api/v1/jobs/" + job_id).get("terminal", {})
+    view = served.get("diagnostic_report", {}).get("background_scan", {})
+    receipt_events = preserved.get("background_scan", {}).get("events", [])
+    check("the HTTP surface preserves the complete diagnostic report after the restart",
+          served.get("published") is True
+          and len(view.get("events", [])) == len(receipt_events)
+          and [event.get("lba") for event in view.get("events", [])]
+          == [event.get("lba") for event in receipt_events],
+          "%d of %d events" % (len(view.get("events", [])), len(receipt_events)))
+    # ---- a replay, not a new maintenance window ----
     #
-    # The durable request identity covers the authority digest. The negative
-    # table rewrites the authority document with fresh windows, so the exact
-    # bytes the positive submission was admitted under are restored before the
-    # replay. Without this restoration the "identical" request carries a new
-    # digest, is a *different* request by contract, and a second worker is the
-    # documented behaviour rather than a replay.
+    # The durable request identity covers the authority digest, so the exact
+    # bytes the submission was admitted under are restored before the replay.
     with open(AUTH, "w") as handle:
-        handle.write(globals()["POSITIVE_AUTHORITY_TEXT"])
+        handle.write(identity.get("authority_text", ""))
     before = job_count()
-    replay = rpc("attestation.start", {"device": globals()["KEY"],
+    replay = rpc("attestation.start", {"device": identity.get("device"),
                                        "operation": "sas_diagnostics",
                                        "profile": "sas-used-v1",
                                        "authorization": "maintenance-scope.json",
@@ -962,10 +1128,6 @@ def conserve(name):
     check("an identical request is not replayed into a second worker",
           "error" in replay and job_count() == before,
           "%d -> %d" % (before, job_count()))
-    # A replay must not disturb **any** durable identity. A generic "no new job"
-    # is not enough: the fixture transport journal, the jobs registry, every
-    # job's worker identity and the roster of submitted units must be exactly
-    # what they were before the identical request was replayed.
     registry_after = sorted(os.listdir(os.path.join(STATE, "jobs")))
     roster_after = worker_roster(registry_after)
     check("the replay wrote no command to the fixture transport journal",
@@ -977,9 +1139,9 @@ def conserve(name):
     check("the replay left every worker identity unchanged",
           roster_after == roster_before, str(roster_after)[:200])
     check("the replay left the invocation roster unchanged",
-          [identity["invocation_id"] for identity in roster_after]
-          == [identity["invocation_id"] for identity in roster_before],
-          str([identity["invocation_id"] for identity in roster_after])[:200])
+          [entry["invocation_id"] for entry in roster_after]
+          == [entry["invocation_id"] for entry in roster_before],
+          str([entry["invocation_id"] for entry in roster_after])[:200])
 
 
 SERVICE = None
