@@ -1,0 +1,49 @@
+loop0         7:0   loop        0x5afe000000000070   IRONKEEPER-FIXTURE-0
+loop1         7:1   loop                             
+loop2         7:2   loop                             
+loop3         7:3   loop                             
+loop4         7:4   loop                             
+loop5         7:5   loop                             
+loop6         7:6   loop                             
+loop7         7:7   loop                             
+sda           8:0   disk sata   0x55cd2e4150a11b55   BTYF917405LK960CGN
+├─sda1        8:1   part        0x55cd2e4150a11b55   
+└─sda9        8:9   part        0x55cd2e4150a11b55   
+sdb           8:16  disk sata   0x5002538e09a015a7   S45NNA0MA00392
+├─sdb1        8:17  part        0x5002538e09a015a7   
+└─sdb9        8:25  part        0x5002538e09a015a7   
+sdc           8:32  disk sata   0x5002538e09a015c0   S45NNA0MA00402
+├─sdc1        8:33  part        0x5002538e09a015c0   
+└─sdc9        8:41  part        0x5002538e09a015c0   
+sdd           8:48  disk sata   0x5002538e09a0158d   S45NNA0MA00381
+├─sdd1        8:49  part        0x5002538e09a0158d   
+└─sdd9        8:57  part        0x5002538e09a0158d   
+sde           8:64  disk sata   0x5002538e09a015fd   S45NNA0MA00413
+├─sde1        8:65  part        0x5002538e09a015fd   
+└─sde9        8:73  part        0x5002538e09a015fd   
+sdf           8:80  disk sas    0x5000cca0570377c4   KXG1X3UR
+sdg           8:96  disk sas    0x5000cca07f2dcfc4   0DGU615H
+sdh           8:112 disk sas    0x5000cca05701ce24   KXG0ZT3J
+sdi           8:128 disk sas    0x5000cca01646f504   KPH80RZF
+sdj           8:144 disk sas    0x5000c50059ad07db   6XS362L10000B2399EB6
+sdk           8:160 disk sas    0x500003950812c18c   93C0A06VFTH3
+sdl           8:176 disk sas    0x50000395081175d8   93B0A04GFTH3
+sdm           8:192 disk sas    0x5000cca07f2e3d24   0DGUE9ZH
+zd0         230:0   disk                             
+zd16        230:16  disk                             
+zd32        230:32  disk                             
+├─zd32p1    230:33  part                             
+├─zd32p14   230:46  part                             
+├─zd32p15   230:47  part                             
+└─zd32p16   259:8   part                             
+zd48        230:48  disk                             
+zd64        230:64  disk                             
+
+/sys/block/loop0 diskseq=34 backing=/root/irk-m2lite-fixture.img
+/sys/block/loop1 diskseq=35 backing=/root/irk-lvm-witness.img
+/sys/block/loop2 diskseq=36 backing=/root/irk-zfs-witness.img
+/sys/block/loop3 diskseq=37 backing=/root/ms-fixture.img
+/sys/block/loop4 diskseq=50 backing=/var/lib/ironkeeper-fixture/campaign.img
+/sys/block/loop5 diskseq=51 backing=/root/irk-w2/fixture.img
+/sys/block/loop6 diskseq=52 backing=/root/irk-w2/fixture.img
+/sys/block/loop7 diskseq=53 backing=/root/irk-w2/fixture.img

@@ -1,0 +1,23 @@
+# AC01 entry refusal reproduced - subject f9f7e8d33debaa85bc58a542f14e1d2d11266e32
+# command: nim c -r --mm:orc --hints:off --nimcache:/tmp/irk-nc --path:src --path:tests/unit --path:.deps/jschema --passC:-Isrc /tmp/irk_diag_submit_main.nim
+
+FAIL service-diagnostic-submission (2 of 6 checks failed)
+  - T: expected the diagnostic operation is not reported as unimplemented; response: {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": 1002,
+    "message": "the submission was refused",
+    "data": "the operation sas_diagnostics is not implemented by this service; the surface read and the media qualification are the operations it supervises"
+  }
+}
+  - T: expected the diagnostic submission reached the admission the service owns (an accepted job or a refusal about the device, the authority or the window); response: {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": 1002,
+    "message": "the submission was refused",
+    "data": "the operation sas_diagnostics is not implemented by this service; the surface read and the media qualification are the operations it supervises"
+  }
+}
+exit=1

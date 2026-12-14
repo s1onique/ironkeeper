@@ -1,0 +1,71 @@
+# W1.2-W1.4 repair witness - subject f9f7e8d33debaa85bc58a542f14e1d2d11266e32 + working tree
+# command: nim c -r --mm:orc --hints:off --nimcache:/tmp/irk-nc --path:src --path:tests/unit --path:.deps/jschema --passC:-Isrc /tmp/irk_diag_submit_main.nim
+ok   service-diagnostic-submission (27 checks, 29 ms)
+exit=0
+
+## implementation diff
+diff --git a/schemas/v1/preflight.schema.json b/schemas/v1/preflight.schema.json
+index 827c072..afdac2e 100644
+--- a/schemas/v1/preflight.schema.json
++++ b/schemas/v1/preflight.schema.json
+@@ -39,7 +39,7 @@
+       "maxLength": 32
+     },
+     "operation": {
+-      "description": "The evaluated operation.",
++      "description": "The evaluated operation. The vocabulary is the closed one of the policy: every name here is an operation the policy can judge against a device. It names no executor and grants no authority - an operation this schema can describe is not an operation this build can run.",
+       "type": "string",
+       "enum": [
+         "passive_inventory",
+@@ -47,7 +47,8 @@
+         "metadata_probe",
+         "smart_short_self_test",
+         "smart_extended_self_test",
+-        "surface_read"
++        "surface_read",
++        "sas_diagnostics"
+       ]
+     },
+     "policy_version": {
+diff --git a/src/ironkeeper/service/operations.nim b/src/ironkeeper/service/operations.nim
+index 59fcfd7..6520d9b 100644
+--- a/src/ironkeeper/service/operations.nim
++++ b/src/ironkeeper/service/operations.nim
+@@ -39,8 +39,9 @@ from ironkeeper/storage/safety/maintenance import MaintenanceScope,
+   MaintenanceSource, observeMaintenance, isCoordinated, parseScopeDocument,
+   parseInstant
+ from ironkeeper/storage/safety/policy import OperationType, OperationIntent,
+-  operationName, parseOperation, PolicyVersion,
+-  MediaQualificationPolicyVersion, opSurfaceRead, opMediaQualification
++  operationName, parseOperation, policyVersionOf, PolicyVersion,
++  MediaQualificationPolicyVersion, opSurfaceRead, opMediaQualification,
++  opSasDiagnostics
+ from ironkeeper/json/strictjson import parseStrict
+ 
+ const
+@@ -93,6 +94,25 @@ proc resolveOperation*(name: string):
+   of opSurfaceRead:
+     selection.policyVersion = PolicyVersion
+     selection.mediaQualification = false
++  of opSasDiagnostics:
++    # The diagnostic operation is a submission the service supervises, and it
++    # is bound to the three things that already existed for it: the policy
++    # version the diagnostic intent is judged against, the executor the worker
++    # selects from its closed table, and the guarded admission path the worker
++    # re-establishes before it opens a descriptor.
++    #
++    # It is **not** a media qualification here, and that is a statement about
++    # execution: a submission that selected a scan plan because it inherited a
++    # profile rather than because it named the operation is exactly how a
++    # diagnostic job becomes a surface read. The selection therefore carries
++    # no media qualification, and the worker's dispatch branches on the
++    # operation - never on the profile - before any surface option is built.
++    #
++    # The wake decision is not decided here either: `allow_wake` travelled with
++    # the request and is frozen into the record and the manifest as the
++    # operator's explicit decision.
++    selection.policyVersion = policyVersionOf(opSasDiagnostics)
++    selection.mediaQualification = false
+   else:
+     return (false, OperationSelection(),
+       "the operation " & selection.name & " is not implemented by this " &

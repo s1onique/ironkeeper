@@ -1,0 +1,27 @@
+incumbent authority /root/irk-w2/authority.incumbent.json sha256 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+fixture /dev/loop7 (loop7) key 7:7 registration 53
+diagnostic authority written, sha256 9b8d7e6fee697b230981c884f2180472d627b68bb0b326c91b879f4f4544036e
+FAIL the diagnostic submission is accepted over the control socket :: {"jsonrpc": "2.0", "id": 1, "error": {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:7"}}
+PASS an operation outside the closed vocabulary: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:7"}
+PASS an operation outside the closed vocabulary: no durable job was created :: 0 -> 0
+PASS an operation this build has no executor for: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:7"}
+PASS an operation this build has no executor for: no durable job was created :: 0 -> 0
+PASS a subject that is not in the inventory: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the maintenance authority covers the device 7:7, which is not the selected device 8:144"}
+PASS a subject that is not in the inventory: no durable job was created :: 0 -> 0
+PASS a submission with no maintenance authority: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:7"}
+PASS a submission with no maintenance authority: no durable job was created :: 0 -> 0
+PASS a submission under an expired authority: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:7"}
+PASS a submission under an expired authority: no durable job was created :: 0 -> 0
+PASS an authority that names another operation: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:7"}
+PASS an authority that names another operation: no durable job was created :: 0 -> 0
+PASS an authority that names another subject: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:7"}
+PASS an authority that names another subject: no durable job was created :: 0 -> 0
+PASS an authority that names another registration: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:7"}
+PASS an authority that names another registration: no durable job was created :: 0 -> 0
+FAIL the restart conservation could not be attempted
+PASS the incumbent maintenance authority is restored byte for byte :: 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+
+19 checks, 2 failed
+  FAILED: the diagnostic submission is accepted over the control socket
+  FAILED: the restart conservation could not be attempted
+exit=1

@@ -1,0 +1,30 @@
+incumbent authority /var/lib/irk-w2/authority.incumbent.json sha256 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+fixture /dev/loop4 (loop4) key 7:4 registration 50
+diagnostic authority written, sha256 c93476ab88f5e94234ee850558e84a5a773412fc632bc5bfc57e8ed6fbf41337
+PASS the diagnostic submission is accepted over the control socket :: {"jsonrpc": "2.0", "id": 1, "result": {"job_id": "job-20261214T011826Z-0001", "state": "accepted", "plan": {"schema_version": 1, "job_id": "job-20261214T011826Z-0001", "device": {"key": "7:4", "wwn": "", "serial": "", "model": "", "registration": "50", "capacity_bytes": "2147483648"}, "operation": "sas_diagnostics", "policy_version": "irk-ownership-policy-1", "profile": "sas-used-v1", "authority": {"document": "maintenance-scope.json", "digest": "c93476ab88f5e94234ee850558e84a5a773412fc632bc5bfc57e8ed6fbf41337", "operator": "operator-act-sas-diagnostic-submission-integration-01", "reason": "synthetic operational witness of the sas_diagnostics submission path over the invocation-owned loop fixture 7:4 registration 50", "starts_at": "2026-12-14T01:18:26Z", "expires_at": "2026-12-14T01:28:26Z"}, "source_commit": "1c2271f9aaebd6ea3d28d3e6ce5a6e717d4e5e2c", "executable_digest": "f6328e004ec9818f8375e831cbaa6a9b19c46dbdbb4078b7d12634b079f8a140", "note": "submission is not admission: the worker re-establishes the identity, the authority and the ownership evidence immediately before it acquires the device"}, "note": "the job was submitted; admission is decided by the worker immediately before it acquires the device"}}
+  accepted job job-20261214T011826Z-0001
+PASS the durable job record carries the diagnostic operation :: sas_diagnostics
+PASS the durable job record carries the diagnostic policy version :: irk-ownership-policy-1
+PASS the frozen manifest carries the diagnostic operation :: sas_diagnostics
+PASS the frozen manifest carries the explicit wake decision and authorisation :: true True
+PASS the durable submission carries the diagnostic request :: sas_diagnostics
+PASS the durable submission names a submitted unit :: submitted ironkeeper-job-20261214T011826Z-0001.service
+PASS the worker is an independently supervised systemd unit :: ironkeeper-job-20261214T011826Z-0001.service 323e3afae30544e78586aa825b8c41e8
+PASS the worker runs the pinned executable :: /var/lib/irk-w2/state/executables/f6328e004ec9818f8375e831cbaa6a9b19c46dbdbb4078b7d12634b079f8a140/ironkeeper
+PASS systemd knows the unit and invocation the submission recorded :: Id=ironkeeper-job-20261214T011826Z-0001.service InvocationID=323e3afae30544e78586aa825b8c41e8
+  job job-20261214T011826Z-0001 is accepted
+  job job-20261214T011826Z-0001 is abandoned
+FAIL an immutable terminal receipt was published
+PASS the incumbent maintenance authority is restored byte for byte :: 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+Traceback (most recent call last):
+  File "/root/irk-w2/w2_witness.py", line 359, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/root/irk-w2/w2_witness.py", line 213, in main
+    positive(key)
+    ~~~~~~~~^^^^^
+  File "/root/irk-w2/w2_witness.py", line 273, in positive
+    receipt = json.load(open(path))
+                        ~~~~^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/var/lib/irk-w2/state/jobs/job-20261214T011826Z-0001/terminal.json'
+exit=1

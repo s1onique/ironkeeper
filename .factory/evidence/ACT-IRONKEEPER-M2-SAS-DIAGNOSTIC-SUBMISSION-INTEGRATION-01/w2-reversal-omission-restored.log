@@ -1,0 +1,22 @@
+FAIL service-diagnostic-submission (3 of 12 checks failed)
+  - T: expected the diagnostic operation is not reported as unimplemented; response: {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": 1002,
+    "message": "the submission was refused",
+    "data": "the operation sas_diagnostics is not implemented by this service; the surface read and the media qualification are the operations it supervises"
+  }
+}
+  - T: expected the diagnostic submission reached the admission the service owns (an accepted job or a refusal about the device, the authority or the window); response: {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": 1002,
+    "message": "the submission was refused",
+    "data": "the operation sas_diagnostics is not implemented by this service; the surface read and the media qualification are the operations it supervises"
+  }
+}
+  - T: expected the diagnostic operation resolves; reason: the operation sas_diagnostics is not implemented by this service; the surface read and the media qualification are the operations it supervises
+Error: execution of an external program failed: '/tmp/irk_diag_submit'
+exit=1

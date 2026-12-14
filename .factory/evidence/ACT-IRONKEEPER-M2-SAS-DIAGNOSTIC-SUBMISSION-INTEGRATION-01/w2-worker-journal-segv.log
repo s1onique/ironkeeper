@@ -1,0 +1,13 @@
+Dec 14 04:18:49 pve systemd[1]: Starting ironkeeper-job-20261214T011848Z-0001.service - Ironkeeper job job-20261214T011848Z-0001...
+Dec 14 04:18:49 pve systemd[1]: Started ironkeeper-job-20261214T011848Z-0001.service - Ironkeeper job job-20261214T011848Z-0001.
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: Traceback (most recent call last)
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: ironkeeper.nim(23)       ironkeeper
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: app.nim(988)             run
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: app.nim(973)             dispatch
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: worker.nim(991)          runWorker
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: worker.nim(859)          runDiagnosticDispatch
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: diagnostic_receipt.nim(129) diagnosticReceipt
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: diagnostic_receipt.nim   identityOf
+Dec 14 04:18:49 pve ironkeeper-job-worker[378665]: SIGSEGV: Illegal storage access. (Attempt to read from nil?)
+Dec 14 04:18:49 pve systemd[1]: ironkeeper-job-20261214T011848Z-0001.service: Main process exited, code=killed, status=11/SEGV
+Dec 14 04:18:49 pve systemd[1]: ironkeeper-job-20261214T011848Z-0001.service: Failed with result 'signal'.
