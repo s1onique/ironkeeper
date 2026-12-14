@@ -25,14 +25,44 @@
 ## establish. Unrecognized parameters are preserved as parameters, never
 ## interpreted.
 ##
-## ## What an observed 0x00/0x00 says
+## ## What an observed zero ASC says
 ##
-## An observed ASC `0x00` with ASCQ `0x00` means that this observation
-## reported **no informational exception**. It is exactly that - an
-## observation of the page at one instant - and it is not a comprehensive
-## media-health PASS, not a surface verdict and not evidence about any sector.
-## A nonzero ASC or ASCQ is an informational exception and is never rendered as
-## normal.
+## The decision this page supports is keyed on the ASC alone, because that is
+## what the standard keys it on: "If the INFORMATIONAL EXCEPTION ADDITIONAL
+## SENSE CODE field contains zero, no informational exception condition is
+## pending and contents of the ... QUALIFIER field are unspecified" (Seagate
+## SCSI Commands Reference Manual, Rev. J, doc 100293068, section 5.2.12, Table
+## 312, page 338).
+##
+## An observed ASC `0x00` therefore means that this observation reported **no
+## informational exception**, whatever the ASCQ byte happens to contain. The
+## qualifier's content is preserved verbatim, but with a zero ASC it has no
+## specified meaning and this decoder does not invent one. A nonzero ASC means
+## an informational exception condition exists, and the ASCQ is then that
+## condition's qualifier.
+##
+## Either way it is exactly that - an observation of the page at one instant.
+## It is not a comprehensive media-health PASS, not a surface verdict, and not
+## evidence about any sector.
+##
+## ## How the temperature byte is read
+##
+## The temperature byte is the MOST RECENT TEMPERATURE READING of Table 312,
+## read as the standard defines it:
+##
+##   * `0xFF` means the device could not detect a valid temperature, so the
+##     field is **unavailable** and no measurement is published;
+##   * `0x00` is the **saturated** encoding for a temperature at or below zero
+##     degrees Celsius - not a sentinel for absence and not an exact
+##     measurement. It is published as an observed reading with a zero lower
+##     bound, so a display can render `<= 0 C` without inventing a value;
+##   * any other byte is an exact observed reading in degrees Celsius.
+##
+## The raw encoded byte is published beside the interpretation, so a reader can
+## see which encoding produced the reading. The standard states an accuracy of
+## plus or minus three degrees Celsius at steady state within the device's
+## environmental limits; that is a bound on the reading, not a licence to
+## discard an unusual but valid value
 
 import std/strutils
 
@@ -63,17 +93,36 @@ type
       ## parameter length does not establish it.
     ascq*: int
       ## The informational-exception additional sense code qualifier, or `-1`.
+      ## The value is always the raw wire byte. Whether it carries a specified
+      ## meaning is a separate question, answered by `ascqMeaningEstablished`.
+    ascqMeaningEstablished*: bool
+      ## True only when the ASCQ qualifies a reported condition. An ASCQ that
+      ## accompanies a zero ASC has no specified meaning: it is preserved
+      ## verbatim and is not interpreted.
     temperature*: string
-      ## The current temperature the device reported, as exact decimal text,
-      ## or the empty string when the parameter length does not carry it.
+      ## The temperature reading as decimal text, or the empty string when no
+      ## reading is established. For the saturated zero encoding this is `0`
+      ## with `temperatureAtOrBelowZero` set: a bounded observation, not an
+      ## exact measurement.
     temperatureUnit*: string
       ## The unit of `temperature`, or the empty string when absent.
+    temperatureRawEncoding*: int
+      ## The raw wire byte of the temperature field, or `-1` when the parameter
+      ## length does not carry it. The encoding this decoder interpreted travels
+      ## with the interpretation so that a reader can check it.
+    temperatureAtOrBelowZero*: bool
+      ## True when the observed encoding is the standard's saturated zero, which
+      ## states a temperature at or below zero degrees rather than exactly zero.
+    temperatureUnavailableSentinel*: bool
+      ## True when the temperature byte carried the standard's `0xFF` encoding
+      ## for "unable to detect a valid temperature". No measurement exists.
     noExceptionReported*: bool
-      ## True only when an observed ASC/ASCQ pair is `0x00/0x00`: this
-      ## observation reported no informational exception. It is not a health
-      ## verdict.
+      ## True when an observed ASC is `0x00`: this observation reported no
+      ## informational exception. It is keyed on the ASC alone, because the
+      ## qualifier is unspecified when the ASC is zero. Not a health verdict.
     reportedException*: bool
-      ## True when an observed ASC/ASCQ names an informational exception.
+      ## True when an observed ASC is nonzero: an informational exception
+      ## condition exists
     preservedParameters*: seq[LogParameter]
       ## Every parameter of the page, preserved verbatim. A reader can see the
       ## bytes this decoder did not interpret instead of being shown an
@@ -101,6 +150,16 @@ proc informationalExceptionsAscqText*(ex: InformationalExceptions): string =
   ## The ASCQ as hex text, or the empty string when it was not established.
   if ex.ascq < 0: "" else: "0x" & ex.ascq.toHex(2)
 
+proc informationalExceptionsTemperatureText*(ex: InformationalExceptions): string =
+  ## The reading as text a display can render without turning the saturated zero
+  ## encoding into an exact measurement and without turning the `0xFF` encoding
+  ## into a value. The unit travels in `temperatureUnit`.
+  if ex.temperatureUnavailableSentinel or ex.temperature.len == 0:
+    return ""
+  if ex.temperatureAtOrBelowZero:
+    return "≤ 0"
+  ex.temperature
+
 proc decodeInformationalExceptions*(body: seq[byte]): InformationalExceptions =
   ## Decode the standard informational exceptions page.
   ##
@@ -111,6 +170,7 @@ proc decodeInformationalExceptions*(body: seq[byte]): InformationalExceptions =
   result.decoder = DecoderIdentity
   result.asc = -1
   result.ascq = -1
+  result.temperatureRawEncoding = -1
   result.temperature = ""
   result.temperatureUnit = ""
   result.preservedParameters = @[]
@@ -140,36 +200,61 @@ proc decodeInformationalExceptions*(body: seq[byte]): InformationalExceptions =
     return
   result.parameterPresent = true
   let data = found.parameter.data
+  # Structural validation - which fields the parameter length establishes - is
+  # kept separate from field interpretation, which is what those bytes mean. A
+  # short parameter establishes fewer fields; it does not become a complete page
+  # merely because one of its fields can be read.
   if data.len >= 1:
     result.asc = int(data[0])
   if data.len >= 2:
     result.ascq = int(data[1])
   if data.len >= 3:
-    # A zero temperature is the standard's "not reported" sentinel, not a
-    # measurement of zero degrees. Publishing it as `0` would turn an absent
-    # observation into a value, so the field stays unestablished and the
-    # decoder states why.
-    if int(data[2]) != 0:
-      result.temperature = $int(data[2])
-      result.temperatureUnit = "celsius"
-  if result.asc >= 0 and result.ascq >= 0:
-    result.noExceptionReported = result.asc == 0 and result.ascq == 0
-    result.reportedException = not result.noExceptionReported
+    result.temperatureRawEncoding = int(data[2])
+  # The "was an exception reported" decision is keyed on the ASC, exactly as
+  # the standard states it. A qualifier that accompanies a zero ASC is preserved
+  # but carries no specified meaning, so it cannot turn an absent exception into
+  # a reported one.
+  if result.asc >= 0:
+    result.noExceptionReported = result.asc == 0
+    result.reportedException = result.asc != 0
+    result.ascqMeaningEstablished = result.reportedException and
+      result.ascq >= 0
+  # The temperature byte is the MOST RECENT TEMPERATURE READING. 0xFF is the
+  # standard encoding for "unable to detect a valid temperature" and
+  # establishes no measurement. 0x00 is not a sentinel for absence: it is the
+  # saturated encoding for a temperature at or below zero, and it is published
+  # as the bounded observation it is rather than as an exact measurement.
+  if result.temperatureRawEncoding == 0xff:
+    result.temperatureUnavailableSentinel = true
+    result.temperature = ""
+    result.temperatureUnit = ""
+  elif result.temperatureRawEncoding >= 0:
+    result.temperature = $result.temperatureRawEncoding
+    result.temperatureUnit = "celsius"
+    result.temperatureAtOrBelowZero = result.temperatureRawEncoding == 0x00
   if page.truncated:
     result.outcome = doTruncated
     result.detail = page.problem
   else:
     result.outcome = doObserved
+  # The detail names the first field this parameter did not establish, and only
+  # that: an established reading is never described as missing evidence.
   if result.asc < 0:
     result.detail = "the informational exceptions parameter carries fewer " &
       "than one data byte, so no ASC is established"
   elif result.ascq < 0:
     result.detail = "the informational exceptions parameter carries fewer " &
       "than two data bytes, so no ASCQ is established"
-  elif result.temperature.len == 0:
-    result.detail = (if data.len >= 3:
-      "the informational exceptions parameter reports the zero temperature " &
-        "sentinel, so no temperature is established"
-    else:
-      "the informational exceptions parameter carries fewer " &
-        "than three data bytes, so no temperature is established")
+  elif result.temperatureRawEncoding < 0:
+    result.detail = "the informational exceptions parameter carries fewer " &
+      "than three data bytes, so no temperature is established"
+  elif result.temperatureUnavailableSentinel:
+    result.detail = "the informational exceptions parameter reports the 0xFF " &
+      "temperature encoding, which states that the device could not detect a " &
+      "valid temperature, so no measurement is established"
+  elif result.temperatureAtOrBelowZero:
+    result.detail = "the informational exceptions parameter reports the " &
+      "saturated zero temperature encoding, which states a temperature at or " &
+      "below zero degrees Celsius rather than an exact measurement"
+  elif page.truncated:
+    result.detail = page.problem

@@ -27,7 +27,9 @@
 import std/[json, strutils]
 
 from ironkeeper/storage/scsicapability import outcomeName, DiagnosticOutcome,
-  doObserved, doTruncated, doUnavailable, doMalformed, doDeviceRejected
+  doObserved, doTruncated, doUnavailable, doMalformed, doDeviceRejected,
+  doNotAttempted, doTransportFailed, doRefusedByAuthority, doTimedOut,
+  doPermissionDenied
 from ironkeeper/storage/scsilog import parseLogPage, LogPage
 from ironkeeper/storage/scsiltl import decodeSelfTestHistory,
   selfTestSlotStateName, selfTestResultClassName
@@ -295,6 +297,103 @@ proc recordedTests(receipt: JsonNode): int =
   if receipt.hasKey("self_test_history"): receipt["self_test_history"].len
   else: -1
 
+proc recordedOutcome(entry: JsonNode): string =
+  ## The outcome the original receipt recorded for one evidence row, as its
+  ## stable wire name, or the empty string when the receipt records none.
+  if entry.isNil or not entry.hasKey("outcome"): ""
+  else: entry["outcome"].getStr
+
+proc recordedSupport(entry: JsonNode): string =
+  ## The capability support the original receipt recorded for one evidence row.
+  if entry.isNil or not entry.hasKey("support"): ""
+  else: entry["support"].getStr
+
+proc acquisitionLimitation(entry: JsonNode, page, subject: string): string =
+  ## The inherited limitation for a question whose response the original
+  ## acquisition did not obtain.
+  ##
+  ## Each recorded outcome gets its own statement, because "not attempted",
+  ## "not acquired", "acquisition failed" and "support unknown" are different
+  ## facts: only the last one is a statement about the device, and only a
+  ## conclusive rejection is a statement that a capability is unsupported.
+  let outcome = recordedOutcome(entry)
+  if outcome.len == 0:
+    return "the receipt carries no " & subject & " evidence: the " & page &
+      " question was not observed by this receipt, so this reading states " &
+      "nothing about it"
+  case outcome
+  of "not_attempted":
+    "the " & page & " question was not attempted by the original operation, " &
+      "so no " & subject & " evidence exists"
+  of "refused_by_authority":
+    "the " & page & " response was not acquired: the command was refused by " &
+      "the operation guard before it reached the device"
+  of "transport_failed", "timed_out", "permission_denied":
+    "the " & page & " acquisition failed before any response was obtained (" &
+      outcome & "), so device support and any measurement are unknown"
+  of "device_rejected":
+    if recordedSupport(entry) == "observed_unsupported":
+      "the device conclusively rejected the " & page & " command and the " &
+        "receipt records the capability as unsupported (source command " &
+        commandIdOf(entry) & ")"
+    else:
+      "the device rejected the " & page & " command, but the receipt does " &
+        "not establish whether the command or a field within it was refused, " &
+        "so device support is indeterminate"
+  of "malformed":
+    "the " & page & " response was malformed, so it is invalid or incomplete " &
+      "evidence and supports no conclusion"
+  else:
+    ""
+
+proc backgroundScanLimitation(entry: JsonNode, captured, declaredTotal,
+                              unretrieved: int, outcome: string): string =
+  ## The inherited limitation for the background-scan question, derived from
+  ## what the receipt establishes about the acquisition of that page.
+  ##
+  ## Completeness here describes the acquired page's event roster. It is never
+  ## a statement about the completeness of the device's lifetime history, and an
+  ## acquisition that retrieved a prefix never becomes a claim that the device
+  ## recorded no further events.
+  if entry.isNil:
+    return "the receipt carries no background-scan evidence: the 0x15/0x00 " &
+      "question was not observed by this receipt, so this reading states " &
+      "nothing about the device's scan history"
+  if captured == 0:
+    return acquisitionLimitation(entry, "0x15/0x00", "background-scan")
+  if outcome == outcomeName(doMalformed):
+    return "the background-scan response is malformed, so its event roster " &
+      "is invalid or incomplete evidence"
+  if unretrieved > 0:
+    return "the background-scan acquisition retrieved a prefix: the original " &
+      "acquisition captured " & $captured & " of " & $declaredTotal &
+      " declared bytes, so " & $unretrieved & " bytes were never retrieved " &
+      "and no offline reading can supply them; the preserved events are the " &
+      "acquired page's roster and not the whole device history"
+  ""
+
+proc pendingDefectLimitation(entry: JsonNode): string =
+  ## The inherited limitation for the pending-defect question, derived from the
+  ## receipt's actual evidence for that question.
+  if entry.isNil:
+    return "the receipt carries no pending-defect evidence: the 0x15/0x01 " &
+      "question was not observed by this receipt, so this reading states " &
+      "nothing about the pending-defect capability"
+  let raw = rawOf(entry)
+  if raw.len == 0:
+    let basis = acquisitionLimitation(entry, "0x15/0x01", "pending-defect")
+    if recordedOutcome(entry) == "device_rejected" and
+       recordedSupport(entry) == "observed_unsupported":
+      return basis & "; the pending-defect count is unavailable, and an " &
+        "unavailable count is never a zero count"
+    return basis
+  let defects = decodePendingDefects(parseLogPage(raw, 0x15, 0x01))
+  if not defects.countObserved:
+    return "the pending-defect response is invalid or incomplete evidence: " &
+      "the corrected decoder established no count, and a count it did not " &
+      "establish is never published as zero"
+  ""
+
 proc reinterpretReceipt*(receipt: JsonNode,
                          provenance: ReinterpretationProvenance): JsonNode =
   ## The offline reinterpretation of one captured receipt.
@@ -365,36 +464,49 @@ proc reinterpretReceipt*(receipt: JsonNode,
       newJInt(corrected["self_test"]["unused_slots"].getInt)
   result["correction"] = correction
 
-  # The background-scan history stays incomplete, and this document says so
-  # with the arithmetic that makes it unavoidable.
-  # The two kinds of limitation are stated separately, because they answer
-  # different questions. An **inherited** limitation is a fact of the
-  # historical operation that no offline reading can undo: the acquisition
-  # retrieved a prefix, and the device rejected a subpage field. A **decoder**
-  # limitation is what this reading itself does not claim: it reads one page at
-  # one instant, it establishes no surface coverage, and it does not replace the
-  # original receipt. Joining them into one list would let a reader attribute a
-  # historical restriction to the current decoder, so they are published as two
-  # named lists and `remaining_limitations` keeps the union for readers of the
-  # predecessor document.
+  # Two kinds of limitation are published separately, because they answer
+  # different questions and a reader must not attribute one to the other.
+  #
+  # An **inherited** limitation is a fact the input evidence itself establishes:
+  # the receipt's own recorded limitations, and the state of each question whose
+  # response the original acquisition did not obtain, obtained only in part or
+  # could not interpret. It is derived from the receipt and is never asserted for
+  # a receipt it does not describe - a receipt that carries no command evidence
+  # acquires no device-specific statement at all.
+  #
+  # A **decoder** limitation is what this reading itself does not claim. It holds
+  # for the current interpretation whatever receipt is read, and it is kept apart
+  # so that a historical restriction is never attributed to the current decoder.
   var inherited = newJArray()
   if receipt.hasKey("limitations"):
     for limitation in receipt["limitations"]:
       inherited.add limitation
-  inherited.add newJString("the background-scan event history remains " &
-    "incomplete: the original acquisition captured " & $scan.captured &
-    " of " & $scan.declaredTotal & " declared bytes, so " &
-    $scan.unretrieved & " bytes were never retrieved and no offline reading " &
-    "can supply them; the preserved events are a partial history, not the " &
-    "whole device history and not a pending-defect count")
-  inherited.add newJString("the pending-defect measurement remains " &
-    "unavailable and unsupported: the device rejected the subpage field, and " &
-    "an unavailable count is never zero")
+  let evidenceRows = if receipt.hasKey("command_evidence"):
+                       receipt["command_evidence"].len else: 0
+  if evidenceRows == 0:
+    inherited.add newJString("the receipt carries no command evidence, so " &
+      "this reading establishes no observation and asserts no " &
+      "device-specific history")
+  else:
+    let scanLimitation = backgroundScanLimitation(evidenceFor(receipt, 0x15, 0x00),
+      scan.captured, scan.declaredTotal, scan.unretrieved,
+      scan.node["outcome"].getStr)
+    if scanLimitation.len > 0:
+      inherited.add newJString(scanLimitation)
+    let defectLimitation = pendingDefectLimitation(evidenceFor(receipt, 0x15, 0x01))
+    if defectLimitation.len > 0:
+      inherited.add newJString(defectLimitation)
   var decoderLimits = newJArray()
+  decoderLimits.add newJString("the background-scan roster published here is " &
+    "the event roster of the acquired page at the instant it was read; a " &
+    "complete roster of that page is not the device's whole lifetime scan " &
+    "history, and an acquired prefix is not a statement that the device " &
+    "recorded no further events")
   decoderLimits.add newJString("the informational-exceptions reading is an " &
-    "observation of that page at that instant; a 0x00/0x00 pair means no " &
-    "informational exception was reported then, and it is not a media-health " &
-    "pass")
+    "observation of that page at that instant; a zero ASC means no " &
+    "informational exception was reported then - whatever the qualifier byte " &
+    "contains, because its meaning is unspecified beside a zero ASC - and it " &
+    "is not a media-health pass")
   decoderLimits.add newJString("this reinterpretation establishes no surface " &
     "coverage, no storage admission and no media verdict")
   decoderLimits.add newJString("the original terminal receipt is unmodified; " &
