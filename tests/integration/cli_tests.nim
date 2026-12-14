@@ -215,11 +215,19 @@ proc runSuite*(): int =
   t.checkEq("a missing required option exits with the invocation status",
     r.exitCode, 2)
 
-  # The daemon is explicitly unsupported rather than silently absent.
+  # The obsolete `daemon` command is refused rather than silently absent. The
+  # persistent service is `serve`, which is a different surface; the refusal
+  # must name both the removed command and the supported replacement.
   r = runBinary(@["daemon"])
-  t.checkEq("the daemon exits with the unsupported-operation status", r.exitCode, 8)
-  t.checkContains("the daemon says it is not implemented", r.stderrText,
-    "not implemented")
+  t.checkEq("the obsolete daemon command exits with the unsupported-operation status",
+    r.exitCode, 8)
+  t.checkContains("the refusal reports that the daemon command no longer exists",
+    r.stderrText, "there is no `daemon` command")
+  t.checkContains("the refusal names the supported service interface",
+    r.stderrText, "ironkeeper serve --config <path>")
+  t.checkNotContains("the refusal does not use the removed production message",
+    r.stderrText, "is not implemented")
+  t.checkEq("the obsolete daemon command starts no daemon", r.stdoutText, "")
 
   # --- report validate --------------------------------------------------------
   r = runBinary(@["report", "validate", "--file", "examples/ironkeeper.json"])

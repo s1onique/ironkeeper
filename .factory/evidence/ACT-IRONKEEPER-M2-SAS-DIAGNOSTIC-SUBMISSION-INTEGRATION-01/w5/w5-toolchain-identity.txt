@@ -1,0 +1,26 @@
+ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01 / W5 toolchain and artifact identity
+recorded_at=2026-12-14T06:50:33Z
+host=pve arch=x86_64 kernel=7.0.2-6-pve
+--- compiler ---
+Nim Compiler Version 2.4.2 [Linux: amd64]
+compiler_path=/root/irk-w5/work/nim/nim-2.4.2/bin/nim
+compiler_sha256=c03003752b4dba5bae4b9a6f8807dbf8961a92650815093cef6c1ab72966b006
+nimble_sha256=b46f146c87d16215cd78c06cdf677b66686fae1199abf68820465f60ffd65ffe
+acquisition=tools/install_nim_toolchain.sh sha256-verified 0ee5b16e81852a956d4fddb4aa44b5958c645c992132fa43be45f489573ee325
+--- build flags ---
+production: --mm:orc -d:release --opt:speed --define:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread --passL:-pthread --passL:-lblkid
+unit_tests: --mm:orc -d:ironkeeperTestSeams --define:ironkeeperBlkid ...
+--- libblkid ---
+	libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1 (0x000077af19b6a000)
+library_version=2.41.5 library_date=16-Jun-2026 superblock_flags=480 partition_flags=4
+writing_interfaces=0
+--- dependencies ---
+jschema_src_sha256=3c5b249cd5290e2fc4bcf80b398c6fa8f7d6a53f3ce1c5ba72156a78ebfdb34f
+--- source (subject tree) ---
+local_head=0238ba1d28080519900d49d1df725cd7f6eb6cf6 (plus uncommitted W1-W5 corrections; becomes W6 commit)
+subject_src_sha256=7e3ed6f885a5febb2b56958171326ee25c9ed1d615d7a251e44a0606e18ad35a
+--- artifacts ---
+54c6c5a8b8dfaec523d6c773fa3a28279d94ea6bc52d1cce10cb9b287007251b  build/ironkeeper
+e3ece4ae3182bc259ab2a404652576009217718029cd43affad50ee8266b6acb  build/ironkeeper-testing
+build/ironkeeper 3698664 bytes
+build/ironkeeper-testing 3801376 bytes

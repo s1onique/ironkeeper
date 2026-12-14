@@ -34,6 +34,9 @@
 
 import std/[os, strutils]
 
+from ironkeeper/storage/ownership/producerwitness import ProducerWitnessEvidence,
+  producerEvidenceDigest, wellFormedEvidenceDigest, evidenceRefusal
+
 const
   QualificationRecordVersion* = 1
     ## The version of the record format. A record of another version is a
@@ -73,9 +76,18 @@ type
     partitionFlags*: int
       ## The effective partition probing flags of that configuration.
     basis*: QualificationBasis
-    evidenceDigest*: string
+    evidenceDigestValue: string
       ## The digest of the producer-created witness evidence this
-      ## qualification rests on. Empty is refused.
+      ## qualification rests on.
+      ##
+      ## The field is **private on purpose**, and it is the boundary that makes
+      ## a caller-supplied digest impossible. Only this module sets it, in the
+      ## two places that own the meaning of a record entry:
+      ## `withQualification` (the creation rule, which derives the digest from an
+      ## observation) and `parseRecord` (the document rule, which reads a record
+      ## this module wrote). A caller outside the module can read it through
+      ## `evidenceDigest` but cannot name it, so a nonempty string, a basis enum
+      ## or a syntactically valid literal cannot be assembled into a promotion.
 
   QualificationRecord* = object
     ## The whole record. A value of this type is immutable: the procedures
@@ -87,13 +99,23 @@ proc emptyQualificationRecord*(): QualificationRecord =
   ## The record of a process that has qualified nothing yet.
   QualificationRecord(version: QualificationRecordVersion, qualifications: @[])
 
+func evidenceDigest*(entry: DetectorQualification): string =
+  ## The digest of the producer-created witness evidence this entry rests on.
+  ##
+  ## Read-only, and that is the point: the field behind it is private, so the
+  ## value can be read anywhere and written only by this module's two
+  ## record-owning rules. A caller therefore cannot put a digest of its own
+  ## choosing into an entry, and a qualification cannot be fabricated by naming
+  ## a string.
+  entry.evidenceDigestValue
+
 proc `==`*(a, b: DetectorQualification): bool =
   ## Structural equality of two qualifications, field by field.
   a.detector == b.detector and a.libraryVersion == b.libraryVersion and
     a.libraryDate == b.libraryDate and
     a.superblockFlags == b.superblockFlags and
     a.partitionFlags == b.partitionFlags and a.basis == b.basis and
-    a.evidenceDigest == b.evidenceDigest
+    a.evidenceDigestValue == b.evidenceDigestValue
 
 func boundedField(value: string): bool =
   ## Whether a field is present and within the record's bound.
@@ -124,7 +146,7 @@ proc producerEvidenceExists*(record: QualificationRecord,
   if detector notin UnqualifiedUntilNativeEvidence:
     return true
   for entry in record.qualifications:
-    if entry.detector == detector and entry.evidenceDigest.len > 0:
+    if entry.detector == detector and entry.evidenceDigestValue.len > 0:
       return true
   false
 
@@ -134,56 +156,62 @@ proc evidencePresent*(entry: DetectorQualification): bool =
   ## The digest of the witness evidence is what makes an entry a
   ## **qualification** rather than a claim: an entry without it is refused by
   ## `withQualification`, and the answer here is the same fact.
-  entry.evidenceDigest.len > 0
+  entry.evidenceDigestValue.len > 0
 
 proc withQualification*(record: QualificationRecord,
-                        entry: DetectorQualification):
+                        evidence: ProducerWitnessEvidence):
                           tuple[ok: bool, record: QualificationRecord,
                                 reason: string] =
-  ## Return a **new** record that carries one more qualification.
+  ## Return a **new** record that carries one more qualification, derived from
+  ## one producer-witness **observation**.
+  ##
+  ## The caller supplies the observation, not a digest and not a basis. The
+  ## digest is computed here by `producerEvidenceDigest`, so a caller cannot
+  ## promote a detector with a string it composed: a nonempty digest, a basis
+  ## enum and a syntactically valid literal each fail to demonstrate that a
+  ## producer witness occurred, because none of them is an observation. This is
+  ## the earliest boundary at which a qualification is *created*, and it is
+  ## therefore the boundary that enforces the evidence rule.
   ##
   ## Every precondition is checked here, so a record can never contain an entry
-  ## that names no evidence, no library configuration, an unbounded field, a
-  ## format that is deliberately unqualified, or a duplicate of an entry it
-  ## already carries.
+  ## that names no evidence, names a format the library did not actually
+  ## recognise, carries an unbounded field, or duplicates an entry it already
+  ## carries.
   result = (ok: false, record: record, reason: "")
-  if not boundedField(entry.detector) or
-     not boundedField(entry.libraryVersion) or
-     not boundedField(entry.libraryDate):
+  let refusal = evidenceRefusal(evidence)
+  if refusal.len > 0:
+    result.reason = refusal
+    return
+  if not boundedField(evidence.detector) or
+     not boundedField(evidence.libraryVersion) or
+     not boundedField(evidence.libraryDate):
     result.reason = "a qualification must name its detector and the library " &
       "version and date it was established with, within their bounds"
     return
-  if entry.evidenceDigest.len == 0:
-    result.reason = "a qualification without the digest of the witness " &
-      "evidence it rests on is refused: a claim with no evidence is not a " &
-      "qualification"
+  let digest = producerEvidenceDigest(evidence)
+  if not wellFormedEvidenceDigest(digest):
+    result.reason = "the witness evidence does not render to a well-formed " &
+      "digest, so it cannot be the evidence a qualification rests on"
     return
+  let entry = DetectorQualification(detector: evidence.detector,
+    libraryVersion: evidence.libraryVersion,
+    libraryDate: evidence.libraryDate,
+    superblockFlags: evidence.superblockFlags,
+    partitionFlags: evidence.partitionFlags,
+    basis: qbProducerWitness, evidenceDigestValue: digest)
+  # A restricted detector (`UnqualifiedUntilNativeEvidence`) is qualified by
+  # its **first genuine producer witness** and by nothing else. The first entry
+  # cannot be required to find itself already in the record - the only writer of
+  # the record is this procedure - so the bootstrap is resolved by requiring
+  # that the entry is a producer witness. Because the entry is now derived from
+  # an observation, that requirement is not a bypass: `qbProducerWitness` here
+  # is a consequence of an actual observation, not a flag a caller can set.
   if entry.detector in UnqualifiedUntilNativeEvidence and
-     not producerEvidenceExists(record, entry.detector):
-    # The restriction is lifted by producer-created evidence for the format.
-    #
-    # The **first** entry for a restricted detector is the bootstrap, and it
-    # cannot be required to find itself already in the record: a rule that
-    # demanded that would make the restriction permanent, because the only
-    # writer of the record is this procedure. That is the deadlock this branch
-    # resolves, and it resolves it **without** weakening the rule:
-    #
-    #   * the entry must be a producer witness (`qbProducerWitness`), the basis
-    #     that only a native qualification that opened a producer-created
-    #     medium can set;
-    #   * it must name the digest of the evidence it rests on, which is checked
-    #     above for every entry;
-    #   * and it must name the exact library configuration it was established
-    #     with, which is checked below by `qualificationFor`.
-    #
-    # So the restriction is still lifted by evidence and never by deleting the
-    # name from `UnqualifiedUntilNativeEvidence`. An entry that is not a
-    # producer witness is refused, and the detector stays unqualified.
-    if entry.basis != qbProducerWitness:
-      result.reason = "the detector " & entry.detector & " stays unqualified " &
-        "until producer-created native evidence for its format exists; a " &
-        "qualification that is not a producer witness cannot be that evidence"
-      return
+     entry.basis != qbProducerWitness:
+    result.reason = "the detector " & entry.detector & " stays unqualified " &
+      "until producer-created native evidence for its format exists; a " &
+      "qualification that is not a producer witness cannot be that evidence"
+    return
   if record.qualifications.len >= MaxRecordEntries:
     result.reason = "the record already carries the maximum of " &
       $MaxRecordEntries & " qualifications"
@@ -210,7 +238,7 @@ proc renderRecord*(record: QualificationRecord): string =
     result.add "qualification\t" & entry.detector & "\t" &
       entry.libraryVersion & "\t" & entry.libraryDate & "\t" &
       $entry.superblockFlags & "\t" & $entry.partitionFlags & "\t" &
-      $ord(entry.basis) & "\t" & entry.evidenceDigest & "\n"
+      $ord(entry.basis) & "\t" & entry.evidenceDigestValue & "\n"
 
 proc parseRecord*(text: string): tuple[ok: bool, record: QualificationRecord,
                                        reason: string] =
@@ -260,7 +288,7 @@ proc parseRecord*(text: string): tuple[ok: bool, record: QualificationRecord,
     let entry = DetectorQualification(detector: fields[1],
       libraryVersion: fields[2], libraryDate: fields[3],
       superblockFlags: parseInt(fields[4]), partitionFlags: parseInt(fields[5]),
-      basis: QualificationBasis(basis), evidenceDigest: fields[7])
+      basis: QualificationBasis(basis), evidenceDigestValue: fields[7])
     # ## The parse is not an **admission**
     #
     # Every entry of a record is read back through `withQualification`, which
@@ -291,10 +319,9 @@ proc parseRecord*(text: string): tuple[ok: bool, record: QualificationRecord,
       result.reason = "a qualification must name its detector and the library " &
         "version and date it was established with, within their bounds"
       return
-    if entry.evidenceDigest.len == 0:
-      result.reason = "a qualification without the digest of the witness " &
-        "evidence it rests on is refused: a claim with no evidence is not a " &
-        "qualification"
+    if not wellFormedEvidenceDigest(entry.evidenceDigestValue):
+      result.reason = "a qualification names an evidence digest that is not a " &
+        "well-formed sha256 literal: " & entry.evidenceDigestValue
       return
     if record.qualifications.len >= MaxRecordEntries:
       result.reason = "the record already carries the maximum of " &
@@ -313,6 +340,51 @@ proc parseRecord*(text: string): tuple[ok: bool, record: QualificationRecord,
     updated.qualifications = record.qualifications & @[entry]
     record = updated
   result = (ok: true, record: record, reason: "")
+
+proc admissionRefusal*(record: QualificationRecord): string =
+  ## Why `record` may not become this process's qualification authority, or
+  ## the empty string when it may.
+  ##
+  ## This is the **installation** boundary, and it is distinct from both the
+  ## creation rule and the document rule:
+  ##
+  ##   * `withQualification` governs how an entry is **created** - from an
+  ##     observation, with the digest derived from it;
+  ##   * `parseRecord` governs how a **document** is read back;
+  ##   * this governs whether an already-constructed value may become the
+  ##     authority the probe consults.
+  ##
+  ## It is needed because `DetectorQualification` and `QualificationRecord` are
+  ## ordinary objects with public fields: any caller can build one by hand. A
+  ## caller that composes an `evidenceDigest` string and sets the basis to
+  ## `qbProducerWitness` would otherwise promote a detector with a **claim**
+  ## instead of an observation, which is precisely what the evidence rule
+  ## forbids. A nonempty string is not a witness; a syntactically valid digest
+  ## is not a witness either. So the same structural rules the record is read
+  ## back under are applied here, at the first moment a constructed value can
+  ## influence an assessment.
+  if record.version != QualificationRecordVersion:
+    return "the record carries version " & $record.version &
+      ", and this build admits only version " & $QualificationRecordVersion
+  if record.qualifications.len > MaxRecordEntries:
+    return "the record carries more than the maximum of " & $MaxRecordEntries &
+      " qualifications"
+  for index, entry in record.qualifications:
+    let position = "qualification " & $(index + 1)
+    if not boundedField(entry.detector) or
+       not boundedField(entry.libraryVersion) or
+       not boundedField(entry.libraryDate):
+      return position & " does not name its detector and the library version " &
+        "and date it was established with, within their bounds"
+    if not evidencePresent(entry):
+      return position & " names no evidence to rest on"
+    if not wellFormedEvidenceDigest(entry.evidenceDigestValue):
+      return position & " names an evidence digest that is not a well-formed " &
+        "sha256 literal: " & entry.evidenceDigestValue
+    for previous in 0 ..< index:
+      if record.qualifications[previous] == entry:
+        return "the record carries the same qualification twice"
+  ""
 
 proc qualificationRecordPath*(stateRoot: string): string =
   ## The record's path inside one trusted state root.

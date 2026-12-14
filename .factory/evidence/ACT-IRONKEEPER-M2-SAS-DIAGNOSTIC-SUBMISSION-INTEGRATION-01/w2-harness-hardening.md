@@ -169,4 +169,3 @@ The three failures in the campaign run are exactly this: acceptance over the
 control socket, the fixture-controlled active submission, and the restart
 conservation that depends on them. The other twenty checks pass, including all
 four authority-isolation observations.
-

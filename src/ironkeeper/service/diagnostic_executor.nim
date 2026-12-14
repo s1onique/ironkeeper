@@ -103,17 +103,66 @@ proc settleExecution*(execution: var DiagnosticExecution,
   execution.ok = not stopped(guard)
 
 when defined(ironkeeperTestSeams):
+  import std/posix
+
   const
     FixtureTransportEnv = "IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT"
     FixtureJournalEnv = "IRONKEEPER_TEST_DIAGNOSTIC_JOURNAL"
     FixtureDelayEnv = "IRONKEEPER_TEST_DIAGNOSTIC_DELAY_MS"
+    FixtureAuthorityEnv = "IRONKEEPER_FIXTURE_AUTHORITY"
+      ## The invocation-owned fixture identity a test-build worker was given.
+      ## This is the same variable `worker.nim` installs as the fixture
+      ## authority, and its presence is what places the worker in **synthetic
+      ## diagnostic fixture mode**. In that mode there is no path back to
+      ## native SG_IO: the fixture transport is the only transport, and a
+      ## missing or invalid document is a refusal.
     MaxFixtureResponseBytes = 65536
       ## The largest fixture response this transport will decode. A literal
       ## above it is refused rather than truncated: a truncated answer would be
       ## a different medium answer.
+    MaxFixtureDocumentBytes = 1024 * 1024
+      ## The largest fixture transport document that will be parsed. A larger
+      ## document is refused before it is read, so a fixture cannot force an
+      ## unbounded parse into worker memory.
     MaxFixtureDelayMs = 5000
       ## The largest delay a fixture may inject between commands. It is
-      ## bounded so a fixture document cannot hold the worker indefinitely.
+      ## bounded so a fixture document cannot hold the worker indefinitely,
+      ## and a configured delay above it is refused rather than clamped.
+
+  var nativeTransportEntries = 0
+    ## A witness-visible count of how many times the **native SG_IO closure was
+    ## actually entered** by this test build. A synthetic-mode witness drives
+    ## the transport it was given and asserts that this stayed at zero: the
+    ## observation is of the forbidden boundary itself, not an inference from a
+    ## missing journal. It exists only in the test build and is compiled out of
+    ## production.
+
+  proc nativeTransportEntriesObserved*(): int =
+    ## What the forbidden-boundary probe has observed so far.
+    nativeTransportEntries
+
+  proc resetNativeTransportEntriesObserved*() =
+    ## Reset the probe before one witness drives the transport selection.
+    nativeTransportEntries = 0
+
+  proc canonicalFixturePath(path: string): string =
+    ## The canonical form of `path` - symlinks and `..` resolved - or the empty
+    ## string when it cannot be resolved (it does not exist). The empty string
+    ## is what the containment check refuses, so a document that is not there is
+    ## a refusal and never an invitation to read something else.
+    if path.len == 0:
+      return ""
+    var buffer: array[4096, char]
+    let resolved = posix.realpath(path.cstring, cast[cstring](addr buffer[0]))
+    if resolved.isNil:
+      return ""
+    $resolved
+
+  proc withinStateRoot(candidate, canonicalRoot: string): bool =
+    ## Whether `candidate` is the canonical state root or lies inside it. Both
+    ## arguments are already canonical, so a symlink escape or a `..` component
+    ## cannot satisfy the test by being written as a prefix.
+    candidate == canonicalRoot or candidate.startsWith(canonicalRoot & "/")
 
   proc fixtureBytes(text: string, decoded: var seq[byte]): bool =
     ## Decode one fixture response literal.
@@ -145,40 +194,118 @@ when defined(ironkeeperTestSeams):
         {.closure, gcsafe.} =
       refusedResponse(built, detail)
 
+  proc writablePath(path: string): bool =
+    ## Whether `path` can be written **as observed**: an existing file must
+    ## itself be writable, and a file that does not exist must be creatable in a
+    ## writable directory. This is a read-only observation - it never creates or
+    ## truncates anything - so a configured-but-unwritable journal is refused
+    ## without being touched.
+    if fileExists(path):
+      return posix.access(path.cstring, W_OK) == 0
+    let directory = parentDir(path)
+    directory.len > 0 and dirExists(directory) and
+      posix.access(directory.cstring, W_OK) == 0
+
+  proc journalContained(journal, canonicalRoot: string): bool =
+    ## Whether a journal path lies inside the trusted state root. The journal
+    ## file may not exist yet, so its **directory** is what is canonicalised;
+    ## this still rejects a symlink escape or a `..` written into the path.
+    let directory = canonicalFixturePath(parentDir(journal))
+    directory.len > 0 and withinStateRoot(directory, canonicalRoot)
+
   proc fixtureTransport(context: GuardContext,
                         path: string): DiagnosticTransport =
     ## A test-build transport over an independently supplied fixture document.
     ##
-    ## The document is bound to the exact subject and registration of the
-    ## operation. A mismatch refuses every command; it never falls back to the
-    ## physical descriptor. The transport records the commands it actually
-    ## received, so the operational witness can compare the intended roster
-    ## with the issued roster.
+    ## This transport is the **only** transport a synthetic-mode worker may use.
+    ## Every defect below is a refusal that reaches no device and, in
+    ## particular, never falls back to the native descriptor:
+    ##
+    ##   * the document, the journal and any named backing file must be
+    ##     canonicalised and contained in the trusted invocation state root, so a
+    ##     symlink or a `..` cannot carry the read outside it;
+    ##   * the document must be a bounded, complete object bound to the exact
+    ##     subject and registration of the operation;
+    ##   * the command journal is required and must be writable, because a
+    ##     command whose own record of issue was lost cannot be counted;
+    ##   * the response literal is decoded strictly, is bounded, and may not
+    ##     exceed the validated command allocation;
+    ##   * the configured delay is bounded and enforced, so a fixture can neither
+    ##     hold the worker indefinitely nor answer with a delay it did not name.
     let stateRoot = getEnv("IRONKEEPER_STATE_ROOT")
-    if stateRoot.len > 0 and not path.startsWith(stateRoot & "/"):
+    if stateRoot.len == 0:
+      return fixtureRefusal("the synthetic fixture transport has no trusted " &
+        "state root")
+    let canonicalRoot = canonicalFixturePath(stateRoot)
+    if canonicalRoot.len == 0:
+      return fixtureRefusal("the synthetic fixture transport state root could " &
+        "not be resolved")
+    if path.len == 0:
+      return fixtureRefusal("the synthetic fixture transport has no document")
+    let canonicalDocument = canonicalFixturePath(path)
+    if canonicalDocument.len == 0:
+      return fixtureRefusal("the fixture transport document could not be " &
+        "resolved")
+    if not withinStateRoot(canonicalDocument, canonicalRoot):
       return fixtureRefusal("the fixture transport is outside the worker " &
         "state root")
+    var documentSize = 0
+    try:
+      documentSize = int(getFileSize(canonicalDocument))
+    except CatchableError as failure:
+      return fixtureRefusal("the fixture transport could not be measured: " &
+        failure.msg)
+    if documentSize <= 0 or documentSize > MaxFixtureDocumentBytes:
+      return fixtureRefusal("the fixture transport document is outside the " &
+        "transport bound")
     var document: JsonNode
     try:
-      document = parseFile(path)
+      document = parseFile(canonicalDocument)
     except CatchableError as failure:
       return fixtureRefusal("the fixture transport could not be read: " &
         failure.msg)
     if document.kind != JObject or not document.hasKey("subject") or
        not document.hasKey("registration") or not document.hasKey("responses"):
       return fixtureRefusal("the fixture transport document is incomplete")
-    let subject = document["subject"].getStr
-    let registration = document["registration"].getStr
+    let subjectNode = document["subject"]
+    let registrationNode = document["registration"]
     let responses = document["responses"]
-    if subject.len == 0 or registration.len == 0 or
+    if subjectNode.kind != JString or registrationNode.kind != JString or
        responses.kind != JObject:
       return fixtureRefusal("the fixture transport document is incomplete")
+    let subject = subjectNode.getStr
+    let registration = registrationNode.getStr
+    if subject.len == 0 or registration.len == 0:
+      return fixtureRefusal("the fixture transport document is incomplete")
+    # An invocation-owned loop/backing-file identity, when the document names
+    # one, must resolve inside the same trusted state root.
+    if document.hasKey("backing"):
+      let backingNode = document["backing"]
+      if backingNode.kind != JString or backingNode.getStr.len == 0:
+        return fixtureRefusal("the fixture transport backing binding is invalid")
+      let canonicalBacking = canonicalFixturePath(backingNode.getStr)
+      if canonicalBacking.len == 0 or
+         not withinStateRoot(canonicalBacking, canonicalRoot):
+        return fixtureRefusal("the fixture transport backing binding is " &
+          "outside the worker state root")
     let journal = getEnv(FixtureJournalEnv)
+    if journal.len == 0:
+      return fixtureRefusal("the synthetic fixture transport has no command " &
+        "journal")
+    if not journalContained(journal, canonicalRoot):
+      return fixtureRefusal("the fixture journal is outside the worker state " &
+        "root")
+    if not writablePath(journal):
+      return fixtureRefusal("the fixture journal is not writable")
     var delayMs = 0
-    try:
-      delayMs = parseInt(getEnv(FixtureDelayEnv))
-    except ValueError:
-      delayMs = 0
+    let delayText = getEnv(FixtureDelayEnv)
+    if delayText.len > 0:
+      try:
+        delayMs = parseInt(delayText)
+      except ValueError:
+        return fixtureRefusal("the fixture delay is not a number: " & delayText)
+      if delayMs < 0 or delayMs > MaxFixtureDelayMs:
+        return fixtureRefusal("the fixture delay exceeds the transport bound")
     let matches = context.subject == subject and
                   context.registration == registration
     result = proc (built: BuiltCommand, commandText: string): ScsiResponse
@@ -187,54 +314,92 @@ when defined(ironkeeperTestSeams):
         return refusedResponse(built, "the fixture transport is not " &
           "authorised for subject " & context.subject & " registration " &
           context.registration)
-      if journal.len > 0:
+      try:
+        var handle = open(journal, fmAppend)
         try:
-          var handle = open(journal, fmAppend)
-          try:
-            handle.writeLine(commandText)
-          finally:
-            handle.close()
-        except CatchableError as failure:
-          # Journal publication is part of the witness, not a courtesy: a
-          # command that was issued but not journaled cannot be counted, so the
-          # transport fails the command. Reporting the command as answered
-          # while its own record of issue was lost would make the roster
-          # comparison meaningless.
-          return refusedResponse(built,
-            "the fixture journal could not be published: " & failure.msg)
+          handle.writeLine(commandText)
+        finally:
+          handle.close()
+      except CatchableError as failure:
+        # Journal publication is part of the witness, not a courtesy: a command
+        # that was issued but not journaled cannot be counted, so the transport
+        # fails the command. Reporting the command as answered while its own
+        # record of issue was lost would make the roster comparison meaningless.
+        return refusedResponse(built,
+          "the fixture journal could not be published: " & failure.msg)
       let key = commandText.toUpperAscii
       if not responses.hasKey(key):
         return refusedResponse(built, "the fixture transport has no response " &
           "for " & commandText)
-      if delayMs > 0:
-        sleep(delayMs)
+      let literal = responses[key]
+      if literal.kind != JString:
+        return refusedResponse(built, "the fixture response for " & commandText &
+          " is not a hexadecimal literal")
       var data: seq[byte] = @[]
-      if not fixtureBytes(responses[key].getStr, data):
+      if not fixtureBytes(literal.getStr, data):
         # The literal is not hexadecimal data within the bound. That is a
         # defect of the witness, and it is reported as a refusal so it can
         # never be read as a medium that returned nothing.
         return refusedResponse(built, "the fixture response for " & commandText &
           " is not hexadecimal data within the transport bound")
+      if data.len > built.transferLength:
+        # A response larger than the allocation the validated command asked for
+        # is not a short or long transfer of that command: it is a witness that
+        # contradicts the command it answers.
+        return refusedResponse(built, "the fixture response for " & commandText &
+          " exceeds the validated command allocation")
+      if delayMs > 0:
+        sleep(delayMs)
       result = ScsiResponse(outcome: sooCompleted, ioctlOk: true,
         scsiStatus: ScsiStatusGood, hostStatus: HostStatusOk,
         driverStatus: DriverStatusOk, requestedLength: built.transferLength,
         availableLength: data.len, residual: built.transferLength - data.len,
         data: data)
 
+proc syntheticFixtureModeActive(): bool =
+  ## Whether this build is a **synthetic diagnostic fixture** worker.
+  ##
+  ## In a test build the mode is entered when the worker was given a fixture
+  ## authority or a diagnostic transport document. Once entered there is no
+  ## path back to native SG_IO: the transport is chosen once, here, and a
+  ## missing or invalid document becomes a refusal rather than the physical
+  ## descriptor. A production build is never in this mode (the branch does not
+  ## exist), so its behaviour is unchanged.
+  when defined(ironkeeperTestSeams):
+    result = getEnv(FixtureAuthorityEnv).len > 0 or
+             getEnv(FixtureTransportEnv).len > 0
+  else:
+    result = false
+
 proc deviceTransport(context: GuardContext, fd: cint): DiagnosticTransport =
   ## The inner transport of the executor.
   ##
   ## In a production build this is the SG_IO transport over the descriptor the
-  ## admission capability owns. In a test build, and only when the fixture
-  ## environment names a document, it is the fixture transport. The guard,
-  ## the capability and the receipt publisher are unchanged in both cases.
-  when defined(ironkeeperTestSeams):
-    let fixture = getEnv(FixtureTransportEnv)
-    if fixture.len > 0:
-      return fixtureTransport(context, fixture)
+  ## admission capability owns. In a test build in synthetic fixture mode it is
+  ## the fixture transport, and it is the **only** transport in that mode: a
+  ## missing or invalid fixture document is a refusal that reaches no device,
+  ## never a fallback to the physical descriptor. The guard, the capability and
+  ## the receipt publisher are unchanged in both cases.
+  if syntheticFixtureModeActive():
+    when defined(ironkeeperTestSeams):
+      return fixtureTransport(context, getEnv(FixtureTransportEnv))
   result = proc (built: BuiltCommand, commandText: string): ScsiResponse
       {.closure, gcsafe.} =
+    when defined(ironkeeperTestSeams):
+      # The forbidden-boundary probe. A synthetic-mode witness drives the
+      # transport it was given and asserts this stayed at zero, which observes
+      # native entry directly instead of inferring it from a missing journal.
+      {.cast(gcsafe).}:
+        inc nativeTransportEntries
     execute(fd, built, commandText)
+
+when defined(ironkeeperTestSeams):
+  proc selectDeviceTransportForWitness*(context: GuardContext,
+                                        fd: cint): DiagnosticTransport =
+    ## The production transport selection, exposed only to the test build so a
+    ## witness drives the same choice the executor makes.
+    deviceTransport(context, fd)
+
 
 proc runDiagnosticOperation*(context: GuardContext, device: DeviceRecord,
                              timestamp: string,

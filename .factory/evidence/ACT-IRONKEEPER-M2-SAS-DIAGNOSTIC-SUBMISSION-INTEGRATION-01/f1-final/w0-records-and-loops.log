@@ -1,0 +1,64 @@
+=== candidate record ===
+ironkeeper-qualification-record	1
+qualification	zfs_member	2.41.5	16-Jun-2026	480	4	0	sha256:f021948941230aaa6cbeff91c90e8c07cd2c179b9fdfb89df70d9fdd9d8a848f
+qualification	LVM2_member	2.41.5	16-Jun-2026	480	4	0	sha256:db57341d116b07fe91bedb18be13f2bd01a98c72ecc22acd6267542602793bdd
+qualification	linux_raid_member	2.41.5	16-Jun-2026	480	4	0	sha256:42e75d99e52cb1aa7263b1511969239e131fc10301a23e231ab19de9f99743f5
+
+=== production record ===
+ironkeeper-qualification-record	1
+qualification	linux_raid_member	2.41.5	16-Jun-2026	480	4	0	sha256:3cca5c5159f846e77054401b0618d6fff7f67d6b6d774c4aff3ba39514d3f960
+qualification	LVM2_member	2.41.5	16-Jun-2026	480	4	0	sha256:42dd43729092fa5b17a62fb96825f193e5a9e1a437b421cf63ff6ad53b00960d
+qualification	LVM2_member	2.41.5	16-Jun-2026	480	4	0	sha256:843049f07c5babd46ad3facb527360ca82b111e68f1d17236dc6f1bed033c84d
+qualification	zfs_member	2.41.5	16-Jun-2026	480	4	0	sha256:2990a23dfa0c75ddc672a433d56c073f128b2fd66509d96dbc5cf916b1173f75
+
+=== campaign-state record digest ===
+06f55ea21d0b5828c7312d559b9d07d0a5affcd457efd539ea6441b1c6868eb9  /var/lib/ironkeeper-fixture/campaign-state/qualification/residual-detectors.record
+06f55ea21d0b5828c7312d559b9d07d0a5affcd457efd539ea6441b1c6868eb9  /var/lib/irk-c3-state/qualification/residual-detectors.record
+d9b9c9b222a600015531bf13c49c34367f10dc55108700c425e77a3006b3eaaa  /root/irk-w1-run/inv-20261214T022011Z/state/qualification/residual-detectors.record
+d9b9c9b222a600015531bf13c49c34367f10dc55108700c425e77a3006b3eaaa  /root/irk-w0-preserved/qualification/residual-detectors.record
+
+=== w0-preserved contents ===
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023951Z__job-20261214T023952Z-0001.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023951Z__job-20261214T024002Z-0002.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023403Z__job-20261214T023405Z-0001.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023514Z__job-20261214T023516Z-0001.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023222Z__job-20261214T023223Z-0001.terminal.json 1456
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023440Z__job-20261214T023441Z-0001.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023744Z__job-20261214T023756Z-0002.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023844Z__job-20261214T023856Z-0002.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023514Z__job-20261214T023534Z-0001.terminal.json 660
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023628Z__job-20261214T023639Z-0002.terminal.json 2307
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023514Z__job-20261214T023526Z-0002.terminal.json 5485
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023744Z__job-20261214T023746Z-0001.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023440Z__job-20261214T023451Z-0002.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023628Z__job-20261214T023629Z-0001.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023844Z__job-20261214T023845Z-0001.terminal.json 38183
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023440Z__job-20261214T023502Z-0001.terminal.json 660
+/root/irk-w0-preserved/receipts/irk-w2-inv-20261214T023302Z__job-20261214T023304Z-0001.terminal.json 1456
+/root/irk-w0-preserved/qualification/residual-detectors.record.sha256 129
+/root/irk-w0-preserved/qualification/residual-detectors.record 414
+/root/irk-w0-preserved/receipts.sha256 2295
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023844Z_service.log 706
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023222Z_service.log 353
+/root/irk-w0-preserved/logs/_root_irk-w2_witness-loop4.log 4879
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023951Z_service.log 706
+/root/irk-w0-preserved/logs/_root_irk-w2_service.log 343
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T022836Z_service.log 350
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023440Z_service.log 706
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023059Z_service.log 353
+/root/irk-w0-preserved/logs/_root_irk-w2_witness-final.log 3376
+/root/irk-w0-preserved/logs/_root_irk-w2_svc2.log 343
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023514Z_service.log 706
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023403Z_service.log 353
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023302Z_service.log 353
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T022935Z_service.log 350
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023938Z_service.log 353
+/root/irk-w0-preserved/logs/_root_irk-w2_witness.log 3084
+/root/irk-w0-preserved/logs/_root_irk-w2_witness-trace.log 3376
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023744Z_service.log 706
+/root/irk-w0-preserved/logs/_var_lib_ironkeeper-fixture_irk-w2-inv-20261214T023628Z_service.log 706
+
+=== loop5/6/7 sysfs backing ===
+loop5 -> /root/irk-w2/fixture.img dev=7:5 ro=0 autod=0
+loop6 -> /root/irk-w2/fixture.img dev=7:6 ro=0 autod=0
+loop7 -> /root/irk-w2/fixture.img dev=7:7 ro=0 autod=0

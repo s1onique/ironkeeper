@@ -50,9 +50,10 @@ from ironkeeper/storage/safety/devicehandle import acquireReadOnly, close,
 import ironkeeper/storage/safety/blkidapi as blkid
 from ironkeeper/storage/safety/admissionlock import StateRootEnv, DefaultStateRoot
 from ironkeeper/storage/ownership.qualificationrecord import
-  QualificationRecord, DetectorQualification, emptyQualificationRecord,
+  QualificationRecord, emptyQualificationRecord,
   loadQualificationRecord, saveQualificationRecord, withQualification,
-  qualificationFor, qbProducerWitness, UnqualifiedUntilNativeEvidence
+  qualificationFor, UnqualifiedUntilNativeEvidence
+from ironkeeper/storage/ownership.producerwitness import ProducerWitnessEvidence
 import ironkeeper/storage/ownership.qualificationrecord as qualificationrecord
 # The one residual-signature backend of this project: a thin boundary over
 # libblkid's low-level probe, bound to the descriptor this probe already
@@ -281,6 +282,22 @@ proc installQualificationRecord*(record: QualificationRecord) =
   ## `loadQualificationRecord` (a fresh process reading the deployment's
   ## evidence) or by a native qualification that has just persisted one. There
   ## is no mutation of an already-installed record.
+  ##
+  ## The record is **admitted** before it is installed. `DetectorQualification`
+  ## and `QualificationRecord` are plain objects with public fields, so a caller
+  ## can construct one by hand and would otherwise be able to promote a detector
+  ## by naming a digest it composed and setting the basis to `qbProducerWitness`.
+  ## That is a claim, not a producer witness, and this module is the boundary at
+  ## which a claim would become the authority the probe consults. An
+  ## unadmitted record therefore does not become the authority: the authority
+  ## falls back to "nothing qualified" and the reason is reported, so the
+  ## obligation stays open rather than being granted by an unbacked claim.
+  let refusal = qualificationrecord.admissionRefusal(record)
+  if refusal.len > 0:
+    installedQualificationRecord = emptyQualificationRecord()
+    qualificationAuthorityResolved = true
+    qualificationAuthorityRefusal = refusal
+    return
   installedQualificationRecord = record
   qualificationAuthorityResolved = true
   qualificationAuthorityRefusal = ""
@@ -315,9 +332,7 @@ proc qualifiedByNativeWitness*(detector: string,
                    configuration.libraryVersion, configuration.libraryDate,
                    configuration.superblockFlags, configuration.partitionFlags)
 
-proc recordNativeDetectorWitness*(detector: string,
-                                  configuration: blkid.BlkidConfiguration,
-                                  evidenceDigest: string,
+proc recordNativeDetectorWitness*(evidence: ProducerWitnessEvidence,
                                   stateRoot: string):
                                     tuple[ok: bool, reason: string] =
   ## Record that a producer-created witness for this detector succeeded, and
@@ -328,19 +343,20 @@ proc recordNativeDetectorWitness*(detector: string,
   ## called from the probe path: a successful probe is evidence about a medium,
   ## not a qualification of the detector.
   ##
+  ## The caller supplies the **observation**, not a digest: the digest a record
+  ## stores is derived from the evidence by `withQualification`, so this
+  ## interface cannot be used to promote a detector with a string a caller
+  ## composed. An observation that names no recognised format, that did not
+  ## recognise the expected format, or that names no library configuration is
+  ## refused by the admission rule.
+  ##
   ## The record is loaded from the trusted state root first, so a qualification
   ## is added to the deployment's existing record and not to whatever this
   ## process happened to install.
   let loaded = loadQualificationRecord(stateRoot)
   if not loaded.ok:
     return (ok: false, reason: loaded.reason)
-  let entry = DetectorQualification(detector: detector,
-    libraryVersion: configuration.libraryVersion,
-    libraryDate: configuration.libraryDate,
-    superblockFlags: configuration.superblockFlags,
-    partitionFlags: configuration.partitionFlags,
-    basis: qbProducerWitness, evidenceDigest: evidenceDigest)
-  let added = withQualification(loaded.record, entry)
+  let added = withQualification(loaded.record, evidence)
   if not added.ok:
     return (ok: false, reason: added.reason)
   let saved = saveQualificationRecord(stateRoot, added.record)

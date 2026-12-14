@@ -374,6 +374,43 @@ proc prepareJob*(state: var ServiceState, operatorIdentity, deviceSelector,
   PrepareOutcome(ok: true, jobId: jobId,
                  plan: planDocument(record, checks.scope))
 
+proc claimIsOrphaned*(stateDirectory, requestIdentity,
+                      ownedJobId: string): bool =
+  ## Whether a request claim names a job that published **no** durable record.
+  ##
+  ## The claim is taken before the job record is published, and the worker is
+  ## submitted only after the record. A control plane that died between the
+  ## claim and the record therefore leaves a claim naming a job whose record was
+  ## never written - and, because the record precedes the submission, a job with
+  ## no record is a submission for which **no worker was ever started**.
+  ##
+  ## The discriminator is the **existence** of the record file, not its
+  ## readability: a record that exists - even one that cannot now be read - is
+  ## the durable evidence that the submission was established, so its claim is
+  ## never orphaned and its worker is never duplicated. Only a claim whose job
+  ## has no record at all is the crash-before-publication case; it is an
+  ## orphaned claim and must be reclaimed, or the valid request would be refused
+  ## as "already submitted" forever (the request identity is fixed by the
+  ## authorisation and the subject, so an identical retry can never mint a
+  ## different identity).
+  result = ownedJobId.len > 0 and requestIdentity.len > 0 and
+    not fileExists(pathsOf(stateDirectory, ownedJobId).record)
+
+proc reclaimOrphanedClaim*(stateDirectory, requestIdentity,
+                           ownedJobId: string): bool =
+  ## Reclaim a claim that is orphaned, and report whether it was.
+  ##
+  ## This is the single action `startJob` performs for a request owner whose job
+  ## published no record: the orphaned claim is removed so the caller can re-take
+  ## the identical request instead of refusing it forever as "already
+  ## submitted". A claim whose job **did** publish a record is an established
+  ## submission; it is not touched, and `false` is returned so the caller refuses
+  ## the duplicate and never duplicates the worker.
+  if claimIsOrphaned(stateDirectory, requestIdentity, ownedJobId):
+    removeFile(requestIndexPath(stateDirectory, requestIdentity))
+    return true
+  false
+
 proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
                operationName, profile, authorityReference: string,
                allowWake: bool): tuple[ok: bool, jobId: string,
@@ -412,9 +449,20 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
   let requestIdentity = requestIdentityOf(requestDocument)
   let owner = requestOwner(state.config.stateDirectory, requestIdentity)
   if owner.ok:
-    return (false, owner.jobId, "the request was already submitted as the " &
-      "job " & owner.jobId & "; a request identity launches one worker",
-      newJNull())
+    # ---- an orphaned claim is not an established submission ------------------
+    #
+    # A claim whose job never published a durable record is the crash-before-
+    # publication case: the record precedes the worker submission, so no worker
+    # was ever started and the claim must be reclaimed rather than refusing the
+    # valid request forever. A claim whose job **has** a record (even one that
+    # cannot now be read) is an established submission and is never reclaimed,
+    # so a worker is never duplicated. `reclaimOrphanedClaim` is the one place
+    # this action is performed; the focused witness exercises it directly.
+    if not reclaimOrphanedClaim(state.config.stateDirectory, requestIdentity,
+                                owner.jobId):
+      return (false, owner.jobId, "the request was already submitted as the " &
+        "job " & owner.jobId & "; a request identity launches one worker",
+        newJNull())
   let text = readAuthority(authorityDirectory() / DefaultAuthorityReference)
   if not text.ok:
     return (false, "", text.reason, newJNull())

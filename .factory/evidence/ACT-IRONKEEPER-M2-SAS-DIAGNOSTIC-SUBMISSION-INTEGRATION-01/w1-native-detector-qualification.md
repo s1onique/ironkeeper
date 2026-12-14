@@ -225,5 +225,3 @@ bound to the exact library identity and probing configuration, and the two
 boundaries that had conflated capability with qualification are corrected with
 regressions. Nothing was deployed, no physical device was opened, and the
 production qualification record was not modified.
-
-

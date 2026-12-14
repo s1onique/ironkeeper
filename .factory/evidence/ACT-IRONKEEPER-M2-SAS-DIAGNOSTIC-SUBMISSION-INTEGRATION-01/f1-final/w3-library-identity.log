@@ -1,0 +1,13 @@
+=== library object identity ===
+lrwxrwxrwx 1 root root 17 Jul 31 18:34 /lib/x86_64-linux-gnu/libblkid.so.1 -> libblkid.so.1.1.0
+/usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0
+116b712c143ac68bb59f6d8e32ed8e05e0772c730a9ba55ec544dd28916af58c  /usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0
+
+=== probe configuration (declared) ===
+library_version=2.41.5 library_date=16-Jun-2026 superblock_flags=480 partition_flags=4
+
+=== detection of the three formats on producer media ===
+--- /root/irk-zfs-witness.img
+zfs_member
+--- /root/irk-lvm-witness.img
+LVM2_member

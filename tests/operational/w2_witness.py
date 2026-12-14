@@ -126,6 +126,29 @@ def loop_identity():
     return device, name, key, seq
 
 
+def observe_identity(device):
+    """Re-observe the identity of an existing attachment this invocation owns.
+
+    The identity is the key and disk sequence the authority names. It is read
+    from the registration that is already in place; it is **never** obtained by
+    registering a second loop over the same image, because two attachments to
+    one backing file are two live registrations and one of them would be settled
+    only by a wildcard this harness must not run. Opening the image read-only
+    during seeding does not change the key or the disk sequence, so re-reading
+    them is the correct way to bind the authority to the identity submitted.
+    """
+    backing = subprocess.run(["losetup", "--output", "BACK-FILE", "--noheadings",
+                              device], capture_output=True, text=True,
+                             check=True).stdout.strip()
+    if os.path.realpath(backing) != os.path.realpath(FIXTURE_IMAGE):
+        raise RuntimeError("the loop %s is no longer backed by the invocation "
+                           "image %s" % (device, FIXTURE_IMAGE))
+    name = os.path.basename(device)
+    key = open("/sys/block/%s/dev" % name).read().strip()
+    seq = open("/sys/block/%s/diskseq" % name).read().strip()
+    return device, name, key, seq
+
+
 def detach_owned_loop(device):
     """Detach a loop only when it is still backed by this invocation's image."""
     try:
@@ -231,6 +254,10 @@ def start_service(name):
             except (OSError, ValueError):
                 pass
         time.sleep(0.2)
+    # A startup that never answered is settled here and not abandoned to the
+    # caller: the process this invocation started is stopped before the failure
+    # propagates, so a partial startup leaves no live service behind.
+    stop_service(process)
     raise RuntimeError("the isolated service did not answer on %s" % SOCK)
 
 
@@ -284,6 +311,24 @@ def job_count():
     return len(os.listdir(directory))
 
 
+def worker_roster(registry):
+    """The worker identity of every job in the registry, in registry order.
+
+    Each entry is the job's submitted unit and its systemd InvocationID, read
+    from the job's own `worker.json`. A journal, registry or roster change a
+    replay must not cause is therefore visible as a difference of this list.
+    """
+    roster = []
+    for job_id in registry:
+        path = os.path.join(STATE, "jobs", job_id, "worker.json")
+        if not os.path.exists(path):
+            continue
+        identity = json.load(open(path))
+        roster.append({"job_id": job_id, "unit": identity.get("unit", ""),
+                       "invocation_id": identity.get("invocation_id", "")})
+    return roster
+
+
 def main():
     if not BIN or not os.path.exists(BIN):
         print("FAIL: set IRONKEEPER_BIN to the test-seam service build", flush=True)
@@ -298,68 +343,88 @@ def main():
     print("production authority %s sha256 %s"
           % (PRODUCTION_AUTHORITY, production_digest), flush=True)
     os.makedirs(BASE, exist_ok=True)
-    # Exclusive creation: an existing invocation root is never reused, and an
-    # existing state root is never recursively deleted.
-    os.makedirs(W)
-    os.makedirs(STATE)
-    os.makedirs(os.path.dirname(AUTH))
-    with open(FIXTURE_IMAGE, "xb") as image:
-        image.truncate(8 * 1024 * 1024)
-    print("invocation root %s" % W, flush=True)
-    device, name, key, seq = loop_identity()
-    globals()["LOOP"] = device
-    print("fixture %s (%s) key %s registration %s" % (device, name, key, seq), flush=True)
-    with open(CFG, "w") as handle:
-        json.dump({"schema_version": 1,
-                   "daemon": {"state_directory": STATE, "socket_path": SOCK},
-                   "safety": {"require_explicit_enrollment": True,
-                              "allow_destructive_operations": False,
-                              "allow_tests_on_in_use_devices": False}},
-                  handle, indent=1)
-        handle.write("\n")
-    # The guard must consume **actual qualified residual-detector results**, so
-    # the invocation-owned state root is seeded by running the incumbent native
-    # qualification over the producer-created media into that root. This is a
-    # separate authority from the production record: nothing is installed into
-    # the live service.
-    qualifier = os.environ.get("W2_QUALIFIER_BIN", "")
-    if qualifier:
-        witnesses = [
-            "--witness=zfs_member:zfs_member:/root/irk-zfs-witness.img",
-            "--witness=LVM2_member:LVM2_member:/root/irk-lvm-witness.img",
-        ]
-        md = os.environ.get("W2_MD_WITNESS", "")
-        if md:
-            witnesses.append("--witness=linux_raid_member:linux_raid_member:" + md)
-        seeded = subprocess.run([qualifier, "--state-root=" + STATE,
-                                 "--blank=" + FIXTURE_IMAGE] + witnesses,
-                                capture_output=True, text=True)
-        print(seeded.stdout, flush=True)
-        record = os.path.join(STATE, "qualification", "residual-detectors.record")
-        check("the invocation state root carries a qualified detector record",
-              os.path.exists(record),
-              seeded.stderr[-200:] if seeded.returncode != 0 else "")
-    # The qualification campaign opens the fixture and may re-register the
-    # loop, so the identity the authority names is re-observed after seeding:
-    # the authority must name the identity that is actually submitted.
-    device, name, key, seq = loop_identity()
-    globals()["LOOP"] = device
-    print("fixture %s (%s) key %s registration %s after seeding" % (device, name, key, seq), flush=True)
-    write_authority(key, seq, OPS)
-    # The durable request identity covers the authority digest, so the exact
-    # bytes the positive submission was admitted under are preserved. A witness
-    # that later rewrites the document with a fresh window mints a *different*
-    # identity, and the "identical" replay would be a new request by contract.
-    globals()["POSITIVE_AUTHORITY_TEXT"] = open(AUTH).read()
-    write_transport(key, seq)
-    check("the campaign authority is not the production document",
-          os.path.realpath(AUTH) != os.path.realpath(PRODUCTION_AUTHORITY), AUTH)
-    print("diagnostic authority written, sha256 %s" % sha(AUTH), flush=True)
-    check("the production authority is unchanged before the campaign",
-          sha(PRODUCTION_AUTHORITY) == production_digest,
-          sha(PRODUCTION_AUTHORITY))
-    globals()["SERVICE"] = start_service(name)
+    # Cleanup protection is installed **before the first resource mutation**.
+    # Whatever happens below - a failed registration, a qualifier that does not
+    # exit zero, a service that never answers, an exception in any witness - the
+    # finally settles the two invocation-owned resources this harness can leak:
+    # the loop attachment and the service process. The invocation root itself is
+    # retained as evidence; only an attachment still backed by this invocation's
+    # image is detached, and only the process this invocation started is stopped.
+    globals()["LOOP"] = None
+    globals()["SERVICE"] = None
     try:
+        # Exclusive creation: an existing invocation root is never reused, and
+        # an existing state root is never recursively deleted.
+        os.makedirs(W)
+        os.makedirs(STATE)
+        os.makedirs(os.path.dirname(AUTH))
+        with open(FIXTURE_IMAGE, "xb") as image:
+            image.truncate(8 * 1024 * 1024)
+        print("invocation root %s" % W, flush=True)
+        # The invocation-owned fixture is registered **exactly once**. Its
+        # identity is what the maintenance authority names; the seeding below
+        # opens the same image read-only and never re-registers the loop, so a
+        # second attachment is never created.
+        device, name, key, seq = loop_identity()
+        globals()["LOOP"] = device
+        print("fixture %s (%s) key %s registration %s"
+              % (device, name, key, seq), flush=True)
+        with open(CFG, "w") as handle:
+            json.dump({"schema_version": 1,
+                       "daemon": {"state_directory": STATE, "socket_path": SOCK},
+                       "safety": {"require_explicit_enrollment": True,
+                                  "allow_destructive_operations": False,
+                                  "allow_tests_on_in_use_devices": False}},
+                      handle, indent=1)
+            handle.write("\n")
+        # The guard must consume **actual qualified residual-detector results**,
+        # so the invocation-owned state root is seeded by running the incumbent
+        # native qualification over the producer-created media into that root.
+        # This is a separate authority from the production record: nothing is
+        # installed into the live service.
+        qualifier = os.environ.get("W2_QUALIFIER_BIN", "")
+        if qualifier:
+            witnesses = [
+                "--witness=zfs_member:zfs_member:/root/irk-zfs-witness.img",
+                "--witness=LVM2_member:LVM2_member:/root/irk-lvm-witness.img",
+            ]
+            md = os.environ.get("W2_MD_WITNESS", "")
+            if md:
+                witnesses.append("--witness=linux_raid_member:linux_raid_member:" + md)
+            seeded = subprocess.run([qualifier, "--state-root=" + STATE,
+                                     "--blank=" + FIXTURE_IMAGE] + witnesses,
+                                    capture_output=True, text=True)
+            print(seeded.stdout, flush=True)
+            # The qualifier's **exit status** is checked, not merely the
+            # existence of its output record: a record left behind by a failed
+            # run is not a qualification.
+            check("the native qualifier exited successfully",
+                  seeded.returncode == 0, seeded.stderr[-400:])
+            record = os.path.join(STATE, "qualification",
+                                  "residual-detectors.record")
+            check("the invocation state root carries a qualified detector record",
+                  os.path.exists(record), seeded.stderr[-200:])
+        # The seeding opened the image read-only, which does not change the
+        # registration, so the identity the authority names is re-observed from
+        # the **same** attachment. No second loop is registered.
+        device, name, key, seq = observe_identity(globals()["LOOP"])
+        print("fixture %s (%s) key %s registration %s after seeding"
+              % (device, name, key, seq), flush=True)
+        write_authority(key, seq, OPS)
+        # The durable request identity covers the authority digest, so the exact
+        # bytes the positive submission was admitted under are preserved. A
+        # witness that later rewrites the document with a fresh window mints a
+        # *different* identity, and the "identical" replay would be a new
+        # request by contract.
+        globals()["POSITIVE_AUTHORITY_TEXT"] = open(AUTH).read()
+        write_transport(key, seq)
+        check("the campaign authority is not the production document",
+              os.path.realpath(AUTH) != os.path.realpath(PRODUCTION_AUTHORITY), AUTH)
+        print("diagnostic authority written, sha256 %s" % sha(AUTH), flush=True)
+        check("the production authority is unchanged before the campaign",
+              sha(PRODUCTION_AUTHORITY) == production_digest,
+              sha(PRODUCTION_AUTHORITY))
+        globals()["SERVICE"] = start_service(name)
         positive(key)
         check("the production authority is unchanged during the campaign",
               sha(PRODUCTION_AUTHORITY) == production_digest,
@@ -377,6 +442,9 @@ def main():
         check("the production authority is unchanged after the campaign",
               sha(PRODUCTION_AUTHORITY) == production_digest,
               sha(PRODUCTION_AUTHORITY))
+        # The invocation-owned attachment is detached only if it is still backed
+        # by this invocation's image, and the invocation root is retained as
+        # evidence of what the campaign did - it is never recursively deleted.
         if globals().get("LOOP"):
             detach_owned_loop(globals()["LOOP"])
     failed = [label for label, ok, _ in results if not ok]
@@ -448,15 +516,27 @@ def positive(key):
           str(receipt.get("assessment", {}).get("completeness")))
     journal = [line.strip().upper() for line in open(JOURNAL)]
     intended = [name.upper() for name in PAGE_BODIES]
-    check("the fixture transport received the intended command roster",
-          journal == intended,
-          "%d issued, %d intended" % (len(journal), len(intended)))
+    # The journal is the **operational entry observation** of the diagnostic
+    # executor: a surface read speaks no fixture transport, so a non-empty
+    # journal equal to the diagnostic roster can only have been produced by the
+    # diagnostic executor having been entered for this real job. It complements
+    # the production dispatch witness (the unit test that proves the worker's
+    # closed executor table selects the diagnostic executor) with an observation
+    # taken from the operational run itself.
+    check("the diagnostic executor was the operational entry point of the job",
+          journal == intended and receipt.get("operation") == "sas_diagnostics",
+          "operation=%s, %d issued, %d intended"
+          % (receipt.get("operation"), len(journal), len(intended)))
     check("the terminal state was classified from the receipt",
           status["state"] in TERMINAL, status["state"])
+    # The absence of a surface read is paired with the positive entry above, so
+    # it is not vacuous: the entry observation proves the diagnostic executor
+    # ran, and these check that no artefact of the surface reader reached the
+    # job.
     check("no surface-scan checkpoint was published for the diagnostic",
           not os.path.exists(os.path.join(directory, "checkpoint.json")))
-    check("no surface-reader evidence reached the job",
-          not any("surface" in f for f in os.listdir(directory)),
+    check("no surface-reader evidence reached the job, though the diagnostic executor did",
+          bool(journal) and not any("surface" in f for f in os.listdir(directory)),
           ",".join(sorted(os.listdir(directory))))
     report = rpc("attestation.report", {"job_id": job_id})
     check("attestation.report returns the same receipt over the socket",
@@ -518,6 +598,37 @@ def expect_refusal(label, key, operation="sas_diagnostics", profile="sas-used-v1
     return answer
 
 
+def unit_live_identity(unit):
+    """What systemd reports as live for one unit.
+
+    The identity of a running worker is the unit's "active" ActiveState, the
+    InvocationID the unit was started under and the MainPID supervising it.
+    The identity is read from systemd, the supervisor, and never from the job
+    record the control plane wrote: a record that says "accepted" is not
+    evidence that a worker is alive.
+    """
+    text = subprocess.run(["systemctl", "show", "-p", "ActiveState",
+                           "-p", "InvocationID", "-p", "MainPID", unit],
+                          capture_output=True, text=True).stdout
+    fields = {}
+    for line in text.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            fields[key] = value
+    return fields
+
+
+def pid_is_alive(pid):
+    """Whether a positive pid still denotes a running process."""
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 def duplicate_active(key, seq):
     """A bounded fixture-controlled operation is actually active.
 
@@ -526,9 +637,16 @@ def duplicate_active(key, seq):
     a different request (the wake decision differs), but it names the same
     subject, so it must be refused by the active-operation reservation rather
     than submitted as a second worker.
+
+    The witness does not infer liveness from the durable record: it reads the
+    unit from systemd, checks that the unit is **active** under the recorded
+    InvocationID with a live MainPID, that the durable job record names the
+    same live invocation, and that the request reservation of the running job
+    is still held. Only then is the duplicate attempted, and its refusal is
+    asserted to be the active-operation authority itself - not a generic error
+    code and not a missing reservation.
     """
     write_authority(key, seq, OPS)
-    before = job_count()
     answer = submit(key)
     check("the fixture-controlled active submission is accepted",
           "result" in answer, json.dumps(answer))
@@ -548,14 +666,59 @@ def duplicate_active(key, seq):
         time.sleep(0.1)
     check("the first operation reached an active worker before the duplicate",
           active, str(last))
+    if not active:
+        return
+    identity = json.load(open(os.path.join(directory, "worker.json")))
+    record = json.load(open(os.path.join(directory, "job.json")))
+    supervision = record.get("supervision", {})
+    # ---- the first worker is genuinely alive, with the recorded identity ------
+    live = unit_live_identity(identity["unit"])
+    main_pid = 0
+    if live.get("MainPID", "0").isdigit():
+        main_pid = int(live["MainPID"])
+    check("the first worker's unit is active under the recorded InvocationID",
+          live.get("ActiveState") == "active"
+          and live.get("InvocationID") == identity["invocation_id"]
+          and pid_is_alive(main_pid),
+          "state=%s invocation=%s pid=%s"
+          % (live.get("ActiveState"), live.get("InvocationID"),
+             live.get("MainPID")))
+    # The durable job record and the worker identity name the **same live
+    # invocation**: the unit and the systemd InvocationID agree, so the record
+    # is bound to the unit systemd is actually running. The two documents
+    # legitimately differ in their `supervisor` field and that difference is not
+    # a disagreement: the durable job record names the process that supervises
+    # the *job* (the service, `ironkeeper-service`), while the worker identity
+    # names what supervises the *worker unit* (`systemd`). The systemd
+    # supervision is therefore asserted on the worker identity, which is the
+    # document that states it, and the equality that matters here - unit and
+    # InvocationID between the durable record and the live worker - is compared
+    # across both.
+    check("the durable record names the same live invocation",
+          supervision.get("invocation_id") == identity["invocation_id"]
+          and supervision.get("unit") == identity["unit"]
+          and identity.get("supervisor") == "systemd"
+          and record.get("state") in ("accepted", "running"),
+          "%s %s" % (record.get("state"), supervision.get("invocation_id", "")))
+    # ---- the reservation of the running operation is still held ---------------
+    request_identity = record.get("request_identity", "")
+    reservation = os.path.join(STATE, "requests", request_identity + ".json")
+    check("the active operation still holds its request reservation",
+          request_identity != "" and os.path.exists(reservation),
+          reservation)
     before_duplicate = job_count()
     duplicate = submit(key, allow_wake=False)
     print("  duplicate answered: " +
           json.dumps(duplicate.get("error", duplicate))[:300], flush=True)
+    duplicate_data = str(duplicate.get("error", {}).get("data", ""))
     check("a second active operation for the same subject is refused",
           "error" in duplicate and duplicate["error"].get("code") == 1002
           and job_count() == before_duplicate,
           "%d -> %d" % (before_duplicate, job_count()))
+    check("the duplicate is refused by the active-operation authority",
+          "a physical operation is already active" in duplicate_data
+          and job_id in duplicate_data,
+          duplicate_data[:200])
     status = wait_terminal(job_id)
     check("the bounded active fixture operation reached a terminal state",
           status["state"] in TERMINAL, status["state"])
@@ -569,10 +732,20 @@ def negatives(key, seq):
                    operation="passive_inventory",
                    expect="is not implemented by this service")
     # A subject no device can have: major 240 is unused, so the resolver is the
-    # only authority that can refuse it. The authority covers that synthetic
-    # subject, so a refusal for a scope mismatch would name a different
-    # authority and would fail this assertion.
+    # only authority that can refuse it. Its absence is **established** before
+    # it is used, not assumed: the witness proves that no kernel device number
+    # names it (sysfs) and that the service inventory does not list it, so the
+    # refusal that follows can only be the resolver's, not a coincidence of an
+    # unknown subject that a real device happens to match.
     unknown = "240:0"
+    sysfs_present = os.path.exists("/sys/dev/block/" + unknown)
+    inventory = rpc("inventory.list", {})
+    listed = [device.get("key", "") for device in
+              inventory.get("result", {}).get("devices", [])]
+    check("the unknown subject is absent from sysfs before it is used",
+          not sysfs_present, "/sys/dev/block/" + unknown)
+    check("the unknown subject is absent from the inventory before it is used",
+          unknown not in listed, ",".join(listed)[:200])
     write_authority(unknown, seq, OPS)
     expect_refusal("a subject that is not in the inventory", unknown,
                    expect="no physical device matches")
@@ -585,7 +758,11 @@ def negatives(key, seq):
     write_authority(key, seq, ["media_qualification"])
     expect_refusal("an authority that names another operation", key,
                    expect="does not include sas_diagnostics")
-    write_authority("8:144", seq, OPS)
+    # The wrong-authority control names **another synthetic subject**, never a
+    # physical disk key: the point is that the authority's subject differs from
+    # the submitted one, and a real disk number would make the control touch a
+    # device this campaign must never name. Major 241 is unused exactly like 240.
+    write_authority("241:0", seq, OPS)
     expect_refusal("an authority that names another subject", key,
                    expect="is not the selected device")
     write_authority(key, "999999", OPS)
@@ -600,17 +777,30 @@ def conserve(name):
     if not job_id:
         check("the restart conservation could not be attempted", False)
         return
+    path = os.path.join(job_dir(job_id), "terminal.json")
+    preserved = json.load(open(path))
+    # The durable identities a replay must not disturb: the journal the fixture
+    # transport actually wrote, the jobs registry, each job's worker identity
+    # and the roster of submitted units. They are snapshotted before the control
+    # plane is restarted so the replay is compared against the pre-restart state.
+    journal_before = journal_calls()
+    registry_before = sorted(os.listdir(os.path.join(STATE, "jobs")))
+    roster_before = worker_roster(registry_before)
     stop_service(globals()["SERVICE"])
     globals()["SERVICE"] = start_service(name)
     status = rpc("job.status", {"job_id": job_id})
-    check("the restarted control plane conserves the terminal disposition",
-          "result" in status and status["result"]["state"] in TERMINAL,
+    # The restart must conserve the **exact** terminal state, not merely a
+    # terminal one: a control plane that came back reporting any other terminal
+    # classification would have changed the meaning of the job across a restart.
+    check("the restarted control plane conserves the exact terminal state",
+          "result" in status and status["result"]["state"] == "completed",
           json.dumps(status.get("result", status))[:200])
-    path = os.path.join(job_dir(job_id), "terminal.json")
-    check("the terminal receipt is unchanged across the restart",
+    check("the terminal receipt is byte-identical across the restart",
           os.path.exists(path) and sha(path) == digest)
     report = rpc("attestation.report", {"job_id": job_id})
-    check("the receipt is still retrievable after the restart", "result" in report)
+    check("the receipt retrieved after the restart equals the preserved receipt",
+          "result" in report and report["result"] == preserved,
+          json.dumps(report.get("error", report))[:200])
     # ---- a replay, not a new maintenance window -------------------------------
     #
     # The durable request identity covers the authority digest. The negative
@@ -631,9 +821,26 @@ def conserve(name):
     check("an identical request is not replayed into a second worker",
           "error" in replay and job_count() == before,
           "%d -> %d" % (before, job_count()))
+    # A replay must not disturb **any** durable identity. A generic "no new job"
+    # is not enough: the fixture transport journal, the jobs registry, every
+    # job's worker identity and the roster of submitted units must be exactly
+    # what they were before the identical request was replayed.
+    registry_after = sorted(os.listdir(os.path.join(STATE, "jobs")))
+    roster_after = worker_roster(registry_after)
+    check("the replay wrote no command to the fixture transport journal",
+          journal_calls() == journal_before,
+          "%d -> %d" % (journal_before, journal_calls()))
+    check("the replay left the jobs registry unchanged",
+          registry_after == registry_before,
+          "%d -> %d" % (len(registry_before), len(registry_after)))
+    check("the replay left every worker identity unchanged",
+          roster_after == roster_before, str(roster_after)[:200])
+    check("the replay left the invocation roster unchanged",
+          [identity["invocation_id"] for identity in roster_after]
+          == [identity["invocation_id"] for identity in roster_before],
+          str([identity["invocation_id"] for identity in roster_after])[:200])
 
 
 SERVICE = None
 if __name__ == "__main__":
     sys.exit(main())
-

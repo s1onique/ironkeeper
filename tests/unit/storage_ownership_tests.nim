@@ -105,6 +105,18 @@ from ironkeeper/storage/ownership.reconcile import covComplete, covPartial,
   covUnavailable
 import ironkeeper/storage/ownership.metadataprobe as metadataprobe
 import ironkeeper/storage/ownership/qualificationrecord as qualificationrecord
+from ironkeeper/storage/ownership/producerwitness import ProducerWitnessEvidence
+
+func evidenceFor(detector, expected: string, recognised: seq[string],
+                 config: BlkidConfiguration): ProducerWitnessEvidence =
+  ## One producer-witness **observation** for a witness: the medium the library
+  ## was asked to recognise, the format the operator expected, the formats it
+  ## actually recognised, and the runtime configuration. A witness that claims a
+  ## qualification now names an observation, not a digest string.
+  ProducerWitnessEvidence(detector: detector, medium: "/dev/fixture-" & detector,
+    expected: expected, recognised: recognised,
+    libraryVersion: config.libraryVersion, libraryDate: config.libraryDate,
+    superblockFlags: config.superblockFlags, partitionFlags: config.partitionFlags)
 
 proc writeFixture(path: string, content: string) =
   ## Write a fixture file.
@@ -2626,12 +2638,29 @@ proc runSuite*(): int =
   t.check("no detector is qualified before any record exists",
           not metadataprobe.qualifiedByNativeWitness("swap",
                                                      qualificationConfig))
-  let recordedWitness = metadataprobe.recordNativeDetectorWitness("swap",
-    qualificationConfig, "sha256:0f1e2d", qualificationRoot)
-  t.check("a producer-created witness is recorded with its evidence",
-          recordedWitness.ok)
+  # A **genuine producer witness** - an observation in which the library
+  # actually recognised the expected format - permits the first qualification.
+  let swapWitness = metadataprobe.recordNativeDetectorWitness(
+    evidenceFor("swap", "swap", @["swap"], qualificationConfig),
+    qualificationRoot)
+  t.check("a genuine producer witness permits the first qualification",
+          swapWitness.ok)
   t.check("the recorded detector is qualified for its configuration",
           metadataprobe.qualifiedByNativeWitness("swap", qualificationConfig))
+  # The digest a record stores is **derived** from the observation, never a
+  # value a caller supplied: it is a well-formed `sha256:` literal, and it is
+  # the same digest the observation renders to.
+  let swapEntry = qualificationrecord.parseRecord(readFile(
+    qualificationrecord.qualificationRecordPath(qualificationRoot))).record
+  t.check("the stored digest is a well-formed sha256 literal",
+          swapEntry.qualifications.len == 1 and
+          producerwitness.wellFormedEvidenceDigest(
+            swapEntry.qualifications[0].evidenceDigest))
+  t.check("the stored digest is the digest of the observation it rests on",
+          swapEntry.qualifications.len == 1 and
+          swapEntry.qualifications[0].evidenceDigest ==
+            producerwitness.producerEvidenceDigest(
+              evidenceFor("swap", "swap", @["swap"], qualificationConfig)))
   # A **fresh process**: the process-local authority is forgotten and the
   # deployment's record is loaded from the state root.
   metadataprobe.resetQualificationAuthorityForTest()
@@ -2651,35 +2680,113 @@ proc runSuite*(): int =
   otherFlags.superblockFlags = otherFlags.superblockFlags xor 1
   t.check("qualification is not inherited by another probing configuration",
           not metadataprobe.qualifiedByNativeWitness("swap", otherFlags))
-  # The ZFS residual detector is admitted **only** as a producer witness that
-  # names the digest of the evidence it rests on. That first entry is the
-  # bootstrap that lifts `UnqualifiedUntilNativeEvidence`; an entry with no
-  # evidence cannot be it, and the detector then stays unqualified.
-  let zfsBareClaim = metadataprobe.recordNativeDetectorWitness("zfs_member",
-    qualificationConfig, "", qualificationRoot)
-  t.check("a ZFS qualification with no evidence is refused", not zfsBareClaim.ok)
-  t.check("the evidence-less ZFS refusal names the missing evidence",
-          zfsBareClaim.reason.contains("evidence"))
-  t.check("an evidence-less ZFS claim does not qualify the detector",
+  # The ZFS residual detector is the one that stays unqualified until
+  # producer-created evidence exists. A claim whose expected format the library
+  # did not actually recognise is refused, and its first genuine observation -
+  # the library **actually** recognising `zfs_member` - is the bootstrap.
+  t.check("no ZFS qualification exists before its producer witness ran",
           not metadataprobe.qualifiedByNativeWitness("zfs_member",
                                                      qualificationConfig))
-  let zfsWitness = metadataprobe.recordNativeDetectorWitness("zfs_member",
-    qualificationConfig, "sha256:0f1e2d", qualificationRoot)
-  t.check("a producer-created ZFS witness qualifies the detector",
+  let zfsUnrecognised = metadataprobe.recordNativeDetectorWitness(
+    evidenceFor("zfs_member", "zfs_member", @["ext4"], qualificationConfig),
+    qualificationRoot)
+  t.check("a ZFS claim whose expected format was not recognised is refused",
+          not zfsUnrecognised.ok)
+  t.check("the unrecognised-expected refusal names the format and detector",
+          zfsUnrecognised.reason.contains("did not recognise the expected " &
+            "format zfs_member"))
+  t.check("an unrecognised-expected ZFS claim does not qualify the detector",
+          not metadataprobe.qualifiedByNativeWitness("zfs_member",
+                                                     qualificationConfig))
+  let zfsWitness = metadataprobe.recordNativeDetectorWitness(
+    evidenceFor("zfs_member", "zfs_member", @["zfs_member"], qualificationConfig),
+    qualificationRoot)
+  t.check("a genuine producer-created ZFS witness qualifies the detector",
           zfsWitness.ok)
   t.check("the qualified ZFS detector answers for its configuration",
           metadataprobe.qualifiedByNativeWitness("zfs_member",
                                                  qualificationConfig))
-  # A qualification without evidence, and an unreadable record, are both
-  # refused rather than silently inherited.
-  let noEvidence = metadataprobe.recordNativeDetectorWitness("ext4",
-    qualificationConfig, "", qualificationRoot)
-  t.check("a qualification without evidence is refused", not noEvidence.ok)
+  # An **evidence-less claim** is refused: an observation that names no format
+  # the library recognised is not a witness, so it cannot qualify anything.
+  let noEvidence = metadataprobe.recordNativeDetectorWitness(
+    evidenceFor("ext4", "ext4", @[], qualificationConfig),
+    qualificationRoot)
+  t.check("an evidence-less claim is refused", not noEvidence.ok)
+  t.check("the evidence-less refusal names the missing recognised formats",
+          noEvidence.reason.contains("recognised"))
+  t.check("an evidence-less claim does not qualify the detector",
+          not metadataprobe.qualifiedByNativeWitness("ext4",
+                                                     qualificationConfig))
+  # A **malformed digest** cannot be inherited: an entry whose digest is not a
+  # well-formed `sha256:` literal is refused when the record is read, so a
+  # truncated or invented literal such as `sha256:0f1e2d` never promotes a
+  # detector.
+  t.check("a malformed evidence digest is not well formed",
+          not producerwitness.wellFormedEvidenceDigest("sha256:0f1e2d"))
+  writeFile(qualificationrecord.qualificationRecordPath(qualificationRoot),
+    "ironkeeper-qualification-record\t1\n" &
+    "qualification\tzfs_member\t2.39.0\t28-May-2024\t31\t1\t0\tsha256:0f1e2d\n")
+  let malformed = qualificationrecord.loadQualificationRecord(qualificationRoot)
+  t.check("a record carrying a malformed digest is refused", not malformed.ok)
+  t.check("the malformed-digest refusal names the bad literal",
+          malformed.reason.contains("sha256:0f1e2d"))
+  # An unreadable record is refused rather than silently inherited.
   writeFile(qualificationrecord.qualificationRecordPath(qualificationRoot),
             "not a qualification record\n")
   t.check("a corrupt qualification record is refused",
           not qualificationrecord.loadQualificationRecord(
             qualificationRoot).ok)
+  # An **unbacked claim** cannot promote a detector through the trusted
+  # qualification interface. `DetectorQualification` and `QualificationRecord`
+  # have public fields, so a caller can assemble a record by hand - but
+  # `evidenceDigest` is a read-only accessor over a private field, so an entry
+  # can only carry a digest that one of the two record-owning rules put there:
+  # `withQualification` (derived from an observation) or `parseRecord` (from a
+  # document this module wrote). A caller-supplied digest therefore cannot
+  # exist at all, and a hand-built entry names no evidence, which the
+  # installation boundary refuses.
+  var forged = qualificationrecord.emptyQualificationRecord()
+  forged.qualifications = @[qualificationrecord.DetectorQualification(
+    detector: "zfs_member",
+    libraryVersion: qualificationConfig.libraryVersion,
+    libraryDate: qualificationConfig.libraryDate,
+    superblockFlags: qualificationConfig.superblockFlags,
+    partitionFlags: qualificationConfig.partitionFlags,
+    basis: qualificationrecord.qbProducerWitness)]
+  t.check("a hand-built entry carries no digest a caller could supply",
+          forged.qualifications[0].evidenceDigest.len == 0)
+  t.check("the installation boundary refuses an unbacked entry",
+          qualificationrecord.admissionRefusal(forged)
+            .contains("names no evidence"))
+  metadataprobe.resetQualificationAuthorityForTest()
+  metadataprobe.installQualificationRecord(forged)
+  t.check("an unbacked claim does not promote a detector",
+          not metadataprobe.qualifiedByNativeWitness("zfs_member",
+                                                     qualificationConfig))
+  t.check("the installation refusal is reported rather than silently empty",
+          metadataprobe.qualificationAuthorityReason().contains("no evidence"))
+  # The same refusal applies to a record whose *document* carries a digest of
+  # the wrong shape: the installation boundary applies the same rule the
+  # document rule applies, so a value that came from a file cannot lower it.
+  var invented = qualificationrecord.emptyQualificationRecord()
+  invented.qualifications = @[qualificationrecord.DetectorQualification(
+    detector: "LVM2_member",
+    libraryVersion: qualificationConfig.libraryVersion,
+    libraryDate: qualificationConfig.libraryDate,
+    superblockFlags: qualificationConfig.superblockFlags,
+    partitionFlags: qualificationConfig.partitionFlags,
+    basis: qualificationrecord.qbProducerWitness)]
+  t.check("an invented entry without evidence is refused as well",
+          qualificationrecord.admissionRefusal(invented).len > 0)
+  # The **creation** rule's output is admitted: a record grown from a genuine
+  # observation passes the installation boundary unchanged, so the boundary
+  # rejects claims without rejecting real qualifications.
+  let grown = qualificationrecord.withQualification(
+    qualificationrecord.emptyQualificationRecord(),
+    evidenceFor("LVM2_member", "LVM2_member", @["LVM2_member"],
+                qualificationConfig))
+  t.check("a record grown from a genuine observation is admitted",
+          grown.ok and qualificationrecord.admissionRefusal(grown.record).len == 0)
   metadataprobe.resetQualificationAuthorityForTest()
   removeDir(qualificationRoot)
   # A negative acquisition whose **configuration was refused** proves nothing

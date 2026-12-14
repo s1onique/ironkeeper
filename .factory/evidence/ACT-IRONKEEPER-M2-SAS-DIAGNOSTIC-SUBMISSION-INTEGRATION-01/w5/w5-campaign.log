@@ -1,0 +1,164 @@
+production authority /etc/ironkeeper/maintenance-scope.json sha256 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+invocation root /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064942Z
+fixture /dev/loop8 (loop8) key 7:8 registration 162
+== qualified probing configuration of the linked library ==
+backend_linked=true
+configuration_available=true
+library_version=2.41.5
+library_date=16-Jun-2026
+superblock_flags=480
+partition_flags=4
+ok   the residual-signature backend is linked
+ok   the runtime library publishes its version
+== A01/A02: detector capability of the linked library ==
+detector=zfs_member linked=true supported=true aliases=
+ok   the linked library enumerates a detector for zfs_member
+detector=LVM2_member linked=true supported=true aliases=LVM1_member
+ok   the linked library enumerates a detector for LVM2_member
+detector=linux_raid_member linked=true supported=true aliases=
+ok   the linked library enumerates a detector for linux_raid_member
+blank: outcome=bkNegative matches=0 configured=yes performed=yes
+ok   the controlled blank is a completed negative
+== A01: an empty authority must name the qualification, never the library capability ==
+unqualified zfs_residual_label outcome=poUnsupported reason=the detector zfs_member stays unqualified until producer-created native evidence for its format exists, so this build cannot establish the residual zfs_member metadata of this medium; the obligation stays open
+ok   an unqualified detector leaves zfs_residual_label open
+ok   the unqualified reason does not claim the library lacks zfs_residual_label
+ok   the unqualified reason names the qualification, not the capability
+unqualified lvm_residual outcome=poUnsupported reason=the detector LVM2_member is enumerated by the linked library libblkid 2.41.5 and the qualified probing configuration was accepted, but this deployment's qualification record does not qualify it for that library configuration, so its silence on this medium is not an absence of residual LVM2_member metadata; the obligation stays open
+ok   an unqualified detector leaves lvm_residual open
+ok   the unqualified reason does not claim the library lacks lvm_residual
+ok   the unqualified reason names the qualification, not the capability
+unqualified md_residual outcome=poUnsupported reason=the detector linux_raid_member is enumerated by the linked library libblkid 2.41.5 and the qualified probing configuration was accepted, but this deployment's qualification record does not qualify it for that library configuration, so its silence on this medium is not an absence of residual linux_raid_member metadata; the obligation stays open
+ok   an unqualified detector leaves md_residual open
+ok   the unqualified reason does not claim the library lacks md_residual
+ok   the unqualified reason names the qualification, not the capability
+== A03: producer-created positive witnesses ==
+witness=zfs_member path=/root/irk-zfs-witness.img outcome=bkCompleted matches=1 configured=yes performed=yes candidate{VERSION=5000;UUID_SUB=5296332063051001614;BLOCK_SIZE=512;TYPE=zfs_member;USAGE=filesystem;}
+  recognised=zfs_member
+  category=ecZfsLabel
+ok   the library recognised zfs_member on /root/irk-zfs-witness.img
+witness=LVM2_member path=/root/irk-lvm-witness.img outcome=bkCompleted matches=1 configured=yes performed=yes candidate{VERSION=LVM2 001;TYPE=LVM2_member;USAGE=raid;}
+  recognised=LVM2_member
+  category=ecLvmPv
+ok   the library recognised LVM2_member on /root/irk-lvm-witness.img
+witness=linux_raid_member path=/root/irk-w1-run/inv-20261214T022011Z/media/md-a.img outcome=bkCompleted matches=1 configured=yes performed=yes candidate{UUID_SUB=e9301813-f41b-b89c-71eb-85a25f805c9e;VERSION=1.2;TYPE=linux_raid_member;USAGE=raid;}
+  recognised=linux_raid_member
+  category=ecMdMember
+ok   the library recognised linux_raid_member on /root/irk-w1-run/inv-20261214T022011Z/media/md-a.img
+== A03/A05: qualification through the incumbent machinery ==
+qualified detector=zfs_member ok=true digest=sha256:f021948941230aaa6cbeff91c90e8c07cd2c179b9fdfb89df70d9fdd9d8a848f reason=
+ok   the detector zfs_member was qualified
+qualified detector=LVM2_member ok=true digest=sha256:db57341d116b07fe91bedb18be13f2bd01a98c72ecc22acd6267542602793bdd reason=
+ok   the detector LVM2_member was qualified
+qualified detector=linux_raid_member ok=true digest=sha256:42e75d99e52cb1aa7263b1511969239e131fc10301a23e231ab19de9f99743f5 reason=
+ok   the detector linux_raid_member was qualified
+== record at /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064942Z/state/qualification/residual-detectors.record ==
+  ironkeeper-qualification-record	1
+  qualification	zfs_member	2.41.5	16-Jun-2026	480	4	0	sha256:f021948941230aaa6cbeff91c90e8c07cd2c179b9fdfb89df70d9fdd9d8a848f
+  qualification	LVM2_member	2.41.5	16-Jun-2026	480	4	0	sha256:db57341d116b07fe91bedb18be13f2bd01a98c72ecc22acd6267542602793bdd
+  qualification	linux_raid_member	2.41.5	16-Jun-2026	480	4	0	sha256:42e75d99e52cb1aa7263b1511969239e131fc10301a23e231ab19de9f99743f5
+  
+ok   the persisted qualification record parses
+ok   the record qualifies zfs_member for this exact library configuration
+ok   the record qualifies LVM2_member for this exact library configuration
+ok   the record qualifies linux_raid_member for this exact library configuration
+== A04: the same blank medium under the qualified record ==
+blank: outcome=bkNegative matches=0 configured=yes performed=yes
+qualified zfs_residual_label outcome=poComplete reason=libblkid 2.41.5 recognised no zfs_member on the probed object; this is an absence inside the qualified detector set of that library version and establishes no absence of residual ownership outside it
+ok   a qualified negative answers zfs_residual_label
+qualified lvm_residual outcome=poComplete reason=libblkid 2.41.5 recognised no LVM2_member on the probed object; this is an absence inside the qualified detector set of that library version and establishes no absence of residual ownership outside it
+ok   a qualified negative answers lvm_residual
+qualified md_residual outcome=poComplete reason=libblkid 2.41.5 recognised no linux_raid_member on the probed object; this is an absence inside the qualified detector set of that library version and establishes no absence of residual ownership outside it
+ok   a qualified negative answers md_residual
+== summary ==
+failures=0
+
+PASS the native qualifier exited successfully
+PASS the invocation state root carries a qualified detector record
+fixture /dev/loop8 (loop8) key 7:8 registration 162 after seeding
+PASS the campaign authority is not the production document :: /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064942Z/authority-root/etc/ironkeeper/maintenance-scope.json
+diagnostic authority written, sha256 adf676dbbdbc9ec39ed4d9dc793dc4f70a97491fd6ae4cb5b0fb83d54fdcb34c
+PASS the production authority is unchanged before the campaign :: 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+PASS the diagnostic submission is accepted over the control socket :: {"jsonrpc": "2.0", "id": 1, "result": {"job_id": "job-20261214T064942Z-0001", "state": "accepted", "plan": {"schema_version": 1, "job_id": "job-20261214T064942Z-0001", "device": {"key": "7:8", "wwn": "", "serial": "", "model": "", "registration": "162", "capacity_bytes": "8388608"}, "operation": "sas_diagnostics", "policy_version": "irk-ownership-policy-1", "profile": "sas-used-v1", "authority": {"document": "maintenance-scope.json", "digest": "adf676dbbdbc9ec39ed4d9dc793dc4f70a97491fd6ae4cb5b0fb83d54fdcb34c", "operator": "operator-act-sas-diagnostic-submission-integration-01", "reason": "synthetic operational witness of the sas_diagnostics submission path over the invocation-owned loop fixture 7:8 registration 162", "starts_at": "2026-12-14T06:49:42Z", "expires_at": "2026-12-14T06:59:42Z"}, "source_commit": "unknown", "executable_digest": "e3ece4ae3182bc259ab2a404652576009217718029cd43affad50ee8266b6acb", "note": "submission is not admission: the worker re-establishes the identity, the authority and the ownership evidence immediately before it acquires the device"}, "note": "the job was submitted; admission is decided by the worker immediately before it acquires the device"}}
+  accepted job job-20261214T064942Z-0001
+PASS the durable job record carries the diagnostic operation :: sas_diagnostics
+PASS the durable job record carries the diagnostic policy version :: irk-ownership-policy-1
+PASS the frozen manifest carries the diagnostic operation :: sas_diagnostics
+PASS the frozen manifest carries the explicit wake decision and authorisation :: true True
+PASS the durable submission carries the diagnostic request :: sas_diagnostics
+PASS the durable submission names a submitted unit :: submitted ironkeeper-job-20261214T064942Z-0001.service
+PASS the worker is an independently supervised systemd unit :: ironkeeper-job-20261214T064942Z-0001.service 251dfac18e5f481081a3934aa1c07140
+PASS the worker runs the pinned executable :: /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064942Z/state/executables/e3ece4ae3182bc259ab2a404652576009217718029cd43affad50ee8266b6acb/ironkeeper
+PASS systemd knows the unit and invocation the submission recorded :: Id=ironkeeper-job-20261214T064942Z-0001.service InvocationID=251dfac18e5f481081a3934aa1c07140
+  job job-20261214T064942Z-0001 is accepted
+  job job-20261214T064942Z-0001 is completed
+PASS an immutable terminal receipt was published
+PASS the receipt states the diagnostic operation :: sas_diagnostics
+PASS the receipt carries every command evidence row :: 13 rows
+PASS the execution asked every planned question :: 13
+PASS the positive fixture produced complete diagnostic evidence :: complete
+PASS the diagnostic executor was the operational entry point of the job :: operation=sas_diagnostics, 13 issued, 13 intended
+PASS the terminal state was classified from the receipt :: completed
+PASS no surface-scan checkpoint was published for the diagnostic
+PASS no surface-reader evidence reached the job, though the diagnostic executor did :: authority.json,custody.json,job.json,manifest.json,submission.json,terminal.json,terminal.json.claim,worker.json
+PASS attestation.report returns the same receipt over the socket
+PASS the same diagnostic evidence is retrievable over HTTP :: published=True members=assessment,background_scan,capabilities,command_evidence,error_counters,evidence_bytes,evidence_complete,lifetime,limitations,non_medium_errors,observations,observed_at,pending_defects,plan,schema_version,self_test_history,subject,temperature disposition=completed
+PASS the production authority is unchanged during the campaign :: 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+PASS the fixture-controlled active submission is accepted :: {"jsonrpc": "2.0", "id": 1, "result": {"job_id": "job-20261214T064948Z-0002", "state": "accepted", "plan": {"schema_version": 1, "job_id": "job-20261214T064948Z-0002", "device": {"key": "7:8", "wwn": "", "serial": "", "model": "", "registration": "162", "capacity_bytes": "8388608"}, "operation": "sas_diagnostics", "policy_version": "irk-ownership-policy-1", "profile": "sas-used-v1", "authority": {"document": "maintenance-scope.json", "digest": "e4395142ae53940b17acd1d94701534cc4c51e48bca5861b27d2eafccf0507c7", "operator": "operator-act-sas-diagnostic-submission-integration-01", "reason": "synthetic operational witness of the sas_diagnostics submission path over the invocation-owned loop fixture 7:8 registration 162", "starts_at": "2026-12-14T06:49:48Z", "expires_at": "2026-12-14T06:59:48Z"}, "source_commit": "unknown", "executable_digest": "e3ece4ae3182bc259ab2a404652576009217718029cd43affad50ee8266b6acb", "note": "submission is not admission: the worker re-establishes the identity, the authority and the ownership evidence immediately before it acquires the device"}, "note": "the job was submitted; admission is decided by the worker immediately before it acquires the device"}}
+PASS the first operation reached an active worker before the duplicate :: None
+PASS the first worker's unit is active under the recorded InvocationID :: state=active invocation=c9267173b5b94842a130c9e9dc4b3395 pid=573371
+PASS the durable record names the same live invocation :: accepted c9267173b5b94842a130c9e9dc4b3395
+PASS the active operation still holds its request reservation :: /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064942Z/state/requests/999c27e602aaf6b58db38fa2625ee6843151a90a492fbf1deb6c33ebeaa44344.json
+  duplicate answered: {"code": 1002, "message": "the submission was refused", "data": "a physical operation is already active: this build permits one physical scan at a time, because concurrent maintenance authority over several devices has not been demonstrated to be safe (the job job-20261214T064948Z-0002 is accepted)"
+PASS a second active operation for the same subject is refused :: 2 -> 2
+PASS the duplicate is refused by the active-operation authority :: a physical operation is already active: this build permits one physical scan at a time, because concurrent maintenance authority over several devices has not been demonstrated to be safe (the job job-
+  job job-20261214T064948Z-0002 is accepted
+  job job-20261214T064948Z-0002 is completed
+PASS the bounded active fixture operation reached a terminal state :: completed
+PASS an operation outside the closed vocabulary: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the operation sas_diagnostics_v2 is not in the closed operation vocabulary"}
+PASS an operation outside the closed vocabulary: refused by the expected authority :: the operation sas_diagnostics_v2 is not in the closed operation vocabulary
+PASS an operation outside the closed vocabulary: no durable job was created :: 2 -> 2
+PASS an operation outside the closed vocabulary: the diagnostic transport received no command :: 26 -> 26
+PASS an operation this build has no executor for: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the operation passive_inventory is not implemented by this service; the surface read and the media qualification are the operations it supervises"}
+PASS an operation this build has no executor for: refused by the expected authority :: the operation passive_inventory is not implemented by this service; the surface read and the media qualification are the operations it supervises
+PASS an operation this build has no executor for: no durable job was created :: 2 -> 2
+PASS an operation this build has no executor for: the diagnostic transport received no command :: 26 -> 26
+PASS the unknown subject is absent from sysfs before it is used :: /sys/dev/block/240:0
+PASS the unknown subject is absent from the inventory before it is used :: 7:4,7:8,259:1,259:0,8:0,8:16,8:32,8:48,8:64,8:80,8:96,8:112,8:128,8:144,8:160,8:176,8:192
+PASS a subject that is not in the inventory: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 240:0"}
+PASS a subject that is not in the inventory: refused by the expected authority :: no physical device matches 240:0
+PASS a subject that is not in the inventory: no durable job was created :: 2 -> 2
+PASS a subject that is not in the inventory: the diagnostic transport received no command :: 26 -> 26
+PASS a submission with no maintenance authority: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the maintenance authority was not observed: the maintenance authority was not observed: no maintenance scope document was found at /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064942Z/authority-root/etc/ironkeeper/maintenance-scope.json, so no declared maintenance intent covers any device"}
+PASS a submission with no maintenance authority: refused by the expected authority :: the maintenance authority was not observed: the maintenance authority was not observed: no maintenance scope document was found at /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064942Z/authority-roo
+PASS a submission with no maintenance authority: no durable job was created :: 2 -> 2
+PASS a submission with no maintenance authority: the diagnostic transport received no command :: 26 -> 26
+PASS a submission under an expired authority: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the maintenance authority expired at 2026-12-14T04:59:52Z, which is not after the authority boundary at 2026-12-14T09:49:52Z"}
+PASS a submission under an expired authority: refused by the expected authority :: the maintenance authority expired at 2026-12-14T04:59:52Z, which is not after the authority boundary at 2026-12-14T09:49:52Z
+PASS a submission under an expired authority: no durable job was created :: 2 -> 2
+PASS a submission under an expired authority: the diagnostic transport received no command :: 26 -> 26
+PASS an authority that names another operation: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the maintenance authority covers media_qualification, which does not include sas_diagnostics"}
+PASS an authority that names another operation: refused by the expected authority :: the maintenance authority covers media_qualification, which does not include sas_diagnostics
+PASS an authority that names another operation: no durable job was created :: 2 -> 2
+PASS an authority that names another operation: the diagnostic transport received no command :: 26 -> 26
+PASS an authority that names another subject: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the maintenance authority covers the device 241:0, which is not the selected device 7:8"}
+PASS an authority that names another subject: refused by the expected authority :: the maintenance authority covers the device 241:0, which is not the selected device 7:8
+PASS an authority that names another subject: no durable job was created :: 2 -> 2
+PASS an authority that names another subject: the diagnostic transport received no command :: 26 -> 26
+PASS an authority that names another registration: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the maintenance authority was issued for the registration 999999, while the selected device is registered as 162"}
+PASS an authority that names another registration: refused by the expected authority :: the maintenance authority was issued for the registration 999999, while the selected device is registered as 162
+PASS an authority that names another registration: no durable job was created :: 2 -> 2
+PASS an authority that names another registration: the diagnostic transport received no command :: 26 -> 26
+PASS the restarted control plane conserves the exact terminal state :: {"job_id": "job-20261214T064942Z-0001", "state": "completed", "state_reason": "recovered from the published terminal receipt: recovered from the disposition the receipt published", "operator": "uid:0 
+PASS the terminal receipt is byte-identical across the restart
+PASS the receipt retrieved after the restart equals the preserved receipt :: {"jsonrpc": "2.0", "id": 1, "result": {"schema_version": 1, "subject": {"device_key": "7:8", "registration": "162", "kernel_name": "loop8", "wwn": "", "serial": "", "vendor": "", "model": "", "firmwar
+  replay answered: {"code": 1002, "message": "the submission was refused", "data": "the request was already submitted as the job job-20261214T064942Z-0001; a request identity launches one worker"}
+PASS an identical request is not replayed into a second worker :: 2 -> 2
+PASS the replay wrote no command to the fixture transport journal :: 26 -> 26
+PASS the replay left the jobs registry unchanged :: 2 -> 2
+PASS the replay left every worker identity unchanged :: [{'job_id': 'job-20261214T064942Z-0001', 'unit': 'ironkeeper-job-20261214T064942Z-0001.service', 'invocation_id': '251dfac18e5f481081a3934aa1c07140'}, {'job_id': 'job-20261214T064948Z-0002', 'unit': '
+PASS the replay left the invocation roster unchanged :: ['251dfac18e5f481081a3934aa1c07140', 'c9267173b5b94842a130c9e9dc4b3395']
+PASS the production authority is unchanged after the campaign :: 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+
+77 checks, 0 failed
+campaign-exit=0

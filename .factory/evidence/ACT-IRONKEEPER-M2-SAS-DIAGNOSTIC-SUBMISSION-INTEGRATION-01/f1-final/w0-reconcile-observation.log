@@ -1,0 +1,395 @@
+captured_at_utc=2026-12-14T06:58:04Z
+hostname=pve uname=Linux 7.0.2-6-pve x86_64
+
+=== A. deployed service ===
+MainPID=369830
+NRestarts=0
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/ironkeeper.service
+InvocationID=a0cceda3084045b7ba5edb2eeb21a9c9
+cut: '"': No such file or directory
+deployed_exe_sha256=
+deployed_exe_size=3682856 owner=root:root mode=755 mtime=2026-12-14 04:05:07.098637046 +0300
+
+=== B. operator authority digests ===
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json
+57c3e6fef5029ef1c09edaae186a83060155ec35656b80a51ced3aec1a4e8321  /etc/ironkeeper/ironkeeper.json
+
+=== C. transient job units (unit load active sub) ===
+ironkeeper-job-20261213T121427Z-0002.service loaded failed failed
+ironkeeper-job-20261213T121556Z-0001.service loaded failed failed
+ironkeeper-job-20261213T121812Z-0001.service loaded failed failed
+ironkeeper-job-20261213T122045Z-0003.service loaded failed failed
+ironkeeper-job-20261213T122101Z-0004.service loaded failed failed
+ironkeeper-job-20261213T122157Z-0001.service loaded failed failed
+ironkeeper-job-20261213T122238Z-0001.service loaded failed failed
+ironkeeper-job-20261213T122303Z-0002.service loaded failed failed
+ironkeeper-job-20261213T122404Z-0001.service loaded failed failed
+ironkeeper-job-20261213T122457Z-0001.service loaded failed failed
+ironkeeper-job-20261213T122543Z-0003.service loaded failed failed
+ironkeeper-job-20261213T122653Z-0001.service loaded failed failed
+ironkeeper-job-20261213T122724Z-0002.service loaded failed failed
+ironkeeper-job-20261213T122820Z-0001.service loaded failed failed
+ironkeeper-job-20261213T122845Z-0001.service loaded failed failed
+ironkeeper-job-20261213T131258Z-0001.service loaded failed failed
+ironkeeper-job-20261213T131646Z-0002.service loaded failed failed
+ironkeeper-job-20261213T131654Z-0003.service loaded failed failed
+ironkeeper-job-20261213T131811Z-0001.service loaded failed failed
+ironkeeper-job-20261213T132005Z-0001.service loaded failed failed
+ironkeeper-job-20261213T132121Z-0001.service loaded failed failed
+ironkeeper-job-20261213T135331Z-0001.service loaded failed failed
+ironkeeper-job-20261213T135457Z-0001.service loaded failed failed
+ironkeeper-job-20261213T135504Z-0001.service loaded failed failed
+ironkeeper-job-20261213T143247Z-0001.service loaded failed failed
+ironkeeper-job-20261213T143335Z-0001.service loaded failed failed
+ironkeeper-job-20261213T143615Z-0001.service loaded failed failed
+ironkeeper-job-20261213T143823Z-0001.service loaded failed failed
+ironkeeper-job-20261213T144152Z-0003.service loaded failed failed
+ironkeeper-job-20261213T144450Z-0004.service loaded failed failed
+ironkeeper-job-20261213T144517Z-0005.service loaded failed failed
+ironkeeper-job-20261213T144701Z-0008.service loaded failed failed
+ironkeeper-job-20261213T145151Z-0013.service loaded failed failed
+ironkeeper-job-20261214T011758Z-0001.service loaded failed failed
+ironkeeper-job-20261214T011801Z-0001.service loaded failed failed
+ironkeeper-job-20261214T011826Z-0001.service loaded failed failed
+ironkeeper-job-20261214T011848Z-0001.service loaded failed failed
+ironkeeper-job-20261214T023223Z-0001.service loaded failed failed
+ironkeeper-job-20261214T023304Z-0001.service loaded failed failed
+ironkeeper-job-20261214T023502Z-0001.service loaded failed failed
+ironkeeper-job-20261214T023526Z-0002.service loaded failed failed
+ironkeeper-job-20261214T023534Z-0001.service loaded failed failed
+ironkeeper-job-20261214T023639Z-0002.service loaded failed failed
+ironkeeper-job-20261214T064556Z-0001.service loaded failed failed
+count=44
+
+=== D. detail per transient unit ===
+--- unit=ironkeeper-job-20261213T121427Z-0002.service
+Result=exit-code ExecMainPID=4120493 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=041b516ba6044a8a8fcca3d23a629af9 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/4d3831498cd2fb964aabb12abfa34d179ce32cf1972df94980a168e128394c33/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/4d3831498cd2fb964aabb12abfa34d179ce32cf1972df94980a168e128394c33/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T121427Z-0002 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T121427Z-0002.service
+--- unit=ironkeeper-job-20261213T121556Z-0001.service
+Result=exit-code ExecMainPID=4121446 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=ec2ab661e1f5453e827e2f78901723a3 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/5465b8c58b67e8d35bff39fc9e0bce3ff761b87ea03606074d5375d555716b12/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/5465b8c58b67e8d35bff39fc9e0bce3ff761b87ea03606074d5375d555716b12/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T121556Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T121556Z-0001.service
+--- unit=ironkeeper-job-20261213T121812Z-0001.service
+Result=exit-code ExecMainPID=4122673 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=d768b87b992947b8a559fc840b9c4cab 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T121812Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T121812Z-0001.service
+--- unit=ironkeeper-job-20261213T122045Z-0003.service
+Result=exit-code ExecMainPID=4124526 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=6db00925e0c0465fbe975f284d01314f 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T122045Z-0003 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122045Z-0003.service
+--- unit=ironkeeper-job-20261213T122101Z-0004.service
+Result=exit-code ExecMainPID=4124736 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=bc3e022e81614154aa2cc98f00da6b31 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T122101Z-0004 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122101Z-0004.service
+--- unit=ironkeeper-job-20261213T122157Z-0001.service
+Result=exit-code ExecMainPID=4125345 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=25f8d34e243c4d9b946e32bba5d80118 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T122157Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122157Z-0001.service
+--- unit=ironkeeper-job-20261213T122238Z-0001.service
+Result=exit-code ExecMainPID=4125843 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=64d867ea446d4e38b7a95254f0933213 
+ExecStart={ path=/var/lib/ironkeeper-fixture/state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/state/jobs/job-20261213T122238Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122238Z-0001.service
+--- unit=ironkeeper-job-20261213T122303Z-0002.service
+Result=exit-code ExecMainPID=4126125 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=6e207eb5e1f14cfebb82e5fb0ad3e195 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T122303Z-0002 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122303Z-0002.service
+--- unit=ironkeeper-job-20261213T122404Z-0001.service
+Result=exit-code ExecMainPID=4127393 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=df387e61b1c442e491806e911ffa9c36 
+ExecStart={ path=/var/lib/ironkeeper-fixture/mine-plain/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/mine-plain/executables/e99c6944051821ed2477395a1225aa8ef675348cebc1bc59d7b70f2f519face5/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/mine-plain/jobs/job-20261213T122404Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122404Z-0001.service
+--- unit=ironkeeper-job-20261213T122457Z-0001.service
+Result=exit-code ExecMainPID=4128351 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=8c8afbcb7cbb4acfb5471d5c0b6dc18c 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/21d36074b032e9ef6a42029771ccb5c08a6121fb58ab3fd8358a4a43dc8bcfa7/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/21d36074b032e9ef6a42029771ccb5c08a6121fb58ab3fd8358a4a43dc8bcfa7/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T122457Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122457Z-0001.service
+--- unit=ironkeeper-job-20261213T122543Z-0003.service
+Result=exit-code ExecMainPID=4128847 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=59577916b1a343819ab750ec7f84b41d 
+ExecStart={ path=/var/lib/ironkeeper-fixture/campaign-state/executables/21d36074b032e9ef6a42029771ccb5c08a6121fb58ab3fd8358a4a43dc8bcfa7/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/campaign-state/executables/21d36074b032e9ef6a42029771ccb5c08a6121fb58ab3fd8358a4a43dc8bcfa7/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/campaign-state/jobs/job-20261213T122543Z-0003 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122543Z-0003.service
+--- unit=ironkeeper-job-20261213T122653Z-0001.service
+Result=exit-code ExecMainPID=4130834 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=518cf08ced1542b6802ea43c4a5aa1cf 
+ExecStart={ path=/var/lib/ironkeeper-fixture/head-state/executables/21d36074b032e9ef6a42029771ccb5c08a6121fb58ab3fd8358a4a43dc8bcfa7/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/head-state/executables/21d36074b032e9ef6a42029771ccb5c08a6121fb58ab3fd8358a4a43dc8bcfa7/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/head-state/jobs/job-20261213T122653Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122653Z-0001.service
+--- unit=ironkeeper-job-20261213T122724Z-0002.service
+Result=exit-code ExecMainPID=4131208 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=73d26d71b68448f99619ae850b7b4bd8 
+ExecStart={ path=/var/lib/ironkeeper-fixture/probe-state/executables/21d36074b032e9ef6a42029771ccb5c08a6121fb58ab3fd8358a4a43dc8bcfa7/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/probe-state/executables/21d36074b032e9ef6a42029771ccb5c08a6121fb58ab3fd8358a4a43dc8bcfa7/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/probe-state/jobs/job-20261213T122724Z-0002 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122724Z-0002.service
+--- unit=ironkeeper-job-20261213T122820Z-0001.service
+Result=exit-code ExecMainPID=4132341 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=fb74ce88805846fdbb3e36845c25ad9b 
+ExecStart={ path=/var/lib/ironkeeper-fixture/v4-state/executables/c9e9fcdf33de0fd2d5a47511156f8796270880b9059b5c6d8016a576f8717b7a/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/v4-state/executables/c9e9fcdf33de0fd2d5a47511156f8796270880b9059b5c6d8016a576f8717b7a/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/v4-state/jobs/job-20261213T122820Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122820Z-0001.service
+--- unit=ironkeeper-job-20261213T122845Z-0001.service
+Result=exit-code ExecMainPID=4132611 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=8106eb519b8142e7a2168072b0293f9a 
+ExecStart={ path=/var/lib/ironkeeper-fixture/v4-state/executables/69153e7fbb959170f536ecde78de2cea9e39a74fdcdff98f4b2dfd0b78cb695e/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/v4-state/executables/69153e7fbb959170f536ecde78de2cea9e39a74fdcdff98f4b2dfd0b78cb695e/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/v4-state/jobs/job-20261213T122845Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T122845Z-0001.service
+--- unit=ironkeeper-job-20261213T131258Z-0001.service
+Result=exit-code ExecMainPID=4156182 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=73f83540569e4018bc9dcd81be1f29d6 
+ExecStart={ path=/var/lib/irk-c1/state/executables/ed0cf43e675d806939cbf45fc0f83d5e623aa846ff6124d9ec385ddf5c677ff5/ironkeeper ; argv[]=/var/lib/irk-c1/state/executables/ed0cf43e675d806939cbf45fc0f83d5e623aa846ff6124d9ec385ddf5c677ff5/ironkeeper service-worker --job /var/lib/irk-c1/state/jobs/job-20261213T131258Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T131258Z-0001.service
+--- unit=ironkeeper-job-20261213T131646Z-0002.service
+Result=exit-code ExecMainPID=4158240 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=f809f28a7bfc47cb93c247fb9e428e50 
+ExecStart={ path=/var/lib/irk-c1/state/executables/ed0cf43e675d806939cbf45fc0f83d5e623aa846ff6124d9ec385ddf5c677ff5/ironkeeper ; argv[]=/var/lib/irk-c1/state/executables/ed0cf43e675d806939cbf45fc0f83d5e623aa846ff6124d9ec385ddf5c677ff5/ironkeeper service-worker --job /var/lib/irk-c1/state/jobs/job-20261213T131646Z-0002 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T131646Z-0002.service
+--- unit=ironkeeper-job-20261213T131654Z-0003.service
+Result=exit-code ExecMainPID=4158385 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=9e452f32fce940b49974eb30202266e2 
+ExecStart={ path=/var/lib/irk-c1/state/executables/ed0cf43e675d806939cbf45fc0f83d5e623aa846ff6124d9ec385ddf5c677ff5/ironkeeper ; argv[]=/var/lib/irk-c1/state/executables/ed0cf43e675d806939cbf45fc0f83d5e623aa846ff6124d9ec385ddf5c677ff5/ironkeeper service-worker --job /var/lib/irk-c1/state/jobs/job-20261213T131654Z-0003 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T131654Z-0003.service
+--- unit=ironkeeper-job-20261213T131811Z-0001.service
+Result=exit-code ExecMainPID=4159597 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=cdb5f75a93c643828defe45497fdf909 
+ExecStart={ path=/var/lib/irk-c1/state/executables/00fc4f5c97733a3f6c52e0c008517d647af7648ba0714559cab402d77f476473/ironkeeper ; argv[]=/var/lib/irk-c1/state/executables/00fc4f5c97733a3f6c52e0c008517d647af7648ba0714559cab402d77f476473/ironkeeper service-worker --job /var/lib/irk-c1/state/jobs/job-20261213T131811Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T131811Z-0001.service
+--- unit=ironkeeper-job-20261213T132005Z-0001.service
+Result=exit-code ExecMainPID=4162060 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=3f358fd0b60e4a6e87f570eb2789b7d2 
+ExecStart={ path=/var/lib/irk-c1/state/executables/00fc4f5c97733a3f6c52e0c008517d647af7648ba0714559cab402d77f476473/ironkeeper ; argv[]=/var/lib/irk-c1/state/executables/00fc4f5c97733a3f6c52e0c008517d647af7648ba0714559cab402d77f476473/ironkeeper service-worker --job /var/lib/irk-c1/state/jobs/job-20261213T132005Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T132005Z-0001.service
+--- unit=ironkeeper-job-20261213T132121Z-0001.service
+Result=exit-code ExecMainPID=4163555 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=0381e08e0e6b4eb9b3fa80ee315be737 
+ExecStart={ path=/var/lib/irk-c1/state/executables/00fc4f5c97733a3f6c52e0c008517d647af7648ba0714559cab402d77f476473/ironkeeper ; argv[]=/var/lib/irk-c1/state/executables/00fc4f5c97733a3f6c52e0c008517d647af7648ba0714559cab402d77f476473/ironkeeper service-worker --job /var/lib/irk-c1/state/jobs/job-20261213T132121Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T132121Z-0001.service
+--- unit=ironkeeper-job-20261213T135331Z-0001.service
+Result=exit-code ExecMainPID=617 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=97bfb77765e6445aac41dac498c4355b 
+ExecStart={ path=/var/lib/irk-c2-state/executables/757d92466b2393348006ee202f4170f7b74a0d543f1bbd97b89df1b0700b47c6/ironkeeper ; argv[]=/var/lib/irk-c2-state/executables/757d92466b2393348006ee202f4170f7b74a0d543f1bbd97b89df1b0700b47c6/ironkeeper service-worker --job /var/lib/irk-c2-state/jobs/job-20261213T135331Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T135331Z-0001.service
+--- unit=ironkeeper-job-20261213T135457Z-0001.service
+Result=exit-code ExecMainPID=1844 ExecMainStatus=1 LoadState=loaded ActiveState=failed SubState=failed InvocationID=d7e05725828a4d8fbdc5e8c01aa378b7 
+ExecStart={ path=/var/lib/irk-c2-state/executables/757d92466b2393348006ee202f4170f7b74a0d543f1bbd97b89df1b0700b47c6/ironkeeper ; argv[]=/var/lib/irk-c2-state/executables/757d92466b2393348006ee202f4170f7b74a0d543f1bbd97b89df1b0700b47c6/ironkeeper service-worker --job /var/lib/irk-c2-state/jobs/job-20261213T135457Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T135457Z-0001.service
+--- unit=ironkeeper-job-20261213T135504Z-0001.service
+Result=signal ExecMainPID=1954 ExecMainStatus=9 LoadState=loaded ActiveState=failed SubState=failed InvocationID=f61b0c87c857400499c7b677065f2c74 
+ExecStart={ path=/var/lib/irk-c2-state/executables/757d92466b2393348006ee202f4170f7b74a0d543f1bbd97b89df1b0700b47c6/ironkeeper ; argv[]=/var/lib/irk-c2-state/executables/757d92466b2393348006ee202f4170f7b74a0d543f1bbd97b89df1b0700b47c6/ironkeeper service-worker --job /var/lib/irk-c2-state/jobs/job-20261213T135504Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T135504Z-0001.service
+--- unit=ironkeeper-job-20261213T143247Z-0001.service
+Result=exit-code ExecMainPID=26597 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=60af8468abe2456db382c02d1289bba3 
+ExecStart={ path=/var/lib/irk-c3-state/executables/9a0bd69590923130224931dcaf6ecfab5cdc1ecb4e8b9a1d90ad9c2f3cde0c3b/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/9a0bd69590923130224931dcaf6ecfab5cdc1ecb4e8b9a1d90ad9c2f3cde0c3b/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T143247Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T143247Z-0001.service
+--- unit=ironkeeper-job-20261213T143335Z-0001.service
+Result=exit-code ExecMainPID=27653 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=48642126f75443e197e8ea6090095c54 
+ExecStart={ path=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T143335Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T143335Z-0001.service
+--- unit=ironkeeper-job-20261213T143615Z-0001.service
+Result=exit-code ExecMainPID=29168 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=cd72fdc4275f4968b0e9a3a52312acd7 
+ExecStart={ path=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T143615Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T143615Z-0001.service
+--- unit=ironkeeper-job-20261213T143823Z-0001.service
+Result=exit-code ExecMainPID=30443 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=b8a9866d950a4f599b3e08bd95e01452 
+ExecStart={ path=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T143823Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T143823Z-0001.service
+--- unit=ironkeeper-job-20261213T144152Z-0003.service
+Result=exit-code ExecMainPID=32548 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=67385ccc41b442f78c0f7f213a12b01b 
+ExecStart={ path=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T144152Z-0003 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T144152Z-0003.service
+--- unit=ironkeeper-job-20261213T144450Z-0004.service
+Result=exit-code ExecMainPID=34322 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=9ceaa6ce7cae4147a30ac5424fbfd74f 
+ExecStart={ path=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T144450Z-0004 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T144450Z-0004.service
+--- unit=ironkeeper-job-20261213T144517Z-0005.service
+Result=exit-code ExecMainPID=34640 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=8e4da058897e4b5686d9afc17f6108a0 
+ExecStart={ path=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T144517Z-0005 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T144517Z-0005.service
+--- unit=ironkeeper-job-20261213T144701Z-0008.service
+Result=exit-code ExecMainPID=35645 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=ee8c692929c54340bf9c180b13d7b13c 
+ExecStart={ path=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T144701Z-0008 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T144701Z-0008.service
+--- unit=ironkeeper-job-20261213T145151Z-0013.service
+Result=exit-code ExecMainPID=39752 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=8b07e220ce9641a5b5f977b3e1e9bf4e 
+ExecStart={ path=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper ; argv[]=/var/lib/irk-c3-state/executables/a77ff091cac50aff3cd641ec93feaea9cd17f64d867bc97102a2e2cb0267c0a5/ironkeeper service-worker --job /var/lib/irk-c3-state/jobs/job-20261213T145151Z-0013 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261213T145151Z-0013.service
+--- unit=ironkeeper-job-20261214T011758Z-0001.service
+Result=exit-code ExecMainPID=377446 ExecMainStatus=203 LoadState=loaded ActiveState=failed SubState=failed InvocationID=e6d51ccd7594430c91043d865e2d5c17 
+ExecStart={ path=/root/irk-w2/state/executables/f6328e004ec9818f8375e831cbaa6a9b19c46dbdbb4078b7d12634b079f8a140/ironkeeper ; argv[]=/root/irk-w2/state/executables/f6328e004ec9818f8375e831cbaa6a9b19c46dbdbb4078b7d12634b079f8a140/ironkeeper service-worker --job /root/irk-w2/state/jobs/job-20261214T011758Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261214T011758Z-0001.service
+--- unit=ironkeeper-job-20261214T011801Z-0001.service
+Result=exit-code ExecMainPID=377494 ExecMainStatus=203 LoadState=loaded ActiveState=failed SubState=failed InvocationID=cee112aa39624cecb5835f9ea93e68fd 
+ExecStart={ path=/root/irk-w2/state/executables/f6328e004ec9818f8375e831cbaa6a9b19c46dbdbb4078b7d12634b079f8a140/ironkeeper ; argv[]=/root/irk-w2/state/executables/f6328e004ec9818f8375e831cbaa6a9b19c46dbdbb4078b7d12634b079f8a140/ironkeeper service-worker --job /root/irk-w2/state/jobs/job-20261214T011801Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261214T011801Z-0001.service
+--- unit=ironkeeper-job-20261214T011826Z-0001.service
+Result=signal ExecMainPID=377796 ExecMainStatus=11 LoadState=loaded ActiveState=failed SubState=failed InvocationID=323e3afae30544e78586aa825b8c41e8 
+ExecStart={ path=/var/lib/irk-w2/state/executables/f6328e004ec9818f8375e831cbaa6a9b19c46dbdbb4078b7d12634b079f8a140/ironkeeper ; argv[]=/var/lib/irk-w2/state/executables/f6328e004ec9818f8375e831cbaa6a9b19c46dbdbb4078b7d12634b079f8a140/ironkeeper service-worker --job /var/lib/irk-w2/state/jobs/job-20261214T011826Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261214T011826Z-0001.service
+--- unit=ironkeeper-job-20261214T011848Z-0001.service
+Result=signal ExecMainPID=378665 ExecMainStatus=11 LoadState=loaded ActiveState=failed SubState=failed InvocationID=9a53e4be3f2c465c8252d5b49ab936fc 
+ExecStart={ path=/var/lib/irk-w2/state/executables/32c13145036badb87ddfd9b34b04f6c673dd7a95a22bf518e13a6a65c7b03916/ironkeeper ; argv[]=/var/lib/irk-w2/state/executables/32c13145036badb87ddfd9b34b04f6c673dd7a95a22bf518e13a6a65c7b03916/ironkeeper service-worker --job /var/lib/irk-w2/state/jobs/job-20261214T011848Z-0001 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+--- end ironkeeper-job-20261214T011848Z-0001.service
+--- unit=ironkeeper-job-20261214T023223Z-0001.service
+Result=exit-code ExecMainPID=429685 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=0e7aab1fcf6b460f851f7c378374098a 
+ExecStart={ path=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023222Z/state/executables/4d13f0e500e6fd0a72ef87d8f3199dcfc44455be8ae852bcd9d2add7b130389e/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023222Z/state/executables/4d13f0e500e6fd0a72ef87d8f3199dcfc44455be8ae852bcd9d2add7b130389e/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023222Z/state/jobs/job-20261214T023223Z-0001 ; ignore_errors=no ; start_time=[Mon 2026-12-14 05:32:25 MSK] ; stop_time=[Mon 2026-12-14 05:32:27 MSK] ; pid=429685 ; code=exited ; status=3 }
+--- end ironkeeper-job-20261214T023223Z-0001.service
+--- unit=ironkeeper-job-20261214T023304Z-0001.service
+Result=exit-code ExecMainPID=430141 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=88341359a6794051a4127610d13540e1 
+ExecStart={ path=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023302Z/state/executables/4d13f0e500e6fd0a72ef87d8f3199dcfc44455be8ae852bcd9d2add7b130389e/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023302Z/state/executables/4d13f0e500e6fd0a72ef87d8f3199dcfc44455be8ae852bcd9d2add7b130389e/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023302Z/state/jobs/job-20261214T023304Z-0001 ; ignore_errors=no ; start_time=[Mon 2026-12-14 05:33:06 MSK] ; stop_time=[Mon 2026-12-14 05:33:08 MSK] ; pid=430141 ; code=exited ; status=3 }
+--- end ironkeeper-job-20261214T023304Z-0001.service
+--- unit=ironkeeper-job-20261214T023502Z-0001.service
+Result=exit-code ExecMainPID=431449 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=fdd59b14d2c54259a7997efad103e881 
+ExecStart={ path=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023440Z/state/executables/70273ee88cb2007f6fa564c5cf0b5b15f6b8703b1368a981553c077748ce2f02/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023440Z/state/executables/70273ee88cb2007f6fa564c5cf0b5b15f6b8703b1368a981553c077748ce2f02/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023440Z/state/jobs/job-20261214T023502Z-0001 ; ignore_errors=no ; start_time=[Mon 2026-12-14 05:35:04 MSK] ; stop_time=[Mon 2026-12-14 05:35:07 MSK] ; pid=431449 ; code=exited ; status=3 }
+--- end ironkeeper-job-20261214T023502Z-0001.service
+--- unit=ironkeeper-job-20261214T023526Z-0002.service
+Result=exit-code ExecMainPID=431762 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=9e7842b32f1e4f0a892fb10ce7da9f72 
+ExecStart={ path=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023514Z/state/executables/70273ee88cb2007f6fa564c5cf0b5b15f6b8703b1368a981553c077748ce2f02/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023514Z/state/executables/70273ee88cb2007f6fa564c5cf0b5b15f6b8703b1368a981553c077748ce2f02/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023514Z/state/jobs/job-20261214T023526Z-0002 ; ignore_errors=no ; start_time=[Mon 2026-12-14 05:35:28 MSK] ; stop_time=[Mon 2026-12-14 05:35:31 MSK] ; pid=431762 ; code=exited ; status=3 }
+--- end ironkeeper-job-20261214T023526Z-0002.service
+--- unit=ironkeeper-job-20261214T023534Z-0001.service
+Result=exit-code ExecMainPID=431892 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=991c56f004cb4438a6bfaaa3ca656f51 
+ExecStart={ path=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023514Z/state/executables/70273ee88cb2007f6fa564c5cf0b5b15f6b8703b1368a981553c077748ce2f02/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023514Z/state/executables/70273ee88cb2007f6fa564c5cf0b5b15f6b8703b1368a981553c077748ce2f02/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023514Z/state/jobs/job-20261214T023534Z-0001 ; ignore_errors=no ; start_time=[Mon 2026-12-14 05:35:36 MSK] ; stop_time=[Mon 2026-12-14 05:35:38 MSK] ; pid=431892 ; code=exited ; status=3 }
+--- end ironkeeper-job-20261214T023534Z-0001.service
+--- unit=ironkeeper-job-20261214T023639Z-0002.service
+Result=exit-code ExecMainPID=432510 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=1a05cfb0a5164236b5bb025c00fb12b6 
+ExecStart={ path=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023628Z/state/executables/70273ee88cb2007f6fa564c5cf0b5b15f6b8703b1368a981553c077748ce2f02/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023628Z/state/executables/70273ee88cb2007f6fa564c5cf0b5b15f6b8703b1368a981553c077748ce2f02/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T023628Z/state/jobs/job-20261214T023639Z-0002 ; ignore_errors=no ; start_time=[Mon 2026-12-14 05:36:41 MSK] ; stop_time=[Mon 2026-12-14 05:36:43 MSK] ; pid=432510 ; code=exited ; status=3 }
+--- end ironkeeper-job-20261214T023639Z-0002.service
+--- unit=ironkeeper-job-20261214T064556Z-0001.service
+Result=exit-code ExecMainPID=570457 ExecMainStatus=3 LoadState=loaded ActiveState=failed SubState=failed InvocationID=240f9d0da478453e873ac1f67299669c 
+ExecStart={ path=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064556Z/state/executables/e3ece4ae3182bc259ab2a404652576009217718029cd43affad50ee8266b6acb/ironkeeper ; argv[]=/var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064556Z/state/executables/e3ece4ae3182bc259ab2a404652576009217718029cd43affad50ee8266b6acb/ironkeeper service-worker --job /var/lib/ironkeeper-fixture/irk-w2-inv-20261214T064556Z/state/jobs/job-20261214T064556Z-0001 ; ignore_errors=no ; start_time=[Mon 2026-12-14 09:45:56 MSK] ; stop_time=[Mon 2026-12-14 09:45:56 MSK] ; pid=570457 ; code=exited ; status=3 }
+--- end ironkeeper-job-20261214T064556Z-0001.service
+
+=== E. all ironkeeper units ===
+ironkeeper-fixture.service                   loaded active running Ironkeeper fixture control plane (durability campaign)
+ironkeeper-job-20261213T121427Z-0002.service loaded failed failed  Ironkeeper job job-20261213T121427Z-0002
+ironkeeper-job-20261213T121556Z-0001.service loaded failed failed  Ironkeeper job job-20261213T121556Z-0001
+ironkeeper-job-20261213T121812Z-0001.service loaded failed failed  Ironkeeper job job-20261213T121812Z-0001
+ironkeeper-job-20261213T122045Z-0003.service loaded failed failed  Ironkeeper job job-20261213T122045Z-0003
+ironkeeper-job-20261213T122101Z-0004.service loaded failed failed  Ironkeeper job job-20261213T122101Z-0004
+ironkeeper-job-20261213T122157Z-0001.service loaded failed failed  Ironkeeper job job-20261213T122157Z-0001
+ironkeeper-job-20261213T122238Z-0001.service loaded failed failed  Ironkeeper job job-20261213T122238Z-0001
+ironkeeper-job-20261213T122303Z-0002.service loaded failed failed  Ironkeeper job job-20261213T122303Z-0002
+ironkeeper-job-20261213T122404Z-0001.service loaded failed failed  Ironkeeper job job-20261213T122404Z-0001
+ironkeeper-job-20261213T122457Z-0001.service loaded failed failed  Ironkeeper job job-20261213T122457Z-0001
+ironkeeper-job-20261213T122543Z-0003.service loaded failed failed  Ironkeeper job job-20261213T122543Z-0003
+ironkeeper-job-20261213T122653Z-0001.service loaded failed failed  Ironkeeper job job-20261213T122653Z-0001
+ironkeeper-job-20261213T122724Z-0002.service loaded failed failed  Ironkeeper job job-20261213T122724Z-0002
+ironkeeper-job-20261213T122820Z-0001.service loaded failed failed  Ironkeeper job job-20261213T122820Z-0001
+ironkeeper-job-20261213T122845Z-0001.service loaded failed failed  Ironkeeper job job-20261213T122845Z-0001
+ironkeeper-job-20261213T131258Z-0001.service loaded failed failed  Ironkeeper job job-20261213T131258Z-0001
+ironkeeper-job-20261213T131646Z-0002.service loaded failed failed  Ironkeeper job job-20261213T131646Z-0002
+ironkeeper-job-20261213T131654Z-0003.service loaded failed failed  Ironkeeper job job-20261213T131654Z-0003
+ironkeeper-job-20261213T131811Z-0001.service loaded failed failed  Ironkeeper job job-20261213T131811Z-0001
+ironkeeper-job-20261213T132005Z-0001.service loaded failed failed  Ironkeeper job job-20261213T132005Z-0001
+ironkeeper-job-20261213T132121Z-0001.service loaded failed failed  Ironkeeper job job-20261213T132121Z-0001
+ironkeeper-job-20261213T135331Z-0001.service loaded failed failed  Ironkeeper job job-20261213T135331Z-0001
+ironkeeper-job-20261213T135457Z-0001.service loaded failed failed  Ironkeeper job job-20261213T135457Z-0001
+ironkeeper-job-20261213T135504Z-0001.service loaded failed failed  Ironkeeper job job-20261213T135504Z-0001
+ironkeeper-job-20261213T143247Z-0001.service loaded failed failed  Ironkeeper job job-20261213T143247Z-0001
+ironkeeper-job-20261213T143335Z-0001.service loaded failed failed  Ironkeeper job job-20261213T143335Z-0001
+ironkeeper-job-20261213T143615Z-0001.service loaded failed failed  Ironkeeper job job-20261213T143615Z-0001
+ironkeeper-job-20261213T143823Z-0001.service loaded failed failed  Ironkeeper job job-20261213T143823Z-0001
+ironkeeper-job-20261213T144152Z-0003.service loaded failed failed  Ironkeeper job job-20261213T144152Z-0003
+ironkeeper-job-20261213T144450Z-0004.service loaded failed failed  Ironkeeper job job-20261213T144450Z-0004
+ironkeeper-job-20261213T144517Z-0005.service loaded failed failed  Ironkeeper job job-20261213T144517Z-0005
+ironkeeper-job-20261213T144701Z-0008.service loaded failed failed  Ironkeeper job job-20261213T144701Z-0008
+ironkeeper-job-20261213T145151Z-0013.service loaded failed failed  Ironkeeper job job-20261213T145151Z-0013
+ironkeeper-job-20261214T011758Z-0001.service loaded failed failed  Ironkeeper job job-20261214T011758Z-0001
+ironkeeper-job-20261214T011801Z-0001.service loaded failed failed  Ironkeeper job job-20261214T011801Z-0001
+ironkeeper-job-20261214T011826Z-0001.service loaded failed failed  Ironkeeper job job-20261214T011826Z-0001
+ironkeeper-job-20261214T011848Z-0001.service loaded failed failed  Ironkeeper job job-20261214T011848Z-0001
+ironkeeper-job-20261214T023223Z-0001.service loaded failed failed  Ironkeeper job job-20261214T023223Z-0001
+ironkeeper-job-20261214T023304Z-0001.service loaded failed failed  Ironkeeper job job-20261214T023304Z-0001
+ironkeeper-job-20261214T023502Z-0001.service loaded failed failed  Ironkeeper job job-20261214T023502Z-0001
+ironkeeper-job-20261214T023526Z-0002.service loaded failed failed  Ironkeeper job job-20261214T023526Z-0002
+ironkeeper-job-20261214T023534Z-0001.service loaded failed failed  Ironkeeper job job-20261214T023534Z-0001
+ironkeeper-job-20261214T023639Z-0002.service loaded failed failed  Ironkeeper job job-20261214T023639Z-0002
+ironkeeper-job-20261214T064556Z-0001.service loaded failed failed  Ironkeeper job job-20261214T064556Z-0001
+ironkeeper.service                           loaded active running Ironkeeper storage qualification service
+ironkeeper-jobs.slice                        loaded active active  Ironkeeper storage operation workers
+ironkeeper.slice                             loaded active active  Slice /ironkeeper
+
+=== F. loop devices ===
+/dev/loop1: [0029]:130583 (/root/irk-lvm-witness.img)
+/dev/loop6: [0029]:222473 (/root/irk-w2/fixture.img)
+/dev/loop4: [0029]:155163 (/var/lib/ironkeeper-fixture/campaign.img)
+/dev/loop2: [0029]:125048 (/root/irk-zfs-witness.img)
+/dev/loop0: [0029]:114529 (/root/irk-m2lite-fixture.img)
+/dev/loop7: [0029]:222473 (/root/irk-w2/fixture.img)
+/dev/loop5: [0029]:222473 (/root/irk-w2/fixture.img)
+/dev/loop3: [0029]:151259 (/root/ms-fixture.img)
+
+=== G. state roots ===
+--- /root/irk-w2
+d /root/irk-w2 14
+f /root/irk-w2/svc2.log 343
+f /root/irk-w2/config.json 268
+f /root/irk-w2/witness.log 3084
+f /root/irk-w2/authority.incumbent.json 614
+f /root/irk-w2/witness-trace.log 3376
+f /root/irk-w2/w2_witness.py 15212
+f /root/irk-w2/witness-final.log 3376
+s /root/irk-w2/control.sock 0
+f /root/irk-w2/service.log 343
+f /root/irk-w2/witness-loop4.log 4879
+d /root/irk-w2/state 5
+d /root/irk-w2/state/requests 3
+d /root/irk-w2/state/jobs 3
+d /root/irk-w2/state/executables 3
+f /root/irk-w2/fixture.img 8388608
+--- /root/irk-staging
+d /root/irk-staging 3
+d /root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95 5
+f /root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/STAMP.txt 987
+f /root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/ironkeeper 3682856
+f /root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/OPERATIONAL_QUALIFICATION.txt 541
+--- /var/lib/ironkeeper-fixture
+d /var/lib/ironkeeper-fixture 10
+d /var/lib/ironkeeper-fixture/state 6
+d /var/lib/ironkeeper-fixture/state/run 3
+d /var/lib/ironkeeper-fixture/state/executables 3
+d /var/lib/ironkeeper-fixture/state/requests 3
+d /var/lib/ironkeeper-fixture/state/jobs 10
+d /var/lib/ironkeeper-fixture/campaign-state 7
+d /var/lib/ironkeeper-fixture/campaign-state/jobs 19
+d /var/lib/ironkeeper-fixture/campaign-state/requests 11
+d /var/lib/ironkeeper-fixture/campaign-state/qualification 3
+d /var/lib/ironkeeper-fixture/campaign-state/run 3
+d /var/lib/ironkeeper-fixture/campaign-state/executables 6
+d /var/lib/ironkeeper-fixture/mine-plain 6
+d /var/lib/ironkeeper-fixture/mine-plain/run 3
+d /var/lib/ironkeeper-fixture/mine-plain/executables 3
+d /var/lib/ironkeeper-fixture/mine-plain/jobs 3
+d /var/lib/ironkeeper-fixture/mine-plain/requests 3
+d /var/lib/ironkeeper-fixture/head2-state 3
+d /var/lib/ironkeeper-fixture/head2-state/jobs 3
+d /var/lib/ironkeeper-fixture/probe-state 5
+d /var/lib/ironkeeper-fixture/probe-state/executables 3
+d /var/lib/ironkeeper-fixture/probe-state/jobs 4
+d /var/lib/ironkeeper-fixture/probe-state/requests 3
+d /var/lib/ironkeeper-fixture/v4-state 6
+d /var/lib/ironkeeper-fixture/v4-state/requests 3
+d /var/lib/ironkeeper-fixture/v4-state/executables 3
+d /var/lib/ironkeeper-fixture/v4-state/jobs 3
+d /var/lib/ironkeeper-fixture/v4-state/run 3
+f /var/lib/ironkeeper-fixture/campaign.img 2147483648
+d /var/lib/ironkeeper-fixture/head-state 6
+d /var/lib/ironkeeper-fixture/head-state/requests 3
+d /var/lib/ironkeeper-fixture/head-state/executables 3
+d /var/lib/ironkeeper-fixture/head-state/run 3
+d /var/lib/ironkeeper-fixture/head-state/jobs 4
+
+=== H. qualification records ===
+/var/lib/irk-c3-state/qualification/residual-detectors.record
+/var/lib/irk-c2-state/qualification/residual-detectors.record
+/var/lib/ironkeeper-fixture/campaign-state/qualification/residual-detectors.record
+/var/lib/irk-c1/state/qualification/residual-detectors.record
+/var/lib/ironkeeper/qualification/residual-detectors.record
+/root/irk-w1-base/inv-20261214T022011Z/state/qualification/residual-detectors.record
+/root/irk-w1-base/inv-20261214T021937Z/state/qualification/residual-detectors.record
+/root/irk-w1-base/inv-20261214T022003Z/state/qualification/residual-detectors.record
+/root/irk-w1-run/inv-20261214T022003Z/state/qualification/residual-detectors.record
+/root/irk-w1-run/inv-20261214T022011Z/state/qualification/residual-detectors.record
+/root/irk-w1-run/inv-20261214T021937Z/state/qualification/residual-detectors.record
+/root/irk-w0-preserved/qualification/residual-detectors.record
+/root/irk-stage/detector-record-candidate/residual-detectors.record
+
+=== I. campaign images ===
+/var/lib/ironkeeper-fixture/campaign.img size=2147483648 mtime=2026-12-13 15:13:21.912228227 +0300
+/root/irk-w2/fixture.img size=8388608 mtime=2026-12-14 04:16:29.850419450 +0300
+/root/irk-lvm-witness.img size=67108864 mtime=2026-12-12 11:46:02.635524296 +0300
+/root/irk-zfs-witness.img size=268435456 mtime=2026-12-14 09:57:59.156903841 +0300
+/root/irk-m2lite-fixture.img size=67108864 mtime=2026-12-12 04:28:42.475548843 +0300
+/root/ms-fixture.img size=8388608 mtime=2026-12-13 09:29:58.562886723 +0300
+
+=== J. processes ===
+ 369830       1 Mon Dec 14 04:05:06 2026 /usr/local/bin/ironkeeper serve --config /etc/ironkeeper/ironkeeper.json
+ 578547  578543 Mon Dec 14 09:58:03 2026 /bin/bash /root/irk-f1-observe.sh
+4127354       1 Sun Dec 13 15:24:00 2026 /opt/irk-act02/ironkeeper-fixture serve --config /etc/ironkeeper-fixture/ironkeeper-d.json --http-port 9191
+4128312       1 Sun Dec 13 15:24:54 2026 /opt/irk-act02/ironkeeper-fixture serve --config /etc/ironkeeper-fixture/ironkeeper.json --http-port 9189
+4130811       1 Sun Dec 13 15:26:49 2026 /opt/irk-act02/ironkeeper-fixture serve --config /etc/ironkeeper-fixture/ironkeeper-c.json --http-port 9190
+4131141       1 Sun Dec 13 15:27:16 2026 /opt/irk-act02/ironkeeper-fixture serve --config /etc/ironkeeper-fixture/ironkeeper-e.json --http-port 9192
+4132575       1 Sun Dec 13 15:28:41 2026 /root/irk-v4/ironkeeper-fixture serve --config /etc/ironkeeper-fixture/ironkeeper-f.json --http-port 9193
+4132802       1 Sun Dec 13 15:28:59 2026 /root/irk-head/ironkeeper-fixture serve --config /etc/ironkeeper-fixture/ironkeeper-g.json --http-port 9194

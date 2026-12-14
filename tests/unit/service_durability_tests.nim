@@ -35,7 +35,8 @@ from ironkeeper/service/worker import runWorker, publishDisposition,
   publishDurableCheckpoint, sealDurableCheckpoint, sealObservedCheckpoint
 from ironkeeper/service/units import classifySubmission, usUnknown, usRejected,
   bootIdentity
-from ironkeeper/service/operations import reconcileRecord
+from ironkeeper/service/operations import reconcileRecord, claimIsOrphaned,
+  reclaimOrphanedClaim
 from ironkeeper/service/state import ServiceConfig, ServiceState, initState
 from ironkeeper/storage/types import ExecOutcome, eoSucceeded, eoNonZeroExit,
   eoTimedOut, eoLaunchFailed
@@ -87,6 +88,75 @@ proc witnessRequestIdentity(t: TestSuite) =
           not duplicate.ok)
   t.check("the refused claim did not replace the first",
           fileExists(requestIndexPath(work, identity)))
+
+proc witnessOrphanedClaimReclaim(t: TestSuite) =
+  ## F12: the request-claim crash boundary.
+  ##
+  ## `startJob` claims the request identity **before** it publishes the job
+  ## record, and submits the worker **after** the record. A control plane that
+  ## dies between the claim and the record therefore leaves a claim naming a job
+  ## that never published a record - and, because the record precedes the
+  ## worker, no worker was ever started for it. That orphaned claim must be
+  ## reclaimed so the valid request is not refused as "already submitted"
+  ## forever (the request identity is fixed, so an identical retry can never
+  ## mint a different identity). A claim whose job **did** publish a record is an
+  ## established submission and is never reclaimed, so its worker is never
+  ## duplicated. The decision lives in the production helper `claimIsOrphaned`,
+  ## which this witness exercises over the real claim/record primitives.
+  let work = newStateDirectory("irk-durable-orphaned-claim")
+  defer: removeDir(work)
+  let identity = requestIdentityOf(newRequest())
+  let jobId = TestJobId
+  # ---- the crash-before-publication boundary: a claim, but no record --------
+  t.check("the request claim is published before the job record",
+          claimRequest(work, identity, jobId, "8:144").ok)
+  let owner = requestOwner(work, identity)
+  t.check("the crash-window claim names the reserved job", owner.ok)
+  if owner.ok:
+    t.checkEq("the crash-window claim names the reserved job", owner.jobId, jobId)
+  t.check("no job record exists for the orphaned claim",
+          not fileExists(pathsOf(work, jobId).record))
+  t.check("a claim whose job published no record is orphaned (reclaimable)",
+          claimIsOrphaned(work, identity, jobId))
+  # The reclaim `startJob` performs is `reclaimOrphanedClaim`, after which the
+  # identical request is claimable again instead of being refused forever.
+  t.check("the orphaned claim is reclaimed by the production action",
+          reclaimOrphanedClaim(work, identity, jobId))
+  t.check("the reclaimed request can be re-claimed",
+          claimRequest(work, identity, jobId, "8:144").ok)
+  t.check("the reclaimed request names the same job", requestOwner(work,
+            identity).ok)
+
+  # ---- a claim whose job DID publish a record is an established submission ---
+  let established = newStateDirectory("irk-durable-established-claim")
+  defer: removeDir(established)
+  let establishedIdentity = requestIdentityOf(newRequest())
+  t.check("the established request claim is published",
+          claimRequest(established, establishedIdentity, jobId, "8:144").ok)
+  t.check("the established job record is published",
+          publishRecord(established, JobRecord(jobId: jobId,
+            state: JobState.jsAccepted)))
+  t.check("a claim whose job published a record is NOT orphaned",
+          not claimIsOrphaned(established, establishedIdentity, jobId))
+  t.check("the established submission still refuses an identical duplicate",
+          not claimRequest(established, establishedIdentity, jobId, "8:144").ok)
+
+  # ---- an unresolved submission (record present, worker unacknowledged) -----
+  # A record exists, so the submission was established and its worker must never
+  # be duplicated by a replay - the claim is not orphaned even though no worker
+  # acknowledged.
+  let unresolved = newStateDirectory("irk-durable-unresolved-claim")
+  defer: removeDir(unresolved)
+  let unresolvedIdentity = requestIdentityOf(newRequest())
+  t.check("the unresolved request claim is published",
+          claimRequest(unresolved, unresolvedIdentity, jobId, "8:144").ok)
+  t.check("the unresolved job record is published (no worker acknowledged)",
+          publishRecord(unresolved, JobRecord(jobId: jobId,
+            state: JobState.jsAccepted)))
+  t.check("an unresolved submission is established, never orphaned",
+          not claimIsOrphaned(unresolved, unresolvedIdentity, jobId))
+  t.check("an unresolved submission is never replayed by a duplicate",
+          not claimRequest(unresolved, unresolvedIdentity, jobId, "8:144").ok)
 
 proc submissionFor(jobDirectory, work: string): SubmissionRecord =
   SubmissionRecord(jobId: TestJobId,
@@ -984,6 +1054,7 @@ proc witnessRecoveryThroughReconciliation(t: TestSuite) =
 proc runSuite*(): int =
   var t = newTestSuite("service-durability")
   witnessRequestIdentity(t)
+  witnessOrphanedClaimReclaim(t)
   witnessSubmissionRecord(t)
   witnessCheckpointDurability(t)
   witnessExclusivePublicationVisibility(t)

@@ -52,8 +52,9 @@ import std/posix
 
 import ironkeeper/storage/safety.blkidapi as blkid
 import ironkeeper/storage/ownership.metadataprobe as metadataprobe
+from ironkeeper/storage/ownership.producerwitness import ProducerWitnessEvidence,
+  producerEvidenceDigest
 from ironkeeper/storage.fsauth import OCloseOnExec, ONoFollow
-import ironkeeper/util/sha256
 
 type
   QualificationWitness* = object
@@ -166,25 +167,26 @@ proc qualifyDetector*(witness: QualificationWitness,
       ", so the medium is not a witness for the detector " & witness.detector
     return
 
-  # The **evidence** the qualification rests on: the formats the library
-  # recognised, and the runtime configuration it recognised them with.
-  var evidence = "medium=" & witness.path & "\n"
-  evidence.add "expected=" & witness.expected & "\n"
-  evidence.add "recognised=" & recognised.join(",") & "\n"
-  evidence.add "library=" & configuration.libraryVersion & "\n"
-  evidence.add "library_date=" & configuration.libraryDate & "\n"
-  evidence.add "superblock_flags=" & $configuration.superblockFlags & "\n"
-  evidence.add "partition_flags=" & $configuration.partitionFlags & "\n"
-  let digest = sha256(evidence.toOpenArrayByte(0, evidence.len - 1))
+  # The **observation** the qualification rests on: the formats the library
+  # actually recognised on the medium, the format the operator expected, the
+  # medium itself, and the runtime configuration it was recognised with. The
+  # digest is derived from this observation by `producerEvidenceDigest` and is
+  # never a literal composed here, so the recorded digest is a function of the
+  # evidence and not of a string this module invented.
+  let evidence = ProducerWitnessEvidence(detector: witness.detector,
+    medium: witness.path, expected: witness.expected, recognised: recognised,
+    libraryVersion: configuration.libraryVersion,
+    libraryDate: configuration.libraryDate,
+    superblockFlags: configuration.superblockFlags,
+    partitionFlags: configuration.partitionFlags)
 
-  let recorded = metadataprobe.recordNativeDetectorWitness(witness.detector,
-    configuration, "sha256:" & digest, stateRoot)
+  let recorded = metadataprobe.recordNativeDetectorWitness(evidence, stateRoot)
   if not recorded.ok:
     result.reason = recorded.reason
     return
   result.ok = true
   result.reason = ""
-  result.digest = "sha256:" & digest
+  result.digest = producerEvidenceDigest(evidence)
 
 proc qualifyAll*(witnesses: seq[QualificationWitness],
                  stateRoot: string): seq[tuple[detector: string,

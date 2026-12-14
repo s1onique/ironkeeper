@@ -152,7 +152,15 @@ proc diagnosticReceipt*(execution: DiagnosticExecution,
     refused["schema_version"] = newJInt(1)
     refused["state"] = newJString(executionStateOf(execution))
     refused["admission_refused"] = newJBool(execution.admissionRefused)
-    refused["stop"] = newJString($execution.stop)
+    # The `stop` field states the per-command guard's decision, and only when the
+    # guard actually took one. A refusal that never entered the guard leaves the
+    # enum at its default `gsAuthorised`, which reads as "the question may be
+    # asked" - the exact success the admission authority did not grant. Stating
+    # it would publish a guard decision the guard never made, so it is omitted.
+    # A guard that genuinely stopped before the first question (a cancelled or
+    # window-exhausted execution) still states its real decision here.
+    if execution.stop != gsAuthorised:
+      refused["stop"] = newJString($execution.stop)
     refused["roster_exhausted"] = newJBool(false)
     refused["questions_asked"] = newJInt(0)
     refused["planned_questions"] = newJInt(execution.plan.len)
@@ -219,7 +227,11 @@ proc diagnosticRefusalReceipt*(identity: DiagnosticReceiptIdentity,
   stated["schema_version"] = newJInt(1)
   stated["state"] = newJString("refused")
   stated["admission_refused"] = newJBool(true)
-  stated["stop"] = newJString($gsAuthorised)
+  # This operation never reached the executor, so no per-command guard was even
+  # constructed and there is no guard decision to state. Emitting the enum's
+  # default `gsAuthorised` here would claim the guard authorised a command it
+  # was never asked about - the exact success that did not happen - so no `stop`
+  # is stated at all: the absent decision is absent, not a sentinel.
   stated["roster_exhausted"] = newJBool(false)
   stated["questions_asked"] = newJInt(0)
   # No roster is stated: this execution never reached the plan, and a roster

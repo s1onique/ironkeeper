@@ -1,0 +1,27 @@
+recorded_at_utc=2026-12-14T07:21:24Z
+host=pve arch=x86_64 kernel=7.0.2-6-pve
+--- compiler ---
+Nim Compiler Version 2.4.2 [Linux: amd64]
+Compiled at 2026-11-13
+compiler_path=/root/irk-w5/work/nim/nim-2.4.2/bin/nim
+c03003752b4dba5bae4b9a6f8807dbf8961a92650815093cef6c1ab72966b006  /root/irk-w5/work/nim/nim-2.4.2/bin/nim
+b46f146c87d16215cd78c06cdf677b66686fae1199abf68820465f60ffd65ffe  /root/irk-w5/work/nim/nim-2.4.2/bin/nimble
+pin_source=.github/workflows/ci.yml NIM_VERSION=2.4.2 / tools/install_nim_toolchain.sh default 2.4.2
+acquisition=tools/install_nim_toolchain.sh (sha256-verified official tarball)
+834a0a010033f40a27d9ff04733cf4d1a1721763e74ad17dff3df7ff545143d5  tools/install_nim_toolchain.sh
+--- build flags ---
+production: --mm:orc -d:release --opt:speed -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread --passL:-pthread --passL:-lblkid
+unit_tests: --mm:orc -d:ironkeeperTestSeams -d:ironkeeperBlkid
+--- libblkid ---
+	libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1 (0x00007192b63ae000)
+library_object=/usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0
+116b712c143ac68bb59f6d8e32ed8e05e0772c730a9ba55ec544dd28916af58c  /usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0
+writing_interfaces=0
+0
+--- dependency identity ---
+97823ff49a7451ceb58e568aca816e0e0f217bd2eeeece16cad8a8641dc65f70  .deps/jschema/jschema.nim
+--- artifacts ---
+a11c3a50d984d98f5b0cefd1aea378a219f8df77d0007e44b2f9d853d48a5070  build/ironkeeper
+adeae3a87265517ea89eb9832cb0c2eb49c728df7d1a063b8b5df660ab80881a  build/ironkeeper-testing
+build/ironkeeper 3697168
+build/ironkeeper-testing 3799848

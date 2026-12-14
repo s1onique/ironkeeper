@@ -41,7 +41,8 @@ from ironkeeper/storage/scsitransport import ScsiResponse, sooCommandRefused,
   sooCompleted
 from ironkeeper/service/diagnostic_io import guardedTransport
 from ironkeeper/service/diagnostic_executor import runDiagnosticOperation,
-  settleExecution, DiagnosticExecution
+  settleExecution, DiagnosticExecution, selectDeviceTransportForWitness,
+  nativeTransportEntriesObserved, resetNativeTransportEntriesObserved
 from ironkeeper/service/diagnostic_receipt import diagnosticReceipt,
   diagnosticRefusalReceipt, DiagnosticReceiptIdentity
 from ironkeeper/service/jobs import JobRecord, pathsOf, publishRecord,
@@ -780,11 +781,20 @@ proc lifecycleWitnesses(): int =
           refusedReceipt["execution"]["planned_questions"].getInt > 0)
   t.checkEq("a refusal receipt issued no command",
             refusedReceipt["execution"]["questions_asked"].getInt, 0)
-  t.checkEq("a refusal receipt states the guard decision it took",
-            refusedReceipt["execution"]["stop"].getStr,
-            $refusedExecution.stop)
+  # The refusal never reached the per-command guard, so there is no guard
+  # decision to state - and in particular the guard's default `gsAuthorised`
+  # ("the question may be asked") must not be published as if it were an
+  # established successful decision. The absence of a decision is published as
+  # an absent field, never as a sentinel that reads as permission.
+  t.check("a refusal receipt states no guard decision it never took",
+          not refusedReceipt["execution"].hasKey("stop"))
+  t.check("a refusal receipt never publishes the guard's authorised default",
+          not (refusedReceipt["execution"].hasKey("stop") and
+               refusedReceipt["execution"]["stop"].getStr == $gsAuthorised))
   t.checkEq("a refusal receipt is not a completion",
             refusedReceipt["execution"]["state"].getStr, "refused")
+  t.check("a refusal receipt states the admission refusal it did take",
+          refusedReceipt["execution"]["admission_refused"].getBool)
   t.check("a refusal receipt is classified as a refusal by the incumbent",
           classifyReceipt(refusedReceipt).state == jsRefused)
   t.finish()
@@ -1203,6 +1213,230 @@ proc receiptBoundaryWitnesses(): int =
               .getStr, "complete")
   t.finish()
 
+proc transportContainmentWitnesses(): int =
+  ## W2 (A08/A09): synthetic diagnostic fixture mode has no path to native
+  ## SG_IO, and every malformed fixture input fails closed.
+  ##
+  ## Every negative drives the **production transport selection**
+  ## (`selectDeviceTransportForWitness` -> `deviceTransport`) and then the
+  ## transport it returns. The forbidden boundary is observed directly: the
+  ## native SG_IO closure increments a probe when it is entered, and every
+  ## synthetic-mode witness asserts the probe stayed at zero. The probe's power
+  ## is shown by the final control, which turns synthetic mode off and observes
+  ## the probe firing.
+  var t = newTestSuite("service-diagnostic/transport")
+  let plan = planQuestions()
+  let first = plan.questions[0].built
+  let allocation = transferLength(first)
+  let commandText = "LOG SENSE 0X00/0X00"
+
+  const EnvNames = ["IRONKEEPER_STATE_ROOT", "IRONKEEPER_FIXTURE_AUTHORITY",
+                    "IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT",
+                    "IRONKEEPER_TEST_DIAGNOSTIC_JOURNAL",
+                    "IRONKEEPER_TEST_DIAGNOSTIC_DELAY_MS"]
+  var saved: seq[string] = @[]
+  for name in EnvNames:
+    saved.add(if existsEnv(name): getEnv(name) else: "\x00")
+  defer:
+    for index, name in EnvNames:
+      if saved[index] == "\x00":
+        delEnv(name)
+      else:
+        putEnv(name, saved[index])
+
+  let root = uniqueTempDir("irk-diag-transport")
+  defer: removeDir(root)
+  let journal = root / "journal.log"
+  let docPath = root / "transport.json"
+  let context = GuardContext(subject: "7:8", registration: "18")
+
+  proc clearEnv() =
+    for name in EnvNames:
+      delEnv(name)
+
+  proc setFixture(doc, jrn, delay, authority: string) =
+    clearEnv()
+    putEnv("IRONKEEPER_STATE_ROOT", root)
+    if doc.len > 0:
+      putEnv("IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT", doc)
+    if jrn.len > 0:
+      putEnv("IRONKEEPER_TEST_DIAGNOSTIC_JOURNAL", jrn)
+    if delay.len > 0:
+      putEnv("IRONKEEPER_TEST_DIAGNOSTIC_DELAY_MS", delay)
+    putEnv("IRONKEEPER_FIXTURE_AUTHORITY", authority)
+
+  proc writeDoc(target, subject, registration, body: string) =
+    var responses = newJObject()
+    responses[commandText] = %body
+    let document = %*{"subject": subject, "registration": registration}
+    document["responses"] = responses
+    writeFile(target, $document)
+
+  proc observe(): ScsiResponse =
+    resetNativeTransportEntriesObserved()
+    let transport = selectDeviceTransportForWitness(context, -1)
+    transport(first, commandText)
+
+  # --- positive: a well-formed fixture answers, native transport not entered.
+  setFixture(docPath, journal, "", "loop8")
+  writeDoc(docPath, "7:8", "18", "00000000")
+  let good = observe()
+  t.checkEq("a well-formed fixture answers the command", good.outcome,
+            sooCompleted)
+  t.checkEq("the well-formed fixture reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.check("the journal recorded the issued command",
+          fileExists(journal) and readFile(journal).strip == commandText)
+
+  # --- missing fixture configuration: the mode is on, the document is absent.
+  setFixture("", journal, "", "loop8")
+  let missing = observe()
+  t.checkEq("a missing fixture document is refused", missing.outcome,
+            sooCommandRefused)
+  t.checkEq("the missing fixture reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal says there is no document", missing.detail,
+                  "no document")
+
+  # --- wrong fixture subject.
+  setFixture(docPath, journal, "", "loop8")
+  writeDoc(docPath, "7:9", "18", "00000000")
+  let wrongSubject = observe()
+  t.checkEq("a wrong fixture subject is refused", wrongSubject.outcome,
+            sooCommandRefused)
+  t.checkEq("the wrong subject reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal names the subject binding", wrongSubject.detail,
+                  "not authorised for subject")
+
+  # --- wrong registration.
+  setFixture(docPath, journal, "", "loop8")
+  writeDoc(docPath, "7:8", "19", "00000000")
+  let wrongRegistration = observe()
+  t.checkEq("a wrong fixture registration is refused",
+            wrongRegistration.outcome, sooCommandRefused)
+  t.checkEq("the wrong registration reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal names the registration binding",
+                  wrongRegistration.detail, "not authorised for subject")
+
+  # --- path escape: a symlink out of the state root is refused.
+  let outsideRoot = uniqueTempDir("irk-diag-transport-outside")
+  defer: removeDir(outsideRoot)
+  let outsideDoc = outsideRoot / "transport.json"
+  writeDoc(outsideDoc, "7:8", "18", "00000000")
+  let linkPath = root / "link.json"
+  removeFile(linkPath)
+  createSymlink(outsideDoc, linkPath)
+  setFixture(linkPath, journal, "", "loop8")
+  let escape = observe()
+  t.checkEq("a document symlinked out of the state root is refused",
+            escape.outcome, sooCommandRefused)
+  t.checkEq("the path escape reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal names the state-root containment", escape.detail,
+                  "outside the worker state root")
+
+  # --- malformed response document: a complete object is required.
+  setFixture(docPath, journal, "", "loop8")
+  writeFile(docPath, "{\"subject\":\"7:8\",\"registration\":\"18\"}\n")
+  let malformed = observe()
+  t.checkEq("a malformed fixture document is refused", malformed.outcome,
+            sooCommandRefused)
+  t.checkEq("the malformed document reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal says the document is incomplete", malformed.detail,
+                  "incomplete")
+
+  # --- malformed hexadecimal literal.
+  setFixture(docPath, journal, "", "loop8")
+  writeDoc(docPath, "7:8", "18", "zzzz")
+  let badHex = observe()
+  t.checkEq("a malformed hexadecimal literal is refused", badHex.outcome,
+            sooCommandRefused)
+  t.checkEq("the malformed literal reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal says the literal is not hexadecimal",
+                  badHex.detail, "not hexadecimal data")
+
+  # --- oversized response: larger than the validated command allocation.
+  setFixture(docPath, journal, "", "loop8")
+  writeDoc(docPath, "7:8", "18", repeat("00", allocation + 1))
+  let oversized = observe()
+  t.checkEq("an oversized response is refused", oversized.outcome,
+            sooCommandRefused)
+  t.checkEq("the oversized response reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal says the response exceeds the allocation",
+                  oversized.detail, "exceeds the validated command allocation")
+
+  # --- excessive delay: above the enforced maximum.
+  setFixture(docPath, journal, "6000", "loop8")
+  writeDoc(docPath, "7:8", "18", "00000000")
+  let slowDelay = observe()
+  t.checkEq("an excessive configured delay is refused", slowDelay.outcome,
+            sooCommandRefused)
+  t.checkEq("the excessive delay reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal says the delay exceeds the bound",
+                  slowDelay.detail, "delay exceeds the transport bound")
+
+  # --- missing journal: a command journal is required.
+  setFixture(docPath, "", "", "loop8")
+  writeDoc(docPath, "7:8", "18", "00000000")
+  let noJournal = observe()
+  t.checkEq("a missing journal is refused", noJournal.outcome,
+            sooCommandRefused)
+  t.checkEq("the missing journal reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal says there is no command journal",
+                  noJournal.detail, "no command journal")
+
+  # --- unwritable journal: the journal's parent is a regular file, so the
+  # containment check still resolves a path inside the state root while the
+  # journal itself cannot be created. This is a deterministic writability
+  # refusal that does not depend on the uid the suite happens to run under.
+  let notADirectory = root / "not-a-directory"
+  writeFile(notADirectory, "this path is a file, not a directory\n")
+  let journalUnderFile = notADirectory / "journal.log"
+  setFixture(docPath, journalUnderFile, "", "loop8")
+  writeDoc(docPath, "7:8", "18", "00000000")
+  let unwritable = observe()
+  t.checkEq("an unwritable journal is refused", unwritable.outcome,
+            sooCommandRefused)
+  t.checkEq("the unwritable journal reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal says the journal is not writable",
+                  unwritable.detail, "journal is not writable")
+
+  # --- no successful response when evidence publication fails at command time.
+  # The journal path is itself a directory, so the construction-time writability
+  # check passes but the per-command append fails: the command is refused rather
+  # than reported as answered with an unrecorded issue.
+  let journalDirectory = root / "journal-is-a-directory"
+  removeDir(journalDirectory)
+  createDir(journalDirectory)
+  setFixture(docPath, journalDirectory, "", "loop8")
+  writeDoc(docPath, "7:8", "18", "00000000")
+  let publishFailed = observe()
+  t.checkEq("a command whose journal cannot be published is refused",
+            publishFailed.outcome, sooCommandRefused)
+  t.checkEq("the publication failure reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the refusal says the journal could not be published",
+                  publishFailed.detail, "could not be published")
+
+  # --- non-vacuity control: with synthetic mode off the probe fires.
+  # This proves the probe observes native entry rather than always reading zero,
+  # so the zero readings above are evidence and not a dead instrument.
+  clearEnv()
+  let nativeEntry = observe()
+  t.check("with synthetic mode off the native transport is entered",
+          nativeTransportEntriesObserved() > 0)
+  t.check("the native attempt is not a fabricated fixture answer",
+          nativeEntry.outcome != sooCompleted)
+  t.finish()
+
 proc runSuite*(): int =
   result = 0
   result += planWitnesses()
@@ -1214,6 +1448,7 @@ proc runSuite*(): int =
   result += capabilityWitnesses()
   result += receiptBoundaryWitnesses()
   result += dispatchWitnesses()
+  result += transportContainmentWitnesses()
 
 when isMainModule:
   quit(runSuite())

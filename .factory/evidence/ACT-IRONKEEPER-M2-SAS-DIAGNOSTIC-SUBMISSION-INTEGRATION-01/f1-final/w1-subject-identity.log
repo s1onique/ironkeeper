@@ -1,0 +1,6 @@
+cut: '"': No such file or directory
+subject_app_sha256=
+cut: '"': No such file or directory
+cli_tests_sha256=
+git_dirty_scope
+dd9ce628e3bbbb039637bb06488925562a851572cf952a9a51b09a9f03dd214b  src/ironkeeper/cli/app.nim
