@@ -55,6 +55,28 @@ type
     asNotObserved = "not_observed"
       ## The recorded identity matches no observed device.
 
+  CapacityApplicability* = enum
+    ## Whether an observation's recorded capacity still describes the device.
+    ##
+    ## The three states answer different questions and are never collapsed.
+    ## The **absence of a mismatch** is not positive proof that the recorded
+    ## capacity applies: two records that state no capacity cannot be compared
+    ## at all, and a reader that treats that silence as an agreement presents
+    ## an inapplicable observation as a current one.
+    caConfirmedComparable = "confirmed_comparable"
+      ## Both sides state a capacity and the capacities are the same.
+    caConfirmedDiffering = "confirmed_differing"
+      ## Both sides state a capacity and the capacities differ.
+    caUnknown = "capacity_unknown"
+      ## At least one side states no capacity, so applicability is unknown.
+
+  RegistrationConsistency* = enum
+    ## Whether the recorded registration is the one the device now reports.
+    rcConsistent = "registration_consistent"
+    rcChanged = "registration_changed"
+    rcUnknown = "registration_unknown"
+      ## At least one side states no registration.
+
   Association* = object
     ## The verdict of one comparison, with the reason it has that verdict.
     state*: AssociationState
@@ -71,6 +93,11 @@ type
       ## different capacity than the record states. A capacity change is a
       ## consistency fact surfaced beside a confirmed association; it never
       ## denies a stable-identity match.
+    capacity*: CapacityApplicability
+      ## Whether the recorded capacity still describes the device. Published
+      ## as its own three-valued fact, never inferred from an empty note.
+    registration*: RegistrationConsistency
+      ## Whether the recorded registration is the current one.
 
 func stateName*(state: AssociationState): string =
   ## The stable wire name of an association state.
@@ -139,6 +166,29 @@ func capacitySentence(recorded, observed: DeviceIdentity): string =
     "now reports " & observed.capacityBytes & " bytes, which is surfaced for " &
     "review and does not by itself reattribute or deny the association"
 
+func registrationConsistency(recorded, observed: DeviceIdentity):
+                             RegistrationConsistency =
+  ## Whether the recorded registration is the current one, or unknown when
+  ## either side states none. An absent registration on one side is not a
+  ## changed one.
+  if recorded.registration.len == 0 or observed.registration.len == 0:
+    return rcUnknown
+  if recorded.registration == observed.registration: rcConsistent else: rcChanged
+
+func capacityApplicability(recorded, observed: DeviceIdentity):
+                           CapacityApplicability =
+  ## Whether the recorded capacity still describes the device.
+  ##
+  ## The three states are decided from the two stated capacities and nothing
+  ## else. A side that states none yields `caUnknown`: the records cannot be
+  ## compared, and silence is not agreement.
+  if recorded.capacityBytes.len == 0 or observed.capacityBytes.len == 0:
+    return caUnknown
+  if recorded.capacityBytes == observed.capacityBytes:
+    caConfirmedComparable
+  else:
+    caConfirmedDiffering
+
 func identityOf(identity: DeviceIdentity, basis: string): string =
   ## The stable identity value a basis names, verbatim.
   if basis == "wwn":
@@ -180,7 +230,14 @@ func associate*(recorded, observed: DeviceIdentity): Association =
   ## different disk is a replacement, not a match.
   let samePosition = recorded.key.len > 0 and recorded.key == observed.key
   result = Association(state: asNotObserved, basis: "", reason: "",
-                       registrationNote: "")
+                       registrationNote: "", capacity: caUnknown,
+                       registration: rcUnknown)
+  # The two consistency facts are decided from the same pair of identities as
+  # the association, and are published beside whatever verdict it reaches: a
+  # conflicted or unavailable association still states whether the two
+  # records could be compared at all.
+  result.capacity = capacityApplicability(recorded, observed)
+  result.registration = registrationConsistency(recorded, observed)
   # Evidence that contradicts itself decides nothing: a matching world-wide
   # name beside two differing unit serials is a conflict, not a match.
   let contradictionText = contradiction(recorded, observed)

@@ -1072,6 +1072,9 @@ proc witnessAttentionDecision(t: TestSuite) =
     %*{"schema_version": 1, "operation": "sas_diagnostics",
        "execution": {"state": "completed", "completeness": "partial"},
        "command_evidence": [{"page": "0x15"}],
+       "observations": [{"name": "scsi.pending_defect_count",
+                         "status": "observed", "value": "3",
+                         "unit": "defects"}],
        "pending_defects": {"count_observed": true, "count": "3"},
        "reasons": [{"code": "mandatory_observation_missing"}]})
   doAssert receipt.ok, receipt.reason
@@ -1079,9 +1082,15 @@ proc witnessAttentionDecision(t: TestSuite) =
                             vendor = "SEAGATE", registration = "41")
   let document = devicesDocument(stateOf(directory, @[scanned], @[diagnostic]))
   let card = document["devices"][0]
-  t.check("F04 the diagnostic establishes its command evidence",
+  t.check("F04 the diagnostic establishes the observation it measured",
           card["evidence"]["diagnostic"]["latest_established"][
             "establishes_evidence"].getBool)
+  t.checkEq("F04 establishment comes from the measured observation, not the row",
+            card["evidence"]["diagnostic"]["latest_established"][
+              "evidence_counts"]["established_measurements"].getInt, 1)
+  t.checkEq("F04 the command row is counted as an issued command only",
+            card["evidence"]["diagnostic"]["latest_established"][
+              "evidence_counts"]["captured_responses"].getInt, 0)
   t.check("F05 the device needs attention", card["needs_attention"].getBool)
   let reasons = $card["attention_reasons"]
   t.checkContains("F05 the grown defects are an attention reason", reasons,
@@ -1090,8 +1099,11 @@ proc witnessAttentionDecision(t: TestSuite) =
                   "mandatory_observation_missing")
   t.checkEq("F05 the fleet count reads the same decision",
             document["fleet"]["attention"].getInt, 1)
-  t.checkEq("F09 the projection publishes its collection bound",
-            card["evidence"]["collection_bound"].getInt, 16)
+  t.checkEq("F09 the projection publishes the bound it puts on presentation",
+            card["evidence"]["attempts_published_bound"].getInt, 8)
+  t.check("F09 the projection states that selection examines every attempt",
+          card["evidence"]["selection_scope"].getStr.contains(
+            "every attributed terminal attempt"))
 
 proc runSuite*(): int =
   var t = newTestSuite("dashboard-operation-presentation")

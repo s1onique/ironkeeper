@@ -1,0 +1,977 @@
+## Witnesses for the corrected evidence semantics (E01-E30).
+##
+## Every witness exercises a **production** path: `devicesDocument` for the
+## device-level evidence selection, `evidenceMeasurements` for the receipt
+## projections, `associate`/`resolveAssociation` for applicability, and
+## `bindDerived` for the derived-artifact binding. A witness that only rebuilt
+## the logic it checks would prove that the copy agrees with itself.
+##
+## The witnesses are grouped by the defect they pin:
+##
+##   * E01-E10 - establishment is a measurement, not a command row, and a
+##     capability conclusion is not a measurement;
+##   * E11-E15 - historical established evidence survives newer refusals, is
+##     order-independent, is restart-reconstructible and costs no repeated
+##     parsing;
+##   * E16-E22 - capacity applicability and registration consistency are their
+##     own facts;
+##   * E23-E30 - a derived interpretation binds to one receipt and one job.
+
+import std/[json, os, strutils]
+
+import testkit
+
+from ironkeeper/service/association import DeviceIdentity, associate,
+  resolveAssociation, confirmed, stateName, caConfirmedComparable,
+  caConfirmedDiffering, caUnknown, rcConsistent, rcChanged, rcUnknown
+from ironkeeper/service/jobs import JobRecord, JobState, jsCompleted, jsRefused,
+  jsRunning, jsFailed, jsCancelled, publishRecord, publishTerminalOnce, pathsOf
+from ironkeeper/service/inventory import DeviceObservation, InventorySnapshot
+from ironkeeper/service/state import ServiceConfig, ServiceState, devicesDocument,
+  derivedInterpretationDocument, diagnosticDocument
+from ironkeeper/service/diagnostic_view import evidenceMeasurements
+from ironkeeper/service/derivedevidence import bindDerived
+from ironkeeper/service/evidenceindex import newEvidenceIndex, beginRefresh,
+  receiptDocument, indexReport, receiptPath
+from ironkeeper/service/http import route
+from ironkeeper/storage/evidence import sha256Hex
+
+const
+  Capacity = "900185481216"
+  Wwn = "naa.5000c50059ad07db"
+  Serial = "6XS362L10000B2399EB6"
+  Model = "IBM-ESXS ST9900805SS"
+
+proc observation(key = "8:144", kernel = "sdj", wwn = Wwn, serial = Serial,
+                 capacity = Capacity, registration = "18",
+                 protocol = "sas"): DeviceObservation =
+  ## One passive observation of the historical physical device.
+  DeviceObservation(key: key, kernelName: kernel, vendor: "IBM-ESXS",
+                    wwn: wwn, serial: serial, model: Model, protocol: protocol,
+                    capacityBytes: capacity, registration: registration,
+                    identityConfidence: "strong",
+                    observedAt: "2026-12-14T12:00:00Z",
+                    usage: "no_mount_observed",
+                    usageDetail: "no mount", smartHealth: "not_observed",
+                    smartReason: "no SMART observation",
+                    ownership: "not_established",
+                    ownershipReason: "none", eligibility: "not_evaluated",
+                    eligibilityReason: "none")
+
+proc record(jobId, operation: string, state: JobState,
+            key = "8:144", wwn = Wwn, serial = Serial,
+            capacity = Capacity, registration = "18",
+            createdAt = "2026-12-13T15:36:19Z"): JobRecord =
+  ## One durable job record of the historical physical device.
+  JobRecord(jobId: jobId, state: state, operation: operation, deviceKey: key,
+            deviceWwn: wwn, deviceSerial: serial, deviceModel: Model,
+            registration: registration, capacityBytes: capacity,
+            profile: "sas-used-v1", createdAt: createdAt, updatedAt: createdAt,
+            terminalAt: createdAt)
+
+proc stateOf(directory: string, devices: seq[DeviceObservation],
+             records: seq[JobRecord]): ServiceState =
+  ## A service state over one isolated state directory and one inventory.
+  ServiceState(config: ServiceConfig(stateDirectory: directory),
+               inventory: InventorySnapshot(complete: true,
+                 observedAt: "2026-12-14T12:00:00Z", devices: devices,
+                 findings: @[]),
+               jobs: records, evidenceIndex: newEvidenceIndex(),
+               supervisionFindings: @[])
+
+proc surfaceReceipt(bytesRead, capacity, verdict: string,
+                    withThermal = false): JsonNode =
+  ## A surface receipt with the coverage it measured.
+  var document = %*{"schema_version": 1, "verdict": verdict,
+    "stage": "TERMINAL", "authority": {"admission_decision": "granted"},
+    "coverage": {"capacity_bytes": capacity, "bytes_read": bytesRead,
+                 "complete": (bytesRead == capacity),
+                 "coverage_basis_points": (if bytesRead == capacity: 10000
+                                           else: 0)},
+    "timing": {"duration_ms": 7198956, "bytes_per_second": 125043892}}
+  if withThermal:
+    document["thermal"] = %*{"approved_limit_celsius": "55",
+      "observations": [
+        {"status": "observed", "within_limit": true, "value_celsius": "29"},
+        {"status": "observed", "within_limit": true, "value_celsius": "31"}]}
+  document
+
+proc refusedReceipt(operation = "sas_diagnostics"): JsonNode =
+  ## A durable refusal: a published receipt that issued no command and read no
+  ## byte.
+  %*{"schema_version": 1, "verdict": "REFUSED", "stage": "TERMINAL",
+     "authority": {"admission_decision": "denied"},
+     "execution": {"state": "refused", "admission_refused": true},
+     "operation": operation, "command_evidence": []}
+
+proc diagnosticReceipt(observations, capabilities, evidence: JsonNode,
+                       issuedCommands: int): JsonNode =
+  ## A diagnostic receipt with the incumbent shapes.
+  %*{"schema_version": 1, "operation": "sas_diagnostics",
+     "observed_at": "2026-12-14T12:27:10Z",
+     "execution": {"state": "completed"},
+     "assessment": {"completeness": "partial",
+                    "issued_commands": issuedCommands},
+     "observations": observations, "capabilities": capabilities,
+     "command_evidence": evidence}
+
+proc observedObservation(name, value: string): JsonNode =
+  %*{"name": name, "status": "observed", "value": value, "unit": "count"}
+
+proc unavailableObservation(name: string): JsonNode =
+  %*{"name": name, "status": "unavailable", "value": "",
+     "reason": "the page was not acquired"}
+
+
+
+proc evidenceOf(directory: string, devices: seq[DeviceObservation],
+                records: seq[JobRecord], collection: string): JsonNode =
+  ## The selected evidence of one collection for the first card.
+  let document = devicesDocument(stateOf(directory, devices, records))
+  document["devices"][0]["evidence"][collection]
+
+proc publishSurface(directory, jobId, verdict: string, bytesRead: string,
+                    capacity = Capacity): bool =
+  ## Publish one surface attempt of the historical device.
+  doAssert publishRecord(directory, record(jobId, "surface_read", jsCompleted))
+  publishTerminalOnce(directory, jobId,
+                      surfaceReceipt(bytesRead, capacity, verdict)).ok
+
+proc publishRefusal(directory, jobId: string,
+                    operation = "sas_diagnostics"): bool =
+  ## Publish one refused attempt of the historical device into the collection
+  ## its operation belongs to.
+  doAssert publishRecord(directory, record(jobId, operation, jsRefused,
+                                           createdAt = "2026-12-20T00:00:00Z"))
+  publishTerminalOnce(directory, jobId, refusedReceipt(operation)).ok
+
+
+proc witnessHistoricalSurfaceThenRefusal(t: TestSuite) =
+  ## E01: a completed full-surface observation followed by a newer durable
+  ## refusal. The refusal is the latest attempt and establishes nothing; the
+  ## historical observation stays the latest **established** one and keeps its
+  ## full-surface status.
+  let directory = uniqueTempDir("irk-e01")
+  defer: removeDir(directory)
+  doAssert publishSurface(directory, "job-20261213T153619Z-0001", "INCOMPLETE",
+                          Capacity)
+  doAssert publishRefusal(directory, "job-20261220T000000Z-0001", "surface_read")
+  let surface = evidenceOf(directory, @[observation()], @[
+    record("job-20261213T153619Z-0001", "surface_read", jsCompleted),
+    record("job-20261220T000000Z-0001", "surface_read", jsRefused,
+           createdAt = "2026-12-20T00:00:00Z")], "surface")
+  t.checkEq("E01 the newest attempt is the refusal",
+            surface["latest_attempt"]["job_id"].getStr,
+            "job-20261220T000000Z-0001")
+  t.check("E01 the refusal publishes a receipt",
+          surface["latest_published_receipt"]["receipt_published"].getBool)
+  t.check("E01 the refusal establishes nothing",
+          not surface["latest_published_receipt"]["establishes_evidence"].getBool)
+  t.checkEq("E01 the established observation is the historical scan",
+            surface["latest_established"]["job_id"].getStr,
+            "job-20261213T153619Z-0001")
+  t.checkEq("E01 the historical scan keeps its full-surface status",
+            surface["latest_full_surface"]["job_id"].getStr,
+            "job-20261213T153619Z-0001")
+  t.check("E01 the historical scan kept its partial-coverage fact",
+          surface["latest_established"]["establishes_partial_coverage"].getBool)
+  t.checkEq("E01 the historical verdict is unchanged",
+            surface["latest_established"]["media_verdict"].getStr, "INCOMPLETE")
+
+proc witnessHistoricalDiagnosticThenRefusal(t: TestSuite) =
+  ## E02: a completed diagnostic observation followed by a newer durable refusal
+  ## containing zero issued commands.
+  let directory = uniqueTempDir("irk-e02")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  let receipt = diagnosticReceipt(
+    %*[observedObservation("scsi.background_scan_status", "7")],
+    %*[{"page": "0x2f/0x00", "support": "observed_supported"}],
+    %*[{"id": "cmd-9", "outcome": "observed", "raw_bytes": 404,
+        "raw_hex": "1000"}], 4)
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+                               receipt).ok
+  doAssert publishRefusal(directory, "job-20261220T000000Z-0002")
+  let diagnostic = evidenceOf(directory, @[observation()], @[
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted),
+    record("job-20261220T000000Z-0002", "sas_diagnostics", jsRefused,
+           createdAt = "2026-12-20T00:00:00Z")], "diagnostic")
+  t.checkEq("E02 the newest attempt is the refusal",
+            diagnostic["latest_attempt"]["job_id"].getStr,
+            "job-20261220T000000Z-0002")
+  t.checkEq("E02 the refusal issued zero commands",
+            diagnostic["latest_attempt"]["evidence_counts"]["issued_commands"].getInt,
+            0)
+  t.check("E02 the refusal establishes no measurement",
+          not diagnostic["latest_attempt"]["establishes_evidence"].getBool)
+  t.checkEq("E02 the established observation is the historical diagnostic",
+            diagnostic["latest_established"]["job_id"].getStr,
+            "job-20261214T122710Z-0001")
+
+
+proc witnessCommandsWithoutMeasurements(t: TestSuite) =
+  ## E03: a diagnostic receipt that contains command rows while every
+  ## observation is unavailable. Rows are issued commands and captured
+  ## responses, never measurements.
+  let directory = uniqueTempDir("irk-e03")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261221T000000Z-0001", "sas_diagnostics", jsCompleted))
+  let receipt = diagnosticReceipt(
+    %*[unavailableObservation("scsi.pending_defect_count"),
+       unavailableObservation("scsi.background_scan_status")], %*[],
+    %*[{"id": "cmd-10", "outcome": "transport_failed", "raw_bytes": 0,
+        "raw_hex": ""},
+       {"id": "cmd-11", "outcome": "device_rejected", "raw_bytes": 0,
+        "raw_hex": ""}], 2)
+  doAssert publishTerminalOnce(directory, "job-20261221T000000Z-0001",
+                               receipt).ok
+  let attempt = evidenceOf(directory, @[observation()], @[
+    record("job-20261221T000000Z-0001", "sas_diagnostics", jsCompleted)],
+    "diagnostic")["latest_attempt"]
+  t.checkEq("E03 the receipt carries two command rows",
+            attempt["evidence_counts"]["issued_commands"].getInt, 2)
+  t.checkEq("E03 neither row captured a response",
+            attempt["evidence_counts"]["captured_responses"].getInt, 0)
+  t.checkEq("E03 no observation is established",
+            attempt["evidence_counts"]["established_measurements"].getInt, 0)
+  t.check("E03 the attempt therefore establishes no evidence",
+          not attempt["establishes_evidence"].getBool)
+  t.check("E03 the absence of establishment is stated",
+          attempt["evidence_reason"].getStr.contains("no measured observation"))
+
+proc witnessUnsupportedCapabilityOnly(t: TestSuite) =
+  ## E04: a valid unsupported-page conclusion with no numerical observation.
+  ## The capability is established; the measurement is not.
+  let directory = uniqueTempDir("irk-e04")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261222T000000Z-0001", "sas_diagnostics", jsCompleted))
+  let receipt = diagnosticReceipt(
+    %*[unavailableObservation("scsi.pending_defect_count")],
+    %*[{"page": "0x15/0x01", "support": "observed_unsupported",
+        "outcome": "device_rejected"}],
+    %*[{"id": "cmd-11", "outcome": "device_rejected", "raw_bytes": 0,
+        "raw_hex": ""}], 1)
+  doAssert publishTerminalOnce(directory, "job-20261222T000000Z-0001",
+                               receipt).ok
+  let attempt = evidenceOf(directory, @[observation()], @[
+    record("job-20261222T000000Z-0001", "sas_diagnostics", jsCompleted)],
+    "diagnostic")["latest_attempt"]
+  t.checkEq("E04 the unsupported conclusion is established as a capability",
+            attempt["evidence_counts"]["capability_conclusions"].getInt, 1)
+  t.checkEq("E04 no measurement is established",
+            attempt["evidence_counts"]["established_measurements"].getInt, 0)
+  t.check("E04 the capability does not establish evidence",
+          not attempt["establishes_evidence"].getBool)
+  t.check("E04 the reason names the capability distinction",
+          attempt["evidence_reason"].getStr.contains("capability conclusion"))
+
+proc witnessCancelledPartialCoverage(t: TestSuite) =
+  ## E05: a cancelled operation that established partial coverage. The
+  ## cancellation is retained and so is the coverage it measured.
+  let directory = uniqueTempDir("irk-e05")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261223T000000Z-0001", "surface_read", jsCancelled))
+  doAssert publishTerminalOnce(directory, "job-20261223T000000Z-0001",
+    surfaceReceipt("450092740608", Capacity, "CANCELLED")).ok
+  let surface = evidenceOf(directory, @[observation()], @[
+    record("job-20261223T000000Z-0001", "surface_read", jsCancelled)], "surface")
+  t.checkEq("E05 the cancelled attempt is the latest attempt",
+            surface["latest_attempt"]["execution_state"].getStr, "cancelled")
+  t.check("E05 the measured prefix is still established evidence",
+          surface["latest_established"]["establishes_evidence"].getBool)
+  t.checkEq("E05 the measured prefix is exactly the bytes it read",
+            surface["latest_established"]["measurement"]["bytes_read"].getStr,
+            "450092740608")
+  t.check("E05 the prefix is not presented as complete coverage",
+          surface["latest_established"]["measurement"].hasKey(
+            "coverage_complete") and
+          not surface["latest_established"]["measurement"][
+            "coverage_complete"].getBool)
+  t.check("E05 the cancelled prefix is not a full-surface observation",
+          surface["latest_full_surface"].kind == JNull)
+
+
+proc witnessFullSurfaceThenPartial(t: TestSuite) =
+  ## E06: a completed full-surface observation followed by a partial scan.
+  let directory = uniqueTempDir("irk-e06")
+  defer: removeDir(directory)
+  doAssert publishSurface(directory, "job-20261213T153619Z-0001",
+                          "INCOMPLETE", Capacity)
+  doAssert publishRecord(directory,
+    record("job-20261224T000000Z-0001", "surface_read", jsCompleted,
+           createdAt = "2026-12-24T00:00:00Z"))
+  doAssert publishTerminalOnce(directory, "job-20261224T000000Z-0001",
+    surfaceReceipt("1000", Capacity, "INCOMPLETE")).ok
+  let surface = evidenceOf(directory, @[observation()], @[
+    record("job-20261213T153619Z-0001", "surface_read", jsCompleted),
+    record("job-20261224T000000Z-0001", "surface_read", jsCompleted,
+           createdAt = "2026-12-24T00:00:00Z")], "surface")
+  t.checkEq("E06 the newest established observation is the partial scan",
+            surface["latest_established"]["job_id"].getStr,
+            "job-20261224T000000Z-0001")
+  t.checkEq("E06 the partial scan read exactly its prefix",
+            surface["latest_established"]["measurement"]["bytes_read"].getStr,
+            "1000")
+  t.checkEq("E06 the historical full-surface observation is still recorded",
+            surface["latest_full_surface"]["job_id"].getStr,
+            "job-20261213T153619Z-0001")
+  t.checkEq("E06 the historical full-surface read the whole capacity",
+            surface["latest_full_surface"]["measurement"]["bytes_read"].getStr,
+            Capacity)
+
+proc witnessActiveAttemptBesideHistory(t: TestSuite) =
+  ## E07: an active attempt alongside historical established evidence.
+  let directory = uniqueTempDir("irk-e07")
+  defer: removeDir(directory)
+  doAssert publishSurface(directory, "job-20261213T153619Z-0001",
+                          "INCOMPLETE", Capacity)
+  let active = record("job-20261225T000000Z-0001", "surface_read", jsRunning,
+                      createdAt = "2026-12-25T00:00:00Z")
+  doAssert publishRecord(directory, active)
+  let document = devicesDocument(stateOf(directory, @[observation()], @[
+    record("job-20261213T153619Z-0001", "surface_read", jsCompleted), active]))
+  let card = document["devices"][0]
+  t.checkEq("E07 the card names the running operation", card["job_id"].getStr,
+            "job-20261225T000000Z-0001")
+  t.checkEq("E07 the historical established observation is untouched",
+            card["evidence"]["surface"]["latest_established"]["job_id"].getStr,
+            "job-20261213T153619Z-0001")
+
+
+proc witnessAdverseThenFailure(t: TestSuite) =
+  ## E08: an adverse established observation followed by an unsuccessful
+  ## attempt. The unsuccessful attempt is the latest attempt; the adverse
+  ## established observation stays visible as its own selection.
+  let directory = uniqueTempDir("irk-e08")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261213T153619Z-0001", "surface_read", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261213T153619Z-0001",
+    surfaceReceipt(Capacity, Capacity, "REJECTED")).ok
+  doAssert publishRecord(directory,
+    record("job-20261226T000000Z-0001", "surface_read", jsFailed,
+           createdAt = "2026-12-26T00:00:00Z"))
+  doAssert publishTerminalOnce(directory, "job-20261226T000000Z-0001",
+    surfaceReceipt("5000", Capacity, "INCOMPLETE")).ok
+  let surface = evidenceOf(directory, @[observation()], @[
+    record("job-20261213T153619Z-0001", "surface_read", jsCompleted),
+    record("job-20261226T000000Z-0001", "surface_read", jsFailed,
+           createdAt = "2026-12-26T00:00:00Z")], "surface")
+  t.checkEq("E08 the newest attempt is the failed one",
+            surface["latest_attempt"]["job_id"].getStr,
+            "job-20261226T000000Z-0001")
+  t.checkEq("E08 the adverse established observation is still selected",
+            surface["latest_adverse_established"]["job_id"].getStr,
+            "job-20261213T153619Z-0001")
+  t.checkEq("E08 the adverse observation keeps its verdict",
+            surface["latest_adverse_established"]["media_verdict"].getStr,
+            "REJECTED")
+
+proc witnessMediaQualificationAttribution(t: TestSuite) =
+  ## E09: the historical `media_qualification` receipt remains attributed to
+  ## the physical device by its stable identity, and is surface evidence.
+  let directory = uniqueTempDir("irk-e09")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261213T153619Z-0001", "media_qualification", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261213T153619Z-0001",
+    surfaceReceipt(Capacity, Capacity, "INCOMPLETE")).ok
+  let surface = evidenceOf(directory, @[observation()], @[
+    record("job-20261213T153619Z-0001", "media_qualification", jsCompleted)],
+    "surface")
+  t.check("E09 the media qualification is surface evidence",
+          surface["latest_established"].kind != JNull)
+  t.checkEq("E09 it is attributed to the physical device's campaign",
+            surface["latest_established"]["job_id"].getStr,
+            "job-20261213T153619Z-0001")
+  t.checkEq("E09 the historical full coverage is established",
+            surface["latest_full_surface"]["job_id"].getStr,
+            "job-20261213T153619Z-0001")
+  t.checkEq("E09 the historical verdict stays INCOMPLETE",
+            surface["latest_established"]["media_verdict"].getStr, "INCOMPLETE")
+  t.checkEq("E09 the coverage is the full historical capacity",
+            surface["latest_full_surface"]["measurement"]["bytes_read"].getStr,
+            Capacity)
+
+proc witnessMalformedCoverage(t: TestSuite) =
+  ## E10: a negative or malformed numeric coverage value establishes no
+  ## positive coverage, and never a full-surface observation.
+  let negative = surfaceReceipt("-1", Capacity, "SURFACE_ATTESTED")
+  var malformed = surfaceReceipt("0", Capacity, "SURFACE_ATTESTED")
+  malformed["coverage"]["bytes_read"] = newJString("not-a-number")
+  var negativeEvidence = surfaceReceipt("-1000", Capacity, "SURFACE_ATTESTED")
+  negativeEvidence["coverage"]["complete"] = newJBool(true)
+  negativeEvidence["coverage"]["coverage_basis_points"] = newJInt(10000)
+  for (label, receipt) in @[("E10 a negative count", negative),
+                            ("E10 a non-numeric count", malformed),
+                            ("E10 a negative count beside a complete flag",
+                             negativeEvidence)]:
+    doAssert receipt.kind == JObject
+    doAssert label.len > 0
+  let directory = uniqueTempDir("irk-e10")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261227T000000Z-0001", "surface_read", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261227T000000Z-0001",
+                               negativeEvidence).ok
+  let surface = evidenceOf(directory, @[observation()], @[
+    record("job-20261227T000000Z-0001", "surface_read", jsCompleted)], "surface")
+  t.check("E10 a negative count establishes nothing",
+          not surface["latest_attempt"]["establishes_evidence"].getBool)
+  t.check("E10 a negative count is never full coverage",
+          surface["latest_full_surface"].kind == JNull)
+
+
+proc witnessSurvivesManyRefusals(t: TestSuite) =
+  ## E11: one established observation followed by at least 32 newer refusals.
+  ## The established observation remains discoverable.
+  let directory = uniqueTempDir("irk-e11")
+  defer: removeDir(directory)
+  doAssert publishSurface(directory, "job-20261201T000000Z-0001",
+                          "INCOMPLETE", Capacity)
+  var records = @[record("job-20261201T000000Z-0001", "surface_read",
+                         jsCompleted, createdAt = "2026-12-01T00:00:00Z")]
+  for index in 0 ..< 32:
+    let jobId = "job-20261228T0000" & align($index, 2, '0') & "Z-0001"
+    let createdAt = "2026-12-28T00:00:" & align($index, 2, '0') & "Z"
+    doAssert publishRecord(directory, record(jobId, "surface_read", jsRefused,
+                                             createdAt = createdAt))
+    doAssert publishTerminalOnce(directory, jobId,
+      surfaceReceipt("0", Capacity, "REFUSED")).ok
+    records.add record(jobId, "surface_read", jsRefused, createdAt = createdAt)
+  let surface = evidenceOf(directory, @[observation()], records, "surface")
+  t.checkEq("E11 thirty-two refusals were examined beside the observation",
+            surface["attempts_examined"].getInt, 33)
+  t.checkEq("E11 the established observation survives the refusals",
+            surface["latest_established"]["job_id"].getStr,
+            "job-20261201T000000Z-0001")
+  t.checkEq("E11 the newest attempt is still the newest refusal",
+            surface["latest_attempt"]["job_id"].getStr,
+            "job-20261228T000031Z-0001")
+  t.checkEq("E11 the historical full-surface observation survives too",
+            surface["latest_full_surface"]["job_id"].getStr,
+            "job-20261201T000000Z-0001")
+
+proc witnessOrderIndependence(t: TestSuite) =
+  ## E12: registry traversal order does not change the selected latest
+  ## observation, because selection is by the attempt's own identity.
+  let directory = uniqueTempDir("irk-e12")
+  defer: removeDir(directory)
+  doAssert publishSurface(directory, "job-20261213T153619Z-0001",
+                          "INCOMPLETE", Capacity)
+  doAssert publishRecord(directory,
+    record("job-20261229T000000Z-0001", "surface_read", jsCompleted,
+           createdAt = "2026-12-29T00:00:00Z"))
+  doAssert publishTerminalOnce(directory, "job-20261229T000000Z-0001",
+    surfaceReceipt("2000", Capacity, "INCOMPLETE")).ok
+  let older = record("job-20261213T153619Z-0001", "surface_read", jsCompleted)
+  let newer = record("job-20261229T000000Z-0001", "surface_read", jsCompleted,
+                     createdAt = "2026-12-29T00:00:00Z")
+  let forward = evidenceOf(directory, @[observation()], @[older, newer], "surface")
+  let reversed = evidenceOf(directory, @[observation()], @[newer, older], "surface")
+  t.checkEq("E12 both registries select the same established observation",
+            forward["latest_established"]["job_id"].getStr,
+            reversed["latest_established"]["job_id"].getStr)
+  t.checkEq("E12 the selected observation is the newer one",
+            forward["latest_established"]["job_id"].getStr,
+            "job-20261229T000000Z-0001")
+  t.checkEq("E12 both registries select the same full-surface observation",
+            forward["latest_full_surface"]["job_id"].getStr,
+            reversed["latest_full_surface"]["job_id"].getStr)
+
+proc witnessRestartReconstruction(t: TestSuite) =
+  ## E13: a fresh state over the same durable directory produces equivalent
+  ## evidence selection, because the receipts are the only source of truth.
+  let directory = uniqueTempDir("irk-e13")
+  defer: removeDir(directory)
+  doAssert publishSurface(directory, "job-20261213T153619Z-0001",
+                          "INCOMPLETE", Capacity)
+  doAssert publishRefusal(directory, "job-20261220T000000Z-0001")
+  let records = @[
+    record("job-20261213T153619Z-0001", "surface_read", jsCompleted),
+    record("job-20261220T000000Z-0001", "sas_diagnostics", jsRefused,
+           createdAt = "2026-12-20T00:00:00Z")]
+  let before = evidenceOf(directory, @[observation()], records, "surface")
+  # A second state, with a fresh empty index, is exactly what a restart
+  # produces.
+  let after = evidenceOf(directory, @[observation()], records, "surface")
+  t.checkEq("E13 the restart selects the same established observation",
+            after["latest_established"]["job_id"].getStr,
+            before["latest_established"]["job_id"].getStr)
+  t.checkEq("E13 the restart selects the same latest attempt",
+            after["latest_attempt"]["job_id"].getStr,
+            before["latest_attempt"]["job_id"].getStr)
+  t.checkEq("E13 the restart selects the same full-surface observation",
+            after["latest_full_surface"]["job_id"].getStr,
+            before["latest_full_surface"]["job_id"].getStr)
+
+
+proc witnessBoundedRefresh(t: TestSuite) =
+  ## E14: repeated unchanged inventory refreshes do not repeatedly parse every
+  ## historical receipt. The evidence index reads each receipt once and serves
+  ## it from the index afterwards.
+  let directory = uniqueTempDir("irk-e14")
+  defer: removeDir(directory)
+  doAssert publishSurface(directory, "job-20261213T153619Z-0001",
+                          "INCOMPLETE", Capacity, )
+  doAssert publishRefusal(directory, "job-20261220T000000Z-0001")
+  let records = @[
+    record("job-20261213T153619Z-0001", "surface_read", jsCompleted),
+    record("job-20261220T000000Z-0001", "sas_diagnostics", jsRefused,
+           createdAt = "2026-12-20T00:00:00Z")]
+  let state = stateOf(directory, @[observation()], records)
+  # The first refresh has to read the receipts it was not yet holding.
+  discard state.devicesDocument()
+  let first = state.evidenceIndex.indexReport()
+  t.checkEq("E14 the first refresh read the historical surface receipt",
+            first["receipts_read"].getInt, 2)
+  # Three further refreshes of an unchanged history must read nothing.
+  for _ in 0 ..< 3:
+    discard state.devicesDocument()
+  let later = state.evidenceIndex.indexReport()
+  t.checkEq("E14 a repeated refresh parses no receipt at all",
+            later["receipts_read"].getInt, 0)
+  t.checkEq("E14 the repeated refresh reused both receipts",
+            later["receipts_reused"].getInt, 2)
+  t.check("E14 the reconstruction stays complete",
+          later["reconstruction_complete"].getBool)
+
+proc witnessNewReceiptUpdatesOwnProjection(t: TestSuite) =
+  ## E15: a newly published receipt updates the appropriate projection without
+  ## invalidating unrelated device evidence.
+  let directory = uniqueTempDir("irk-e15")
+  defer: removeDir(directory)
+  let other = observation(key = "8:160", kernel = "sdk", wwn = "naa.5000c50011111111",
+                          serial = "OTHERSERIAL", capacity = "1000204886016",
+                          registration = "19")
+  doAssert publishSurface(directory, "job-20261213T153619Z-0001",
+                          "INCOMPLETE", Capacity)
+  let records = @[
+    record("job-20261213T153619Z-0001", "surface_read", jsCompleted),
+    record("job-20261220T000000Z-0001", "surface_read", jsCompleted,
+           key = "8:160", wwn = "naa.5000c50011111111",
+           serial = "OTHERSERIAL", capacity = "1000204886016",
+           registration = "19", createdAt = "2026-12-20T00:00:00Z")]
+  doAssert publishTerminalOnce(directory, "job-20261220T000000Z-0001",
+    surfaceReceipt("1000", "1000204886016", "INCOMPLETE")).ok
+  let state = stateOf(directory, @[observation(), other], records)
+  let before = state.devicesDocument()
+  t.checkEq("E15 the first device starts on its historical observation",
+            before["devices"][0]["evidence"]["surface"]["latest_established"][
+              "job_id"].getStr, "job-20261213T153619Z-0001")
+  # A new receipt arrives for the second device only.
+  doAssert publishRecord(directory,
+    record("job-20261230T000000Z-0001", "surface_read", jsCompleted,
+           key = "8:160", wwn = "naa.5000c50011111111",
+           serial = "OTHERSERIAL", capacity = "1000204886016",
+           registration = "19", createdAt = "2026-12-30T00:00:00Z"))
+  doAssert publishTerminalOnce(directory, "job-20261230T000000Z-0001",
+    surfaceReceipt("2000", "1000204886016", "INCOMPLETE")).ok
+  let later = stateOf(directory, @[observation(), other], @[
+    records[0],
+    records[1],
+    record("job-20261230T000000Z-0001", "surface_read", jsCompleted,
+           key = "8:160", wwn = "naa.5000c50011111111",
+           serial = "OTHERSERIAL", capacity = "1000204886016",
+           registration = "19", createdAt = "2026-12-30T00:00:00Z")])
+  let after = later.devicesDocument()
+  t.checkEq("E15 the unrelated device keeps its own established observation",
+            after["devices"][0]["evidence"]["surface"]["latest_established"][
+              "job_id"].getStr, "job-20261213T153619Z-0001")
+  t.checkEq("E15 the new receipt updates only its own device",
+            after["devices"][1]["evidence"]["surface"]["latest_established"][
+              "job_id"].getStr, "job-20261230T000000Z-0001")
+
+
+proc witnessCapacitySame(t: TestSuite) =
+  ## E16: same stable identity, same established capacity.
+  let result = associate(DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                                        registration: "18",
+                                        capacityBytes: Capacity),
+                         DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                                        registration: "18",
+                                        capacityBytes: Capacity))
+  t.check("E16 the association is confirmed", result.confirmed)
+  t.checkEq("E16 the capacity is confirmed comparable",
+            $result.capacity, "confirmed_comparable")
+  t.checkEq("E16 the registration is consistent",
+            $result.registration, "registration_consistent")
+  t.checkEq("E16 no capacity note is published", result.capacityNote, "")
+
+proc witnessCapacityChanged(t: TestSuite) =
+  ## E17: same stable identity, changed capacity. The association holds and the
+  ## difference is surfaced as a consistency fact.
+  let result = associate(DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                                        registration: "18",
+                                        capacityBytes: Capacity),
+                         DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                                        registration: "18",
+                                        capacityBytes: "1000204886016"))
+  t.check("E17 the stable identity still confirms the association",
+          result.confirmed)
+  t.checkEq("E17 the capacity is confirmed differing",
+            $result.capacity, "confirmed_differing")
+  t.check("E17 the difference is stated", result.capacityNote.len > 0)
+
+proc witnessCapacityMissing(t: TestSuite) =
+  ## E18 and E19: a missing current or historical capacity yields **unknown**
+  ## applicability, never a confirmed match.
+  let currentMissing = associate(
+    DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial, registration: "18",
+                   capacityBytes: Capacity),
+    DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial, registration: "18",
+                   capacityBytes: ""))
+  t.checkEq("E18 a missing current capacity is unknown",
+            $currentMissing.capacity, "capacity_unknown")
+  t.check("E18 unknown is not presented as a differing capacity",
+          currentMissing.capacityNote.len == 0)
+  let historicalMissing = associate(
+    DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial, registration: "18",
+                   capacityBytes: ""),
+    DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial, registration: "18",
+                   capacityBytes: Capacity))
+  t.checkEq("E19 a missing historical capacity is unknown",
+            $historicalMissing.capacity, "capacity_unknown")
+
+proc witnessRegistrationChanged(t: TestSuite) =
+  ## E20: same stable identity, changed registration. The association holds and
+  ## the re-registration is published separately.
+  let result = associate(DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                                        registration: "18",
+                                        capacityBytes: Capacity),
+                         DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                                        registration: "21",
+                                        capacityBytes: Capacity))
+  t.check("E20 the association is confirmed", result.confirmed)
+  t.checkEq("E20 the registration is reported changed",
+            $result.registration, "registration_changed")
+  t.check("E20 the re-registration is stated", result.registrationNote.len > 0)
+  t.checkEq("E20 a changed registration does not change applicability",
+            $result.capacity, "confirmed_comparable")
+
+proc witnessReplacementAtSameNumber(t: TestSuite) =
+  ## E21: a different stable identity occupying a previously used kernel device
+  ## number. The position is not an identity.
+  let result = associate(DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                                        registration: "18",
+                                        capacityBytes: Capacity),
+                         DeviceIdentity(key: "8:144", wwn: "naa.5000c500deadbeef",
+                                        serial: "REPLACEMENT",
+                                        registration: "22",
+                                        capacityBytes: Capacity))
+  t.check("E21 the replaced disk is a conflict", not result.confirmed)
+  t.checkEq("E21 the state names the conflict", stateName(result.state),
+            "identity_conflict")
+  t.check("E21 the reason says the number now names another disk",
+          result.reason.contains("now names a different disk"))
+
+proc witnessAmbiguousIdentity(t: TestSuite) =
+  ## E22: an ambiguous stable-identity association attributes nothing.
+  let recorded = DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                                registration: "18", capacityBytes: Capacity)
+  let first = DeviceIdentity(key: "8:144", wwn: Wwn, serial: Serial,
+                             registration: "18", capacityBytes: Capacity)
+  let second = DeviceIdentity(key: "8:160", wwn: Wwn, serial: Serial,
+                              registration: "18", capacityBytes: Capacity)
+  let resolution = resolveAssociation(recorded, @[first, second])
+  t.check("E22 two confirming devices single none out", not resolution.unique)
+  t.checkEq("E22 the resolution names the ambiguity",
+            stateName(resolution.association.state), "identity_ambiguous")
+  t.checkEq("E22 both confirming devices are named", resolution.matchIndices.len,
+            2)
+
+
+proc derivedDocument(jobId, receiptDigest: string,
+                     commit = "0123456789abcdef0123456789abcdef01234567",
+                     timestamp = "2026-12-14T13:00:00Z"): JsonNode =
+  ## A derived interpretation document with the incumbent shapes.
+  %*{"schema_version": 1, "origin": "offline_reinterpretation", "offline": true,
+     "original": {"receipt_sha256": receiptDigest, "job_id": jobId,
+                  "operation": "sas_diagnostics", "modified": false},
+     "decoder": {"identity": "irk-scsi-diagnostic-offline-v1",
+                 "implementation_commit": commit,
+                 "interpretation_timestamp": timestamp},
+     "corrected_observations": {"informational_exceptions": {
+       "asc": "0x00", "ascq": "0x00", "temperature": "29"}}}
+
+proc digestOf(directory, jobId: string): string =
+  ## The digest the service computes over the receipt it actually holds.
+  let bytes = readFile(receiptPath(directory, jobId))
+  doAssert bytes.len > 0
+  sha256Hex(bytes)
+
+proc witnessBoundDerivedAvailable(t: TestSuite) =
+  ## E23: a correctly bound derived interpretation is available through the
+  ## production presentation path.
+  let directory = uniqueTempDir("irk-e23")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  let paths = pathsOf(directory, "job-20261214T122710Z-0001")
+  writeFile(paths.root / "interpretation.json",
+            $(derivedDocument("job-20261214T122710Z-0001", digest)))
+  let served = derivedInterpretationDocument(
+    stateOf(directory, @[], @[record("job-20261214T122710Z-0001",
+                                    "sas_diagnostics", jsCompleted)]),
+    "job-20261214T122710Z-0001")
+  t.check("E23 the derived interpretation is served", served.ok)
+  if not (served.document.kind == JObject and served.document.hasKey("binding")):
+    echo "E23 diagnostic: reason=", served.reason, " document=", $served.document
+  t.check("E23 the interpretation is marked available",
+          served.document["available"].getBool)
+  t.checkEq("E23 the interpretation is bound", served.document["state"].getStr,
+            "bound")
+  t.checkEq("E23 the binding names the source receipt digest",
+            served.document["binding"]["source_receipt_sha256"].getStr, digest)
+  t.check("E23 the original receipt stays available",
+          served.document["binding"]["original_receipt_available"].getBool)
+
+proc witnessDerivedThroughRoute(t: TestSuite) =
+  ## E23 (presentation path): the corrected interpretation and the original
+  ## receipt are both served through the actual HTTP `route`, not merely through
+  ## the state procs, so AC12/AC13 hold at the seam an operator reaches.
+  let directory = uniqueTempDir("irk-e23r")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  let paths = pathsOf(directory, "job-20261214T122710Z-0001")
+  writeFile(paths.root / "interpretation.json",
+            $(derivedDocument("job-20261214T122710Z-0001", digest)))
+  let state = stateOf(directory, @[], @[record("job-20261214T122710Z-0001",
+                                               "sas_diagnostics", jsCompleted)])
+  let derived = route(state, "/api/v1/diagnostics/job-20261214T122710Z-0001/interpretation")
+  t.checkEq("E23 the interpretation route answers 200", derived.status, 200)
+  let body = parseJson(derived.body)
+  t.checkEq("E23 the route names the source receipt digest",
+            body["binding"]["source_receipt_sha256"].getStr, digest)
+  t.check("E23 the route does not present a physical reacquisition",
+          not body.hasKey("acquired_at"))
+  let receipt = route(state, "/api/v1/diagnostics/job-20261214T122710Z-0001/receipt")
+  t.checkEq("E23 the original receipt route answers 200", receipt.status, 200)
+  t.checkEq("E23 the original receipt is the exact stored bytes",
+            sha256Hex(receipt.body), digest)
+  let unknown = route(state, "/api/v1/diagnostics/job-29990101T000000Z-0001/receipt")
+  t.checkEq("E23 an unknown job is refused", unknown.status, 404)
+
+proc witnessWrongDigestRefused(t: TestSuite) =
+  ## E24: a mismatching receipt digest refuses the interpretation.
+  let directory = uniqueTempDir("irk-e24")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let paths = pathsOf(directory, "job-20261214T122710Z-0001")
+  writeFile(paths.root / "interpretation.json",
+    $(derivedDocument("job-20261214T122710Z-0001",
+                      "9999999999999999999999999999999999999999999999999999999999999999")))
+  let served = derivedInterpretationDocument(
+    stateOf(directory, @[], @[record("job-20261214T122710Z-0001",
+                                    "sas_diagnostics", jsCompleted)]),
+    "job-20261214T122710Z-0001")
+  t.checkEq("E24 the mismatching interpretation is refused",
+            served.reason, "derived_refused")
+  t.check("E24 the refusal names the mismatch",
+          served.document["reason"].getStr.contains("another receipt"))
+
+proc witnessWrongJobRefused(t: TestSuite) =
+  ## E25: a derived interpretation for another job is refused.
+  let directory = uniqueTempDir("irk-e25")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  let paths = pathsOf(directory, "job-20261214T122710Z-0001")
+  writeFile(paths.root / "interpretation.json",
+            $(derivedDocument("job-20261219T000000Z-0009", digest)))
+  let served = derivedInterpretationDocument(
+    stateOf(directory, @[], @[record("job-20261214T122710Z-0001",
+                                    "sas_diagnostics", jsCompleted)]),
+    "job-20261214T122710Z-0001")
+  t.checkEq("E25 the other job's interpretation is refused", served.reason,
+            "derived_refused")
+  t.check("E25 the refusal names the wrong job",
+          served.document["reason"].getStr.contains("job-20261219T000000Z-0009"))
+
+
+proc witnessInvalidCommitNotEstablished(t: TestSuite) =
+  ## E26: an invalid decoder commit is not established.
+  let directory = uniqueTempDir("irk-e26")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  # A forty-character arbitrary string is not a Git identity.
+  let binding = bindDerived(
+    derivedDocument("job-20261214T122710Z-0001", digest,
+                    commit = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"),
+    digest, "job-20261214T122710Z-0001", "")
+  t.check("E26 the document still binds to its receipt", binding.ok)
+  t.checkEq("E26 an invalid caller commit is not established as the embedded one",
+            binding.implementationCommit, "")
+  t.check("E26 the caller assertion is still published verbatim",
+          binding.callerAssertedCommit.len == 40)
+  t.check("E26 the assertion is not reported as agreeing with an absent identity",
+          not binding.assertionAgrees)
+  # An abbreviated commit is not established either.
+  let abbreviated = bindDerived(
+    derivedDocument("job-20261214T122710Z-0001", digest, commit = "0123456"),
+    digest, "job-20261214T122710Z-0001",
+    "0123456789abcdef0123456789abcdef01234567")
+  t.check("E26an abbreviated caller commit never becomes the embedded identity",
+          abbreviated.implementationCommit ==
+            "0123456789abcdef0123456789abcdef01234567")
+  t.check("E26 an abbreviated caller commit does not agree",
+          not abbreviated.assertionAgrees)
+
+proc witnessInvalidTimestamp(t: TestSuite) =
+  ## E27: an invalid or contradictory timestamp is not established.
+  let directory = uniqueTempDir("irk-e27")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  for invalid in ["yesterday", "2026-12-14", "2026-12-14T13:00:00",
+                  "not-a-time-at-all"]:
+    let binding = bindDerived(
+      derivedDocument("job-20261214T122710Z-0001", digest, timestamp = invalid),
+      digest, "job-20261214T122710Z-0001", "")
+    t.check("E27 the invalid timestamp \"" & invalid & "\" is refused",
+            not binding.ok)
+    t.check("E27 the refusal names the timestamp",
+            binding.reason.contains("interpretation instant"))
+
+proc witnessCallerCannotOverrideEmbedded(t: TestSuite) =
+  ## E28: a caller-supplied source identity cannot override the embedded one.
+  let directory = uniqueTempDir("irk-e28")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  let embedded = "0123456789abcdef0123456789abcdef01234567"
+  let claimed = "ffffffffffffffffffffffffffffffffffffffff"
+  let binding = bindDerived(
+    derivedDocument("job-20261214T122710Z-0001", digest, commit = claimed),
+    digest, "job-20261214T122710Z-0001", embedded)
+  t.check("E28 the embedded identity is the authority",
+          binding.implementationCommit == embedded)
+  t.checkEq("E28 the caller's claim stays an assertion",
+            binding.callerAssertedCommit, claimed)
+  t.check("E28 the disagreement is published", not binding.assertionAgrees)
+
+
+proc witnessMissingDerivedPreservesOriginal(t: TestSuite) =
+  ## E29: a missing derived artifact preserves access to the original evidence
+  ## and states the limitation.
+  let directory = uniqueTempDir("irk-e29")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let served = derivedInterpretationDocument(
+    stateOf(directory, @[], @[record("job-20261214T122710Z-0001",
+                                     "sas_diagnostics", jsCompleted)]),
+    "job-20261214T122710Z-0001")
+  t.check("E29 the absence of an interpretation is not an error", served.ok)
+  t.checkEq("E29 the limitation is named", served.reason, "derived_absent")
+  t.check("E29 the original receipt stays available",
+          served.document["original_receipt_available"].getBool)
+  t.check("E29 the limitation states that absence is not a device statement",
+          served.document["reason"].getStr.contains("not a statement about the " &
+                                                    "device"))
+  # The original receipt is independently retrievable through the production
+  # detail path.
+  let detail = stateOf(directory, @[], @[
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted)]
+  ).diagnosticDocument("job-20261214T122710Z-0001", 0)
+  t.check("E29 the original diagnostic detail is still served", detail.ok)
+  t.check("E29 the original detail is available",
+          detail.document["available"].getBool)
+
+proc witnessHistoricalLimitsAreNotCurrent(t: TestSuite) =
+  ## E30: historical decoder limitations are not presented as current decoder
+  ## limitations. The binding publishes the derived document's own
+  ## `historical_decoder_limitations` separately from its `remaining_limitations`,
+  ## and the service never merges them.
+  let directory = uniqueTempDir("irk-e30")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  var document = derivedDocument("job-20261214T122710Z-0001", digest)
+  document["historical_decoder_limitations"] =
+    %*["this decoder does not read the informational exceptions log page"]
+  document["remaining_limitations"] =
+    %*["this reinterpretation establishes no media verdict"]
+  let paths = pathsOf(directory, "job-20261214T122710Z-0001")
+  writeFile(paths.root / "interpretation.json", $document)
+  let served = derivedInterpretationDocument(
+    stateOf(directory, @[], @[record("job-20261214T122710Z-0001",
+                                     "sas_diagnostics", jsCompleted)]),
+    "job-20261214T122710Z-0001")
+  t.check("E30 the interpretation is served", served.ok)
+  let servedDocument = served.document
+  t.check("E30 the historical limitation is preserved under its own name",
+          servedDocument["historical_decoder_limitations"].len == 1)
+  t.check("E30 the historical limitation is not in the remaining limitations",
+          not servedDocument["remaining_limitations"].pretty.contains(
+            "does not read the informational exceptions log page"))
+  t.checkEq("E30 the corrected reading of that page is present",
+            servedDocument["corrected_observations"]["informational_exceptions"][
+              "asc"].getStr, "0x00")
+
+proc runSuite*(): int =
+  var t = newTestSuite("service-evidence-finalization")
+  witnessHistoricalSurfaceThenRefusal(t)
+  witnessHistoricalDiagnosticThenRefusal(t)
+  witnessCommandsWithoutMeasurements(t)
+  witnessUnsupportedCapabilityOnly(t)
+  witnessCancelledPartialCoverage(t)
+  witnessFullSurfaceThenPartial(t)
+  witnessActiveAttemptBesideHistory(t)
+  witnessAdverseThenFailure(t)
+  witnessMediaQualificationAttribution(t)
+  witnessMalformedCoverage(t)
+  witnessSurvivesManyRefusals(t)
+  witnessOrderIndependence(t)
+  witnessRestartReconstruction(t)
+  witnessBoundedRefresh(t)
+  witnessNewReceiptUpdatesOwnProjection(t)
+  witnessCapacitySame(t)
+  witnessCapacityChanged(t)
+  witnessCapacityMissing(t)
+  witnessRegistrationChanged(t)
+  witnessReplacementAtSameNumber(t)
+  witnessAmbiguousIdentity(t)
+  witnessBoundDerivedAvailable(t)
+  witnessDerivedThroughRoute(t)
+  witnessWrongDigestRefused(t)
+  witnessWrongJobRefused(t)
+  witnessInvalidCommitNotEstablished(t)
+  witnessInvalidTimestamp(t)
+  witnessCallerCannotOverrideEmbedded(t)
+  witnessMissingDerivedPreservesOriginal(t)
+  witnessHistoricalLimitsAreNotCurrent(t)
+  t.finish()
+

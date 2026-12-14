@@ -134,26 +134,109 @@ proc counterComparisons(receipt: JsonNode, measures: JsonNode) =
     else:
       discard
 
+func decimalCompare(left, right: string): int =
+  ## Compare two non-negative decimal integers of unbounded length.
+  ##
+  ## The comparison never converts to a machine integer, so a 64-bit LBA keeps
+  ## its identity: a longer decimal is larger, and two decimals of equal length
+  ## compare as their text does.
+  if left.len != right.len:
+    (if left.len < right.len: -1 else: 1)
+  elif left == right: 0
+  elif left < right: -1
+  else: 1
+
+type
+  SignedDecimal = object
+    ## One validated, signed decimal integer of unbounded length.
+    ##
+    ## The temperature a receipt records is compared **numerically**, never as
+    ## text and never through a machine integer: a longer decimal is not
+    ## necessarily a larger one (`100` is three characters and larger than
+    ## `29`, but `10` is two characters and smaller than `9`), so comparing
+    ## lengths would silently pick the wrong extremum across a digit boundary.
+    negative: bool
+    digits: string
+      ## The magnitude without a sign and without leading zeros, or `"0"`.
+
+proc signedDecimal(text: string): tuple[value: SignedDecimal, ok: bool] =
+  ## Validate one exact decimal integer, with an optional sign.
+  ##
+  ## A value that is not an exact decimal - a placeholder, a unit suffix, a
+  ## fraction, an empty string - is not a measurement and is refused. Zero and
+  ## negative values are accepted where the underlying contract permits them.
+  result.ok = false
+  if text.len == 0:
+    return
+  var index = 0
+  var negative = false
+  if text[0] in {'-', '+'}:
+    negative = text[0] == '-'
+    index = 1
+  if index >= text.len:
+    return
+  for position in index ..< text.len:
+    if text[position] notin {'0' .. '9'}:
+      return
+  var digits = text[index .. ^1]
+  var trimmed = 0
+  while trimmed + 1 < digits.len and digits[trimmed] == '0':
+    inc trimmed
+  digits = digits[trimmed .. ^1]
+  # `-0` is zero: the sign of an exact zero states nothing.
+  if digits == "0":
+    negative = false
+  result.value = SignedDecimal(negative: negative, digits: digits)
+  result.ok = true
+
+func compareDecimal(left, right: SignedDecimal): int =
+  ## Compare two validated signed decimals numerically.
+  if left.negative != right.negative:
+    return (if left.negative: -1 else: 1)
+  let magnitude = decimalCompare(left.digits, right.digits)
+  if left.negative:
+    -magnitude
+  else:
+    magnitude
+
 proc thermalRange(thermal: JsonNode): tuple[minC, maxC, count: string] =
   ## The observed temperature range of a scan, from the receipt's own
   ## observations. A range states what was measured; it is never an average and
   ## never a claim about a limit.
+  ##
+  ## Only an observation the incumbent contract establishes as **measured** is
+  ## counted: an observation whose status is `unavailable`, `invalid`,
+  ## `unsupported`, `conflicting` or `derived` carries no physical temperature,
+  ## so a placeholder or a plausible-looking number beside such a status is
+  ## never promoted into the range. A receipt whose observations carry no
+  ## status at all states no measured observation and is counted as none.
   var lowest = ""
   var highest = ""
+  var lowestValue = SignedDecimal(negative: false, digits: "0")
+  var highestValue = SignedDecimal(negative: false, digits: "0")
   var observed = 0
   if thermal.kind == JObject and thermal.hasKey("observations") and
      thermal["observations"].kind == JArray:
     for entry in thermal["observations"]:
-      let value = exactMember(entry, "value_celsius")
-      if value.len == 0:
+      if entry.kind != JObject or not entry.hasKey("status") or
+         entry["status"].kind != JString or entry["status"].getStr != "observed":
+        continue
+      let parsed = signedDecimal(exactMember(entry, "value_celsius"))
+      if not parsed.ok:
         continue
       inc observed
-      if lowest.len == 0 or value.len > lowest.len or
-         (value.len == lowest.len and value < lowest):
-        lowest = value
-      if highest.len == 0 or value.len > highest.len or
-         (value.len == highest.len and value > highest):
-        highest = value
+      if observed == 1:
+        lowestValue = parsed.value
+        highestValue = parsed.value
+        lowest = exactMember(entry, "value_celsius")
+        highest = lowest
+        continue
+      if compareDecimal(parsed.value, lowestValue) < 0:
+        lowestValue = parsed.value
+        lowest = exactMember(entry, "value_celsius")
+      if compareDecimal(parsed.value, highestValue) > 0:
+        highestValue = parsed.value
+        highest = exactMember(entry, "value_celsius")
   (lowest, highest, $(observed))
 
 proc backgroundScanSummary*(report: JsonNode): JsonNode
@@ -414,18 +497,6 @@ const
   DistributionBuckets* = 12
     ## The number of buckets a distribution publishes.
 
-proc decimalCompare(left, right: string): int =
-  ## Compare two non-negative decimal integers of unbounded length.
-  ##
-  ## The comparison never converts to a machine integer, so a 64-bit LBA keeps
-  ## its identity: a longer decimal is larger, and two decimals of equal length
-  ## compare as their text does.
-  if left.len != right.len:
-    (if left.len < right.len: -1 else: 1)
-  elif left == right: 0
-  elif left < right: -1
-  else: 1
-
 proc sortedDecimals(values: seq[string]): seq[string] =
   ## The values in ascending numeric order.
   result = values
@@ -436,6 +507,26 @@ proc sortedDecimals(values: seq[string]): seq[string] =
       result[position + 1] = result[position]
       dec position
     result[position + 1] = value
+
+proc parseLba(text: string): tuple[ok: bool, value: uint64] =
+  ## The exact integer value of a decimal address, or `ok = false`.
+  ##
+  ## Addresses are compared and bucketed as **integers**, never as floats and
+  ## never as strings: a string comparison orders `10` before `9`, and a float
+  ## silently loses the low bits of an address above 2^53. Overflow refuses
+  ## rather than wrapping, so a malformed address is counted as unparsed rather
+  ## than folded into a bucket it does not belong to.
+  if text.len == 0:
+    return (ok: false, value: 0'u64)
+  var value = 0'u64
+  for ch in text:
+    if ch notin {'0' .. '9'}:
+      return (ok: false, value: 0'u64)
+    let digit = uint64(ord(ch) - ord('0'))
+    if value > (high(uint64) - digit) div 10'u64:
+      return (ok: false, value: 0'u64)
+    value = value * 10'u64 + digit
+  (ok: true, value: value)
 
 proc minutesOf(text: string): int64 =
   ## The minute count of one decimal text, or -1 when it is not a decimal.
@@ -477,35 +568,84 @@ proc eventDistributions*(report: JsonNode): JsonNode =
   doc["bucket_count"] = newJInt(DistributionBuckets)
   doc["source"] = newJString(
     "the same decoded roster the event table pages through")
-  doc["lba_bucket_basis"] = newJString(
-    "empirical quantiles of the observed addresses: they describe the shape of " &
-    "this roster, not a fraction of the medium")
-  var addresses: seq[string] = @[]
+  var addresses: seq[uint64] = @[]
+  var unparsedAddresses = 0
   var minutes: seq[int64] = @[]
   for event in roster:
     if event.kind != JObject:
       continue
     if event.hasKey("lba") and event["lba"].kind == JString:
-      addresses.add event["lba"].getStr
+      let parsed = parseLba(event["lba"].getStr)
+      if parsed.ok:
+        addresses.add parsed.value
+      else:
+        inc unparsedAddresses
     if event.hasKey("accumulated_power_on_minutes"):
       let value = minutesOf(integerText(event["accumulated_power_on_minutes"]))
       if value >= 0:
         minutes.add value
+  # ---- the spatial LBA distribution ----------------------------------------
+  #
+  # The buckets are fixed-width **address intervals**, not equal-population
+  # quantiles: quantiles make every bar roughly as tall as every other by
+  # construction and so cannot show where addresses concentrate. The interval
+  # is derived from the **observed** address range, because this report does not
+  # establish the medium's historical geometry; the projection says so rather
+  # than implying a fraction of the disk surface.
   var lbaBuckets = newJArray()
   if addresses.len > 0:
-    let ordered = sortedDecimals(addresses)
+    var lowest = addresses[0]
+    var highest = addresses[0]
+    for value in addresses:
+      if value < lowest: lowest = value
+      if value > highest: highest = value
+    # Integer-safe width: the span is widened by the bucket count before the
+    # division so that the rounding never overflows the 64-bit range.
+    let span = highest - lowest
+    let buckets = uint64(DistributionBuckets)
+    let width = (span div buckets) + (if span mod buckets > 0'u64: 1'u64 else: 0'u64)
+    let step = if width == 0'u64: 1'u64 else: width
+    doc["lba_bucket_basis"] = newJString(
+      "fixed-width address intervals over the observed address range " &
+      $lowest & " .. " & $highest & ": they describe where the observed events " &
+      "fall within this roster, not a fraction of the medium")
+    doc["lba_range_from"] = newJString($lowest)
+    doc["lba_range_to"] = newJString($highest)
     for index in 0 ..< DistributionBuckets:
-      let first = (index * ordered.len) div DistributionBuckets
-      let stop = ((index + 1) * ordered.len) div DistributionBuckets
-      if stop <= first:
-        continue
+      let fromAddress = lowest + step * uint64(index)
+      let toAddress = fromAddress + step - 1'u64
+      var count = 0
+      var outOfRange = 0
+      for value in addresses:
+        if value >= fromAddress and value <= toAddress:
+          inc count
       var bucket = newJObject()
-      bucket["from_lba"] = newJString(ordered[first])
-      bucket["to_lba"] = newJString(ordered[stop - 1])
-      bucket["count"] = newJInt(stop - first)
+      bucket["from_lba"] = newJString($fromAddress)
+      bucket["to_lba"] = newJString($toAddress)
+      bucket["count"] = newJInt(count)
       lbaBuckets.add bucket
+    # An address beyond the last bucket interval is kept explicit rather than
+    # clamped into it, so the counts conserve every observed address.
+    var tail = 0
+    let lastEnd = lowest + step * buckets - 1'u64
+    if highest > lastEnd:
+      for value in addresses:
+        if value > lastEnd:
+          inc tail
+    if tail > 0:
+      var beyond = newJObject()
+      beyond["from_lba"] = newJString($(lastEnd + 1'u64))
+      beyond["to_lba"] = newJString($highest)
+      beyond["count"] = newJInt(tail)
+      beyond["outside_bucket_range"] = newJBool(true)
+      lbaBuckets.add beyond
+  else:
+    doc["lba_bucket_basis"] = newJString(
+      "the roster carried no observable address, so no address distribution " &
+      "is published")
   doc["lba_buckets"] = lbaBuckets
   doc["lba_observations"] = newJInt(addresses.len)
+  doc["lba_unparsed"] = newJInt(unparsedAddresses)
   var hourBuckets = newJArray()
   if minutes.len > 0:
     var lowest = minutes[0]
@@ -522,9 +662,15 @@ proc eventDistributions*(report: JsonNode): JsonNode =
       let fromMinutes = lowest + width * int64(index)
       bucket["from_minutes"] = newJString($fromMinutes)
       bucket["to_minutes"] = newJString($(fromMinutes + width - 1))
+      # Both the derived hours **and** the remainder minutes are published, so
+      # two adjacent interval starts that fall inside the same whole hour stay
+      # distinguishable; a label rounded to the hour alone would print the same
+      # text for two different ranges.
       let fromHours = accumulatedHours($fromMinutes)
       if fromHours.ok:
         bucket["from_hours"] = newJString(fromHours.hours)
+        bucket["from_remainder_minutes"] =
+          newJString(fromHours.remainderMinutes)
       var count = 0
       for value in minutes:
         if value >= fromMinutes and value < fromMinutes + width:
@@ -598,4 +744,3 @@ proc diagnosticDetail*(report: JsonNode, page: int): JsonNode =
   doc["events"] = backgroundScanPage(report, page)
   doc["distributions"] = eventDistributions(report)
   doc
-

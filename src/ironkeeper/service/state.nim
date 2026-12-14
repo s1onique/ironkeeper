@@ -16,12 +16,14 @@ from ironkeeper/service/inventory import InventorySnapshot,
   observeInventory, deviceDocument, deviceHeading, DeviceObservation
 from ironkeeper/service/jobs import JobRecord, JobState, stateName,
   isTerminal, readProgress, readTerminal, listJobIds, readRecord, recordJson,
-  pathsOf
+  pathsOf, TerminalReceiptLimitBytes
 from ironkeeper/service/association import DeviceIdentity, Association,
   AssociationState, associate, resolveAssociation, stateName, confirmed,
-  evidenceRank, asNotObserved, asConflict, asUnavailable, asAmbiguous
+  evidenceRank, asNotObserved, asConflict, asUnavailable, asAmbiguous,
+  CapacityApplicability, RegistrationConsistency, caConfirmedComparable,
+  caConfirmedDiffering, caUnknown, rcConsistent, rcChanged, rcUnknown
 from ironkeeper/service/progressmath import basisPointsFromText, humanDuration,
-  parseExactBytes
+  parseExactBytes, BasisPointMaximum
 from ironkeeper/service/disposition import admissionDecisionOf, classifyReceipt,
   DiagnosticOperationName
 from ironkeeper/service/checkpoint import Checkpoint, readCheckpoint,
@@ -29,6 +31,10 @@ from ironkeeper/service/checkpoint import Checkpoint, readCheckpoint,
 from ironkeeper/service/diagnostic_view import evidenceMeasurements,
   diagnosticDetail
 from ironkeeper/service/submission import readSubmission
+from ironkeeper/service/evidenceindex import EvidenceIndex, newEvidenceIndex,
+  beginRefresh, receiptDocument, indexReport
+from ironkeeper/service/derivedevidence import bindDerived,
+  DerivedDocumentLimitBytes, DerivedInterpretationFile
 
 from ironkeeper/storage/sysfs import DiscoveryRoots
 from ironkeeper/storage/evidence import sha256Hex
@@ -97,6 +103,11 @@ type
     shutdownRequested*: bool
     lastTickAt*: string
     supervisionFindings*: seq[string]
+    evidenceIndex*: EvidenceIndex
+      ## The per-process index of the terminal receipts already read. The
+      ## module that owns it is `service/evidenceindex`; the state only holds
+      ## the handle, so a refresh reads an unchanged receipt once and a
+      ## changed one again.
 
 when defined(ironkeeperSourceCommit):
   const CompiledSourceCommit {.strdefine: "ironkeeperSourceCommit".} = ""
@@ -187,6 +198,7 @@ proc initState*(config: ServiceConfig): ServiceState =
   result.executableFailure = identity.failure
   result.jobs = @[]
   result.supervisionFindings = @[]
+  result.evidenceIndex = newEvidenceIndex()
 
 proc refreshInventory*(state: var ServiceState, roots: DiscoveryRoots) =
   ## Refresh the passive inventory.
@@ -701,11 +713,14 @@ const
     ## collection that knew only one of the two would silently drop the other.
     ## The historical physical campaign `job-20261213T153619Z-0001` carries
     ## `media_qualification`, which is why the second name is load-bearing.
-  MaxEvidencePerCollection* = 16
-    ## The bounded number of attempts of one collection that the fleet
-    ## projection examines for one device. A device with a long history is
-    ## projected from its newest attempts, and the remainder is reported as
-    ## bounded rather than parsed in full on every refresh.
+  MaxAttemptsPublished* = 8
+    ## The bounded number of attempt summaries one device document restates.
+    ##
+    ## This bounds the **document**, not the selection: every attributed
+    ## terminal attempt is examined, so an established observation is never
+    ## lost behind a run of newer refusals, and each receipt is read once
+    ## through the process evidence index, so an unchanged history costs no
+    ## parsing on a repeated refresh.
 
 func evidenceOperationKind(operation: string): int =
   ## Which evidence collection an operation belongs to: `1` the surface scan,
@@ -749,56 +764,120 @@ func statesPositive(text: string): bool =
 type
   EvidenceAssessment = object
     ## What a published receipt establishes, and what it reports adversely.
+    ##
+    ## The facts a receipt can state are counted **separately**, because a
+    ## surface that collapses them reports an observation that was never made:
+    ##
+    ##   * `issuedCommands` - commands that reached a transport (a refused
+    ##     command reached no device and is not counted here);
+    ##   * `capturedResponses` - evidence rows carrying retained response
+    ##     bytes;
+    ##   * `establishedMeasurements` - observations the incumbent contract
+    ##     marks `observed` and that carry a value;
+    ##   * `capabilityConclusions` - pages whose support the receipt
+    ##     established (a conclusion about the device, not a measurement);
+    ##   * `partialCoverage` / `fullCoverage` - the surface coverage the read
+    ##     measured;
+    ##   * `established` - a **measurement** exists, and nothing else.
+    issuedCommands: int
+    capturedResponses: int
+    establishedMeasurements: int
+    capabilityConclusions: int
+    partialCoverage: bool
+    fullCoverage: bool
     established: bool
     reason: string
     adverse: seq[string]
 
-func assessEvidence(receipt: JsonNode, kind: int): EvidenceAssessment =
-  ## Whether a published receipt establishes an **actual measurement**, and the
-  ## adverse observations it states.
+func establishedStatus(status: string): bool =
+  ## Whether an observation status the incumbent vocabulary publishes states a
+  ## measurement. `observed` is the only status that does: `derived` is a
+  ## computation over another value, and `unavailable`, `unsupported`,
+  ## `invalid` and `conflicting` all state the absence of one.
+  status == "observed"
+
+func capabilityConclusive(support: string): bool =
+  ## Whether a capability record states an established conclusion about the
+  ## device. `unknown` and `advertised` state nothing the device demonstrated.
+  support in ["observed_supported", "observed_unsupported",
+              "command_unsupported", "contradictory"]
+
+func capturedResponseCount(receipt: JsonNode): int =
+  ## The number of diagnostic evidence rows that carry retained bytes.
   ##
-  ## Publication is not establishment. A refusal publishes a durable receipt
-  ## that issued no command and read no byte, so it establishes nothing about
-  ## the medium; counting it as evidence would let a refusal stand in for an
-  ## observation it never made. The rule therefore reads the evidence the
-  ## receipt actually carries - the bytes a surface read measured, the command
-  ## responses a diagnostic captured - and never the existence of the file.
+  ## A row is published for every command the plan issued, so the number of
+  ## rows is a fact about the attempt. Only a row with bytes behind it carries
+  ## a response a decoder could read.
+  if not receipt.hasKey("command_evidence") or
+     receipt["command_evidence"].kind != JArray:
+    return 0
+  for entry in receipt["command_evidence"]:
+    if entry.kind != JObject:
+      continue
+    let rawBytes = exactDecimal(
+      if entry.hasKey("raw_bytes"): entry["raw_bytes"] else: newJNull())
+    let rawHex = if entry.hasKey("raw_hex") and entry["raw_hex"].kind == JString:
+                   entry["raw_hex"].getStr else: ""
+    if (rawBytes.len > 0 and statesPositive(rawBytes)) or rawHex.len > 0:
+      inc result
+
+func issuedCommandCount(receipt: JsonNode): int =
+  ## The number of commands that reached a transport.
   ##
-  ## A cancelled or incomplete operation that measured a prefix of its work
-  ## retains that partial evidence: the question is whether a measurement
-  ## happened, not whether it finished.
-  result = EvidenceAssessment(established: false, reason: "", adverse: @[])
-  if receipt.isNil or receipt.kind != JObject:
-    result.reason = "the receipt is not a document this projection can read"
-    return
-  if kind == 1:
-    var bytesRead = ""
-    if receipt.hasKey("coverage") and receipt["coverage"].kind == JObject and
-       receipt["coverage"].hasKey("bytes_read"):
-      bytesRead = exactDecimal(receipt["coverage"]["bytes_read"])
-    if bytesRead.len > 0 and statesPositive(bytesRead):
-      result.established = true
-      result.reason = "the receipt states " & bytesRead & " bytes read, so it " &
-        "establishes the measurement it actually made"
-    else:
-      result.reason = "the receipt states no measured byte, so it establishes " &
-        "no observation of the medium"
-    return
-  # ---- the diagnostic collection -------------------------------------------
-  var commands = 0
-  if receipt.hasKey("command_evidence") and
-     receipt["command_evidence"].kind == JArray:
-    commands = receipt["command_evidence"].len
-  if commands > 0:
-    result.established = true
-    result.reason = "the receipt states " & $commands & " captured command " &
-      "response(s), so it establishes the diagnostic evidence it acquired"
-  else:
-    result.reason = "the receipt states no captured command response, so it " &
-      "establishes no diagnostic evidence"
+  ## The receipt's own `assessment.issued_commands` is authoritative when it is
+  ## published; otherwise the evidence rows are counted and the rows a guard
+  ## refused are excluded, because a refused command reached no device.
+  if receipt.hasKey("assessment") and receipt["assessment"].kind == JObject:
+    let published = exactDecimal(
+      if receipt["assessment"].hasKey("issued_commands"):
+        receipt["assessment"]["issued_commands"] else: newJNull())
+    if published.len > 0:
+      try:
+        return parseInt(published)
+      except ValueError:
+        return 0
+  if not receipt.hasKey("command_evidence") or
+     receipt["command_evidence"].kind != JArray:
+    return 0
+  for entry in receipt["command_evidence"]:
+    if entry.kind == JObject and memberText(entry, "outcome") ==
+       "refused_by_authority":
+      continue
+    inc result
+
+func measurementCount(receipt: JsonNode): int =
+  ## The number of observations the incumbent contract establishes as
+  ## measured: status `observed`, with a value behind it.
+  if not receipt.hasKey("observations") or
+     receipt["observations"].kind != JArray:
+    return 0
+  for observation in receipt["observations"]:
+    if observation.kind != JObject:
+      continue
+    if not establishedStatus(memberText(observation, "status")):
+      continue
+    if memberText(observation, "value").len == 0:
+      continue
+    inc result
+
+func capabilityConclusionCount(receipt: JsonNode): int =
+  ## The number of pages whose support the receipt established.
+  if not receipt.hasKey("capabilities") or
+     receipt["capabilities"].kind != JArray:
+    return 0
+  for record in receipt["capabilities"]:
+    if record.kind == JObject and
+       capabilityConclusive(memberText(record, "support")):
+      inc result
+
+func collectAdverse(receipt: JsonNode): seq[string] =
   # The adverse observations are the receipt's own statements, never a health
   # score and never a new acceptance policy: an operator is pointed at what the
-  # device reported, not told what to conclude about it.
+  # device reported, not told what to conclude about it. The collection runs for
+  # **both** collections, because a surface receipt states adverse facts of its
+  # own - a rejection verdict, a reason code, a grown defect count - and a
+  # surface observation that reports one is as adverse as a diagnostic one.
+  result = @[]
   var codes: seq[string] = @[]
   if receipt.hasKey("reasons") and receipt["reasons"].kind == JArray:
     for entry in receipt["reasons"]:
@@ -806,11 +885,15 @@ func assessEvidence(receipt: JsonNode, kind: int): EvidenceAssessment =
       if code.len > 0:
         codes.add code
   if codes.len > 0:
-    result.adverse.add("the receipt states the reason codes " & codes.join(", "))
+    result.add("the receipt states the reason codes " & codes.join(", "))
+  let verdict = memberText(receipt, "verdict")
+  if verdict == "REJECTED":
+    result.add("the established surface observation concluded REJECTED, " &
+      "which is not approvable storage")
   if receipt.hasKey("non_medium_errors") and
      receipt["non_medium_errors"].kind == JArray and
      receipt["non_medium_errors"].len > 0:
-    result.adverse.add("the receipt states " & $receipt["non_medium_errors"].len &
+    result.add("the receipt states " & $receipt["non_medium_errors"].len &
       " non-medium error observation(s)")
   if receipt.hasKey("pending_defects") and receipt["pending_defects"].kind == JObject:
     let pending = receipt["pending_defects"]
@@ -819,8 +902,14 @@ func assessEvidence(receipt: JsonNode, kind: int): EvidenceAssessment =
       let count = exactDecimal(
         if pending.hasKey("count"): pending["count"] else: newJNull())
       if count.len > 0 and statesPositive(count):
-        result.adverse.add("the receipt states " & count &
-          " grown pending defect(s)")
+        result.add("the receipt states " & count & " grown pending defect(s)")
+  if receipt.hasKey("comparisons") and receipt["comparisons"].kind == JArray:
+    for entry in receipt["comparisons"]:
+      if memberText(entry, "name") != "scsi.grown_defect_count":
+        continue
+      let relation = memberText(entry, "relation")
+      if relation.len > 0 and relation != "unchanged":
+        result.add("the receipt states the grown defect count is " & relation)
   if receipt.hasKey("background_scan") and receipt["background_scan"].kind == JObject:
     let scan = receipt["background_scan"]
     if scan.hasKey("events") and scan["events"].kind == JArray:
@@ -830,10 +919,107 @@ func assessEvidence(receipt: JsonNode, kind: int): EvidenceAssessment =
            event["unresolved"].kind == JBool and event["unresolved"].getBool:
           inc unresolved
       if unresolved > 0:
-        result.adverse.add("the background scan retains " & $unresolved &
+        result.add("the background scan retains " & $unresolved &
           " unresolved event(s)")
 
-proc evidenceSummary(state: ServiceState, record: JobRecord, kind: int,
+func assessEvidence(receipt: JsonNode, kind: int): EvidenceAssessment =
+  ## Whether a published receipt establishes an **actual measurement**, and the
+  ## adverse observations it states.
+  ##
+  ## Publication is not establishment, and neither is a command row. A refusal
+  ## publishes a durable receipt that issued no command and read no byte; a
+  ## diagnostic that ran may publish one row per planned command while every
+  ## response was a transport failure, a guard refusal, a malformed page or an
+  ## unsupported subpage. None of those is a measured device quantity, so none
+  ## of them makes `established` true.
+  ##
+  ## The rule therefore reads the evidence the receipt **itself** establishes,
+  ## in the incumbent vocabulary: a surface receipt establishes the byte
+  ## coverage it measured, and a diagnostic receipt establishes the
+  ## observations its own `status` marks `observed`. A capability conclusion
+  ## and a measured value are both published, and they are never each other.
+  ##
+  ## A cancelled or incomplete operation that measured a prefix of its work
+  ## retains that partial evidence: the question is whether a measurement
+  ## happened, not whether it finished.
+  result = EvidenceAssessment(established: false, reason: "",
+                              adverse: @[], issuedCommands: 0,
+                              capturedResponses: 0, establishedMeasurements: 0,
+                              capabilityConclusions: 0, partialCoverage: false,
+                              fullCoverage: false)
+  if receipt.isNil or receipt.kind != JObject:
+    result.reason = "the receipt is not a document this projection can read"
+    return
+  # The adverse statements are collected once, for **both** collections: a
+  # surface receipt states adverse facts of its own - a rejection verdict, a
+  # reason code, a grown defect count - and an observation that reports one is
+  # as adverse as a diagnostic one.
+  result.adverse = collectAdverse(receipt)
+  if kind == 1:
+    var bytesRead = ""
+    var capacity = ""
+    var claimedComplete = false
+    if receipt.hasKey("coverage") and receipt["coverage"].kind == JObject:
+      let coverage = receipt["coverage"]
+      bytesRead = exactDecimal(
+        if coverage.hasKey("bytes_read"): coverage["bytes_read"] else: newJNull())
+      capacity = exactDecimal(
+        if coverage.hasKey("capacity_bytes"): coverage["capacity_bytes"]
+        else: newJNull())
+      claimedComplete = coverage.hasKey("complete") and
+        coverage["complete"].kind == JBool and coverage["complete"].getBool
+    if bytesRead.len > 0 and statesPositive(bytesRead):
+      result.established = true
+      result.partialCoverage = true
+      # ---- the validated coverage projection -------------------------------
+      #
+      # A full-surface observation is established from the **exact byte
+      # counts**, never from the receipt's self-reported basis points or its
+      # `complete` flag alone: a contradictory pair of counts must not produce
+      # a full-coverage indicator. The conversion is the incumbent exact one,
+      # so a count that would overflow it refuses rather than wrapping.
+      let validated = basisPointsFromText(bytesRead, capacity)
+      if claimedComplete and validated.ok and
+         validated.basisPoints == BasisPointMaximum and bytesRead == capacity:
+        result.fullCoverage = true
+      result.reason = "the receipt states " & bytesRead & " of " &
+        (if capacity.len > 0: capacity else: "an unstated capacity") &
+        " bytes read, so it establishes the partial surface coverage it " &
+        "measured" &
+        (if result.fullCoverage:
+           "; the exact counts state the whole capacity, so the observation " &
+             "completed the full surface"
+         else:
+           "; no full-surface observation is claimed from it")
+    else:
+      result.reason = "the receipt states no measured byte, so it establishes " &
+        "no observation of the medium"
+    return
+  # ---- the diagnostic collection -------------------------------------------
+  result.issuedCommands = issuedCommandCount(receipt)
+  result.capturedResponses = capturedResponseCount(receipt)
+  result.establishedMeasurements = measurementCount(receipt)
+  result.capabilityConclusions = capabilityConclusionCount(receipt)
+  result.established = result.establishedMeasurements > 0
+  if result.established:
+    result.reason = "the receipt establishes " &
+      $result.establishedMeasurements & " measured observation(s) whose status " &
+      "is observed, out of " & $result.issuedCommands & " issued command(s) " &
+      "and " & $result.capturedResponses & " captured response(s)"
+  elif result.capabilityConclusions > 0:
+    result.reason = "the receipt establishes " & $result.capabilityConclusions &
+      " capability conclusion(s) but no measured observation: " &
+      $result.issuedCommands & " command(s) were issued and " &
+      $result.capturedResponses & " response(s) captured, and a capability " &
+      "conclusion is not a measurement"
+  else:
+    result.reason = "the receipt establishes no measured observation: " &
+      $result.issuedCommands & " command(s) were issued and " &
+      $result.capturedResponses & " response(s) captured, and neither an " &
+      "issued command nor a captured response is a measured device quantity"
+
+proc evidenceSummary(state: ServiceState, index: EvidenceIndex,
+                     record: JobRecord, kind: int,
                      association: Association): JsonNode =
   ## The bounded summary of one attributed attempt.
   ##
@@ -842,7 +1028,13 @@ proc evidenceSummary(state: ServiceState, record: JobRecord, kind: int,
   ## identity the operation was **accepted against** and the consistency facts
   ## the association established, so a historical observation is never
   ## described with attributes the device reports today.
-  let receipt = readTerminal(state.config.stateDirectory, record.jobId)
+  ##
+  ## The receipt is read through the process evidence index, so an unchanged
+  ## receipt is parsed once and reused: the correctness of the selection below
+  ## does not depend on how many attempts precede an observation, and the cost
+  ## of a refresh does not grow with the history it already knows.
+  let receipt = index.receiptDocument(state.config.stateDirectory,
+                                      record.jobId)
   var summary = newJObject()
   summary["job_id"] = newJString(record.jobId)
   summary["operation"] = newJString(record.operation)
@@ -857,6 +1049,16 @@ proc evidenceSummary(state: ServiceState, record: JobRecord, kind: int,
     let assessment = assessEvidence(receipt.node, kind)
     adverse = assessment.adverse
     summary["establishes_evidence"] = newJBool(assessment.established)
+    summary["establishes_full_surface"] = newJBool(assessment.fullCoverage)
+    summary["establishes_partial_coverage"] = newJBool(assessment.partialCoverage)
+    summary["evidence_counts"] = newJObject()
+    summary["evidence_counts"]["issued_commands"] = newJInt(assessment.issuedCommands)
+    summary["evidence_counts"]["captured_responses"] =
+      newJInt(assessment.capturedResponses)
+    summary["evidence_counts"]["established_measurements"] =
+      newJInt(assessment.establishedMeasurements)
+    summary["evidence_counts"]["capability_conclusions"] =
+      newJInt(assessment.capabilityConclusions)
     summary["evidence_reason"] = newJString(assessment.reason)
     let classification = classifyReceipt(receipt.node)
     summary["media_verdict"] = newJString(classification.mediaVerdict)
@@ -888,12 +1090,29 @@ proc evidenceSummary(state: ServiceState, record: JobRecord, kind: int,
   # full-device observation still describes the device as it is now.
   summary["capacity_note"] = newJString(association.capacityNote)
   summary["registration_note"] = newJString(association.registrationNote)
-  let current = association.capacityNote.len == 0
-  summary["applies_to_current_capacity"] = newJBool(current)
-  if not current:
+  # The three-valued applicability is published as its own fact. An empty note
+  # is **not** read as agreement: a pair of records that state no capacity
+  # cannot be compared, and presenting that silence as a confirmed match would
+  # qualify a capacity nobody measured.
+  summary["capacity_applicability"] = newJString($association.capacity)
+  summary["registration_consistency"] = newJString($association.registration)
+  case association.capacity
+  of caConfirmedComparable:
+    summary["applies_to_current_capacity"] = newJBool(true)
+  of caConfirmedDiffering:
+    summary["applies_to_current_capacity"] = newJBool(false)
     summary["applicability"] = newJString("this observation was made against " &
       "the capacity the operation recorded; it describes that capacity and is " &
       "not presented as a qualification of the capacity the device reports now")
+  of caUnknown:
+    # Unknown applicability is not `false` and not `true`: the key is absent so
+    # that a reader cannot mistake it for either.
+    discard
+  if association.capacity == caUnknown:
+    summary["applicability"] = newJString("the recorded and the observed " &
+      "capacity cannot be compared, so whether this observation describes the " &
+      "device as it is now is unknown; it is not presented as a current " &
+      "qualification")
   var adverseNode = newJArray()
   for item in adverse:
     adverseNode.add newJString(item)
@@ -901,10 +1120,15 @@ proc evidenceSummary(state: ServiceState, record: JobRecord, kind: int,
   summary
 
 proc selectEvidence(attempts: seq[JsonNode]): JsonNode =
-  ## The explicit three-way selection over one collection's attempts, which
-  ## must already be newest first.
+  ## The explicit selection over one collection's attempts.
   ##
-  ## The three answers are different questions and are never collapsed:
+  ## The attempts are ordered here by their **own** identity - the acceptance
+  ## instant the record stated, then the job identity as a deterministic
+  ## tie-break - so that the answer does not depend on the order the registry
+  ## happened to be traversed in. A caller that supplies a different traversal
+  ## order still gets the same newest attempt.
+  ##
+  ## The answers are different questions and are never collapsed:
   ##
   ##   * `latest_attempt` is the newest attempt whatever its outcome, so a
   ##     newer refusal or cancellation stays visible;
@@ -912,24 +1136,49 @@ proc selectEvidence(attempts: seq[JsonNode]): JsonNode =
   ##     durable receipt - a refusal publishes one and establishes nothing;
   ##   * `latest_established` is the newest attempt that actually established
   ##     a measurement. A newer refusal therefore neither erases the last
-  ##     established observation nor is concealed by it.
+  ##     established observation nor is concealed by it;
+  ##   * `latest_full_surface` is the newest attempt that **completed the whole
+  ##     surface**. A newer partial scan establishes its own partial coverage
+  ##     and does not erase the fact that the medium was once read in full;
+  ##   * `latest_adverse_established` is the newest established attempt that
+  ##     stated an adverse observation, so an adverse fact is not hidden by a
+  ##     newer clean or empty one.
   var selected = newJObject()
   selected["latest_attempt"] = newJNull()
   selected["latest_published_receipt"] = newJNull()
   selected["latest_established"] = newJNull()
+  selected["latest_full_surface"] = newJNull()
+  selected["latest_adverse_established"] = newJNull()
+  # How many attempts this collection actually examined. It is published on the
+  # selection itself because that is the fact the selection rests on: an
+  # established observation behind a run of newer refusals is only discoverable
+  # because every attempt was examined.
+  selected["attempts_examined"] = newJInt(attempts.len)
   if attempts.len == 0:
     return selected
-  selected["latest_attempt"] = attempts[0]
-  for attempt in attempts:
+  var ordered = attempts
+  ordered.sort(proc (a, b: JsonNode): int =
+    let byTime = cmp(memberText(b, "accepted_at"), memberText(a, "accepted_at"))
+    if byTime != 0: byTime
+    else: cmp(memberText(b, "job_id"), memberText(a, "job_id")))
+  selected["latest_attempt"] = ordered[0]
+  for attempt in ordered:
     if selected["latest_published_receipt"].kind == JNull and
        attempt["receipt_published"].getBool:
       selected["latest_published_receipt"] = attempt
     if selected["latest_established"].kind == JNull and
        attempt["establishes_evidence"].getBool:
       selected["latest_established"] = attempt
-    if selected["latest_published_receipt"].kind != JNull and
-       selected["latest_established"].kind != JNull:
-      break
+    if selected["latest_full_surface"].kind == JNull and
+       attempt.hasKey("establishes_full_surface") and
+       attempt["establishes_full_surface"].kind == JBool and
+       attempt["establishes_full_surface"].getBool:
+      selected["latest_full_surface"] = attempt
+    if selected["latest_adverse_established"].kind == JNull and
+       attempt["establishes_evidence"].getBool and
+       attempt.hasKey("adverse") and attempt["adverse"].kind == JArray and
+       attempt["adverse"].len > 0:
+      selected["latest_adverse_established"] = attempt
   selected
 
 func includesIndex(indices: seq[int], index: int): bool =
@@ -961,6 +1210,110 @@ proc diagnosticDocument*(state: ServiceState, jobId: string, page: int):
   document["page"] = newJInt(page)
   (ok: true, reason: "", document: document)
 
+proc terminalReceipt*(state: ServiceState, jobId: string):
+    tuple[ok: bool, reason: string, body: string] =
+  ## The **original** terminal receipt of one job, byte for byte.
+  ##
+  ## This is the preserved evidence itself, not a projection of it: a dashboard
+  ## that summarises a receipt in bounded form must be checkable against the
+  ## exact bytes it summarised. The path is derived from the job identity the
+  ## service already validated, never from a path a client supplies, and the
+  ## read is bounded by the receipt limit the worker publish respected.
+  let found = state.findJob(jobId)
+  if not found.ok:
+    return (ok: false, reason: "no_job", body: "")
+  let paths = pathsOf(state.config.stateDirectory, found.record.jobId)
+  try:
+    if getFileSize(paths.terminal) > TerminalReceiptLimitBytes:
+      return (ok: false, reason: "receipt_too_large", body: "")
+    let body = readFile(paths.terminal)
+    if body.len == 0:
+      return (ok: false, reason: "no_terminal_receipt", body: "")
+    (ok: true, reason: "", body: body)
+  except CatchableError, OSError, IOError:
+    (ok: false, reason: "no_terminal_receipt", body: "")
+
+proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
+    tuple[ok: bool, reason: string, document: JsonNode] =
+  ## The corrected offline interpretation of one job's captured bytes.
+  ##
+  ## The derived document is read from the job's own directory - never from a
+  ## path a client supplies - and is served only when it binds to the receipt
+  ## this service holds. The original receipt stays independently retrievable,
+  ## so a reader can always compare the corrected reading with the bytes it
+  ## read; a missing or unbound derived document states that limitation rather
+  ## than substituting another job's interpretation.
+  let found = state.findJob(jobId)
+  if not found.ok:
+    return (ok: false, reason: "no_job", document: newJNull())
+  let paths = pathsOf(state.config.stateDirectory, found.record.jobId)
+  var receiptBytes = ""
+  try:
+    receiptBytes = readFile(paths.terminal)
+  except CatchableError, OSError, IOError:
+    return (ok: false, reason: "no_terminal_receipt", document: newJNull())
+  if receiptBytes.len == 0:
+    return (ok: false, reason: "no_terminal_receipt", document: newJNull())
+  let derivedPath = paths.root / DerivedInterpretationFile
+  var derivedBytes = ""
+  try:
+    if getFileSize(derivedPath) > DerivedDocumentLimitBytes:
+      return (ok: false, reason: "derived_document_too_large",
+              document: newJNull())
+    derivedBytes = readFile(derivedPath)
+  except CatchableError, OSError, IOError:
+    var limitation = newJObject()
+    limitation["available"] = newJBool(false)
+    limitation["state"] = newJString("absent")
+    limitation["reason"] = newJString("no corrected offline interpretation " &
+      "has been produced for this operation, so only the original terminal " &
+      "receipt is available; the absence of an interpretation is not a " &
+      "statement about the device")
+    limitation["original_receipt_available"] = newJBool(true)
+    limitation["job_id"] = newJString(found.record.jobId)
+    return (ok: true, reason: "derived_absent", document: limitation)
+  var derived: JsonNode
+  try:
+    derived = parseJson(derivedBytes)
+  except JsonParsingError:
+    var limitation = newJObject()
+    limitation["available"] = newJBool(false)
+    limitation["state"] = newJString("malformed")
+    limitation["reason"] = newJString("the stored corrected interpretation is " &
+      "not a document this service can read, so it is not presented; the " &
+      "original terminal receipt remains available")
+    limitation["original_receipt_available"] = newJBool(true)
+    limitation["job_id"] = newJString(found.record.jobId)
+    return (ok: true, reason: "derived_malformed", document: limitation)
+  let binding = bindDerived(derived, sha256Hex(receiptBytes),
+                            found.record.jobId, state.sourceCommit)
+  if not binding.ok:
+    var refused = newJObject()
+    refused["available"] = newJBool(false)
+    refused["state"] = newJString("refused")
+    refused["reason"] = newJString(binding.reason)
+    refused["original_receipt_available"] = newJBool(true)
+    refused["job_id"] = newJString(found.record.jobId)
+    return (ok: true, reason: "derived_refused", document: refused)
+  var document = binding.document
+  document["available"] = newJBool(true)
+  document["state"] = newJString("bound")
+  document["binding"] = newJObject()
+  document["binding"]["job_id"] = newJString(found.record.jobId)
+  document["binding"]["source_receipt_sha256"] =
+    newJString(binding.sourceReceiptDigest)
+  document["binding"]["embedded_implementation_commit"] =
+    newJString(binding.implementationCommit)
+  document["binding"]["caller_asserted_commit"] =
+    newJString(binding.callerAssertedCommit)
+  document["binding"]["caller_assertion_agrees"] = newJBool(binding.assertionAgrees)
+  document["binding"]["embedded_identity_is_authority"] = newJString(
+    "the implementation identity published here is the running executable's " &
+    "own; a commit the derived document states is published as an assertion " &
+    "and never becomes the established embedded identity")
+  document["binding"]["original_receipt_available"] = newJBool(true)
+  (ok: true, reason: "", document: document)
+
 proc devicesDocument*(state: ServiceState): JsonNode =
   ## The inventory as the surfaces publish it.
   ##
@@ -972,6 +1325,13 @@ proc devicesDocument*(state: ServiceState): JsonNode =
   ## one observed device confirms is attributed to none of them, and a kernel
   ## number that names another disk is reported as such and attributes
   ## nothing.
+  # The index is owned by the process when the state was built by `initState`.
+  # A state assembled directly (a witness, or a test of one surface) carries
+  # none, so a fresh one is used for that pass: selection stays correct, and a
+  # refresh simply reads the receipts it has not yet indexed.
+  let evidenceIndex = if state.evidenceIndex.isNil: newEvidenceIndex()
+                      else: state.evidenceIndex
+  evidenceIndex.beginRefresh()
   type
     ActiveOperation = object
       ## One active job and the device, if any, the inventory singled out.
@@ -1027,6 +1387,22 @@ proc devicesDocument*(state: ServiceState): JsonNode =
   var attention = 0
   for index, observation in state.inventory.devices:
     var document = deviceDocument(observation)
+    # ---- the selection identity ---------------------------------------------
+    #
+    # A card is selected by a **stable** identity, never by its kernel major/
+    # minor: the number names a position that a different disk can take over
+    # after a replace. When the inventory established no stable identity the
+    # selection identity is empty, so a card can still be inspected as a
+    # transient entry but its selection cannot silently survive replacement or
+    # ambiguity. This is a projection of the incumbent identity, not a second
+    # authority: it is derived from the same observation the association uses.
+    var selectionIdentity = ""
+    if observation.identityConfidence.toLowerAscii in ["strong", "confirmed"]:
+      if observation.wwn.len > 0:
+        selectionIdentity = "wwn:" & observation.wwn
+      elif observation.serial.len > 0:
+        selectionIdentity = "serial:" & observation.serial
+    document["selection_identity"] = newJString(selectionIdentity)
     document["operation"] = newJString("")
     document["job_id"] = newJString("")
     document["job"] = newJObject()
@@ -1086,12 +1462,8 @@ proc devicesDocument*(state: ServiceState): JsonNode =
     for entry in attributedEvidence:
       if entry.deviceIndex != index:
         continue
-      if entry.kind == 1 and surfaceAttempts.len >= MaxEvidencePerCollection:
-        continue
-      if entry.kind == 2 and diagnosticAttempts.len >= MaxEvidencePerCollection:
-        continue
-      let summary = state.evidenceSummary(entry.record, entry.kind,
-                                          entry.association)
+      let summary = state.evidenceSummary(evidenceIndex, entry.record,
+                                          entry.kind, entry.association)
       if entry.kind == 1:
         surfaceAttempts.add summary
       elif entry.kind == 2:
@@ -1099,7 +1471,19 @@ proc devicesDocument*(state: ServiceState): JsonNode =
     var evidence = newJObject()
     evidence["surface"] = selectEvidence(surfaceAttempts)
     evidence["diagnostic"] = selectEvidence(diagnosticAttempts)
-    evidence["collection_bound"] = newJInt(MaxEvidencePerCollection)
+    # The retrieval bound is stated as what it actually is: every attributed
+    # attempt of this device is **examined**, because an established
+    # observation must not disappear behind a run of newer refusals, and the
+    # receipts themselves are read once each through the process index. What is
+    # bounded is the number of attempt summaries the document carries, not the
+    # number of attempts selection considers.
+    evidence["selection_scope"] = newJString("every attributed terminal " &
+      "attempt of this device is examined; a newer refusal neither erases an " &
+      "older established observation nor is concealed by it")
+    evidence["attempts_examined"] = newJObject()
+    evidence["attempts_examined"]["surface"] = newJInt(surfaceAttempts.len)
+    evidence["attempts_examined"]["diagnostic"] = newJInt(diagnosticAttempts.len)
+    evidence["attempts_published_bound"] = newJInt(MaxAttemptsPublished)
     document["evidence"] = evidence
     # ---- the fleet counters -------------------------------------------------
     #

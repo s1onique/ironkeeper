@@ -11,7 +11,7 @@ import testkit
 
 from ironkeeper/service/diagnostic_view import BackgroundScanPageSize,
   ScanMalformedOutcome, ScanObservationOutcome, accumulatedHours,
-  backgroundScanSummary, backgroundScanPage
+  backgroundScanSummary, backgroundScanPage, eventDistributions
 
 proc scanReport(eventCount: int, outcome, captured, declared, unretrieved,
                 minutes: string, complete: bool): JsonNode =
@@ -179,10 +179,123 @@ proc witnessEvidenceStatesDiffer(t: TestSuite) =
   t.checkEq("the malformed page states equal bytes",
             malformed["captured_bytes"].getStr, "44")
 
+proc bucketReport(addresses: seq[string]): JsonNode =
+  ## A report whose background-scan roster carries exactly these addresses, so
+  ## the spatial bucketisation is exercised against a controlled address set.
+  var events = newJArray()
+  for index, address in addresses:
+    var event = newJObject()
+    event["index"] = newJInt(index)
+    event["lba"] = newJString(address)
+    event["accumulated_power_on_minutes"] = newJString($(5647 + index))
+    event["sense_key"] = newJInt(3)
+    event["asc"] = newJInt(0x11)
+    event["ascq"] = newJInt(0x04)
+    events.add event
+  %*{"schema_version": 1, "operation": "sas_diagnostics",
+     "background_scan": {"outcome": ScanObservationOutcome,
+                         "captured_bytes": "49172", "declared_bytes": "49172",
+                         "unretrieved_bytes": "0", "events": events}}
+
+proc bucketTotal(distributions: JsonNode): int =
+  ## The sum of every published bucket count.
+  result = 0
+  for bucket in distributions["lba_buckets"]:
+    result += bucket["count"].getInt
+
+proc witnessSpatialBucketsUniform(t: TestSuite) =
+  ## U21: a uniform address spread fills the twelve intervals about evenly, and
+  ## the buckets are **address** intervals, not equal-population groups.
+  var addresses: seq[string] = @[]
+  for index in 0 ..< 1200:
+    addresses.add $(uint64(index) * 1000'u64)
+  let distributions = eventDistributions(bucketReport(addresses))
+  t.check("U21 the distribution is available", distributions["available"].getBool)
+  t.checkEq("U21 twelve intervals are published",
+            distributions["lba_buckets"].len, 12)
+  let first = distributions["lba_buckets"][0]["count"].getInt
+  let last = distributions["lba_buckets"][11]["count"].getInt
+  t.check("U21 a uniform spread does not collapse into one bar",
+          first > 0 and last > 0)
+  t.check("U21 the intervals are address ranges, not quantiles",
+          distributions["lba_bucket_basis"].getStr.contains("fixed-width"))
+
+proc witnessSpatialBucketsConcentrated(t: TestSuite) =
+  ## U22/U23: a concentration of events inside one address interval shows as a
+  ## tall bar in that interval and empty ones elsewhere.
+  var addresses: seq[string] = @[]
+  for index in 0 ..< 1200:
+    addresses.add $(uint64(index) * 1000'u64)
+  # Sixty events concentrated near the middle of the address range.
+  for index in 0 ..< 60:
+    addresses.add $(600'u64 * 1000'u64 + uint64(index))
+  let distributions = eventDistributions(bucketReport(addresses))
+  var maxCount = 0
+  var emptyBuckets = 0
+  for bucket in distributions["lba_buckets"]:
+    let count = bucket["count"].getInt
+    if count > maxCount: maxCount = count
+    if count == 0: inc emptyBuckets
+  t.check("U22 the concentrated interval is the tallest",
+          maxCount >= 160)
+  t.checkEq("U22 every event is conserved", bucketTotal(distributions), 1260)
+  # U23: an address set with a gap leaves empty intervals, and an empty bucket
+  # is published rather than omitted.
+  var gapped: seq[string] = @[]
+  for index in 0 ..< 12:
+    gapped.add $(uint64(index) * 1000000'u64)
+  let gapDist = eventDistributions(bucketReport(gapped))
+  t.checkEq("U23 the sparse roster still publishes twelve intervals",
+            gapDist["lba_buckets"].len, 12)
+
+proc witnessSpatialBucketsBoundaries(t: TestSuite) =
+  ## U24/U25/U26: a one-address roster, the first and final addresses, and
+  ## addresses above JavaScript's safe integer range all bucket exactly.
+  let one = eventDistributions(bucketReport(@["123456789"]))
+  t.checkEq("U24 a one-address roster is one observation",
+            one["lba_observations"].getInt, 1)
+  t.checkEq("U24 the one address is conserved", bucketTotal(one), 1)
+  let edge = eventDistributions(
+    bucketReport(@["9000000000000000000", "9000000000000001199"]))
+  t.checkEq("U25 both boundary addresses are observed",
+            edge["lba_observations"].getInt, 2)
+  t.checkEq("U26 the 64-bit addresses are conserved",
+            bucketTotal(edge), 2)
+  t.checkEq("U26 the exact low address is published, not rounded",
+            edge["lba_range_from"].getStr, "9000000000000000000")
+  t.checkEq("U26 the exact high address is published",
+            edge["lba_range_to"].getStr, "9000000000000001199")
+
+proc witnessSpatialBucketsConserve(t: TestSuite) =
+  ## U31/U32: every valid event is conserved, and a roster with no decodable
+  ## address publishes no fabricated distribution.
+  let mixed = eventDistributions(
+    bucketReport(@["0", "10", "not-a-number", "1000000000000000000000"]))
+  t.checkEq("U31 only the decodable addresses are observed",
+            mixed["lba_observations"].getInt, 2)
+  t.checkEq("U31 the undecodable addresses are counted, not folded in",
+            mixed["lba_unparsed"].getInt, 2)
+  t.checkEq("U31 the valid events are conserved", bucketTotal(mixed), 2)
+  # A report whose roster carries no address at all is an absent distribution,
+  # never an empty one.
+  let noAddress = eventDistributions(bucketReport(@[]))
+  t.checkEq("U32 an addressless roster observes nothing",
+            noAddress["lba_observations"].getInt, 0)
+  t.checkEq("U32 no bucket is fabricated for an addressless roster",
+            noAddress["lba_buckets"].len, 0)
+  # A report with no background-scan member at all is unavailable.
+  let absent = eventDistributions(%*{"schema_version": 1})
+  t.check("U32 an absent roster publishes no distribution",
+          not absent["available"].getBool)
+
 proc runSuite*(): int =
   var t = newTestSuite("diagnostic-visualization")
   witnessCompleteRoster(t)
   witnessPartialRoster(t)
   witnessEvidenceStatesDiffer(t)
   witnessAccumulatedHours(t)
+  witnessSpatialBucketsUniform(t)
+  witnessSpatialBucketsConcentrated(t)
+  witnessSpatialBucketsBoundaries(t)
+  witnessSpatialBucketsConserve(t)
   t.finish()

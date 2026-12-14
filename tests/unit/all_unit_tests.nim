@@ -20,6 +20,7 @@ import service_diagnostic_tests
 import service_diagnostic_submission_tests
 import service_disposition_tests
 import service_durability_tests
+import service_evidence_finalization_tests
 import service_units_tests
 import storage_blkid_native_tests
 import storage_coverage_tests
@@ -56,6 +57,7 @@ proc main(): int =
   failures += service_diagnostic_submission_tests.runSuite()
   failures += service_disposition_tests.runSuite()
   failures += service_durability_tests.runSuite()
+  failures += service_evidence_finalization_tests.runSuite()
   failures += service_units_tests.runSuite()
   failures += storage_blkid_native_tests.runSuite()
   failures += storage_coverage_tests.runSuite()
