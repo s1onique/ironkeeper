@@ -943,7 +943,7 @@ cat > "$WORK/mutate_policy_version.py" <<'PYPOLICY'
 import sys
 path = sys.argv[1]
 text = open(path).read()
-old = """  if context.intent.policyVersion != PolicyVersion:"""
+old = """  if context.intent.policyVersion != policyVersionOf(context.intent.operation):"""
 new = """  if false:"""
 assert old in text, "the policy version mutation anchor was not found"
 open(path, "w").write(text.replace(old, new, 1))
