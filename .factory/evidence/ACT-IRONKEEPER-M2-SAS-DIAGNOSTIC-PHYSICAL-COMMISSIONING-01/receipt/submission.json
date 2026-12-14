@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "job_id": "job-20261214T122710Z-0001",
+  "request_identity": "e04a41647e17347fc7d0786b206266b6f30419f57c91a6f4693c48c5dc839e81",
+  "request": {
+    "schema_version": 1,
+    "operation": "sas_diagnostics",
+    "device": "8:144",
+    "registration": "18",
+    "profile": "sas-used-v1",
+    "operator": "uid:0 pid:1012724",
+    "authority_document": "/etc/ironkeeper/maintenance-scope.json",
+    "authority_digest": "748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+    "allow_wake": "true"
+  },
+  "manifest": {
+    "path": "/var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/manifest.json",
+    "digest": "fc216b7951f2189a6914fb12927b9d5acce85df5ccf72edebd669b269ee4316a"
+  },
+  "evidence_snapshot": "inventory 2026-12-14T12:27:03Z; authority 748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+  "authority": {
+    "document": "/etc/ironkeeper/maintenance-scope.json",
+    "digest": "748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+    "expires_at": "2026-12-14T12:37:05Z"
+  },
+  "unit": "ironkeeper-job-20261214T122710Z-0001.service",
+  "slice": "ironkeeper-jobs.slice",
+  "executable": {
+    "path": "/var/lib/ironkeeper/executables/750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1/ironkeeper",
+    "digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1"
+  },
+  "source": {
+    "commit": "146f3498ca062f79c390e47d7fee819ea19a92cc",
+    "build_variant": "production"
+  },
+  "submission": {
+    "state": "submitted",
+    "invocation_id": "a675e208290748f69c48a37ceacdac7c",
+    "boot_id": "b5665439-6b2f-461d-98ab-82d09852e409",
+    "main_pid": 1012730
+  },
+  "created_at": "2026-12-14T12:27:10Z",
+  "updated_at": "2026-12-14T12:27:10Z"
+}

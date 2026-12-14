@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "subject": "8:144",
+  "registration": "18",
+  "campaign_id": "job-20261214T122710Z-0001",
+  "profile": "sas-used-v1",
+  "authorized": "true",
+  "operation": "sas_diagnostics",
+  "policy_version": "irk-ownership-policy-1",
+  "operator": "uid:0 pid:1012724",
+  "authority_digest": "748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+  "wwn": "naa.5000c50059ad07db",
+  "serial": "6XS362L10000B2399EB6"
+}

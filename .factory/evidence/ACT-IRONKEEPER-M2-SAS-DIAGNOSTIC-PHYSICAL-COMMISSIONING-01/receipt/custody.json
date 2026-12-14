@@ -1,0 +1,16 @@
+{
+  "schema_version": 2,
+  "job_id": "job-20261214T122710Z-0001",
+  "pid": 1012730,
+  "start_ticks": "56434738",
+  "unit": "ironkeeper-job-20261214T122710Z-0001.service",
+  "invocation_id": "a675e208290748f69c48a37ceacdac7c",
+  "boot_id": "b5665439-6b2f-461d-98ab-82d09852e409",
+  "supervised_by": "systemd",
+  "pinned_executable": "/var/lib/ironkeeper/executables/750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1/ironkeeper",
+  "pinned_executable_digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+  "running_executable_digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+  "source_commit": "146f3498ca062f79c390e47d7fee819ea19a92cc",
+  "manifest": "/var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/manifest.json",
+  "established_at": "2026-12-14T12:27:10Z"
+}

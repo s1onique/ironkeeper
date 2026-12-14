@@ -1,0 +1,61 @@
+=== repository schemas are valid Draft 2020-12 schemas ===
+ok -- validation done
+gate: ok   metaschema-config
+ok -- validation done
+gate: ok   metaschema-device
+ok -- validation done
+gate: ok   metaschema-error
+ok -- validation done
+gate: ok   metaschema-evidence
+ok -- validation done
+gate: ok   metaschema-inventory
+ok -- validation done
+gate: ok   metaschema-observation
+ok -- validation done
+gate: ok   metaschema-ownership
+ok -- validation done
+gate: ok   metaschema-preflight
+ok -- validation done
+gate: ok   metaschema-report
+ok -- validation done
+gate: ok   metaschema-schemaindex
+ok -- validation done
+gate: ok   metaschema-validation
+ok -- validation done
+gate: ok   metaschema-version
+=== the example configuration satisfies the configuration contract ===
+ok -- validation done
+gate: ok   example-config
+=== the generated machine-readable output satisfies its contract ===
+gate: ok   generate-config-report (/root/gate-outs/w0-commissioning/independent/config-report.json, exit 0)
+gate: ok   generate-version (/root/gate-outs/w0-commissioning/independent/version.json, exit 0)
+gate: ok   generate-inventory (/root/gate-outs/w0-commissioning/independent/inventory.json, exit 0)
+ok -- validation done
+gate: ok   crosscheck-inventory
+gate: ok   generate-observation (/root/gate-outs/w0-commissioning/independent/observation.json, exit 0)
+ok -- validation done
+gate: ok   crosscheck-observation
+gate: ok   generate-evidence-observation (/root/gate-outs/w0-commissioning/independent/evidence/observation.json, exit 0)
+ok -- validation done
+gate: ok   crosscheck-evidence-manifest
+ok -- validation done
+gate: ok   crosscheck-config-report
+ok -- validation done
+gate: ok   crosscheck-version
+gate: ok   generate-schemaindex (/root/gate-outs/w0-commissioning/independent/schemaindex.json, exit 0)
+ok -- validation done
+gate: ok   crosscheck-schemaindex
+gate: ok   generate-validation (/root/gate-outs/w0-commissioning/independent/validation.json, exit 0)
+ok -- validation done
+gate: ok   crosscheck-validation
+error: schema is false (/unknown_member_0000)
+error code: schema_validation_failed
+gate: ok   generate-truncated-report (/root/gate-outs/w0-commissioning/independent/truncated-report.json, exit 5)
+ok -- validation done
+gate: ok   crosscheck-truncated-report
+gate: ok   truncated-report (no unsupported PASS claim)
+gate: ok   truncated-report (the truncation is marked)
+gate: ok   generate-error (/root/gate-outs/w0-commissioning/independent/error.json, exit 3)
+ok -- validation done
+gate: ok   crosscheck-error
+gate: PASS independent-check

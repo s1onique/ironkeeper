@@ -1,0 +1,59 @@
+# W0 staged-artifact and host-custody observation
+observed_at_utc=2026-12-14T12:25:02Z
+host=pve kernel=7.0.2-6-pve
+
+## staged artefact
+total 1986
+-rwxr-xr-x 1 root root 3729192 Dec 14 15:13 ironkeeper
+-rw-r--r-- 1 root root    1425 Dec 14 15:13 MANIFEST.txt
+-rw-r--r-- 1 root root     919 Dec 14 15:13 residual-detectors.record
+-rw-r--r-- 1 root root     169 Dec 14 15:13 sha256sums.txt
+750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1  /root/irk-stage/c1-146f349/ironkeeper
+f70fb5d327503e93e765b56abed63d2e7d7b6c82506b4e6c93cd2880cf981aa2  /root/irk-stage/c1-146f349/MANIFEST.txt
+9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c  /root/irk-stage/c1-146f349/residual-detectors.record
+97c6b2a07545cb18656479a3b56d07db849c4dfe9483c93262228e6375dd151b  /root/irk-stage/c1-146f349/sha256sums.txt
+
+## staged record vs installed qualification record
+DIFFERS
+06f55ea21d0b5828c7312d559b9d07d0a5affcd457efd539ea6441b1c6868eb9  /var/lib/ironkeeper/qualification/residual-detectors.record
+
+## live incumbent
+MainPID=369830
+ActiveState=active
+SubState=running
+InvocationID=a0cceda3084045b7ba5edb2eeb21a9c9
+{
+  "status": "running",
+  "started_at": "2026-12-14T01:05:07Z",
+  "source": {
+    "version": "0.1.0-dev",
+    "commit": "da0d60ae29f0cf48dfc1a2c75fbc16b9c6fd48f4",
+    "build_variant": "production"
+  },
+  "executable": {
+    "path": "/usr/local/bin/ironkeeper",
+    "digest": "107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303",
+    "failure": ""
+  },
+  "inventory_complete": true,
+  "device_count": 15,
+  "job_count": 3,
+  "active_job_count": 0
+}
+
+## device 8:144 live identity
+8:144
+IBM-ESXS
+ST9900805SS     
+B55E
+lrwxrwxrwx 1 root root 9 Dec  8 02:41 /dev/disk/by-id/wwn-0x5000c50059ad07db -> ../../sdj
+
+## lock custody
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-0.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-3.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-4.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-5.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-8-144.lock FREE
+
+## running ironkeeper processes
+369830 /usr/local/bin/ironkeeper serve --config /etc/ironkeeper/ironkeeper.json

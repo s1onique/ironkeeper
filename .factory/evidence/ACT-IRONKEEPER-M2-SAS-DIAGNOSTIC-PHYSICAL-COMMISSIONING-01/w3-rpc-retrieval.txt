@@ -1,0 +1,17 @@
+raw_bytes=69436
+first_document_chars=69314
+trailing_bytes=122
+trailing_repr='\n{\n  "jsonrpc": "2.0",\n  "id": null,\n  "error": {\n    "code": -32600,\n    "message": "the request deadline expired"\n  }\n}\n'
+has_result=True
+operation='sas_diagnostics'
+job_id='job-20261214T122710Z-0001'
+subject_identity='8:144'
+registration='18'
+service_disposition='completed'
+evidence_complete=True
+evidence_bytes=1956
+campaign_id='job-20261214T122710Z-0001'
+observed_at='2026-12-14T12:27:10Z'
+capabilities=13
+command_evidence=13
+assessment={"planned_commands": 13, "issued_commands": 13, "executed_commands": 13, "answered_commands": 10, "refused_commands": 0, "unattempted_commands": 0, "observed_pages": 10, "unsupported_pages": 3, "command_unsupported": 0, "failed_pages": 0, "enumeration_problems": 1, "contradictory_pages": 0, "pending_defects": "device_rejected", "background_scan": "malformed", "missing_measurements": ["background_scan"], "completeness": "partial", "detail": "the diagnostic operation planned 13 question(s), issued 13, answered 10, was refused 0 and left 0 unattempted; it established 10 observed page(s), 3 unsupported page(s), 0 unsupported command(s) and 0 failed transfer(s); 1 enumeration(s) did not establish a complete advertisement and 0 probe(s) contradicted one; it establishes no surface coverage and no media acceptance"}

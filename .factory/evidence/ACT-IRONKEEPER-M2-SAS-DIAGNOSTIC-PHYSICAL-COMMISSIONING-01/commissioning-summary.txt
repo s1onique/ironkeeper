@@ -1,0 +1,69 @@
+ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-PHYSICAL-COMMISSIONING-01 — commissioning summary
+================================================================================
+
+Host:                 192.168.50.201 (pve, Linux amd64)
+Entry head:           90c08d87b98e0f7a4a0241eea458dc131ce88cf5
+Implementation subject: 146f3498ca062f79c390e47d7fee819ea19a92cc
+Terminal disposition: FIRST_PHYSICAL_SAS_DIAGNOSTIC_COMPLETED_WITH_PARTIAL_EVIDENCE
+
+Deployed identity
+-----------------
+executable            /usr/local/bin/ironkeeper
+executable sha256     750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1
+build variant         production
+embedded source       146f3498ca062f79c390e47d7fee819ea19a92cc (source_qualified=true)
+compiler              Nim 2.2.4 [Linux: amd64], native host toolchain
+detector record       9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c (7 entries, util-linux 2.41.5)
+rollback preserved    /root/irk-stage/rollback-pre-c1-146f349-20261214T122600Z/
+                      (incumbent 107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303
+                       and its 4-entry record 06f55ea21d0b5828c7312d559b9d07d0a5affcd457efd539ea6441b1c6868eb9)
+restart scope         ironkeeper.service only, no rebuild
+
+Qualification
+-------------
+seven mandatory gates hold at the implementation subject; the two the C1R
+record lacked were executed there: gate_independent_check PASS
+(check-jsonschema 0.31.2, independent implementation) and gate_secret_scan PASS
+(gitleaks 8.30.1, 343 commits, no findings); checkout clean before and after.
+
+Operation and receipt
+---------------------
+operation             sas_diagnostics (read-only LOG SENSE roster, 13 commands)
+job id                job-20261214T122710Z-0001
+worker unit           ironkeeper-job-20261214T122710Z-0001.service
+invocation            a675e208290748f69c48a37ceacdac7c  Result=success  ExecMainStatus=0
+maintenance authority 748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a
+                      (sas_diagnostics only, 12:27:05Z-12:37:05Z, allow_wake=true)
+receipt               /var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/terminal.json
+receipt sha256        61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+receipt bytes         65065
+service disposition   completed        evidence_complete true
+diagnostic completeness partial        media_verdict null
+worker/pin/custody    executable digest 750e2255…, source commit 146f3498…
+
+Independent assessment (headline)
+---------------------------------
+scsi.pending_defect_count was unavailable because the device rejects
+LOG SENSE 0x15/0x01 — the subpage that carries it — with ILLEGAL REQUEST /
+INVALID FIELD IN CDB (sense 0x05/0x24/0x00) naming CDB byte 3, the subpage
+code. It is an unsupported diagnostic subpage observed as a field-level
+command rejection: not a transport failure, not a decoder defect, not a
+malformed response, not supported-but-unavailable, and not an observed count.
+The count is carried as unavailable with a reason, never as zero. Partial
+evidence remains partial: background scan page 0x15/0x00 is supported but
+malformed (parameter 0x002A past end of page, events_complete false), page
+0x0E/0x00 is rejected, and SAS transport page 0x2F/0x00 is preserved
+undecoded.
+
+Settlement
+----------
+maintenance authority restored byte-for-byte to 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+and still expired (expires_at 2026-12-13T23:36:03Z): no window reactivated.
+no active worker (only service main pid), all five device locks FREE, both
+request claims settled by their terminal receipts, active_job_count 0.
+
+Markers
+-------
+W5_SETTLED
+EVIDENCE_BUNDLE_COMPLETE
+MEDIA_VERDICT_UNCHANGED

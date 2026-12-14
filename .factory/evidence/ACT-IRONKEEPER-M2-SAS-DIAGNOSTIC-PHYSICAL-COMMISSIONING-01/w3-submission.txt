@@ -1,0 +1,49 @@
+===REQUEST===
+{
+  "jsonrpc": "2.0",
+  "id": "commissioning-1",
+  "method": "attestation.start",
+  "params": {
+    "device": "naa.5000c50059ad07db",
+    "operation": "sas_diagnostics",
+    "profile": "sas-used-v1",
+    "authorization": "maintenance-scope.json",
+    "allow_wake": true
+  }
+}
+===RESPONSE===
+{
+  "jsonrpc": "2.0",
+  "id": "commissioning-1",
+  "result": {
+    "job_id": "job-20261214T122710Z-0001",
+    "state": "accepted",
+    "plan": {
+      "schema_version": 1,
+      "job_id": "job-20261214T122710Z-0001",
+      "device": {
+        "key": "8:144",
+        "wwn": "naa.5000c50059ad07db",
+        "serial": "6XS362L10000B2399EB6",
+        "model": "ST9900805SS",
+        "registration": "18",
+        "capacity_bytes": "900185481216"
+      },
+      "operation": "sas_diagnostics",
+      "policy_version": "irk-ownership-policy-1",
+      "profile": "sas-used-v1",
+      "authority": {
+        "document": "maintenance-scope.json",
+        "digest": "748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+        "operator": "operator-physical-sas-diagnostic-commissioning",
+        "reason": "operator-authorised single read-only sas_diagnostics of naa.5000c50059ad07db (IBM-ESXS ST9900805SS, serial 6XS362L10000B2399EB6, firmware B55E) at device 8:144 registration 18; ten-minute window; allow_wake=true; no surface scan, self-test, background-scan activation, counter reset, parameter change, signature erase or storage admission",
+        "starts_at": "2026-12-14T12:27:05Z",
+        "expires_at": "2026-12-14T12:37:05Z"
+      },
+      "source_commit": "146f3498ca062f79c390e47d7fee819ea19a92cc",
+      "executable_digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+      "note": "submission is not admission: the worker re-establishes the identity, the authority and the ownership evidence immediately before it acquires the device"
+    },
+    "note": "the job was submitted; admission is decided by the worker immediately before it acquires the device"
+  }
+}

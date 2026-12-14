@@ -1,0 +1,129 @@
+## W3 chain: durable submission, worker identity, custody and settlement
+observed_at_utc=2026-12-14T12:28:26Z
+
+## durable submission intent
+{
+  "schema_version": 1,
+  "job_id": "job-20261214T122710Z-0001",
+  "request_identity": "e04a41647e17347fc7d0786b206266b6f30419f57c91a6f4693c48c5dc839e81",
+  "request": {
+    "schema_version": 1,
+    "operation": "sas_diagnostics",
+    "device": "8:144",
+    "registration": "18",
+    "profile": "sas-used-v1",
+    "operator": "uid:0 pid:1012724",
+    "authority_document": "/etc/ironkeeper/maintenance-scope.json",
+    "authority_digest": "748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+    "allow_wake": "true"
+  },
+  "manifest": {
+    "path": "/var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/manifest.json",
+    "digest": "fc216b7951f2189a6914fb12927b9d5acce85df5ccf72edebd669b269ee4316a"
+  },
+  "evidence_snapshot": "inventory 2026-12-14T12:27:03Z; authority 748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+  "authority": {
+    "document": "/etc/ironkeeper/maintenance-scope.json",
+    "digest": "748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+    "expires_at": "2026-12-14T12:37:05Z"
+  },
+  "unit": "ironkeeper-job-20261214T122710Z-0001.service",
+  "slice": "ironkeeper-jobs.slice",
+  "executable": {
+    "path": "/var/lib/ironkeeper/executables/750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1/ironkeeper",
+    "digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1"
+  },
+  "source": {
+    "commit": "146f3498ca062f79c390e47d7fee819ea19a92cc",
+    "build_variant": "production"
+  },
+  "submission": {
+    "state": "submitted",
+    "invocation_id": "a675e208290748f69c48a37ceacdac7c",
+    "boot_id": "b5665439-6b2f-461d-98ab-82d09852e409",
+    "main_pid": 1012730
+  },
+  "created_at": "2026-12-14T12:27:10Z",
+  "updated_at": "2026-12-14T12:27:10Z"
+}
+
+## frozen manifest
+{
+  "schema_version": 1,
+  "subject": "8:144",
+  "registration": "18",
+  "campaign_id": "job-20261214T122710Z-0001",
+  "profile": "sas-used-v1",
+  "authorized": "true",
+  "operation": "sas_diagnostics",
+  "policy_version": "irk-ownership-policy-1",
+  "operator": "uid:0 pid:1012724",
+  "authority_digest": "748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+  "wwn": "naa.5000c50059ad07db",
+  "serial": "6XS362L10000B2399EB6"
+}
+
+## systemd worker unit
+Result=success
+ExecMainStartTimestamp=
+ExecMainExitTimestamp=
+ExecMainStatus=0
+Id=ironkeeper-job-20261214T122710Z-0001.service
+ActiveState=inactive
+SubState=dead
+InvocationID=
+
+## pinned executable
+total 1977
+-rwx------ 1 root root 3729192 Dec 14 15:27 ironkeeper
+-rw------- 1 root root     191 Dec 14 15:27 pin.json
+750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1  /var/lib/ironkeeper/executables/750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1/ironkeeper
+{
+  "schema_version": 1,
+  "digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+  "source_path": "/usr/local/bin/ironkeeper",
+  "pinned_at": "2026-12-14T12:27:10Z"
+}
+
+## reservation settlement: request claims
+total 42
+drwx------ 2 root root   4 Dec 14 15:27 .
+drwxr-x--- 8 root root   9 Dec 13 22:36 ..
+-rw------- 1 root root 198 Dec 13 18:36 676cd143fb2feefd3a14358243b449388d84a39608d75e445315e1a2e86e3e26.json
+-rw------- 1 root root 198 Dec 14 15:27 e04a41647e17347fc7d0786b206266b6f30419f57c91a6f4693c48c5dc839e81.json
+--- /var/lib/ironkeeper/requests/676cd143fb2feefd3a14358243b449388d84a39608d75e445315e1a2e86e3e26.json
+{
+  "schema_version": 1,
+  "request_identity": "676cd143fb2feefd3a14358243b449388d84a39608d75e445315e1a2e86e3e26",
+  "job_id": "job-20261213T153619Z-0001",
+  "device": "8:144",
+  "claimed_at": ""
+}
+--- /var/lib/ironkeeper/requests/e04a41647e17347fc7d0786b206266b6f30419f57c91a6f4693c48c5dc839e81.json
+{
+  "schema_version": 1,
+  "request_identity": "e04a41647e17347fc7d0786b206266b6f30419f57c91a6f4693c48c5dc839e81",
+  "job_id": "job-20261214T122710Z-0001",
+  "device": "8:144",
+  "claimed_at": ""
+}
+
+## device lock settlement
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-0.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-3.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-4.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-5.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-8-144.lock FREE
+device=8:144
+whole_disk=8:144
+registration=18
+operation=sas_diagnostics
+pid=1012730
+
+## no worker remains
+1012017 /usr/local/bin/ironkeeper serve --config /etc/ironkeeper/ironkeeper.json
+1013673 bash -c set -u; OUT=/root/gate-outs/w0-commissioning; { echo "## W3 chain: durable submission, worker identity, custody and settlement"; echo "observed_at_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; echo; echo "## durable submission intent"; cat /var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/submission.json; echo; echo "## frozen manifest"; cat /var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/manifest.json; echo; echo "## systemd worker unit"; systemctl show ironkeeper-job-20261214T122710Z-0001.service -p Id -p InvocationID -p ActiveState -p SubState -p Result -p ExecMainStatus -p ExecMainStartTimestamp -p ExecMainExitTimestamp --no-pager; echo; echo "## pinned executable"; ls -l /var/lib/ironkeeper/executables/750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1/; sha256sum /var/lib/ironkeeper/executables/750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1/ironkeeper; cat /var/lib/ironkeeper/executables/750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1/pin.json; echo; echo "## reservation settlement: request claims"; ls -la /var/lib/ironkeeper/requests/; for f in /var/lib/ironkeeper/requests/*.json; do echo "--- $f"; cat $f; done; echo; echo "## device lock settlement"; for f in /var/lib/ironkeeper/run/ironkeeper/locks/*.lock; do printf "%s " "$f"; if flock -n "$f" true 2>/dev/null; then echo FREE; else echo HELD; fi; done; cat /var/lib/ironkeeper/run/ironkeeper/locks/device-8-144.lock; echo; echo "## no worker remains"; pgrep -af "ironkeeper serve" || true; systemctl list-units --all --no-pager "ironkeeper-job-20261214T122710Z-0001.service"; } > $OUT/w3-chain.txt 2>&1; cat $OUT/w3-chain.txt
+  UNIT LOAD ACTIVE SUB DESCRIPTION
+
+0 loaded units listed.
+To show all installed unit files use 'systemctl list-unit-files'.

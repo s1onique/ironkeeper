@@ -2469,3 +2469,91 @@ archive convention is:
   evaluator/worker correction. The seven unauthorised SAS candidates stay
   unauthorised until an authority document names each of them.
 
+#### PHYSICAL-COMMISSIONING-01 — first native SAS diagnostic receipt (2026-12-14)
+
+* **Status:** `FIRST_PHYSICAL_SAS_DIAGNOSTIC_COMPLETED_WITH_PARTIAL_EVIDENCE`.
+  The FINALIZATION-C1R successor `146f349…` is deployed, the first native
+  `sas_diagnostics` operation against the surface-qualified candidate ran to a
+  durable terminal receipt, and the receipt answers the open
+  `scsi.pending_defect_count` question. No architectural change was made.
+* **Deployed identity:** subject `146f3498ca062f79c390e47d7fee819ea19a92cc`,
+  installed at `/usr/local/bin/ironkeeper`, sha256
+  `750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1`,
+  `build_variant=production`, `source_qualified=true`, built by the host's
+  native `Nim 2.2.4 [Linux: amd64]`. Installed atomically (write-then-rename)
+  with the conserved seven-entry detector record
+  `9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c`; the
+  incumbent `da0d60a` / `107a3dad…` executable and its four-entry record are
+  preserved under `/root/irk-stage/rollback-pre-c1-146f349-20261214T122600Z/`.
+  Only `ironkeeper.service` was restarted; live inventory complete over 15
+  devices; all historical receipts conserved byte-for-byte; no operation was
+  replayed.
+* **Qualification:** the two gates the C1R record lacked were executed at the
+  subject in the incumbent checkout (`tree_before 0`, `tree_after 0`):
+  `gate_independent_check` PASS (independent `check-jsonschema` 0.31.2 decided
+  every verdict) and `gate_secret_scan` PASS (gitleaks 8.30.1, 343 commits, no
+  findings). All seven mandatory gates now hold at one subject.
+* **Job and receipt:** job `job-20261214T122710Z-0001`, submitted once over
+  `/run/ironkeeper/control.sock` under operator authorisation for exactly one
+  operation (WWN `naa.5000c50059ad07db`, serial `6XS362L10000B2399EB6`,
+  IBM-ESXS `ST9900805SS`, firmware `B55E`, `900185481216` bytes, ten-minute
+  window, `allow_wake=true`), against maintenance authority
+  `748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a` naming
+  only `sas_diagnostics`. Terminal receipt
+  `/var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/terminal.json`, 65065
+  bytes, sha256
+  `61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f`,
+  `service_disposition=completed`, `evidence_complete=true`,
+  `evidence_bytes=1956`, `media_verdict=null`. Worker unit
+  `ironkeeper-job-20261214T122710Z-0001.service`, invocation
+  `a675e208290748f69c48a37ceacdac7c`, `Result=success`, `ExecMainStatus=0`;
+  pinned and running digest both `750e2255…`; all device locks free and both
+  request claims settled by their terminal receipts.
+* **What the receipt establishes:** thirteen `LOG SENSE` commands planned and
+  issued, ten answered (`0x00/0x00`, `0x02`, `0x03`, `0x05`, `0x06`, `0x0D`,
+  `0x10`, `0x15/0x00`, `0x18`, `0x2F`), three refused by the device with
+  `0x05/0x24/0x00` (`0x00/0xFF`, `0x0E/0x00`, `0x15/0x01`), no failed transfer
+  and no unattempted command. Ownership admission was complete on every
+  provider row with `libblkid 2.41.5`, the version the installed record names.
+* **The answer to the open question:** `scsi.pending_defect_count` was
+  unavailable because the device **rejects** the subpage that carries it,
+  `LOG SENSE 0x15/0x01`, with ILLEGAL REQUEST / INVALID FIELD IN CDB
+  (`0x05/0x24/0x00`) naming CDB byte 3, the subpage code. It is an unsupported
+  diagnostic subpage observed as a field-level command rejection — not a
+  transport failure, not a decoder defect, not a malformed response, not a
+  supported-but-unavailable observation, and not an observed count. The
+  observation is carried as `unavailable` with a reason, never as `0`. The
+  previous campaign's `INCOMPLETE` media verdict was therefore the truthful
+  outcome, and it is **unchanged**: `sas-used-v2` was not activated and no media
+  or surface claim is made.
+* **Partial evidence, stated plainly:** the diagnostic completeness is
+  `partial`, not complete. `0x15/0x00` is supported but its parameter list runs
+  past the end of the 1024-byte response (`parameter 0x002A`), so
+  `background_scan` is `malformed`, `events_complete=false` and
+  `background_scan` is the single `missing_measurements` entry; the `0x0E/0x00`
+  rejection leaves the start/stop, load/unload and specified cycle counters
+  `unavailable`; and the SAS transport page `0x2F/0x00` is preserved as
+  undecoded parameter bytes by stated limitation. Telemetry actually observed:
+  background scan `waiting_bms_interval_timer`, 34690 accumulated power-on
+  hours, 1594 scans performed, 41 decoded events all
+  `recovered_via_rewrite_in_place`; zero uncorrected error totals in all three
+  directions (read corrected 1950544535 over 1433037704762096 bytes, verify
+  corrected 796988762 over 305229452611080 bytes, write 0 over
+  85837179589912 bytes); 29 celsius; 20 self-test entries all completed with
+  code 0; 55887 non-medium errors.
+* **Settlement:** the operator's prior maintenance authority was restored
+  byte-for-byte (`868c96cb…`) and remains **expired**, so no window was
+  reactivated. No worker, no held device lock and no unresolved reservation
+  remains; `active_job_count=0`.
+* **Not claimed:** no media verdict, no surface coverage, no pending-defect
+  count, no complete background-scan history, no SAS transport health, and no
+  re-adjudication of the historical `INCOMPLETE`. No speculative hardening and
+  no further physical submission was performed.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-PHYSICAL-COMMISSIONING-01/`
+  (`w0-reconciliation.md`, `w1-deployment.md`, `w2-w3-execution.md`,
+  `w4-assessment.md`, `w5-settlement.txt`, `commissioning-summary.txt`, and
+  `receipt/` holding the complete original terminal receipt plus the RPC and
+  HTTP retrievals and the job, submission, manifest, authority, worker and
+  custody documents).
+

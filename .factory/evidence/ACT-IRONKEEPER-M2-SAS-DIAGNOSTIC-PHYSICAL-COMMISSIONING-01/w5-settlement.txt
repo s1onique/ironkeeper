@@ -1,0 +1,66 @@
+## W5 settlement
+settled_at_utc=2026-12-14T12:29:53Z
+
+## restoring the prior authority byte-for-byte
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json.pre-commissioning-20261214T122705Z
+
+## the restored window is expired and admits nothing
+{
+  "schema_version": "2",
+  "subject_key": "8:144",
+  "registration": "18",
+  "operations": [
+    "media_qualification"
+  ],
+  "policy_version": "irk-media-qualification-policy-1",
+  "issued_at": "2026-12-13T15:36:03Z",
+  "starts_at": "2026-12-13T15:36:03Z",
+  "expires_at": "2026-12-13T23:36:03Z",
+  "exclusion_mechanism": "kernel-exclusive-claim",
+  "operator": "operator-first-physical-sas-commissioning",
+  "reason": "operator-authorized eight-hour read-only media qualification of naa.5000c50059ad07db (IBM-ESXS ST9900805SS, serial 6XS362L10000B2399EB6) at device 8:144 registration 18; ADR-0018 approved"
+}
+
+now_utc=2026-12-14T12:29:53Z
+expires_at=2026-12-13T23:36:03Z expired=True
+
+## no active worker remains
+1012017 /usr/local/bin/ironkeeper serve --config /etc/ironkeeper/ironkeeper.json
+1014506 bash -c set -u; OUT=/root/gate-outs/w0-commissioning; { echo; echo "## no active worker remains"; pgrep -af "ironkeeper serve" || true; echo; systemctl list-units --all --no-pager "ironkeeper-job-*" | tail -4; echo; echo "## every device lock is free"; for f in /var/lib/ironkeeper/run/ironkeeper/locks/*.lock; do printf "%s " "$f"; if flock -n "$f" true 2>/dev/null; then echo FREE; else echo HELD; fi; done; echo; echo "## request claims and their settlement"; for f in /var/lib/ironkeeper/requests/*.json; do python3 -c "import json,sys;d=json.load(open(sys.argv[1]));j=d[\"job_id\"];import os;p=\"/var/lib/ironkeeper/jobs/%s/terminal.json\"%j;print(\"%s -> %s terminal_present=%s\"%(d[\"request_identity\"][:12],j,os.path.exists(p)))" "$f"; done; echo; echo "## registry states"; curl -s -m 10 http://127.0.0.1:9187/api/v1/status | python3 -c "import json,sys;d=json.load(sys.stdin);print(json.dumps({k:d[k] for k in (\"status\",\"source\",\"executable\",\"inventory_complete\",\"device_count\",\"job_count\",\"active_job_count\",\"findings\")},indent=1))"; } >> $OUT/w5-settlement.txt 2>&1; sed -n "20,90p" $OUT/w5-settlement.txt
+
+        SUB    → The low-level unit activation state, values depend on unit type.
+
+47 loaded units listed.
+To show all installed unit files use 'systemctl list-unit-files'.
+
+## every device lock is free
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-0.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-3.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-4.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-7-5.lock FREE
+/var/lib/ironkeeper/run/ironkeeper/locks/device-8-144.lock FREE
+
+## request claims and their settlement
+676cd143fb2f -> job-20261213T153619Z-0001 terminal_present=True
+e04a41647e17 -> job-20261214T122710Z-0001 terminal_present=True
+
+## registry states
+{
+ "status": "running",
+ "source": {
+  "version": "0.1.0-dev",
+  "commit": "146f3498ca062f79c390e47d7fee819ea19a92cc",
+  "build_variant": "production"
+ },
+ "executable": {
+  "path": "/usr/local/bin/ironkeeper",
+  "digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+  "failure": ""
+ },
+ "inventory_complete": true,
+ "device_count": 15,
+ "job_count": 4,
+ "active_job_count": 0,
+ "findings": []
+}

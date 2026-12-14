@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "unit": "ironkeeper-job-20261214T122710Z-0001.service",
+  "slice": "ironkeeper-jobs.slice",
+  "invocation_id": "a675e208290748f69c48a37ceacdac7c",
+  "boot_id": "b5665439-6b2f-461d-98ab-82d09852e409",
+  "main_pid": 1012730,
+  "main_pid_start_ticks": "56434738",
+  "executable": "/usr/local/bin/ironkeeper",
+  "executable_digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+  "supervisor": "systemd",
+  "submitted_at": "2026-12-14T12:27:10Z"
+}

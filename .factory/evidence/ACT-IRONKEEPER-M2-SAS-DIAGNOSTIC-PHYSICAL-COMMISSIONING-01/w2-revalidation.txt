@@ -1,0 +1,72 @@
+## W2 pre-submission revalidation
+observed_at_utc=2026-12-14T12:27:00Z
+
+## production binary inventory view of the subject
+[
+  {
+    "schema_version": 1,
+    "kernel_name": "sdj",
+    "device_class": "physical",
+    "transport": "sas",
+    "major": "8",
+    "minor": "144",
+    "sysfs_path": "/sys/class/block/sdj",
+    "vendor": "IBM-ESXS",
+    "model": "ST9900805SS",
+    "serial": "6XS362L10000B2399EB6",
+    "firmware": "B55E",
+    "wwn": "naa.5000c50059ad07db",
+    "capacity_bytes": "900185481216",
+    "logical_block_size": 512,
+    "physical_block_size": 512,
+    "rotational": true,
+    "paths": [
+      "/dev/sdj"
+    ],
+    "aliases": [
+      "/dev/disk/by-id/scsi-35000c50059ad07db",
+      "/dev/disk/by-id/wwn-0x5000c50059ad07db",
+      "/dev/disk/by-path/pci-0000:83:00.0-sas-exp0x50000d1700e5fdbf-phy8-lun-0"
+    ],
+    "identity": {
+      "confidence": "authoritative",
+      "identifiers": [
+        {
+          "kind": "scsi_wwn",
+          "namespace": "logical_unit",
+          "value": "5000c50059ad07db",
+          "original": "naa.5000c50059ad07db",
+          "source": "sysfs:wwid"
+        },
+        {
+          "kind": "serial",
+          "namespace": "logical_unit",
+          "value": "6XS362L10000B2399EB6",
+          "original": "6XS362L10000B2399EB6",
+          "source": "udev:ID_SCSI_SERIAL"
+        },
+        {
+          "kind": "disk_sequence_number",
+          "namespace": "logical_unit",
+          "value": "18",
+          "original": "18",
+          "source": "sysfs:diskseq"
+        }
+      ]
+    },
+    "findings": [
+      "the device sdj: the generic udev identifier of the device is derived from the device identification page and is not a unit serial number; it was not used as one"
+    ]
+  }
+]
+matching_devices=1
+
+## kernel observation
+8:144
+vendor=IBM-ESXS
+model=ST9900805SS     
+rev=B55E
+capacity_bytes=900185481216
+serial=
+lrwxrwxrwx 1 root root  9 Dec  8 02:41 scsi-35000c50059ad07db -> ../../sdj
+lrwxrwxrwx 1 root root  9 Dec  8 02:41 wwn-0x5000c50059ad07db -> ../../sdj

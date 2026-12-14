@@ -1,0 +1,115 @@
+## W1 atomic installation
+started_at_utc=2026-12-14T12:26:03Z
+## installed digests
+750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1  /usr/local/bin/ironkeeper
+9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c  /var/lib/ironkeeper/qualification/residual-detectors.record
+## restarting only ironkeeper.service
+restart_exit=0
+active
+
+## W1 deployment verification
+observed_at_utc=2026-12-14T12:26:08Z
+
+## service
+MainPID=1012017
+ExecMainStartTimestamp=Mon 2026-12-14 15:26:03 MSK
+ActiveState=active
+SubState=running
+InvocationID=29d13c13093246e5b89b520e8a394ade
+active
+
+## live executable digest embedded source
+750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1  /usr/local/bin/ironkeeper
+{
+  "name": "ironkeeper",
+  "version": "0.1.0-dev",
+  "schema_versions": [
+    1
+  ],
+  "contract": "https://json-schema.org/draft/2020-12/schema",
+  "build_variant": "production",
+  "source_commit": "146f3498ca062f79c390e47d7fee819ea19a92cc",
+  "source_qualified": true
+}
+
+## control socket
+srw------- 1 root root 0 Dec 14 15:26 /run/ironkeeper/control.sock
+
+## HTTP API
+{
+  "schema_version": 1,
+  "status": "running",
+  "role": "service",
+  "observed_at": "2026-12-14T12:26:08Z",
+  "started_at": "2026-12-14T12:26:03Z",
+  "uptime_seconds": 5,
+  "source": {
+    "version": "0.1.0-dev",
+    "commit": "146f3498ca062f79c390e47d7fee819ea19a92cc",
+    "build_variant": "production"
+  },
+  "executable": {
+    "path": "/usr/local/bin/ironkeeper",
+    "digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+    "failure": ""
+  },
+  "paths": {
+    "state_directory": "/var/lib/ironkeeper",
+    "control_socket": "/run/ironkeeper/control.sock",
+    "config": "/etc/ironkeeper/ironkeeper.json",
+    "dashboard": "127.0.0.1:9187"
+  },
+  "inventory_complete": true,
+  "inventory_observed_at": "2026-12-14T12:26:03Z",
+  "inventory_failure": "",
+  "device_count": 15,
+  "job_count": 3,
+  "active_job_count": 0,
+  "findings": []
+}
+
+## historical registry conservation
+job-20260101T000000Z-9001
+job-20260101T000000Z-9002
+job-20261213T153619Z-0001
+
+0f8726f95026e2324b3e7366340dbb122cda23298564523ed5dc51f0aab9bdf9  /var/lib/ironkeeper/jobs/job-20260101T000000Z-9001/job.json
+79a227cb4ed1a1ed63e4f0179a7403ba1c2fd8e1398314707d6027325201dbf5  /var/lib/ironkeeper/jobs/job-20260101T000000Z-9002/job.json
+ae897d411bd561a5fb1a0d9811e94ae3917dda30e8d8979a4e606f64fac76406  /var/lib/ironkeeper/jobs/job-20261213T153619Z-0001/job.json
+09a383002d8bbe065682d30dc50ea845093190fc45382a251d780d643255f36a  /var/lib/ironkeeper/jobs/job-20261213T153619Z-0001/terminal.json
+2f24c95fc530be5f47b18b9222c55ff9c1b97b003936171d16cd19c6473a7b59  /var/lib/ironkeeper/jobs/job-20261213T153619Z-0001/custody.json
+b920b2ab599abc7167b0018ff593ff4df56af8fbab15c104c16dcd7fa40bccd4  /var/lib/ironkeeper/jobs/job-20261213T153619Z-0001/worker.json
+cca76d30e3e997fa7329a1039f815442adcede266f14c2fa17864c13d6f7e265  /var/lib/ironkeeper/jobs/job-20261213T153619Z-0001/submission.json
+90038a00039fca31f41ef85e70980c4fd9041fbad83b0519802b96d593770034  /var/lib/ironkeeper/requests/676cd143fb2feefd3a14358243b449388d84a39608d75e445315e1a2e86e3e26.json
+
+## job list states
+[
+ [
+  "job-20261213T153619Z-0001",
+  "completed"
+ ],
+ [
+  "job-20260101T000000Z-9002",
+  "abandoned"
+ ],
+ [
+  "job-20260101T000000Z-9001",
+  "abandoned"
+ ]
+]
+
+## absence of unauthorized replay: no job dirs created after the restart, no new transient units
+(none above means no job was created by the restart)
+
+47 loaded units listed.
+To show all installed unit files use 'systemctl list-unit-files'.
+
+## journal of the new invocation
+Dec 14 15:26:03 pve ironkeeper[369830]: ironkeeper: stopped
+Dec 14 15:26:03 pve systemd[1]: ironkeeper.service: Deactivated successfully.
+Dec 14 15:26:03 pve systemd[1]: Stopped ironkeeper.service - Ironkeeper storage qualification service.
+Dec 14 15:26:03 pve systemd[1]: ironkeeper.service: Consumed 30.438s CPU time, 401.1M memory peak.
+Dec 14 15:26:03 pve systemd[1]: Started ironkeeper.service - Ironkeeper storage qualification service.
+Dec 14 15:26:03 pve ironkeeper[1012017]: ironkeeper: listening on unix /run/ironkeeper/control.sock and tcp 127.0.0.1:9187
+Dec 14 15:26:03 pve ironkeeper[1012017]: ironkeeper: source 146f3498ca062f79c390e47d7fee819ea19a92cc (0.1.0-dev, production), executable 750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1
+Dec 14 15:26:03 pve ironkeeper[1012017]: ironkeeper: 15 physical device(s) observed; no operation is started by the service

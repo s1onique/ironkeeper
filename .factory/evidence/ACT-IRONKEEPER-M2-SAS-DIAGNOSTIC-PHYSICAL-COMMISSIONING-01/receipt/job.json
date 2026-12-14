@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "job_id": "job-20261214T122710Z-0001",
+  "state": "completed",
+  "state_reason": "recovered from the published terminal receipt: recovered from the disposition the receipt published",
+  "operator": "uid:0 pid:1012724",
+  "device": {
+    "key": "8:144",
+    "wwn": "naa.5000c50059ad07db",
+    "serial": "6XS362L10000B2399EB6",
+    "model": "ST9900805SS",
+    "registration": "18",
+    "capacity_bytes": "900185481216"
+  },
+  "operation": "sas_diagnostics",
+  "policy_version": "irk-ownership-policy-1",
+  "profile": "sas-used-v1",
+  "attempt": 1,
+  "authority": {
+    "path": "maintenance-scope.json",
+    "digest": "748c437f519cb9212736f8b7fd4020c4372a8a091867d3855217df609cc52f5a",
+    "operator": "operator-physical-sas-diagnostic-commissioning",
+    "expires_at": "2026-12-14T12:37:05Z"
+  },
+  "allow_wake": true,
+  "source": {
+    "version": "0.1.0-dev",
+    "commit": "146f3498ca062f79c390e47d7fee819ea19a92cc"
+  },
+  "executable": {
+    "path": "/usr/local/bin/ironkeeper",
+    "digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1"
+  },
+  "pinned_executable": {
+    "path": "/var/lib/ironkeeper/executables/750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1/ironkeeper",
+    "digest": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1"
+  },
+  "request_identity": "e04a41647e17347fc7d0786b206266b6f30419f57c91a6f4693c48c5dc839e81",
+  "supervision": {
+    "service_pid": 1012017,
+    "worker_pid": 1012730,
+    "worker_start_ticks": "56434738",
+    "supervisor": "ironkeeper-service",
+    "unit": "ironkeeper-job-20261214T122710Z-0001.service",
+    "invocation_id": "a675e208290748f69c48a37ceacdac7c",
+    "boot_id": "b5665439-6b2f-461d-98ab-82d09852e409"
+  },
+  "created_at": "2026-12-14T12:27:10Z",
+  "updated_at": "2026-12-14T12:27:12Z",
+  "terminal_at": "2026-12-14T12:27:12Z",
+  "progress": {
+    "bytes_read": ""
+  }
+}

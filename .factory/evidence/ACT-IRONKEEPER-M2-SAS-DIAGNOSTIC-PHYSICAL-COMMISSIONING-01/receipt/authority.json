@@ -1,0 +1,15 @@
+{
+  "schema_version": "2",
+  "subject_key": "8:144",
+  "registration": "18",
+  "operations": [
+    "sas_diagnostics"
+  ],
+  "policy_version": "irk-ownership-policy-1",
+  "issued_at": "2026-12-14T12:27:05Z",
+  "starts_at": "2026-12-14T12:27:05Z",
+  "expires_at": "2026-12-14T12:37:05Z",
+  "exclusion_mechanism": "kernel-exclusive-claim",
+  "operator": "operator-physical-sas-diagnostic-commissioning",
+  "reason": "operator-authorised single read-only sas_diagnostics of naa.5000c50059ad07db (IBM-ESXS ST9900805SS, serial 6XS362L10000B2399EB6, firmware B55E) at device 8:144 registration 18; ten-minute window; allow_wake=true; no surface scan, self-test, background-scan activation, counter reset, parameter change, signature erase or storage admission"
+}
