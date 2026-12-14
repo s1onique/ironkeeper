@@ -88,6 +88,31 @@ established. This is a deliberate omission, not an oversight: the artefact half
 is established, the aggregate half is not, and a marker that cannot express
 "partially satisfied" must not be emitted.
 
+## The failing check is reproduced at the entry baseline
+
+The attribution above was not left as an inference from git metadata. Entry
+HEAD `319f69d6407b0d4408258127feeb4567d0433bb4` was exported to the same host,
+its production binary and integration suite were built with the same flags, and
+the suite was run:
+
+```
+FAIL integration (1 of 102 checks failed)
+  - T: the daemon says it is not implemented: expected to find not implemented
+    in error: there is no `daemon` command; the persistent service is
+    `ironkeeper serve --config <path>`
+```
+
+The same single check fails, at the commit this ACT started from, with the same
+message. The check was therefore already red before any work in this ACT, and
+`ae495a2` neither introduces it nor inherits a regression from it.
+
+One caveat, recorded so the baseline log is not over-read: in that ad-hoc run
+the `storage-integration` and `storage-profiles` suites also report 1-of-1
+failures, because the standalone invocation did not provide the per-suite
+fixture tree that `tools/gate_build_test.sh` creates; both pass under the gate
+at `ae495a2`. Only the `daemon` check is a genuine, reproducible pre-existing
+failure. Evidence: `w4-baseline-integration.log`.
+
 ## Evidence
 
 `w4-gate.log` (gate transcript), `w4-gate-integration.log` (the failing phase),
