@@ -253,11 +253,23 @@ def rpc(method, params):
     client.sendall((json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                                 "params": params}) + "\n").encode())
     buffer = b""
-    while not buffer.endswith(b"\n"):
+    while True:
         chunk = client.recv(65536)
         if not chunk:
             break
         buffer += chunk
+        # A response is newline-delimited, but the delimiter is the *last*
+        # byte of the document and not the last byte of a chunk: the receipt
+        # of a realistic 49,172-byte page is a 467 KB document, so a chunk
+        # boundary - or a newline inside a preserved payload string - is not
+        # the end of the frame. The frame is complete when the whole document
+        # parses.
+        try:
+            document = json.loads(buffer.decode())
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        client.close()
+        return document
     client.close()
     return json.loads(buffer.decode())
 
