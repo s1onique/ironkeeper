@@ -224,7 +224,77 @@ authoritative native aggregate run is taken from the committed subject in W3.
 gains section `R7`, which records the two sense-key-specific layouts, their
 flags, their pointer width and endianness and their descriptor type numbering,
 with the reference revisions the witness bytes were derived from. The witness
-bytes in the protocol suite are derived from `R6`, not from the decoder.
+bytes in the protocol suite are derived from `R7`, not from the decoder.
+
+## 8. The exact production artefact and staging
+
+Committed as `87fefa1` on top of ENTRY_HEAD `7d79f3a` with explicit pathspecs
+(`src/ironkeeper/storage/scsicapability.nim`,
+`tests/unit/storage_scsi_protocol_tests.nim`,
+`tests/unit/service_diagnostic_tests.nim`, the oracle document and this
+document).
+
+Built on the laboratory host (`root@192.168.50.201`, Linux 7.0.2-6-pve,
+x86_64) from `git archive 87fefa1` - not from the working tree - with the
+project's own recipe and the native backend requested:
+
+```
+git archive 87fefa1 | tar -x -C /root/irk-subject-87fefa1
+IRK_BLKID=1 IRK_DEPS_PATH=$PWD/.deps/jschema sh tools/build.sh
+==> build/ironkeeper links libblkid.so.1 /lib/x86_64-linux-gnu/libblkid.so.1
+    and references no libblkid writing interface
+==> build complete
+BUILD_EXIT=0
+```
+
+| property | value |
+| --- | --- |
+| source identity | `87fefa1`, from `git archive` of that commit |
+| SHA-256 | `669908096e7bbec7f9f69bae91eae31de0537f2acd13c9f3004ad2dfd86aa340` |
+| GNU build id | `d0e9f06f1439bb88e7a5056c6305c70ca0cc99e4` |
+| build variant | `production` (`ironkeeper version --json`, `0.1.0-dev`) |
+| native linkage | `libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1` |
+| metadata-writing interfaces | none (`blkid_do_wipe`, `blkid_wipe_all`: 0) |
+| test seams | none (`IRONKEEPER_TEST_TOOL_DIR`: 0, `ironkeeperTestSeams`: 0) |
+| size | 3 682 960 bytes |
+
+Staged at `/var/lib/ironkeeper/staging/finalization-c1-87fefa1/ironkeeper`
+with a `STAMP` recording the subject commit, digest, build id, variant,
+linkage, size, the absence of test seams, the build recipe and `deployed=no`.
+The staged digest equals the build digest (`669908096e7bbc…`), so the staged
+file is the built file and nothing was rebuilt to stage it.
+
+The `d12dcd4` artefact at `/var/lib/ironkeeper/staging/finalization-d12dcd4/`
+is marked `SUPERSEDED`, naming `finalization-c1-87fefa1` as its replacement
+and recording `deployed=no`, `deployment_authorised=no`. It is retained as
+predecessor evidence only. The deployed incumbent, the historical physical
+campaign, the maintenance authority and the job registry are untouched, and no
+deployment, physical command, profile activation or storage admission was
+performed.
+
+## 9. Native aggregate run of the committed subject
+
+From the same `git archive 87fefa1` tree, with the project's unit flag set
+(`-d:ironkeeperTestSeams`, `--mm:orc`):
+
+```
+COMPILE_EXIT=0
+…
+ok   storage (74 checks, 836 ms)
+ok   storage-witness (82 checks, 3317 ms)
+ok   strictjson (82 checks, 100 ms)
+ok   validator-adapter (51 checks, 41 ms)
+ok   unit-suites
+AGG_EXIT=0
+```
+
+41 suites reported `ok`; no suite reported `FAIL` and no suite was skipped. The
+worker-dispatch witnesses, which fail in an ad-hoc `ssh` shell for the
+environmental reason recorded in section 6, pass inside the aggregate run,
+which is the environment the product's own gate provides.
+
+Terminal disposition: `SAS_DIAGNOSTIC_READY_FOR_PHYSICAL_COMMISSIONING`.
+
 
 
 

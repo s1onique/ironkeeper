@@ -1045,9 +1045,11 @@ storage device.
 
 ### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01 — the SAS diagnostic protocol boundary
 
-* **Status:** finalised. Verdict
-  `SAS_DIAGNOSTIC_FINALIZATION_QUALIFIED` at the finalisation subject; the
-  protocol defects F01–F14 remain corrected and natively qualified, the
+* **Status:** finalised, with the sense-key-specific field pointer correction
+  (FINALIZATION-C1) applied. Verdict
+  `SAS_DIAGNOSTIC_READY_FOR_PHYSICAL_COMMISSIONING` at `87fefa1`; the protocol
+  defects F01–F14 remain corrected and natively qualified, the field pointer is
+  decoded from both sense layouts as their specifications define them, the
   production composition performs the operation, and the worker dispatches
   `sas_diagnostics` through its own executor. Operator authorisation for the
   physical operation is still pending and is not implied by this verdict.
@@ -1090,15 +1092,24 @@ storage device.
   `sas-used-v2`, `06-closure.md` for the protocol-layer closure account,
   `07-w3-qualification.md` for the continuation's witnesses, native results
   and reversal matrix, `08-superseding-closure.md` for the closure account of
-  the integrated subject).
-* **Qualified subject:** `69e7aed`. The production composition was corrected
-  for R01–R08 and qualified: witnesses AC01–AC18 pass, six non-vacuity
-  reversals were applied, shown to fail their witness and restored (report
-  finalization, enumeration dispatch, plan divergence, truncated promotion,
-  cancellation mapping, dispatch fall-through), the focused suite is green on
-  native Linux including the worker-dispatch witness, and the native Linux
-  aggregate unit suite passed with 39 suites at exit code 0. The protocol
-  suite reports 208 checks.
+  the integrated subject, `09-finalization-closure.md` for the finalisation
+  account and its exact artefact, and `10-finalization-c1-pointer-correction.md`
+  for the FINALIZATION-C1 correction: the independent layout references, the
+  correction matrix, the fifteen golden witnesses, the non-vacuity reversal and
+  the native results).
+* **Qualified subject:** `87fefa1` (FINALIZATION-C1). The sense-key-specific
+  field pointer was read as the single byte at offset 16 in fixed format and
+  from the information descriptor at descriptor-relative byte 6, so a
+  parameter-data pointer of 512 became "CDB byte 2". Both layouts are now
+  decoded as their specifications define them, only a current ILLEGAL REQUEST
+  `24/00` is eligible, and a byte-2 pointer is page-code evidence only when a
+  valid bit pointer resolves into bits 0–5. Fifteen independent golden
+  witnesses pass (the protocol suite reports 273 checks), a reversal to the
+  predecessor interpretation failed 26 of them and was restored, the focused
+  diagnostic suites are green, and the native Linux aggregate unit suite passed
+  with 41 suites at exit code 0. The previously qualified composition subject
+  `69e7aed` remains the qualification of R01–R08 (AC01–AC18, six reversals, 208
+  protocol checks).
 * **Open:** exactly one decision remains, and it is the operator's: whether
   the single bounded read-only diagnostic operation on
   `naa.5000c50059ad07db` (10 minutes, explicit wake decision) may be
