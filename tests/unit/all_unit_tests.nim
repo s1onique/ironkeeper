@@ -30,6 +30,7 @@ import storage_provider_merge_tests
 import storage_zfs_tests
 import storage_profiles_tests
 import storage_scsi_protocol_tests
+import storage_scsi_diagnostic_correction_tests
 import storage_scsi_serial_tests
 import storage_tests
 import storage_witness_tests
@@ -64,6 +65,7 @@ proc main(): int =
   failures += storage_zfs_tests.runSuite()
   failures += storage_profiles_tests.runSuite()
   failures += storage_scsi_protocol_tests.runSuite()
+  failures += storage_scsi_diagnostic_correction_tests.runSuite()
   failures += storage_scsi_serial_tests.runSuite()
   failures += storage_tests.runSuite()
   failures += storage_witness_tests.runSuite()

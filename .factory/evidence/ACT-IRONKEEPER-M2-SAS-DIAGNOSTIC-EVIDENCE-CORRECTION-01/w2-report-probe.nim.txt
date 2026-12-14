@@ -1,0 +1,62 @@
+## W2 report probe: run the production composition for the self-test page over
+## the physical cmd-9 bytes and print every observation it emits.
+import std/[json, strutils]
+
+import ironkeeper/storage/diagreport
+from ironkeeper/storage/scsicdb import BuiltCommand, transferLength,
+  DiagnosticCommand, dckLogSense
+from ironkeeper/storage/scsicapability import DiagnosticTransport, PageIdentity
+from ironkeeper/storage/scsitransport import ScsiResponse, sooCompleted,
+  ScsiStatusGood, HostStatusOk, DriverStatusOk
+from ironkeeper/storage/types import DeviceRecord
+
+proc bytesOf(hex: string): seq[byte] =
+  result = @[]
+  var i = 0
+  while i + 1 < hex.len:
+    result.add byte(parseHexInt(hex[i .. i + 1]))
+    i += 2
+
+let doc = parseFile("tests/fixtures/diagnostics/physical-diagnostic-20261214T122710Z.json")
+var raw: seq[byte]
+for c in doc["commands"]:
+  if c["id"].getStr == "cmd-9":
+    raw = bytesOf(c["raw_hex"].getStr)
+
+let transport: DiagnosticTransport =
+  proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    {.cast(gcsafe).}:
+      var data = raw
+      ScsiResponse(outcome: sooCompleted, command: commandText, ioctlOk: true,
+        ioctlErrno: 0, scsiStatus: ScsiStatusGood, hostStatus: HostStatusOk,
+        driverStatus: DriverStatusOk, residual: built.transferLength - data.len,
+        requestedLength: built.transferLength, availableLength: data.len,
+        data: data)
+
+let device = DeviceRecord(kernelName: "sdj", major: "8", minor: "144",
+  vendor: "SEAGATE", model: "ST4000NM0023", serial: "Z1Z00000",
+  firmware: "0004", wwn: "0x5000c50000000000", capacityBytes: "4000000000000")
+
+let plan = DiagnosticQuestionSet(questions: @[
+  DiagnosticQuestion(name: "self_test_results",
+    page: PageIdentity(pageCode: 0x10, subpageCode: 0x00),
+    command: DiagnosticCommand(kind: dckLogSense, pageCode: 0x10,
+      subpageCode: 0x00, allocationLength: 1024, timeoutMs: 10000))])
+
+let report = runDiagnosticComposition(transport, device, plan,
+                                      "2026-12-14T12:27:11Z")
+var selfTestObs = 0
+for o in report.observations:
+  if o.name.startsWith("scsi.self_test"):
+    inc selfTestObs
+    echo "  ", o.name, " status=", o.status, " value=", o.value,
+         " reason=", o.reason
+echo "self-test observations emitted = ", selfTestObs
+echo "history.established = ", report.selfTestHistory.established
+echo "history.unusedSlots = ", report.selfTestHistory.unusedSlots
+let document = toJson(report)
+echo "json self_test_history len = ", document["self_test_history"].len
+echo "json self_test_established = ", document["self_test_established"].getInt
+echo "json self_test_unused_slots = ", document["self_test_unused_slots"].getInt
+echo "json self_test_slots len = ", document["self_test_slots"].len

@@ -52,7 +52,8 @@ const
     "pending_defects", "background_scan", "self_test_history",
     "error_counters", "non_medium_errors", "temperature", "lifetime",
     "port_inventory", "limitations", "evidence_bytes", "evidence_complete",
-    "assessment"]
+    "assessment", "informational_exceptions", "self_test_slots",
+    "self_test_established", "self_test_unused_slots", "evidence_semantics"]
     ## The members of a diagnostic report the read-only receipt endpoint
     ## returns. The list is the report's own document, minus the execution
     ## block: the execution state is published as `terminal.execution` so

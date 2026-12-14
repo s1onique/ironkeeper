@@ -1,0 +1,47 @@
+provenance sha256 = 61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+
+=== F01: background scan (cmd-10, 1024 of 49172 bytes) ===
+header page=0x15 sub=0x00
+declaredLength=49168 availableLength=1020
+declares complete response of 49172 bytes; got 1024
+page.truncated=true page.malformed=true page.complete=false
+page.problem=parameter 0x002A runs past the end of the page
+parameters decoded=42
+decodeBackgroundScan.outcome=malformed
+decodeBackgroundScan.detail=parameter 0x002A runs past the end of the page
+statusName=waiting_bms_interval_timer events=41 eventsComplete=false
+
+=== F02: self-test history (cmd-9, 20 slots) ===
+outcome=observed entries=20 complete=true
+  slot 1 test=background_long result=completed poh=34063 lba=''
+  slot 2 test=default result=completed poh=0 lba='0'
+  slot 3 test=default result=completed poh=0 lba='0'
+  slot 4 test=default result=completed poh=0 lba='0'
+  slot 5 test=default result=completed poh=0 lba='0'
+  slot 6 test=default result=completed poh=0 lba='0'
+  slot 7 test=default result=completed poh=0 lba='0'
+  slot 8 test=default result=completed poh=0 lba='0'
+  slot 9 test=default result=completed poh=0 lba='0'
+  slot 10 test=default result=completed poh=0 lba='0'
+  slot 11 test=default result=completed poh=0 lba='0'
+  slot 12 test=default result=completed poh=0 lba='0'
+  slot 13 test=default result=completed poh=0 lba='0'
+  slot 14 test=default result=completed poh=0 lba='0'
+  slot 15 test=default result=completed poh=0 lba='0'
+  slot 16 test=default result=completed poh=0 lba='0'
+  slot 17 test=default result=completed poh=0 lba='0'
+  slot 18 test=default result=completed poh=0 lba='0'
+  slot 19 test=default result=completed poh=0 lba='0'
+  slot 20 test=default result=completed poh=0 lba='0'
+entries whose result is 'completed': 20 of 20
+
+=== F03: informational exceptions (cmd-13, 0x2F/0x00) ===
+raw=AF00000C0000030800001D4443000000
+page.complete=true declaredLength=12 availableLength=12
+parameters decoded=1
+  param code=0x0000 control=0x03 len=8 data=00001D4443000000
+
+=== F04: pending defects (cmd-11) device rejection ===
+raw bytes=0 (device rejected 0x15/0x01 subpage field)
+decodePendingDefects.outcome=malformed
+countObserved=false count=''

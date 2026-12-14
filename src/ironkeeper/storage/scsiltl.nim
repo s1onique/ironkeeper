@@ -118,13 +118,53 @@ type
     detail*: string
     decoder*: string
 
+  SelfTestSlotState* = enum
+    ## What one allocated self-test log slot establishes.
+    ##
+    ## The log allocates twenty slots whether or not the device has ever run a
+    ## test: an unused slot carries a valid parameter code and control header
+    ## with a **zero payload**. Counting an unused slot as a completed test is
+    ## the defect this state exists to remove.
+    stsUnused
+      ## The slot carries no result: its payload is entirely zero.
+    stsEstablished
+      ## The slot carries a real, decodable self-test result.
+    stsMalformed
+      ## The slot names a code or length that does not describe a result.
+    stsDuplicate
+      ## The slot repeats a parameter code an earlier slot already carried, so
+      ## one of the two values cannot be established.
+
+  SelfTestResultClass* = enum
+    ## The class of an established self-test result.
+    ##
+    ## It is a classification of the device's own result code, not a verdict
+    ## about the medium: a `completed` test is a test that finished, and it is
+    ## neither a health PASS nor a statement about any sector.
+    strcCompleted
+      ## The test completed without an error the device recorded.
+    strcFailed
+      ## The test completed with a failure the device recorded.
+    strcAborted
+      ## The test was aborted (by user, by reset, or unknown).
+    strcInProgress
+      ## The device reports the test as still in progress.
+    strcReserved
+      ## A reserved result code.
+    strcUnknown
+      ## A result code outside the defined set.
+
   SelfTestEntry* = object
     ## One self-test history entry.
     index*: int
+    state*: SelfTestSlotState
+      ## What the slot establishes. Only `stsEstablished` entries carry a
+      ## measurement; the others are slot facts, never test results.
     testCode*: int
     testName*: string
     resultCode*: int
     resultName*: string
+    resultClass*: SelfTestResultClass
     failedSegment*: int
     powerOnHours*: string
     inProgress*: bool
@@ -133,10 +173,23 @@ type
     asc*: int
     ascq*: int
     vendorByte*: int
+    raw*: seq[byte]
+      ## The exact sixteen-byte payload of the slot, preserved verbatim.
 
   SelfTestHistory* = object
     ## The decoded self-test history.
     entries*: seq[SelfTestEntry]
+      ## The **established** tests, and only those. `entries.len` is therefore
+      ## the number of historical tests, not the number of allocated slots.
+    slots*: seq[SelfTestEntry]
+      ## Every allocated slot the page carried, established or not, so that a
+      ## reader can see the whole roster and its identities.
+    established*: int
+      ## The number of established tests.
+    unusedSlots*: int
+      ## The number of allocated slots that carry no result.
+    malformedSlots*: int
+      ## The number of slots that could not be decoded.
     complete*: bool
     truncated*: bool
     outcome*: DiagnosticOutcome
@@ -406,6 +459,39 @@ proc selfTestResultName*(value: int): string =
   else:
     "undefined_" & $value
 
+proc selfTestResultClass*(value: int): SelfTestResultClass =
+  ## The class of an established self-test result code.
+  ##
+  ## The classes are deliberately distinct: a completed test, a failed test, an
+  ## aborted test, a test in progress, a reserved code and a code outside the
+  ## defined set are six different facts, and a reader that has to know whether
+  ## a test passed must not receive "completed" for any of the last four.
+  case value
+  of 0x00: strcCompleted
+  of 0x04, 0x05, 0x06, 0x07: strcFailed
+  of 0x01, 0x02, 0x03: strcAborted
+  of 0x0f: strcInProgress
+  of 0x08 .. 0x0e: strcReserved
+  else: strcUnknown
+
+proc selfTestSlotStateName*(state: SelfTestSlotState): string =
+  ## The stable wire name of a self-test slot state.
+  case state
+  of stsUnused: "unused"
+  of stsEstablished: "established"
+  of stsMalformed: "malformed"
+  of stsDuplicate: "duplicate"
+
+proc selfTestResultClassName*(value: SelfTestResultClass): string =
+  ## The stable wire name of a self-test result class.
+  case value
+  of strcCompleted: "completed"
+  of strcFailed: "failed"
+  of strcAborted: "aborted"
+  of strcInProgress: "in_progress"
+  of strcReserved: "reserved"
+  of strcUnknown: "unknown"
+
 const
   SelfTestPageCode* = 0x10
     ## The self-test results log page.
@@ -420,21 +506,38 @@ const
 proc decodeSelfTestHistory*(body: seq[byte]): SelfTestHistory =
   ## Decode the self-test results page.
   ##
-  ## The page is a **parameter list**: each of its twenty entries is a
-  ## twenty-byte parameter with a two-byte code, a control byte, a length
-  ## byte and sixteen data bytes. The decoder validates the page identity,
-  ## the declared length, the parameter code range and the parameter length
-  ## before it decodes an entry, and it stops at an unused entry.
+  ## The page is a **parameter list** of twenty allocated slots. A slot is
+  ## allocated whether or not the device ever ran a test, and an unused slot
+  ## carries a valid parameter code and control header with an all-zero
+  ## sixteen-byte payload. This decoder therefore reads **every** slot and
+  ## classifies it, and it counts an entry as a historical test only when the
+  ## slot carries a result.
+  ##
+  ## The rules the classification follows:
+  ##
+  ##   * a slot whose payload is entirely zero is `stsUnused` - a slot fact,
+  ##     not a completed test;
+  ##   * a populated slot is `stsEstablished` whatever its result code, because
+  ##     "the test completed", "the test failed", "the test is in progress" and
+  ##     "the result is reserved" are different answers and none of them is the
+  ##     absence of an answer;
+  ##   * a populated slot is **never** discarded for a zero power-on hour or a
+  ##     zero failing LBA: a device that has run a test at hour zero, or that is
+  ##     running one now, reports exactly that;
+  ##   * a parameter whose length is not sixteen bytes is `stsMalformed`, and
+  ##   * a parameter that repeats an earlier parameter code is `stsDuplicate`,
+  ##     because one of the two values cannot be the one answer.
   ##
   ## An entry whose failing LBA is the all-ones sentinel reports no LBA at
-  ## all: the sentinel is a statement that the device does not carry the
-  ## address, not an address of 2^64-1.
-  ##
-  ## The decoder **reads** the history. It never starts, aborts or resumes a
-  ## self-test, and it never claims that a test is running from anything but
-  ## the device's own in-progress result code.
+  ## all. The decoder **reads** the history: it never starts, aborts or
+  ## resumes a test, and it never claims that a test is running from anything
+  ## but the device's own in-progress result code.
   result.decoder = DecoderIdentity
   result.entries = @[]
+  result.slots = @[]
+  result.established = 0
+  result.unusedSlots = 0
+  result.malformedSlots = 0
   result.complete = false
   if body.len < 4:
     result.outcome = doMalformed
@@ -464,51 +567,80 @@ proc decodeSelfTestHistory*(body: seq[byte]): SelfTestHistory =
       " bytes but carries " & $available
   let limit = min(declared, available)
   var offset = 0
-  var malformed = false
-  while offset + SelfTestEntryLength <= limit and
-        result.entries.len < MaxSelfTestEntries:
+  var seen: seq[int] = @[]
+  while offset + 4 <= limit:
     let code = be16(body, 4 + offset)
     let length = int(body[4 + offset + 3])
-    if code == 0 and length == 0:
-      # An unused parameter: the device filled nothing here, so the
-      # history ends without a defect.
+    if code < 0:
+      inc result.malformedSlots
       break
     if code < SelfTestFirstParameter or code > SelfTestLastParameter or
-       length != SelfTestParameterDataLength:
-      malformed = true
-      result.detail = "a self-test parameter carries code 0x" &
-        code.toHex(4) & " and " & $length & " data bytes instead of a " &
-        "result entry"
-      break
-    let data = 4 + offset + 4
-    let codeByte = int(body[data])
+       length != SelfTestParameterDataLength or offset + 4 + length > limit:
+      # The parameter does not describe a sixteen-byte result. It is preserved
+      # as a malformed slot and the scan continues at the next parameter the
+      # length byte names, so one bad slot does not hide the rest.
+      result.slots.add SelfTestEntry(index: code, state: stsMalformed)
+      inc result.malformedSlots
+      offset += 4 + length
+      continue
+    var data = newSeq[byte](length)
+    for i in 0 ..< length:
+      data[i] = body[4 + offset + 4 + i]
+    var populated = false
+    for b in data:
+      if b != 0:
+        populated = true
+        break
+    if not populated:
+      result.slots.add SelfTestEntry(index: code, state: stsUnused, raw: data)
+      inc result.unusedSlots
+      offset += 4 + length
+      continue
+    if code in seen:
+      result.slots.add SelfTestEntry(index: code, state: stsDuplicate, raw: data)
+      inc result.malformedSlots
+      offset += 4 + length
+      continue
+    seen.add code
+    let codeByte = int(data[0])
     let resultCode = codeByte and 0x0f
     var lbaUnavailable = true
     for i in 0 ..< 8:
-      if int(body[data + 4 + i]) != 0xff:
+      if int(data[4 + i]) != 0xff:
         lbaUnavailable = false
-    result.entries.add SelfTestEntry(
-      index: code,
-      testCode: (codeByte shr 5) and 0x07,
-      testName: selfTestCodeName((codeByte shr 5) and 0x07),
-      resultCode: resultCode, resultName: selfTestResultName(resultCode),
-      failedSegment: int(body[data + 1]),
-      powerOnHours: $be16(body, data + 2),
+    let testCode = (codeByte shr 5) and 0x07
+    var entry = SelfTestEntry(
+      index: code, state: stsEstablished, testCode: testCode,
+      testName: selfTestCodeName(testCode), resultCode: resultCode,
+      resultName: selfTestResultName(resultCode),
+      resultClass: selfTestResultClass(resultCode),
+      failedSegment: int(data[1]), powerOnHours: $be16(data, 2),
       inProgress: resultCode == 0x0f,
-      lbaFirstFailure: (if lbaUnavailable: "" else: be64(body, data + 4)),
-      senseKey: int(body[data + 12] and 0x0f),
-      asc: int(body[data + 13]),
-      ascq: int(body[data + 14]),
-      vendorByte: int(body[data + 15]))
-    offset += SelfTestEntryLength
-  if malformed:
+      lbaFirstFailure: (if lbaUnavailable: "" else: be64(data, 4)),
+      senseKey: int(data[12] and 0x0f), asc: int(data[13]),
+      ascq: int(data[14]), vendorByte: int(data[15]), raw: data)
+    result.slots.add entry
+    result.entries.add entry
+    inc result.established
+    offset += 4 + length
+  if result.malformedSlots > 0:
     result.outcome = doMalformed
+    if result.detail.len == 0:
+      result.detail = $result.malformedSlots & " self-test slot(s) do not " &
+        "describe a result"
   elif result.truncated:
     result.outcome = doTruncated
   else:
     result.outcome = doObserved
-  result.complete = not malformed and not result.truncated and
-    (result.entries.len < MaxSelfTestEntries or offset >= limit)
+  result.complete = result.malformedSlots == 0 and not result.truncated
+  if result.complete and result.established == 0:
+    result.detail = "the page allocates " & $result.slots.len &
+      " slot(s) and every one of them is unused: the device has recorded no " &
+      "self-test result"
+  elif result.complete:
+    result.detail = "the page allocates " & $result.slots.len & " slot(s): " &
+      $result.established & " established test(s) and " & $result.unusedSlots &
+      " unused slot(s)"
 
 proc decodePortInventory*(page: LogPage): PortInventory =
   ## The protocol-specific port page, as an inventory.

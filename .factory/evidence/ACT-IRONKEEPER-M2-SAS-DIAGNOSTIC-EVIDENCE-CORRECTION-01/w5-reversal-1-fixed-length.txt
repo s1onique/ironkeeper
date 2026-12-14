@@ -1,0 +1,18 @@
+# NON-VACUITY REVERSAL 1: fixed-length acquisition (length-driven expansion disabled)
+# edit: src/ironkeeper/storage/scsiacquisition.nim -- early return after requiredAllocation
+# intended witnesses: A02, A03, A12 (and the limit statements A05/A09/A11)
+
+  - T: A05 the unrepresentable length is an allocation-field limit: expected alAllocationField but got alNone
+  - T: A09 the refusal is recorded as a refusal: expected alExpansionRefused but got alNone
+  - T: A09 the refusal keeps a second attempt row: expected 2 but got 1
+  - T: A09 the refused attempt kept no device response: expected doRefusedByAuthority but got doObserved
+  - T: A10 the withdrawn authority leaves no completed expansion: expected 0 but got -1
+  - T: A11 the evidence budget is a named limit: expected alEvidenceBudget but got alNone
+  - T: A12 two transport commands were issued: expected 2 but got 1
+  - T: A12 one expansion is counted: expected 1 but got 0
+  - T: A12 both commands are recorded: expected 2 but got 1
+  - T: A12 both commands carry the same question name: expected background_scan but got 
+  - T: A12 the expansion is the second attempt: expected 2 but got -1
+  - T: expected A12 the completed expansion is a complete roster
+  - T: expected D10 the incomplete history is stated as a limitation
+Error: execution of an external program failed: '/tmp/w0bindir/rev1'

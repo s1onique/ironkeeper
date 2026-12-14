@@ -1,0 +1,124 @@
+## W1 focused probe: drive the production composition through a controlled
+## transport that replays the physical cmd-10 response (1024 of 49172 bytes)
+## and answers the expansion. Scratch instrument; never committed.
+import std/[json, strutils]
+
+import ironkeeper/storage/diagreport
+from ironkeeper/storage/scsicdb import BuiltCommand, transferLength,
+  DiagnosticCommand, dckLogSense
+from ironkeeper/storage/scsicapability import DiagnosticTransport, PageIdentity,
+  outcomeName
+from ironkeeper/storage/scsilog import parseLogPage
+from ironkeeper/storage/scsitransport import ScsiResponse, sooCompleted, ScsiStatusGood, HostStatusOk, DriverStatusOk
+from ironkeeper/storage/types import DeviceRecord
+
+proc bytesOf(hex: string): seq[byte] =
+  result = @[]
+  var i = 0
+  while i + 1 < hex.len:
+    result.add byte(parseHexInt(hex[i .. i + 1]))
+    i += 2
+
+let doc = parseFile("tests/fixtures/diagnostics/physical-diagnostic-20261214T122710Z.json")
+var physical: seq[byte]
+for c in doc["commands"]:
+  if c["id"].getStr == "cmd-10":
+    physical = bytesOf(c["raw_hex"].getStr)
+
+echo "physical response bytes = ", physical.len
+
+# Driven observations.
+var issued: seq[int]
+var issuedCdbs: seq[string]
+
+proc completed(data: seq[byte]): ScsiResponse =
+  ScsiResponse(outcome: sooCompleted, command: "", ioctlOk: true, ioctlErrno: 0,
+    scsiStatus: ScsiStatusGood, hostStatus: HostStatusOk,
+    driverStatus: DriverStatusOk, residual: 0,
+    requestedLength: data.len, availableLength: data.len, data: data)
+
+proc syntheticComplete(prefix: seq[byte], total: int): seq[byte] =
+  ## A complete response of `total` bytes whose parameter run is internally
+  ## consistent: the prefix's own complete parameters are re-serialized
+  ## verbatim, then complete filler parameters are appended so the run ends
+  ## exactly on the declared boundary.
+  let page = parseLogPage(prefix, 0x15, 0x00)
+  var payload: seq[byte] = @[]
+  for p in page.parameters:
+    payload.add byte((p.code shr 8) and 0xff)
+    payload.add byte(p.code and 0xff)
+    payload.add byte(p.control)
+    payload.add byte(p.data.len)
+    payload.add p.data
+  var code = 0x0030
+  proc appendFiller(dataLen: int) =
+    payload.add byte((code shr 8) and 0xff)
+    payload.add byte(code and 0xff)
+    payload.add 0x03'u8
+    payload.add byte(dataLen)
+    for i in 0 ..< dataLen: payload.add 0x00'u8
+    inc code
+  let target = total - 4
+  # Fillers are one-hundred-byte-data event parameters (104 bytes each). They
+  # are sized so that the whole roster stays inside the implementation bound on
+  # parameters (512) while the run still ends exactly on the declared boundary.
+  while target - payload.len >= 104:
+    appendFiller(100)
+  let finalSize = target - payload.len
+  if finalSize >= 24:
+    appendFiller(finalSize - 4)
+  elif finalSize > 0:
+    # A remainder too small for its own parameter is absorbed into the previous
+    # filler's data length, keeping the run on the declared boundary.
+    let lenAt = payload.len - 100 - 1
+    payload[lenAt] = byte(int(payload[lenAt]) + finalSize)
+    for i in 0 ..< finalSize: payload.add 0x00'u8
+  result = @[0x95'u8, 0x00'u8,
+             byte(((target shr 8) and 0xff)), byte(target and 0xff)]
+  result.add payload
+
+let transport: DiagnosticTransport =
+  proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    {.cast(gcsafe).}:
+      # Only the background-scan question is exercised by this probe.
+      let alloc = built.transferLength
+      issued.add alloc
+      issuedCdbs.add commandText & " alloc=" & $alloc
+      if alloc >= 49172:
+        # A synthetic complete follow-up response of the declared length.
+        let full = syntheticComplete(physical, 49172)
+        let chk = parseLogPage(full, 0x15, 0x00)
+        echo "DBG synthetic len=", full.len, " declared=", chk.declaredLength,
+             " available=", chk.availableLength, " params=", chk.parameters.len,
+             " malformed=", chk.malformed, " complete=", chk.complete,
+             " problem=", chk.problem
+        return completed(full)
+      return completed(physical)
+
+let device = DeviceRecord(kernelName: "sdj", major: "8", minor: "144",
+  vendor: "SEAGATE", model: "ST4000NM0023", serial: "Z1Z00000",
+  firmware: "0004", wwn: "0x5000c50000000000", capacityBytes: "4000000000000")
+
+let plan = DiagnosticQuestionSet(questions: @[
+  DiagnosticQuestion(name: "background_scan",
+    page: PageIdentity(pageCode: 0x15, subpageCode: 0x00),
+    command: DiagnosticCommand(kind: dckLogSense, pageCode: 0x15,
+      subpageCode: 0x00, allocationLength: 1024, timeoutMs: 10000))])
+
+let report = runDiagnosticComposition(transport, device, plan,
+                                      "2026-12-14T12:27:11Z")
+
+echo "commands issued = ", issued.len, " allocations = ", issued.join(",")
+echo "assessment.plannedQuestions = ", report.assessment.plannedQuestions
+echo "assessment.attemptedQuestions = ", report.assessment.attemptedQuestions
+echo "assessment.answeredQuestions = ", report.assessment.answeredQuestions
+echo "assessment.transportCommands = ", report.assessment.transportCommands
+echo "assessment.acquisitionExpansions = ", report.assessment.acquisitionExpansions
+echo "background.outcome = ", outcomeName(report.backgroundScan.outcome)
+echo "background.events = ", report.backgroundScan.events.len
+echo "background.eventsComplete = ", report.backgroundScan.eventsComplete
+echo "commandEvidence rows = ", report.commandEvidence.len
+for e in report.commandEvidence:
+  echo "  id=", e.id, " question=", e.question, " attempt=", e.attempt,
+       " alloc=", e.requestedLength, " outcome=", e.outcome

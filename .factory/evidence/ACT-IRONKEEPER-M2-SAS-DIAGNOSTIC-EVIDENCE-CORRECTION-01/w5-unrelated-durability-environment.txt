@@ -1,0 +1,15 @@
+# The unrelated gate that fails: service-durability, reproduced at ENTRY_HEAD
+# tree: git archive 49c51e435a72fb29b2ca8c71f755231f4f61596b -> /tmp/irk-head-clean
+# observation: the six failures are environment failures (systemd unit state is unobservable in this sandbox), not product failures
+# they are identical with and without this ACT changes, so this ACT does not repair them
+
+reproduced at ENTRY_HEAD: FAIL service-durability (6 of 284 checks failed)
+reproduced in the ACT working tree: FAIL service-durability (6 of 284 checks failed)
+
+# the failing checks name the supervision observation, not the diagnostic boundary:
+  - T: expected the checkpoint of this job conserves its identity
+  - T: the unresolved reason names the durability: expected to find durability in the supervision of the unit ironkeeper-job-20260101T000000Z-0001.service is unresolved: the state of the unit ironkeeper-job-20260101T000000Z-0001.service could not be observed: 
+  - T: a checkpoint whose durability the reconciliation establishes requires recovery: expected recovery_required but got unresolved
+  - T: the conserved coverage is the checkpoint's own: expected 1048576 but got 
+  - T: the durability is reported as a reconciliation observation: expected to find not a retrospective in the supervision of the unit ironkeeper-job-20260101T000000Z-0001.service is unresolved: the state of the unit ironkeeper-job-20260101T000000Z-0001.service could not be observed: 
+  - T: nothing is resumed: expected to find not resumed in the supervision of the unit ironkeeper-job-20260101T000000Z-0001.service is unresolved: the state of the unit ironkeeper-job-20260101T000000Z-0001.service could not be observed: 

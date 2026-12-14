@@ -40,6 +40,7 @@ from ironkeeper/service/diagnostic_guard import newOperationGuard, mayAsk,
   finished, stopped, GuardStop, WindowMarginMs
 from ironkeeper/storage/scsicdb import commandLength, transferLength, BuiltCommand
 from ironkeeper/storage/scsicapability import DiagnosticTransport
+from ironkeeper/storage/scsiinfoexc import InformationalExceptionsCanonicalName
 from ironkeeper/storage/scsitransport import ScsiResponse, sooCommandRefused,
   sooCompleted
 from ironkeeper/service/diagnostic_io import guardedTransport
@@ -80,7 +81,7 @@ proc planWitnesses(): int =
             "supported_pages,supported_subpages,write_error_counters," &
             "read_error_counters,verify_error_counters,non_medium_errors," &
             "temperature,lifetime_cycles,self_test_results,background_scan," &
-            "pending_defects,protocol_port,vendor_page_2f")
+            "pending_defects,protocol_port," & InformationalExceptionsCanonicalName)
 
   # Every question is a ten-byte LOG SENSE with a positive allocation: the
   # plan cannot smuggle a different command family into the operation.
@@ -1655,6 +1656,146 @@ proc transportContainmentWitnesses(): int =
           nativeEntry.outcome != sooCompleted)
   t.finish()
 
+const DiagnosticFixturePath = currentSourcePath().parentDir.parentDir /
+  "fixtures" / "diagnostics" / "physical-diagnostic-20261214T122710Z.json"
+
+## A complete background-scan page (declared 0x28 = 40 payload bytes) with a
+## twelve-byte status parameter and one twenty-byte event parameter.
+const CompleteScanResponse =
+  "9500" & "0028" &
+  "0000" & "03" & "0c" & "0000003c" & "00" & "00" & "0000" & "0000" & "0000" &
+  "0001" & "03" & "14" & "00000078" & "30" & "03" & "11" & "00" &
+  "00000000" & "0000000000000100"
+
+proc diagnosticFixtureHex(id: string): string =
+  ## The captured response bytes of one command of the physical receipt.
+  let document = parseFile(DiagnosticFixturePath)
+  for command in document["commands"]:
+    if command["id"].getStr == id:
+      return command["raw_hex"].getStr
+  ""
+
+proc expandedReceiptWitnesses(): int =
+  ## W5.3 and A13: the corrected length-aware acquisition through the
+  ## production receipt, the registry a restart reads, the control plane and
+  ## the read-only endpoint.
+  ##
+  ## The background scan answers the physical capture first: a 1,024-byte
+  ## response whose header declares 49,172 bytes. The production acquisition
+  ## spends its one permitted expansion, the second answer is complete, and
+  ## every boundary after the composition must conserve that.
+  var t = newTestSuite("service-diagnostic/expanded-receipt")
+  let plan = planQuestions()
+  let directory = uniqueTempDir("irk-diag-expanded")
+  defer: removeDir(directory)
+  createDir(directory / "jobs")
+  const JobId = "job-20261214T122710Z-0001"
+  let paths = pathsOf(directory, JobId)
+  createDir(paths.root)
+  var record = JobRecord(jobId: JobId, state: jsAccepted)
+  record.operation = "sas_diagnostics"
+  record.profile = "sas-used-v1"
+  record.supervisor = "ironkeeper-service"
+  record.createdAt = "2026-12-14T12:27:10Z"
+  record.updatedAt = record.createdAt
+  doAssert publishRecord(directory, record)
+
+  let identity = DiagnosticReceiptIdentity(operation: DiagnosticOperationName,
+    jobId: JobId, subject: "8:16",
+    registration: "SYNTH0000000000000003", campaign: "witness")
+  let guard = newOperationGuard(authoritative(100), neverCancelled,
+                                proc (): int = 600000, QuestionTimeoutMs)
+  let base = answeringTransport(AskedLog(texts: @[]))
+  let physical = diagnosticFixtureHex("cmd-10")
+  var scanCommands = 0
+  let expanding: DiagnosticTransport =
+    proc (built: BuiltCommand, commandText: string): ScsiResponse
+        {.closure, gcsafe.} =
+      {.cast(gcsafe).}:
+        if commandText.toUpperAscii == "LOG SENSE 0X15/0X00":
+          inc scanCommands
+          if scanCommands == 1:
+            bodyResponse(physical, built.transferLength)
+          else:
+            bodyResponse(CompleteScanResponse, built.transferLength)
+        else:
+          base(built, commandText)
+  let report = runDiagnosticComposition(
+    guardedTransport(expanding, guard), DeviceRecord(), plan,
+    "2026-12-14T12:27:10Z", tickingClock())
+  t.checkEq("W5.3 every planned question is asked",
+            report.assessment.attemptedQuestions, plan.questions.len)
+  t.checkEq("W5.3 the expansion is one command beyond the plan",
+            report.assessment.transportCommands, plan.questions.len + 1)
+  t.checkEq("W5.3 exactly one acquisition expanded",
+            report.assessment.acquisitionExpansions, 1)
+  t.check("W5.3 the expanded background scan is complete",
+          report.backgroundScan.eventsComplete)
+
+  var execution: DiagnosticExecution
+  settleExecution(execution, guard, plan, report)
+  let receipt = diagnosticReceipt(execution, identity)
+  let classification = classifyReceipt(receipt)
+  t.checkEq("W5.3 the settled execution completed", classification.state,
+            jsCompleted)
+  t.check("W5.3 the publisher accepted the expanded receipt",
+          publishDisposition(directory, JobId, receipt, classification.state,
+                             classification.reason))
+  let stored = readTerminal(directory, JobId)
+  t.check("W5.3 the expanded receipt is durable", stored.ok)
+  t.checkEq("W5.3 the receipt states the execution disposition",
+            stored.node["evidence_semantics"]["execution_disposition"].getStr,
+            "completed")
+  t.checkEq("W5.3 the receipt keeps both commands of the question",
+            stored.node["command_evidence"].len, plan.questions.len + 1)
+  t.check("W5.3 the receipt keeps the complete scan",
+          stored.node["background_scan"]["events_complete"].getBool)
+
+  var state = initState(ServiceConfig(stateDirectory: directory))
+  attachJobs(state)
+  let found = state.findJob(JobId)
+  t.check("W5.3 the restarted registry knows the job", found.ok)
+  t.check("W5.3 the restarted job stays terminal",
+          isTerminal(found.record.state))
+  let reconciled = readTerminal(directory, JobId)
+  t.check("W5.3 the restart conserved the receipt",
+          reconciled.ok and reconciled.node == stored.node)
+
+  var request = newJObject()
+  request["jsonrpc"] = newJString("2.0")
+  request["id"] = newJInt(23)
+  request["method"] = newJString("attestation.report")
+  var params = newJObject()
+  params["job_id"] = newJString(JobId)
+  request["params"] = params
+  let answered = handleRequest(state, $request,
+                               PeerIdentity(available: true, uid: 0))
+  let document = parseJson(answered.body)
+  t.check("A13 the control plane returned no error",
+          not document.hasKey("error"))
+  t.checkEq("A13 the control plane conserves both commands",
+            document["result"]["command_evidence"].len,
+            plan.questions.len + 1)
+  t.check("A13 the control plane conserves the complete scan",
+          document["result"]["background_scan"]["events_complete"].getBool)
+  t.checkEq("A13 the control plane states the disposition",
+            document["result"]["evidence_semantics"]["execution_disposition"]
+              .getStr, "completed")
+
+  let served = route(state, "/api/v1/jobs/" & JobId)
+  t.checkEq("A13 the receipt endpoint answers 200", served.status, 200)
+  let page = parseJson(served.body)
+  t.checkEq("A13 the endpoint conserves both commands",
+            page["terminal"]["diagnostic_report"]["command_evidence"].len,
+            plan.questions.len + 1)
+  let endpointReport = page["terminal"]["diagnostic_report"]
+  t.check("A13 the endpoint conserves the complete scan",
+          endpointReport["background_scan"]["events_complete"].getBool)
+  t.checkEq("A13 the endpoint conserves the six dimensions",
+            endpointReport["evidence_semantics"]["command_roster_completion"]
+              .getStr, "complete")
+  result = t.finish()
+
 proc runSuite*(): int =
   result = 0
   result += planWitnesses()
@@ -1665,6 +1806,7 @@ proc runSuite*(): int =
   result += lifecycleWitnesses()
   result += capabilityWitnesses()
   result += receiptBoundaryWitnesses()
+  result += expandedReceiptWitnesses()
   result += dispatchWitnesses()
   result += transportContainmentWitnesses()
 

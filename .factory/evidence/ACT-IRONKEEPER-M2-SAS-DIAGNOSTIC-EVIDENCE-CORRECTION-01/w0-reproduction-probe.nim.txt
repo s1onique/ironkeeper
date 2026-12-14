@@ -1,0 +1,87 @@
+## W0 reproduction probe: run the incumbent production decoders over the
+## extracted physical responses and print what they establish. This probe is a
+## scratch instrument; it is never committed.
+import std/[json, strutils, os]
+
+import ironkeeper/storage/scsilog
+import ironkeeper/storage/scsidefects
+from ironkeeper/storage/scsiltl import decodeSelfTestHistory, decodeTemperature
+from ironkeeper/storage/scsicapability import outcomeName
+
+proc bytesOf(hex: string): seq[byte] =
+  result = @[]
+  var i = 0
+  while i + 1 < hex.len:
+    result.add byte(parseHexInt(hex[i .. i + 1]))
+    i += 2
+
+let doc = parseFile("tests/fixtures/diagnostics/physical-diagnostic-20261214T122710Z.json")
+echo "provenance sha256 = ", doc["provenance"]["source_receipt_sha256"].getStr
+
+var resp: seq[byte]
+for c in doc["commands"]:
+  if c["id"].getStr == "cmd-10":
+    resp = bytesOf(c["raw_hex"].getStr)
+
+echo "\n=== F01: background scan (cmd-10, 1024 of 49172 bytes) ==="
+block:
+  let page = parseLogPage(resp, 0x15, 0x00)
+  echo "header page=0x", page.pageCode.toHex(2), " sub=0x", page.subpageCode.toHex(2)
+  echo "declaredLength=", page.declaredLength, " availableLength=", page.availableLength
+  echo "declares complete response of ", page.declaredLength + 4, " bytes; got ", resp.len
+  echo "page.truncated=", page.truncated, " page.malformed=", page.malformed,
+       " page.complete=", page.complete
+  echo "page.problem=", page.problem
+  echo "parameters decoded=", page.parameters.len
+  let scan = decodeBackgroundScan(page)
+  echo "decodeBackgroundScan.outcome=", outcomeName(scan.outcome)
+  echo "decodeBackgroundScan.detail=", scan.detail
+  echo "statusName=", scan.statusName, " events=", scan.events.len,
+       " eventsComplete=", scan.eventsComplete
+
+echo "\n=== F02: self-test history (cmd-9, 20 slots) ==="
+block:
+  var st: seq[byte]
+  for c in doc["commands"]:
+    if c["id"].getStr == "cmd-9":
+      st = bytesOf(c["raw_hex"].getStr)
+  let hist = decodeSelfTestHistory(st)
+  echo "outcome=", outcomeName(hist.outcome), " entries=", hist.entries.len,
+       " complete=", hist.complete
+  var completed = 0
+  for e in hist.entries:
+    if e.resultName == "completed": inc completed
+    echo "  slot ", e.index, " test=", e.testName, " result=", e.resultName,
+         " poh=", e.powerOnHours, " lba='", e.lbaFirstFailure, "'"
+  echo "entries whose result is 'completed': ", completed, " of ", hist.entries.len
+
+echo "\n=== F03: informational exceptions (cmd-13, 0x2F/0x00) ==="
+block:
+  var ie: seq[byte]
+  for c in doc["commands"]:
+    if c["id"].getStr == "cmd-13":
+      ie = bytesOf(c["raw_hex"].getStr)
+  var raw = ""
+  for b in ie: raw.add int(b).toHex(2)
+  let page = parseLogPage(ie, 0x2f, 0x00)
+  echo "raw=", raw
+  echo "page.complete=", page.complete, " declaredLength=", page.declaredLength,
+       " availableLength=", page.availableLength
+  echo "parameters decoded=", page.parameters.len
+  for p in page.parameters:
+    var d = ""
+    for b in p.data: d.add int(b).toHex(2)
+    echo "  param code=0x", p.code.toHex(4), " control=0x", p.control.toHex(2),
+         " len=", p.data.len, " data=", d
+
+echo "\n=== F04: pending defects (cmd-11) device rejection ==="
+block:
+  var pd: seq[byte]
+  for c in doc["commands"]:
+    if c["id"].getStr == "cmd-11":
+      pd = bytesOf(c["raw_hex"].getStr)
+  echo "raw bytes=", pd.len, " (device rejected 0x15/0x01 subpage field)"
+  let page = parseLogPage(pd, 0x15, 0x01)
+  let dec = decodePendingDefects(page)
+  echo "decodePendingDefects.outcome=", outcomeName(dec.outcome)
+  echo "countObserved=", dec.countObserved, " count='", dec.count, "'"

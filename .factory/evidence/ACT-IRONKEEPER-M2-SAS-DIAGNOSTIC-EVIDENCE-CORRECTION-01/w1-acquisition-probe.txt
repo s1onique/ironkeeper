@@ -1,0 +1,14 @@
+physical response bytes = 1024
+DBG synthetic len=49172 declared=49168 available=49168 params=505 malformed=false complete=true problem=
+commands issued = 2 allocations = 1024,49172
+assessment.plannedQuestions = 1
+assessment.attemptedQuestions = 1
+assessment.answeredQuestions = 1
+assessment.transportCommands = 2
+assessment.acquisitionExpansions = 1
+background.outcome = observed
+background.events = 504
+background.eventsComplete = true
+commandEvidence rows = 2
+  id=cmd-1 question=background_scan attempt=1 alloc=1024 outcome=truncated
+  id=cmd-1.2 question=background_scan attempt=2 alloc=49172 outcome=observed

@@ -1,0 +1,47 @@
+outcome=observed complete=true
+slots=20 established=1 unused=19 malformed=0
+entries=1
+detail=the page allocates 20 slot(s): 1 established test(s) and 19 unused slot(s)
+  ESTABLISHED slot=0x0001 test=background_long result=completed class=completed poh=34063 lba=''
+unused slot codes: 0x0002 0x0003 0x0004 0x0005 0x0006 0x0007 0x0008 0x0009 0x000A 0x000B 0x000C 0x000D 0x000E 0x000F 0x0010 0x0011 0x0012 0x0013 0x0014
+all-unused: outcome=observed complete=true slots=20 established=0 unused=20 malformed=0
+   slot 0x0001 = unused
+   slot 0x0002 = unused
+   slot 0x0003 = unused
+   slot 0x0004 = unused
+   slot 0x0005 = unused
+   slot 0x0006 = unused
+   slot 0x0007 = unused
+   slot 0x0008 = unused
+   slot 0x0009 = unused
+   slot 0x000A = unused
+   slot 0x000B = unused
+   slot 0x000C = unused
+   slot 0x000D = unused
+   slot 0x000E = unused
+   slot 0x000F = unused
+   slot 0x0010 = unused
+   slot 0x0011 = unused
+   slot 0x0012 = unused
+   slot 0x0013 = unused
+   slot 0x0014 = unused
+zero-hour-completed: outcome=observed complete=true slots=1 established=1 unused=0 malformed=0
+   est slot=0x0001 test=background_long result=completed class=completed poh=0 lba='0'
+in-progress-zero-hour: outcome=observed complete=true slots=1 established=1 unused=0 malformed=0
+   est slot=0x0001 test=background_long result=self_test_in_progress class=in_progress poh=0 lba='0'
+failed-with-lba: outcome=observed complete=true slots=1 established=1 unused=0 malformed=0
+   est slot=0x0001 test=background_long result=failed_second_segment class=failed poh=1234 lba='73588229205'
+reserved-result: outcome=observed complete=true slots=1 established=1 unused=0 malformed=0
+   est slot=0x0001 test=background_long result=reserved_10 class=reserved poh=99 lba='0'
+noncontiguous: outcome=observed complete=true slots=3 established=2 unused=1 malformed=0
+   est slot=0x0001 test=background_long result=completed class=completed poh=10 lba='0'
+   est slot=0x0011 test=background_long result=completed class=completed poh=20 lba='0'
+   slot 0x0005 = unused
+truncated-parameter: outcome=truncated complete=false slots=1 established=1 unused=0 malformed=0
+   est slot=0x0001 test=background_long result=completed class=completed poh=10 lba='0'
+duplicate-identity: outcome=malformed complete=false slots=2 established=1 unused=0 malformed=1
+   est slot=0x0001 test=background_long result=completed class=completed poh=10 lba='0'
+   slot 0x0001 = duplicate
+invalid-length: outcome=malformed complete=false slots=2 established=0 unused=0 malformed=2
+   slot 0x0001 = malformed
+   slot 0x0311 = malformed

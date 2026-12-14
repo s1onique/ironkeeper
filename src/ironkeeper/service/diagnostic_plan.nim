@@ -16,6 +16,7 @@
 import ironkeeper/storage/scsicdb
 from ironkeeper/storage/diagreport import DiagnosticQuestion, DiagnosticQuestionSet
 from ironkeeper/storage/scsicapability import PageIdentity
+from ironkeeper/storage/scsiinfoexc import InformationalExceptionsCanonicalName
 
 type
   PlannedQuestion* = DiagnosticQuestion
@@ -101,7 +102,11 @@ proc planQuestions*(): DiagnosticPlan =
     question("background_scan", 0x15, 0x00, BackgroundScanAllocation),
     question("pending_defects", 0x15, 0x01, PendingDefectAllocation),
     question("protocol_port", 0x18, 0x00, BackgroundScanAllocation),
-    question("vendor_page_2f", 0x2f, 0x00, BackgroundScanAllocation)]
+    # The standard informational-exceptions page. Its canonical designation
+    # replaced the historical `vendor_page_2f`; the plan names it once, so the
+    # page is still one logical question and never a second one.
+    question(InformationalExceptionsCanonicalName, 0x2f, 0x00,
+             BackgroundScanAllocation)]
 
   for planned in result.questions:
     if planned.refusal.len > 0:

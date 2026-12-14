@@ -1,0 +1,11 @@
+# W3 production composition: 0x0D temperature page + 0x2F informational exceptions
+# transport: controlled fixture (0x0D synthetic 33C page, 0x2F physical cmd-13 bytes)
+
+report.temperature.current = 33 present=true
+ie.outcome = doObserved present=true asc=0 ascq=0 temp=29 noException=true
+  scsi.temperature_current status=osObserved value=33 unit=celsius at=2026-12-14T12:27:11Z field=gauge via cmd-1
+  scsi.informational_exception_asc status=osObserved value=0x00 unit=additional_sense_code at=2026-12-14T12:27:11Z field=0x2F/0x00 parameter 0x0000 byte 0 via cmd-2
+  scsi.informational_exception_ascq status=osObserved value=0x00 unit=additional_sense_code_qualifier at=2026-12-14T12:27:11Z field=0x2F/0x00 parameter 0x0000 byte 1 via cmd-2
+  scsi.informational_exceptions_temperature status=osObserved value=29 unit=celsius at=2026-12-14T12:27:11Z field=0x2F/0x00 parameter 0x0000 byte 2 via cmd-2
+json informational_exceptions = {"page":"informational_exceptions","legacy_name":"vendor_page_2f","outcome":"observed","parameter_present":true,"asc":"0x00","ascq":"0x00","temperature":"29","temperature_unit":"celsius","no_exception_reported":true,"reported_exception":false,"detail":"","parameters":[{"code":0,"control":3,"length":8,"data_hex":"00001d4443000000"}]}
+json temperature = {"present":true,"value":"33","unit":"celsius","kind":"gauge"}

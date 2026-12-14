@@ -2557,3 +2557,80 @@ archive convention is:
   HTTP retrievals and the job, submission, manifest, authority, worker and
   custody documents).
 
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01 — corrected acquisition, decoding and evidence semantics (2026-12-14)
+
+The first physical diagnostic receipt (`job-20261214T122710Z-0001`, receipt
+SHA-256 `61cbc4a2…`) contained enough evidence to reproduce four defects
+without touching a disk. This ACT corrected them and re-read the captured
+bytes offline.
+
+* **F01 — allocation truncation read as malformation (RED → GREEN).** The
+  captured `0x15/0x00` response begins `95 00 c0 10`: it declares 49,168
+  payload bytes (49,172 complete) while Ironkeeper had asked for 1,024. The
+  parser now distinguishes an allocation-limited response (`truncated=true`,
+  `incompleteParameters=1`, `malformed=false`) from a complete response whose
+  parameter run does not add up (`malformed=true`).
+* **Length-aware acquisition (GREEN).** One bounded expansion per logical
+  question. The follow-up allocation is read from the validated header — 49,172
+  bytes for this page, never a constant — and is refused when it is
+  unrepresentable in the 16-bit field, above the 65,536-byte page ceiling or
+  above the remaining evidence budget. The expansion is built by the closed
+  builder and sent through the guarded transport, so identity, maintenance
+  authority, cancellation and the window are re-checked per command. Every
+  limit is published as a `limitations` entry.
+* **Logical questions versus transport commands (GREEN).** A question answered
+  by two commands is counted once: the question counters stay question counts
+  while `transport_commands` and `acquisition_expansions` count commands, and
+  `command_evidence` carries `cmd-N`/`cmd-N.2` rows sharing one `question`.
+* **Settlement defect found and fixed.** `settleExecution` judged completion by
+  `guard.asked == planned.questions.len`; with an expansion the command count
+  exceeds the question count, so a successful operation was reported `failed`.
+  Completion now requires no unattempted question and no guard stop.
+* **F02 — unused slots read as completed tests (RED → GREEN).** The 20-slot
+  self-test page is classified from its 16-byte payloads: 1 established
+  background extended test at 34,063 power-on hours, 19 unused slots. A zero
+  power-on hour and an in-progress result stay established; malformed and
+  duplicate slots stay distinct; unused slots emit **no** observation.
+  `self_test_slots`, `self_test_established` and `self_test_unused_slots` are
+  published beside `self_test_history`.
+* **F03 — the informational-exceptions page was not decoded (RED → GREEN).**
+  `0x2F/0x00` is now `informational_exceptions` (legacy `vendor_page_2f`
+  resolves to it, so historical reports join). The physical
+  `af 00 00 0c 0000 03 08 00 00 1d 44 43 00 00 00` yields ASC `0x00`,
+  ASCQ `0x00`, 29 °C and "no informational exception reported by that
+  observation". A nonzero pair is never normal; vendor parameters are
+  preserved undecoded. The `0x0D` and `0x2F` temperatures are two observations
+  with their own instants: neither overwrites the other and neither becomes
+  zero when unavailable.
+* **F04 — evidence semantics (RED → GREEN).** `evidence_semantics` states the
+  six dimensions once (execution disposition, diagnostic completeness, command
+  roster completion, evidence retention completeness, per-measurement status,
+  media verdict); the receipt states the true execution disposition in its
+  place; the HTTP receipt endpoint conserves the new members. The dashboard
+  handoff is `docs/architecture/diagnostic-report-contract.md`.
+* **Conserved facts.** `0x15/0x01` remains `device_rejected` /
+  `observed_unsupported` with an **empty** count, never `0`; the 41 preserved
+  background-scan events remain an explicitly **incomplete** history, never a
+  pending-defect count; `sas-used-v2` was not relaxed; the historical
+  `INCOMPLETE` media verdict is unchanged; no physical command was issued, no
+  device was opened and nothing was deployed.
+* **Offline reinterpretation.** `src/ironkeeper/storage/reinterpret.nim` and
+  `tools/reinterpret_receipt.nim` read the original receipt and write a
+  separately identified document (`origin: offline_reinterpretation`, decoder
+  `irk-scsi-diagnostic-offline-v1`, receipt path, digest `61cbc4a2…`, job id,
+  interpretation timestamp). The receipt digest is unchanged and the
+  reinterpretation never enters the job registry.
+* **Qualification.** New witnesses `A01–A12` and `D01–D10` (107 checks) plus a
+  production composition/retrieval witness (21 checks incl. RPC, HTTP and
+  restart). Four focused reversals each failed their intended witness and were
+  restored byte-exact; the fourth exposed a genuine gap (a composition-path
+  informational-exceptions witness), which was added. Native gate on the pinned
+  Linux host (x86_64, Nim 2.2.4): aggregate unit `ok unit-suites`, contract
+  suites `ok`, `embed_schemas --check` `OK (12 schemas, no drift)`. The macOS
+  `service-durability` environmental failures (systemd unit state unobservable)
+  were reproduced identically at ENTRY_HEAD `49c51e43…` and pass on the host.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01/`
+  (`w0-…` through `w5-…` probes and reversal records,
+  `offline-reinterpretation.json`, and the staged artifact manifest).
+

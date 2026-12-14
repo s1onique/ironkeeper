@@ -1,0 +1,30 @@
+# W4 six evidence dimensions through the production composition over the physical fixture
+# questions: 0x10/0x00, 0x15/0x00, 0x15/0x01 (device rejection), 0x2F/0x00
+
+planned_q=4 attempted_q=4 answered_q=3 unsupported_q=0 unattempted_q=0
+transport_commands=5 expansions=1 completeness=partial evidence_complete=true
+scan events=41 events_complete=false
+pending count_observed=false count= outcome=doDeviceRejected
+self_test established=1 unused=19
+--- evidence_semantics (report) ---
+{
+  "dimensions_are_independent": true,
+  "execution_disposition": null,
+  "diagnostic_completeness": "partial",
+  "command_roster_completion": "complete",
+  "evidence_retention_completeness": "complete",
+  "per_measurement_status": {
+    "individual_status_per_observation": true,
+    "observed": 10,
+    "derived": 1,
+    "unavailable": 8,
+    "unsupported": 0,
+    "invalid": 0,
+    "conflicting": 0
+  },
+  "media_verdict": null
+}
+--- media_verdict --- null
+--- limitations ---
+  - the protocol-specific port page is preserved as an inventory of parameter codes and bytes; per-PHY counters are observed through sysfs and are never decoded from those bytes
+  - acquisition of background_scan: the expanded acquisition of 49172 bytes is still incomplete: the response is truncated inside parameter 0x002A: its declared data was not fully retrieved; the single permitted length-driven expansion was already issued, so the response is reported incomplete rather than retried

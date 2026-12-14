@@ -49,11 +49,17 @@ from ironkeeper/storage/scsicapability import DiagnosticTransport, probePage,
   doTimedOut, doPermissionDenied, doDeviceRejected, DecoderIdentity
 from ironkeeper/storage/scsidefects import decodePendingDefects,
   decodeBackgroundScan, PendingDefects, BackgroundScan
+from ironkeeper/storage/scsiacquisition import acquire, Acquisition,
+  AcquisitionLimit, limitName, MaxAcquisitionExpansions, MaxAcquisitionResponseBytes
+from ironkeeper/storage/scsiinfoexc import decodeInformationalExceptions,
+  InformationalExceptions, informationalExceptionsAscText,
+  informationalExceptionsAscqText, InformationalExceptionsCanonicalName,
+  InformationalExceptionsLegacyName, informationalExceptionsPageName
 from ironkeeper/storage/scsiltl import decodeErrorCounters,
   decodeNonMediumErrors, decodeTemperature, decodeLifetimeCycles,
   decodeSelfTestHistory, decodePortInventory, Counter, counterKindName,
   SelfTestHistory, ErrorCounters, NonMediumErrors, TemperatureReading,
-  LifetimeCycles, PortInventory
+  LifetimeCycles, PortInventory, selfTestSlotStateName, selfTestResultClassName
 from ironkeeper/util/sha256 import sha256
 
 const
@@ -91,6 +97,13 @@ type
     ## One command's preserved evidence.
     id*: string
     command*: string
+    question*: string
+      ## The name of the **logical question** this command answers. Two
+      ## commands of one question share it, so a reader can see that a header
+      ## probe and its expansion are one question's evidence rather than two.
+    attempt*: int
+      ## The one-based sequence of this command within its logical question.
+      ## `1` is the planned command; `2` is the one permitted expansion.
     cdb*: string
       ## The exact validated command bytes.
     timeoutMs*: int
@@ -133,6 +146,30 @@ type
       ## preserved evidence row for it does not make it one.
     issuedCommands*: int
       ## The same count, named for what it is.
+    plannedQuestions*: int
+      ## The logical questions the plan names. This is the plan's own size and
+      ## does not change when one question needs two transport commands.
+    attemptedQuestions*: int
+      ## The logical questions for which at least one transport command
+      ## actually reached the question - a command that returned an answer or
+      ## a device rejection. A question refused before its first command was
+      ## not attempted.
+    answeredQuestions*: int
+      ## The logical questions whose authoritative response answered the
+      ## question (observed or truncated). A header probe and its expansion
+      ## count as **one** answered question.
+    unsupportedQuestions*: int
+      ## The logical questions whose authoritative response established that
+      ## the device does not support the page or subpage.
+    unattemptedQuestions*: int
+      ## The logical questions no command was ever issued for.
+    transportCommands*: int
+      ## The actual transport commands issued, counted per command rather than
+      ## per question. It exceeds `attemptedQuestions` exactly when a
+      ## length-driven expansion was issued.
+    acquisitionExpansions*: int
+      ## The logical questions whose acquisition issued the one permitted
+      ## length-driven expansion.
     answeredCommands*: int
       ## The issued commands that carried a usable response.
     refusedCommands*: int
@@ -191,6 +228,8 @@ type
     temperature*: TemperatureReading
     lifetimeCycles*: LifetimeCycles
     portInventory*: PortInventory
+    informationalExceptions*: InformationalExceptions
+      ## The decoded standard informational-exceptions page (0x2F/0x00).
     commandEvidence*: seq[CommandEvidence]
     limitations*: seq[string]
     assessment*: DiagnosticAssessment
@@ -352,9 +391,6 @@ proc runDiagnosticComposition*(send: DiagnosticTransport, device: DeviceRecord,
   result.limitations.add("the protocol-specific port page is preserved as " &
     "an inventory of parameter codes and bytes; per-PHY counters are " &
     "observed through sysfs and are never decoded from those bytes")
-  result.limitations.add("this decoder does not read the informational " &
-    "exceptions log page, so no informational-exception observation is " &
-    "claimed by this document")
   result.evidenceComplete = true
   var budget = MaxDiagnosticEvidenceBytes
   var sequence = 0
@@ -373,11 +409,35 @@ proc runDiagnosticComposition*(send: DiagnosticTransport, device: DeviceRecord,
       result.evidenceComplete = false
       break
     inc sequence
-    let evidenceId = "cmd-" & $sequence
-    var probed = probeCommand(send, planned.command, observedAt())
-    var record = probed.record
-    let raw = probed.raw
-    record.evidenceId = evidenceId
+    let baseId = "cmd-" & $sequence
+    # The bounded acquisition asks the logical question and, when the
+    # validated header of the response declares more than the response
+    # carried, spends the one permitted length-driven expansion.
+    var acquired = acquire(send, planned.command, observedAt, budget)
+    # Every actual transport command keeps its own evidence identity, CDB,
+    # timestamp, outcome and raw digest. A header probe and its expansion are
+    # two commands of **one** logical question, so they share `question` and
+    # differ only in `attempt`.
+    var authoritativeId = baseId
+    for attempt in acquired.attempts:
+      let attemptId = if attempt.sequence == 1: baseId
+                      else: baseId & "." & $attempt.sequence
+      if attempt.sequence == acquired.authoritative:
+        authoritativeId = attemptId
+      var attemptEvidence =
+        evidenceOf(attemptId, attempt.record, attempt.raw, budget)
+      attemptEvidence.question = planned.name
+      attemptEvidence.attempt = attempt.sequence
+      result.commandEvidence.add attemptEvidence
+    var record = acquired.record
+    let raw = acquired.raw
+    record.evidenceId = authoritativeId
+    # The acquisition's own limit is published as an explicit limitation, so a
+    # consumer can distinguish "the page is complete" from "the page is a
+    # prefix we could not expand" without re-deriving it from the header.
+    if acquired.limit != alNone and acquired.limitDetail.len > 0:
+      result.limitations.add("acquisition of " & planned.name & ": " &
+        acquired.limitDetail)
 
     if isEnumeration(record.page):
       # The enumeration is decoded once, by its own grammar, and it is kept
@@ -393,7 +453,6 @@ proc runDiagnosticComposition*(send: DiagnosticTransport, device: DeviceRecord,
             "honoured by the device; the ordinary enumeration keeps its own " &
             "validity")
       result.capabilities.add record
-      result.commandEvidence.add evidenceOf(evidenceId, record, raw, budget)
       continue
 
     # ---- the advertisement is compared only when it is itself valid --------
@@ -426,7 +485,6 @@ proc runDiagnosticComposition*(send: DiagnosticTransport, device: DeviceRecord,
       record.evidence = "the page answered but neither complete enumeration " &
         "advertised it"
     result.capabilities.add record
-    result.commandEvidence.add evidenceOf(evidenceId, record, raw, budget)
 
     let answered = record.outcome in {doObserved, doTruncated}
     case record.page.pageCode
@@ -495,6 +553,17 @@ proc runDiagnosticComposition*(send: DiagnosticTransport, device: DeviceRecord,
           decodePortInventory(parseLogPage(raw, 0x18, 0x00))
       else:
         result.portInventory = PortInventory(outcome: record.outcome,
+          detail: (if record.detail.len > 0: record.detail
+                   else: record.evidence), decoder: record.decoder)
+    of 0x2f:
+      # The standard informational-exceptions page. It is decoded through its
+      # own grammar; a response that did not answer leaves the page's transport
+      # outcome stated and no invented ASC/ASCQ/temperature.
+      if answered:
+        result.informationalExceptions = decodeInformationalExceptions(raw)
+      else:
+        result.informationalExceptions = InformationalExceptions(
+          outcome: record.outcome,
           detail: (if record.detail.len > 0: record.detail
                    else: record.evidence), decoder: record.decoder)
     else:
@@ -670,6 +739,43 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
   report.observations.add observationOf("scsi.temperature_current",
     report.temperature.current, source, temperatureInstant,
     evidenceRefOf(report, 0x0d, 0x00))
+  # ---- the standard informational exceptions page -------------------------
+  # The page 0x2F observation is published beside the 0x0D temperature
+  # observation, never on top of it: the two pages are separate observations,
+  # each stamped with the instant of the command that produced it, so a reader
+  # can compare them instead of having one silently replace the other.
+  let infoInstant = commandInstantOf(report, 0x2f, 0x00)
+  let infoRef = evidenceRefOf(report, 0x2f, 0x00)
+  let info = report.informationalExceptions
+  let infoStatus =
+    if info.outcome in {doObserved, doTruncated}: osObserved
+    elif info.outcome == doMalformed: osInvalid
+    else: osUnavailable
+  report.observations.add Observation(name: "scsi.informational_exception_asc",
+    status: (if info.asc >= 0: osObserved else: infoStatus),
+    value: (if info.asc >= 0: informationalExceptionsAscText(info) else: ""),
+    unit: "additional_sense_code", source: source,
+    sourceField: boundTo(infoRef, "0x2F/0x00 parameter 0x0000 byte 0"),
+    collectedAt: infoInstant, reason: info.detail)
+  report.observations.add Observation(name: "scsi.informational_exception_ascq",
+    status: (if info.ascq >= 0: osObserved else: infoStatus),
+    value: (if info.ascq >= 0: informationalExceptionsAscqText(info) else: ""),
+    unit: "additional_sense_code_qualifier", source: source,
+    sourceField: boundTo(infoRef, "0x2F/0x00 parameter 0x0000 byte 1"),
+    collectedAt: infoInstant, reason: info.detail)
+  # The temperature the informational-exceptions page reports is a second
+  # source of temperature. It is named for its page and keeps its own instant:
+  # it never overwrites scsi.temperature_current, and an unavailable value is
+  # the empty string rather than a fabricated zero.
+  report.observations.add Observation(
+    name: "scsi.informational_exceptions_temperature",
+    status: (if info.temperature.len > 0: osObserved else: infoStatus),
+    value: info.temperature,
+    unit: (if info.temperatureUnit.len > 0: info.temperatureUnit
+           else: "celsius"),
+    source: source,
+    sourceField: boundTo(infoRef, "0x2F/0x00 parameter 0x0000 byte 2"),
+    collectedAt: infoInstant, reason: info.detail)
   let cycleReference = evidenceRefOf(report, 0x0e, 0x00)
   report.observations.add observationOf("scsi.start_stop_count",
     report.lifetimeCycles.accumulatedStartStopCycles, source, lifetimeInstant,
@@ -783,12 +889,48 @@ proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet) =
         inc answered
     if record.outcome in {doTransportFailed, doTimedOut, doPermissionDenied}:
       inc failed
+  # The logical-question counts are counted from the plan and the capabilities,
+  # while the transport-command count is counted from the evidence rows: a
+  # header probe and its expansion are two commands of **one** question, and
+  # the two must not be confused for two answered questions.
+  var attemptedQuestions = 0
+  var answeredQuestions = 0
+  var unsupportedQuestions = 0
+  var acquisitionExpansions = 0
+  for record in report.capabilities:
+    if record.outcome notin {doNotAttempted, doRefusedByAuthority}:
+      inc attemptedQuestions
+    if record.outcome in {doObserved, doTruncated}:
+      inc answeredQuestions
+    if record.support == csObservedUnsupported:
+      inc unsupportedQuestions
+  for evidence in report.commandEvidence:
+    if evidence.attempt > 1:
+      inc acquisitionExpansions
+  var transportCommands = 0
+  for evidence in report.commandEvidence:
+    if evidence.attempt == 1:
+      # Only an attempt that reached the question is a transport command. A
+      # question refused before its first command leaves one evidence row with
+      # outcome `refused_by_authority` and no transport command.
+      if evidence.outcome notin ["not_attempted", "refused_by_authority"]:
+        inc transportCommands
+    else:
+      if evidence.outcome notin ["not_attempted", "refused_by_authority"]:
+        inc transportCommands
   report.assessment.plannedCommands = planned
   report.assessment.issuedCommands = issued
   report.assessment.executedCommands = issued
   report.assessment.answeredCommands = answered
   report.assessment.refusedCommands = refused
   report.assessment.unattemptedCommands = unattempted
+  report.assessment.plannedQuestions = planned
+  report.assessment.attemptedQuestions = attemptedQuestions
+  report.assessment.answeredQuestions = answeredQuestions
+  report.assessment.unsupportedQuestions = unsupportedQuestions
+  report.assessment.unattemptedQuestions = planned - attemptedQuestions
+  report.assessment.transportCommands = transportCommands
+  report.assessment.acquisitionExpansions = acquisitionExpansions
   report.assessment.observedPages = observed
   report.assessment.unsupportedPages = unsupported
   report.assessment.commandUnsupported = commandUnsupported
@@ -936,6 +1078,8 @@ proc jsonOf(evidence: CommandEvidence): JsonNode =
   result = newJObject()
   result["id"] = newJString(evidence.id)
   result["command"] = newJString(evidence.command)
+  result["question"] = newJString(evidence.question)
+  result["attempt"] = newJInt(evidence.attempt)
   result["cdb"] = newJString(evidence.cdb)
   result["timeout_ms"] = newJInt(evidence.timeoutMs)
   result["ioctl_ok"] = newJBool(evidence.ioctlOk)
@@ -979,6 +1123,58 @@ proc jsonOf(counter: Counter): JsonNode =
   result["value"] = newJString(counter.value)
   result["unit"] = newJString(counter.unit)
   result["kind"] = newJString(counterKindName(counter.kind))
+
+proc evidenceSemantics*(report: DiagnosticReport,
+                        executionDisposition: string): JsonNode =
+  ## The six independent dimensions of a diagnostic document, stated once.
+  ##
+  ## A reader that has to infer these from a mixture of counts and prose will
+  ## eventually conflate two of them, so the document states each dimension by
+  ## name:
+  ##
+  ## 1. **Execution disposition** - what happened to the *execution*: did it
+  ##    exhaust the roster it planned, or was it refused, cancelled or stopped?
+  ##    The composition is a pure function of the responses and cannot know
+  ##    this, so a report read on its own states the dimension as `null`; the
+  ##    operation receipt, which does know, states the value in its place.
+  ## 2. **Diagnostic completeness** - how much of the planned evidence the
+  ##    device actually answered: `complete`, `partial` or `failed`.
+  ## 3. **Command roster completion** - whether every planned question was
+  ##    asked. A completed execution has a complete roster even when its
+  ##    diagnostic completeness is `partial`.
+  ## 4. **Raw evidence retention completeness** - whether every byte the
+  ##    commands returned was preserved within the evidence budget. A response
+  ##    that was fully retained may still be a prefix the device never expanded.
+  ## 5. **Per-measurement observation status** - each observation carries its
+  ##    own `observed`/`unavailable`/`unsupported`/`invalid` status, so an
+  ##    unsupported capability is never read as a measurement of zero.
+  ## 6. **Media verdict** - a diagnostic operation establishes none; the field
+  ##    is `null` rather than an omission, so its absence cannot be mistaken
+  ##    for a pass.
+  result = newJObject()
+  result["dimensions_are_independent"] = newJBool(true)
+  if executionDisposition.len > 0:
+    result["execution_disposition"] = newJString(executionDisposition)
+  else:
+    result["execution_disposition"] = newJNull()
+  result["diagnostic_completeness"] =
+    newJString(report.assessment.completeness)
+  let rosterComplete = report.assessment.unattemptedCommands == 0 and
+    report.assessment.refusedCommands == 0 and
+    report.assessment.issuedCommands >= report.assessment.plannedCommands
+  result["command_roster_completion"] =
+    newJString(if rosterComplete: "complete" else: "incomplete")
+  result["evidence_retention_completeness"] =
+    newJString(if report.evidenceComplete: "complete" else: "partial")
+  var statuses: array[ObservationStatus, int]
+  for observation in report.observations:
+    inc statuses[observation.status]
+  var measurements = newJObject()
+  measurements["individual_status_per_observation"] = newJBool(true)
+  for status in ObservationStatus:
+    measurements[statusName(status)] = newJInt(statuses[status])
+  result["per_measurement_status"] = measurements
+  result["media_verdict"] = newJNull()
 
 proc toJson*(report: DiagnosticReport): JsonNode =
   ## The versioned diagnostic document.
@@ -1061,8 +1257,13 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   for entry in report.selfTestHistory.entries:
     var item = newJObject()
     item["index"] = newJInt(entry.index)
+    # The slot state and the result class are stated explicitly, so a reader
+    # can tell an established test from a slot fact without inferring it from a
+    # power-on hour or an LBA that happens to be zero.
+    item["state"] = newJString(selfTestSlotStateName(entry.state))
     item["test"] = newJString(entry.testName)
     item["result"] = newJString(entry.resultName)
+    item["result_class"] = newJString(selfTestResultClassName(entry.resultClass))
     item["segment"] = newJInt(entry.failedSegment)
     item["power_on_hours"] = newJString(entry.powerOnHours)
     item["in_progress"] = newJBool(entry.inProgress)
@@ -1072,6 +1273,19 @@ proc toJson*(report: DiagnosticReport): JsonNode =
     item["ascq"] = newJInt(entry.ascq)
     history.add item
   result["self_test_history"] = history
+  # The complete slot roster is published beside the established tests, so a
+  # reader can see that nineteen allocated slots were empty rather than
+  # nineteen tests having disappeared. It is additive: `self_test_history`
+  # keeps its meaning of "tests", and `self_test_slots` carries every slot.
+  var slotRoster = newJArray()
+  for slot in report.selfTestHistory.slots:
+    var item = newJObject()
+    item["index"] = newJInt(slot.index)
+    item["state"] = newJString(selfTestSlotStateName(slot.state))
+    slotRoster.add item
+  result["self_test_slots"] = slotRoster
+  result["self_test_established"] = newJInt(report.selfTestHistory.established)
+  result["self_test_unused_slots"] = newJInt(report.selfTestHistory.unusedSlots)
 
   var counters = newJArray()
   for direction in report.errorCounters:
@@ -1087,6 +1301,40 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   result["error_counters"] = counters
   result["non_medium_errors"] = jsonOf(report.nonMediumErrors.count)
   result["temperature"] = jsonOf(report.temperature.current)
+  # The informational-exceptions page is published under its canonical name.
+  # `legacy_name` records the historical designation so a report that used to
+  # call this page `vendor_page_2f` can still be joined to this one.
+  var infoNode = newJObject()
+  infoNode["page"] = newJString(InformationalExceptionsCanonicalName)
+  infoNode["legacy_name"] = newJString(InformationalExceptionsLegacyName)
+  infoNode["outcome"] = newJString(outcomeName(report.informationalExceptions.outcome))
+  infoNode["parameter_present"] =
+    newJBool(report.informationalExceptions.parameterPresent)
+  infoNode["asc"] = newJString(informationalExceptionsAscText(
+    report.informationalExceptions))
+  infoNode["ascq"] = newJString(informationalExceptionsAscqText(
+    report.informationalExceptions))
+  infoNode["temperature"] = newJString(
+    report.informationalExceptions.temperature)
+  infoNode["temperature_unit"] = newJString(
+    report.informationalExceptions.temperatureUnit)
+  infoNode["no_exception_reported"] =
+    newJBool(report.informationalExceptions.noExceptionReported)
+  infoNode["reported_exception"] =
+    newJBool(report.informationalExceptions.reportedException)
+  infoNode["detail"] = newJString(report.informationalExceptions.detail)
+  # Every parameter the page carried is preserved verbatim, so a reader can see
+  # the bytes this decoder did not interpret.
+  var infoParams = newJArray()
+  for parameter in report.informationalExceptions.preservedParameters:
+    var item = newJObject()
+    item["code"] = newJInt(parameter.code)
+    item["control"] = newJInt(parameter.control)
+    item["length"] = newJInt(parameter.data.len)
+    item["data_hex"] = newJString(hexOf(parameter.data))
+    infoParams.add item
+  infoNode["parameters"] = infoParams
+  result["informational_exceptions"] = infoNode
 
   var lifetime = newJObject()
   lifetime["manufactured_year"] =
@@ -1129,6 +1377,21 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   assessment["refused_commands"] = newJInt(report.assessment.refusedCommands)
   assessment["unattempted_commands"] =
     newJInt(report.assessment.unattemptedCommands)
+  # The logical questions and the actual transport commands are separate
+  # quantities: a header probe and its expansion answer one question with two
+  # commands, so `transport_commands` may exceed `attempted_questions` and
+  # `answered_questions` never counts the two commands twice.
+  assessment["planned_questions"] = newJInt(report.assessment.plannedQuestions)
+  assessment["attempted_questions"] =
+    newJInt(report.assessment.attemptedQuestions)
+  assessment["answered_questions"] = newJInt(report.assessment.answeredQuestions)
+  assessment["unsupported_questions"] =
+    newJInt(report.assessment.unsupportedQuestions)
+  assessment["unattempted_questions"] =
+    newJInt(report.assessment.unattemptedQuestions)
+  assessment["transport_commands"] = newJInt(report.assessment.transportCommands)
+  assessment["acquisition_expansions"] =
+    newJInt(report.assessment.acquisitionExpansions)
   assessment["observed_pages"] = newJInt(report.assessment.observedPages)
   assessment["unsupported_pages"] =
     newJInt(report.assessment.unsupportedPages)
@@ -1150,6 +1413,12 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   result["assessment"] = assessment
   result["evidence_bytes"] = newJInt(report.evidenceBytes)
   result["evidence_complete"] = newJBool(report.evidenceComplete)
+  # The six dimensions are stated once, as separate named statements, so a
+  # consumer cannot conflate an execution that completed with evidence that is
+  # complete, or a fully retained response with a page the device finished.
+  # The composition does not know the execution disposition, so it is `null`
+  # here; the operation receipt states the value in its place.
+  result["evidence_semantics"] = evidenceSemantics(report, "")
   # A diagnostic operation establishes no media verdict. The field is present
   # and null so that a reader cannot mistake its absence for an omission.
   result["media_verdict"] = newJNull()

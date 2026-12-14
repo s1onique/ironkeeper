@@ -1,0 +1,13 @@
+# W3 informational-exceptions decoder over the physical cmd-13 response
+# fixture: tests/fixtures/diagnostics/physical-diagnostic-20261214T122710Z.json (cmd-13)
+# physical raw: af00000c0000030800001d4443000000
+
+=== physical cmd-13 (af00000c0000030800001d4443000000) ===
+physical: outcome=observed present=true asc=0x00 ascq=0x00 temp='29'celsius noException=true reported=false params=1 detail=
+legacy resolves to: informational_exceptions
+canonical resolves to: informational_exceptions
+nonzero-exception: outcome=observed present=true asc=0x03 ascq=0x11 temp='30'celsius noException=false reported=true params=1 detail=
+short-parameter: outcome=observed present=true asc=0x00 ascq=0x00 temp='' noException=true reported=false params=1 detail=the informational exceptions parameter carries fewer than three data bytes, so no temperature is established
+no-parameter-zero: outcome=unavailable present=false asc= ascq= temp='' noException=false reported=false params=1 detail=the page does not carry parameter 0x0000
+wrong-page: outcome=malformed present=false asc= ascq= temp='' noException=false reported=false params=0 detail=the response reports page 0x1C instead of 0x2F
+vendor-parameter: outcome=observed present=true asc=0x00 ascq=0x00 temp='29'celsius noException=true reported=false params=2 detail=

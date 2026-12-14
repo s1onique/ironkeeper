@@ -62,7 +62,14 @@ type
     truncated*: bool
       ## True when the declared length exceeds the available bytes.
     malformed*: bool
-      ## True when a parameter runs past the end of the page.
+      ## True when a parameter runs past the end of the page **and** the
+      ## response carried its whole declared payload. A parameter cut off by
+      ## the acquisition of a truncated response is not malformed.
+    incompleteParameters*: int
+      ## How many parameters were cut off by the acquisition of a truncated
+      ## response. At most one parameter is ever incomplete, because the
+      ## parse stops inside it; the count is carried so a decoder can say
+      ## that the roster it read is a prefix by one.
     complete*: bool
       ## True when every declared parameter was parsed and none was truncated
       ## or malformed.
@@ -145,8 +152,18 @@ proc parseLogPage*(body: seq[byte], pageCode, subpageCode: int): LogPage =
   # The parse never reads past the smaller of the declared length and the
   # bytes that are present: an over-declared page is truncated, not
   # over-read.
+  #
+  # A trailing parameter that runs past the **available** bytes of a
+  # truncated response is not malformed device data: the acquisition stopped
+  # inside it, so its tail was never retrieved. The parameter is preserved as
+  # incomplete and the page stays `truncated`. Malformation is therefore only
+  # established against a response that carries its whole declared payload -
+  # a complete response whose parameter list does not add up is malformed,
+  # while an allocation-limited response whose last parameter is cut off is
+  # exactly what an acquisition limit looks like.
   let limit = min(result.declaredLength, result.availableLength)
   var offset = 0
+  result.incompleteParameters = 0
   while offset + LogHeaderLength <= limit:
     if result.parameters.len >= MaxLogParameters:
       result.problem = "the response carries more parameters than the bound"
@@ -159,6 +176,15 @@ proc parseLogPage*(body: seq[byte], pageCode, subpageCode: int): LogPage =
     let control = int(body[LogHeaderLength + offset + 2])
     let length = int(body[LogHeaderLength + offset + 3])
     if offset + LogHeaderLength + length > limit:
+      if result.truncated:
+        # The acquisition stopped inside this parameter. Its header was read
+        # and its data is a prefix of the bytes the device declared, so the
+        # parameter is recorded as incomplete rather than as a malformed one,
+        # and the parse stops here with the parameters it fully carries.
+        result.incompleteParameters += 1
+        result.problem = "the response is truncated inside parameter 0x" &
+          code.toHex(4) & ": its declared data was not fully retrieved"
+        return
       result.malformed = true
       result.problem = "parameter 0x" & code.toHex(4) &
         " runs past the end of the page"

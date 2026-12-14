@@ -517,13 +517,26 @@ proc selfTestEntry(code, codeByte, segment, poh: int, lba: string,
     int(senseKey).toHex(2) & int(asc).toHex(2) & int(ascq).toHex(2) & "00"
 
 proc selfTestPage(entries: seq[string]): seq[byte] =
-  ## A full self-test results page: header, the given entries, then unused
-  ## parameters up to the declared four hundred bytes.
+  ## A full self-test results page: header, the given entries, then **unused
+  ## parameters** up to the declared four hundred bytes.
+  ##
+  ## An unused slot is not padding. The device allocates twenty slots, and an
+  ## empty one carries a valid parameter code and control header with an
+  ## all-zero sixteen-byte payload. A page that is merely zero-filled after its
+  ## entries is not a slot list at all, so this helper emits real slots: the
+  ## witnesses below can then tell an unused slot from a padded tail, which is
+  ## exactly the distinction the corrected decoder draws.
   result = bytesOf("1000" & "0190")
   for entry in entries:
     result.add bytesOf(entry)
-  while result.len < 404:
-    result.add 0
+  var code = 1 + entries.len
+  while result.len + 20 <= 404:
+    var slot = int(code shr 8).toHex(2) & int(code and 0xff).toHex(2) & "00" &
+      "10"
+    for _ in 0 ..< 16:
+      slot.add "00"
+    result.add bytesOf(slot)
+    inc code
 
 proc selfTestWitnesses(t: TestSuite) =
   ## F11: the self-test results page is a parameter list of twenty entries.

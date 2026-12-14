@@ -1,0 +1,7 @@
+# NON-VACUITY REVERSAL 2: malformed classification restored for allocation truncation
+# edit: src/ironkeeper/storage/scsilog.nim -- the truncated-trailing-parameter branch sets malformed
+# intended witness: A07
+
+FAIL scsi_diagnostic_correction (1 of 102 checks failed)
+  - T: expected A07 the allocation-limited response is not malformed
+Error: execution of an external program failed: '/tmp/w0bindir/rev2'

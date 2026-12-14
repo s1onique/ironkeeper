@@ -1,0 +1,16 @@
+# NON-VACUITY REVERSAL 3: unused-slot promotion restored
+# edit: src/ironkeeper/storage/scsiltl.nim -- zero-payload slots added as established tests
+# intended witnesses: D01, D02, D03, D04
+
+  - T: D01 the physical page establishes one test: expected 1 but got 20
+  - T: D01 the physical page leaves nineteen slots unused: expected 19 but got 0
+  - T: D01 only established tests are entries: expected 1 but got 20
+  - T: D02 a completed test at hour zero is established: expected 1 but got 20
+  - T: D02 an in-progress test is established: expected 1 but got 20
+  - T: D03 an all-unused page establishes nothing: expected 0 but got 20
+  - T: D03 an all-unused page is twenty unused slots: expected 20 but got 0
+  - T: D03 unused slots emit no per-slot observation: expected 0 but got 20
+  - T: D03 the roster observation establishes no test: expected 0 but got 20
+  - T: D03 the unused report establishes no test: expected 0 but got 20
+  - T: D04 a malformed slot establishes no test: expected 0 but got 19
+Error: execution of an external program failed: '/tmp/w0bindir/rev3'

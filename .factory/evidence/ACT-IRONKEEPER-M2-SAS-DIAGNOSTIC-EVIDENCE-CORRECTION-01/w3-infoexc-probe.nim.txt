@@ -1,0 +1,44 @@
+## W3 probe: informational exceptions decoding. Scratch instrument.
+import std/[json, strutils]
+
+import ironkeeper/storage/scsiinfoexc
+from ironkeeper/storage/scsicapability import outcomeName
+
+proc bytesOf(hex: string): seq[byte] =
+  result = @[]
+  var i = 0
+  while i + 1 < hex.len:
+    result.add byte(parseHexInt(hex[i .. i + 1]))
+    i += 2
+
+let doc = parseFile("tests/fixtures/diagnostics/physical-diagnostic-20261214T122710Z.json")
+var raw: seq[byte]
+for c in doc["commands"]:
+  if c["id"].getStr == "cmd-13":
+    raw = bytesOf(c["raw_hex"].getStr)
+
+proc show(label: string, body: seq[byte]) =
+  let ex = decodeInformationalExceptions(body)
+  echo label, ": outcome=", outcomeName(ex.outcome), " present=", ex.parameterPresent,
+       " asc=", informationalExceptionsAscText(ex),
+       " ascq=", informationalExceptionsAscqText(ex),
+       " temp='", ex.temperature, "'", ex.temperatureUnit,
+       " noException=", ex.noExceptionReported, " reported=", ex.reportedException,
+       " params=", ex.preservedParameters.len, " detail=", ex.detail
+
+echo "=== physical cmd-13 (af00000c0000030800001d4443000000) ==="
+show("physical", raw)
+echo "legacy resolves to: ", informationalExceptionsPageName("vendor_page_2f")
+echo "canonical resolves to: ",
+     informationalExceptionsPageName("informational_exceptions")
+
+# A nonzero informational exception cannot be reported as normal.
+show("nonzero-exception", bytesOf("af00000c0000030803111e0000000000"))
+# A parameter shorter than three bytes establishes no temperature.
+show("short-parameter", bytesOf("af000006000003020000"))
+# A page that carries no parameter 0x0000.
+show("no-parameter-zero", bytesOf("af000008000103040001000000"))
+# A response that names a different page is not this page's answer.
+show("wrong-page", bytesOf("1c00000c0000030800001d4443000000"))
+# An unknown vendor parameter is preserved, not interpreted.
+show("vendor-parameter", bytesOf("af0000140000030800001d444300000080010304deadbeef"))

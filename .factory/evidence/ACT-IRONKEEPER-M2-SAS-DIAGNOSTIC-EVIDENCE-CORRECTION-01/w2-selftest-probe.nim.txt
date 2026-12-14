@@ -1,0 +1,103 @@
+## W2 focused probe: decode the physical self-test page and print the slot
+## classification. Scratch instrument; never committed.
+import std/[json, strutils]
+
+import ironkeeper/storage/scsiltl
+from ironkeeper/storage/scsicapability import outcomeName
+
+proc bytesOf(hex: string): seq[byte] =
+  result = @[]
+  var i = 0
+  while i + 1 < hex.len:
+    result.add byte(parseHexInt(hex[i .. i + 1]))
+    i += 2
+
+let doc = parseFile("tests/fixtures/diagnostics/physical-diagnostic-20261214T122710Z.json")
+var raw: seq[byte]
+for c in doc["commands"]:
+  if c["id"].getStr == "cmd-9":
+    raw = bytesOf(c["raw_hex"].getStr)
+
+let hist = decodeSelfTestHistory(raw)
+echo "outcome=", outcomeName(hist.outcome), " complete=", hist.complete
+echo "slots=", hist.slots.len, " established=", hist.established,
+     " unused=", hist.unusedSlots, " malformed=", hist.malformedSlots
+echo "entries=", hist.entries.len
+echo "detail=", hist.detail
+for e in hist.entries:
+  echo "  ESTABLISHED slot=0x", e.index.toHex(4), " test=", e.testName,
+       " result=", e.resultName, " class=", selfTestResultClassName(e.resultClass),
+       " poh=", e.powerOnHours, " lba='", e.lbaFirstFailure, "'"
+var unusedCodes: seq[string] = @[]
+for s in hist.slots:
+  if s.state == stsUnused: unusedCodes.add "0x" & s.index.toHex(4)
+echo "unused slot codes: ", unusedCodes.join(" ")
+
+# ---- synthetic classification witnesses -----------------------------------
+proc slot(code: int, data: seq[byte], length = -1): seq[byte] =
+  result = @[byte((code shr 8) and 0xff), byte(code and 0xff), 0x03'u8]
+  result.add byte(if length < 0: data.len else: length)
+  result.add data
+
+proc page(slots: seq[seq[byte]]): seq[byte] =
+  var payload: seq[byte] = @[]
+  for s in slots: payload.add s
+  result = @[0x10'u8, 0x00'u8, byte((payload.len shr 8) and 0xff),
+             byte(payload.len and 0xff)]
+  result.add payload
+
+proc zeros(n: int): seq[byte] = newSeq[byte](n)
+proc entryData(codeByte, seg: int, poh: int, lba: uint64): seq[byte] =
+  result = @[byte(codeByte), byte(seg), byte((poh shr 8) and 0xff),
+             byte(poh and 0xff)]
+  for i in countdown(7, 0): result.add byte((lba shr (i * 8)) and 0xff)
+  result.add @[0x03'u8, 0x11'u8, 0x00'u8, 0x00'u8]
+
+proc show(label: string, p: seq[byte]) =
+  let h = decodeSelfTestHistory(p)
+  echo label, ": outcome=", outcomeName(h.outcome), " complete=", h.complete,
+       " slots=", h.slots.len, " established=", h.established,
+       " unused=", h.unusedSlots, " malformed=", h.malformedSlots
+  for e in h.entries:
+    echo "   est slot=0x", e.index.toHex(4), " test=", e.testName,
+         " result=", e.resultName, " class=", selfTestResultClassName(e.resultClass),
+         " poh=", e.powerOnHours, " lba='", e.lbaFirstFailure, "'"
+  for s in h.slots:
+    if s.state != stsEstablished:
+      echo "   slot 0x", s.index.toHex(4), " = ", selfTestSlotStateName(s.state)
+
+# all slots unused
+var allUnused: seq[seq[byte]] = @[]
+for c in 1 .. 20: allUnused.add slot(c, zeros(16))
+show("all-unused", page(allUnused))
+
+# one completed test at hour 0 (a real test, not an unused slot)
+show("zero-hour-completed", page(@[slot(1, entryData(0x40, 0, 0, 0))]))
+
+# in-progress at zero hours
+show("in-progress-zero-hour", page(@[slot(1, entryData(0x4f, 0, 0, 0))]))
+
+# failed with failing LBA
+show("failed-with-lba", page(@[slot(1, entryData(0x46, 0, 1234, 0x1122334455'u64))]))
+
+# reserved result
+show("reserved-result", page(@[slot(1, entryData(0x4a, 0, 99, 0))]))
+
+# noncontiguous populated slots
+show("noncontiguous", page(@[slot(1, entryData(0x40, 0, 10, 0)),
+                             slot(5, zeros(16)),
+                             slot(17, entryData(0x40, 0, 20, 0))]))
+
+# truncated parameter (declared length runs past the page)
+block:
+  var p = page(@[slot(1, entryData(0x40, 0, 10, 0))])
+  p[2] = 0x00; p[3] = 0xc8
+  show("truncated-parameter", p)
+
+# duplicate parameter identity
+show("duplicate-identity", page(@[slot(1, entryData(0x40, 0, 10, 0)),
+                                  slot(1, entryData(0x40, 0, 20, 0))]))
+
+# invalid parameter length
+show("invalid-length", page(@[slot(1, entryData(0x40, 0, 10, 0), length = 12)]))
+

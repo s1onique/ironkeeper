@@ -96,7 +96,14 @@ proc settleExecution*(execution: var DiagnosticExecution,
   execution.plan = @[]
   for plannedQuestion in planned.questions:
     execution.plan.add plannedQuestion.name
-  if guard.stop == gsAuthorised and guard.asked == planned.questions.len:
+  # The roster is exhausted exactly when no question was left unattempted and
+  # the guard never stopped the operation. The command count is **not** the
+  # question count: a length-driven expansion spends one further command on a
+  # question the plan already named, so `guard.asked` may exceed the plan's
+  # size on a fully completed execution. Comparing the two as equals would
+  # report such an execution as failed while every question had been asked.
+  if guard.stop == gsAuthorised and guard.asked >= planned.questions.len and
+     report.assessment.unattemptedQuestions == 0:
     finished(guard)
   execution.stop = guard.stop
   execution.stopReason = guard.reason

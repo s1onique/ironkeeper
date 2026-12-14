@@ -1,0 +1,18 @@
+# W4 offline reinterpretation of the historical physical receipt
+
+receipt: .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-PHYSICAL-COMMISSIONING-01/receipt/terminal.json
+receipt sha256 before: 61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+receipt sha256 after:  61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+artifact: .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01/offline-reinterpretation.json
+artifact sha256: deb14a34fb1af98304fe9a62d837ba6c160c0c56058aa5673785d67d8e83660d
+
+origin= offline_reinterpretation offline= True schema= 1
+decoder= {'identity': 'irk-scsi-diagnostic-offline-v1', 'interpretation_timestamp': '2026-12-14T16:20:00Z', 'origin': 'offline_reinterpretation'}
+original.job_id= job-20261214T122710Z-0001 sha= 61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f modified= False
+execution_disposition= completed
+self_test slots= 20 established= 1 unused= 19 tests= 1
+scan outcome= truncated events= 41 events_complete= False declared_total= 49172 captured= 1024 unretrieved= 48148
+pending outcome= device_rejected support= observed_unsupported count_observed= False count= ''
+ie outcome= observed asc= 0x00 ascq= 0x00 temp= 29 celsius no_exception= True
+correction= {'self_test_rows_originally_reported': 20, 'self_test_established_corrected': 1, 'self_test_unused_slots_corrected': 19}
+remaining_limitations= 7

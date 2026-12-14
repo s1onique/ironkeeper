@@ -1,0 +1,84 @@
+## W4 probe: the six evidence dimensions over the physical fixture.
+import std/[json, strutils]
+
+import ironkeeper/storage/diagreport
+from ironkeeper/storage/scsicdb import BuiltCommand, transferLength,
+  DiagnosticCommand, dckLogSense
+from ironkeeper/storage/scsicapability import DiagnosticTransport, PageIdentity
+from ironkeeper/storage/scsitransport import ScsiResponse, sooCompleted,
+  sooDeviceRejected, ScsiStatusGood, HostStatusOk, DriverStatusOk
+from ironkeeper/storage/scsiinfoexc import InformationalExceptionsCanonicalName
+from ironkeeper/storage/types import DeviceRecord
+
+proc bytesOf(hex: string): seq[byte] =
+  result = @[]
+  var i = 0
+  while i + 1 < hex.len:
+    result.add byte(parseHexInt(hex[i .. i + 1]))
+    i += 2
+
+let doc = parseFile("tests/fixtures/diagnostics/physical-diagnostic-20261214T122710Z.json")
+
+proc rawOfId(id: string): seq[byte] =
+  for c in doc["commands"]:
+    if c["id"].getStr == id:
+      return bytesOf(c["raw_hex"].getStr)
+  @[]
+
+let transport: DiagnosticTransport =
+  proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    {.cast(gcsafe).}:
+      # The page identity is carried by the command text the builder produced.
+      var data: seq[byte]
+      var rejected = false
+      if commandText.contains("0x10/0x00"): data = rawOfId("cmd-9")
+      elif commandText.contains("0x15/0x01"): rejected = true
+      elif commandText.contains("0x15/0x00"): data = rawOfId("cmd-10")
+      elif commandText.contains("0x2F/0x00"): data = rawOfId("cmd-13")
+      ScsiResponse(outcome: (if rejected: sooDeviceRejected else: sooCompleted),
+        command: commandText, ioctlOk: true, ioctlErrno: 0,
+        scsiStatus: ScsiStatusGood, hostStatus: HostStatusOk,
+        driverStatus: DriverStatusOk,
+        residual: built.transferLength - data.len,
+        requestedLength: built.transferLength, availableLength: data.len,
+        data: data)
+
+let device = DeviceRecord(kernelName: "sdj", major: "8", minor: "144",
+  vendor: "SEAGATE", model: "ST4000NM0023", serial: "Z1Z00000",
+  firmware: "0004", wwn: "0x5000c50000000000", capacityBytes: "4000000000000")
+
+proc q(name: string, page, subpage: int): DiagnosticQuestion =
+  DiagnosticQuestion(name: name,
+    page: PageIdentity(pageCode: page, subpageCode: subpage),
+    command: DiagnosticCommand(kind: dckLogSense, pageCode: page,
+      subpageCode: subpage, allocationLength: 1024, timeoutMs: 10000))
+
+let plan = DiagnosticQuestionSet(questions: @[
+  q("self_test_results", 0x10, 0x00),
+  q("background_scan", 0x15, 0x00),
+  q("pending_defects", 0x15, 0x01),
+  q(InformationalExceptionsCanonicalName, 0x2f, 0x00)])
+
+let report = runDiagnosticComposition(transport, device, plan,
+                                      "2026-12-14T12:27:11Z")
+let a = report.assessment
+echo "planned_q=", a.plannedQuestions, " attempted_q=", a.attemptedQuestions,
+     " answered_q=", a.answeredQuestions, " unsupported_q=",
+     a.unsupportedQuestions, " unattempted_q=", a.unattemptedQuestions
+echo "transport_commands=", a.transportCommands, " expansions=",
+     a.acquisitionExpansions, " completeness=", a.completeness,
+     " evidence_complete=", report.evidenceComplete
+echo "scan events=", report.backgroundScan.events.len,
+     " events_complete=", report.backgroundScan.eventsComplete
+echo "pending count_observed=", report.pendingDefects.countObserved,
+     " count=", report.pendingDefects.count,
+     " outcome=", report.pendingDefects.outcome
+echo "self_test established=", report.selfTestHistory.established,
+     " unused=", report.selfTestHistory.unusedSlots
+let document = toJson(report)
+echo "--- evidence_semantics (report) ---"
+echo document["evidence_semantics"].pretty
+echo "--- media_verdict --- ", document["media_verdict"]
+echo "--- limitations ---"
+for l in report.limitations: echo "  - ", l

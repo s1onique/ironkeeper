@@ -1,0 +1,9 @@
+  scsi.self_test_entries status=osObserved value=1 reason=the page allocates 20 slot(s): 1 established test(s) and 19 unused slot(s)
+  scsi.self_test_1.result status=osObserved value=completed reason=
+self-test observations emitted = 2
+history.established = 1
+history.unusedSlots = 19
+json self_test_history len = 1
+json self_test_established = 1
+json self_test_unused_slots = 19
+json self_test_slots len = 20

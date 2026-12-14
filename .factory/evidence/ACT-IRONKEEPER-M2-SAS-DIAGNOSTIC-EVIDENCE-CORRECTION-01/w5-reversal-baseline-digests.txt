@@ -1,0 +1,4 @@
+4a9f7728f4f8898303c1827c0223c82e89a9b6203b9aa11664e706627878ef3c  src/ironkeeper/storage/scsiacquisition.nim
+ea25008292266711c361e33b03e98f325dce56095429068d7e826cff9fa66940  src/ironkeeper/storage/scsilog.nim
+7fa3ab15de2345c63ec95cf4e5d7d60b58170eb19499f3806d37236484962e5e  src/ironkeeper/storage/scsiltl.nim
+5cdaa84e731c12501e9e70830cba7f35b6e94bbfdea299524cc0eac43756cb18  src/ironkeeper/storage/diagreport.nim

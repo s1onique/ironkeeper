@@ -204,6 +204,13 @@ proc diagnosticReceipt*(execution: DiagnosticExecution,
   result["admission"] = admissionDocument(execution.reasons,
                                           execution.providerRows)
 
+  # The report states the six dimensions with the execution disposition left
+  # `null`, because the composition cannot know it. The receipt knows it, so it
+  # states the block again with the value in place: the two documents agree on
+  # every dimension and differ only by the one fact the report could not have.
+  result["evidence_semantics"] =
+    evidenceSemantics(execution.report, executionStateOf(execution))
+
 proc diagnosticRefusalReceipt*(identity: DiagnosticReceiptIdentity,
                                reason: string,
                                reasons: seq[string] = @[],

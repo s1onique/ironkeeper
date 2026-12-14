@@ -1,0 +1,8 @@
+# NON-VACUITY REVERSAL 4: informational-exceptions decoding disabled
+# edit: src/ironkeeper/storage/diagreport.nim -- 0x2F composition branch returns an unavailable record
+# intended witness: D06 (composition)
+
+FAIL scsi_diagnostic_correction (2 of 107 checks failed)
+  - T: D06 the composition decodes the temperature: expected 29 but got 
+  - T: D06 the composition publishes the temperature: expected 29 but got 
+Error: execution of an external program failed: '/tmp/w0bindir/rev4'
