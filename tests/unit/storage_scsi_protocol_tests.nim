@@ -611,7 +611,7 @@ proc rejectedPageFieldResponse(cdbByte = 2): ScsiResponse =
   ## The additional sense code alone would say only that *some* field of the
   ## command was refused, which establishes nothing about the page, so the
   ## fixture states the pointer a real device supplies: SKSV set, C/D set (a
-  ## command field), BPV set, and a bit pointer that names page-code bit 4.
+  ## command field), BPV set, and a bit pointer that names page-code bit 3.
   let sense = interpretSense(bytesOf("700005000000000a" & "00000000" &
                                      "24" & "00" & "00" & "cb" & "00" &
                                      int(cdbByte).toHex(2)))
@@ -947,31 +947,59 @@ proc senseFieldPointerWitnesses(t: TestSuite) =
   t.checkEq("a field outside the declared length establishes nothing",
             verdict(outsideDeclared).support, csUnknown)
 
-  # (7) A byte-2 pointer whose bit pointer names page-code bit 4.
+  # (7) A byte-2 pointer whose bit pointer names page-code bit 3.
+  #
+  # The bit pointer is numbered directly: the encoded value *is* the bit
+  # position inside the addressed byte, so `cb` (BPV set, bit pointer 3)
+  # names bit 3 and the page-code field.
   let pageCodeBit = fieldPointerOf(
     interpretSense(bytesOf(fixedSense("cb", "0002"))))
   t.check("the bit pointer is marked valid", pageCodeBit.bitPointerValid)
   t.checkEq("the bit pointer is preserved as the sense encoded it",
             pageCodeBit.bitPointer, 3)
-  t.checkEq("the bit pointer counts from the most significant bit",
-            pageCodeBit.cdbBit, 4)
+  t.checkEq("the bit pointer names the encoded bit position",
+            pageCodeBit.cdbBit, 3)
   let pageCode = verdict(fixedSense("cb", "0002"))
   t.checkEq("a bit pointer into bits 0-5 is page-code evidence",
             pageCode.support, csObservedUnsupported)
   t.checkEq("a page-code rejection names the page code field", pageCode.field,
             "page code")
 
-  # (8) A byte-2 pointer whose bit pointer names page-control bit 7.
-  let pageControlBit = fieldPointerOf(
-    interpretSense(bytesOf(fixedSense("c8", "0002"))))
-  t.checkEq("the bit pointer names the most significant bit",
-            pageControlBit.cdbBit, 7)
-  t.checkEq("a bit pointer into bits 6-7 is not a page-code rejection",
-            verdict(fixedSense("c8", "0002")).support, csUnknown)
-  t.checkEq("the boundary bit 6 is page control",
-            verdict(fixedSense("c9", "0002")).support, csUnknown)
-  t.checkEq("the boundary bit 5 is page code",
-            verdict(fixedSense("ca", "0002")).support, csObservedUnsupported)
+  # (8) Every bit pointer of CDB byte 2, in both sense layouts.
+  #
+  # Byte 2 carries the page control in bits 7-6 and the page code in bits
+  # 5-0. The bit pointer is numbered directly, as Linux `scsi_debug.c`
+  # encodes it in `resp_start_stop()`: the START field (mask 0x01) is
+  # reported with bit pointer 0 and the power condition field (mask 0xf0)
+  # with bit pointer 7. With SKSV, C/D and BPV set, the flags byte 0xc8 is
+  # therefore bit 0 and 0xcf is bit 7. A byte 2 with no bit pointer at all
+  # (0xc0) stays ambiguous and is witnessed in (1).
+  const byteTwoPointers = [("c8", 0, csObservedUnsupported),
+                           ("c9", 1, csObservedUnsupported),
+                           ("ca", 2, csObservedUnsupported),
+                           ("cb", 3, csObservedUnsupported),
+                           ("cc", 4, csObservedUnsupported),
+                           ("cd", 5, csObservedUnsupported),
+                           ("ce", 6, csUnknown),
+                           ("cf", 7, csUnknown)]
+  for (flags, bit, expected) in byteTwoPointers:
+    let resolved = fieldPointerOf(
+      interpretSense(bytesOf(fixedSense(flags, "0002"))))
+    t.checkEq("fixed " & flags & " resolves to bit " & $bit, resolved.cdbBit,
+              bit)
+    let conclusion = verdict(fixedSense(flags, "0002"))
+    t.checkEq("fixed " & flags & " classifies CDB byte 2 bit " & $bit,
+              conclusion.support, expected)
+    t.checkEq("fixed " & flags & " names the rejected field",
+              conclusion.field,
+              if expected == csObservedUnsupported: "page code" else: "")
+  for (flags, bit, expected) in byteTwoPointers:
+    let describedBit = descriptorSense("08", "02060000" & flags & "000200")
+    t.checkEq("descriptor " & flags & " resolves to bit " & $bit,
+              fieldPointerOf(interpretSense(bytesOf(describedBit))).cdbBit,
+              bit)
+    t.checkEq("descriptor " & flags & " classifies CDB byte 2 bit " & $bit,
+              verdict(describedBit).support, expected)
 
   # (9) The descriptor-format sense-key-specific descriptor, type 0x02.
   let descriptorSubpage = "02060000c0000300"
@@ -1030,6 +1058,25 @@ proc senseFieldPointerWitnesses(t: TestSuite) =
             interpretSense(bytesOf(beyondEnvelope))).refusal.len > 0)
   t.checkEq("a descriptor beyond the declared envelope establishes nothing",
             verdict(beyondEnvelope).support, csUnknown)
+
+  # (16) A malformed trailing descriptor invalidates the chain, even though
+  # the sense-key-specific descriptor before it is well formed: the extent
+  # of every descriptor is validated before the cursor advances, so a length
+  # the response does not back with bytes cannot be walked past, and the
+  # remainder of the chain never becomes capability evidence.
+  let trailing = descriptorSense("0e", "02060000c0000300" & "000600000000")
+  t.checkEq("the malformed chain carries no field pointer",
+            fieldPointerOf(interpretSense(bytesOf(trailing))).fieldPointer, -1)
+  t.check("a malformed trailing descriptor is refused",
+          fieldPointerOf(interpretSense(bytesOf(trailing))).refusal.len > 0)
+  t.checkEq("a malformed trailing descriptor establishes nothing",
+            verdict(trailing).support, csUnknown)
+  # The converse direction: a well-formed trailing descriptor leaves the
+  # chain walkable and the sense-key-specific pointer is still read.
+  let wellFormedChain = descriptorSense("0c", "02060000c0000300" & "00020000")
+  t.checkEq("a well-formed trailing descriptor leaves the chain usable",
+            verdict(wellFormedChain).support, csObservedUnsupported)
+
 
   # (13) 24/00 without a valid pointer is indeterminate, in both layouts.
   t.checkEq("a fixed 24/00 without SKSV establishes nothing",

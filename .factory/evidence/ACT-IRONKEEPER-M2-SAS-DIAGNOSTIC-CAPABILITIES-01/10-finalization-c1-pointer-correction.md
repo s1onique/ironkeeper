@@ -53,10 +53,15 @@ if (add_d_len < 6) { /* too short */ }
 if (descp[4] & 0x08) " bit %d", descp[4] & 0x07;
 ```
 
-The bit pointer counts from the most significant bit of the addressed byte
-(the SPC sense-key-specific convention), so the bit position a pointer names
-is `7 - bitPointer`. The decoder records both the encoded value and the
-resolved bit, so a reader can check that mapping instead of trusting it.
+The bit pointer is numbered directly: the three low bits are the bit position
+inside the addressed byte, counted from the least significant bit, and the
+resolved position is the encoded value itself. Linux
+`drivers/scsi/scsi_debug.c` (`resp_start_stop()`, `mk_sense_invalid_fld()`)
+encodes that convention - the START field (mask `0x01`) is reported with bit
+pointer `0`, and the power condition field (mask `0xf0`) with bit pointer `7` -
+so a complement (`7 - bitPointer`) names the wrong bit of the byte. The decoder
+records both the encoded value and the resolved bit, so a reader can check the
+mapping instead of trusting it.
 
 
 ## 2. Correction matrix
@@ -68,11 +73,13 @@ resolved bit, so a reader can check that mapping instead of trusting it.
 | F3 | ignored C/D | bit 6 of byte 15 | C/D selects the address space; only a command-field pointer can name a CDB byte, and `cdbByte` is `-1` for a parameter-data pointer |
 | F4 | ignored BPV and the bit pointer | bit 3 and bits 2:0 of byte 15 | BPV and the bit pointer are preserved; BPV clear means *no* bit pointer, not bit 0 |
 | F5 | byte 2 alone established "page code" | byte 2 carries PC (7:6) and PAGE CODE (5:0) | only a valid bit pointer into bits 0-5 is page-code evidence; bits 6-7 are page control; no pointer at all leaves the byte ambiguous |
+| F6 | resolved the bit position as `7 - bitPointer` | the bit pointer is numbered directly: `scsi_debug.c` reports the START field (mask `0x01`) with bit pointer 0 and the power condition field (mask `0xf0`) with bit pointer 7 | the resolved bit is the encoded pointer itself; all eight values `c8`-`cf` are witnessed in both sense layouts, `c0` (no bit pointer) stays ambiguous |
 | D1 | looked for descriptor type `0x00` | type `0x02` is sense-key-specific, `0x00` is information | only type `0x02` can carry a field pointer |
 | D2 | read the pointer from descriptor-relative byte 6 | offsets 5-6, flags at 4 | flags from descriptor-relative byte 4, pointer from offsets 5-6 big-endian |
 | D3 | accepted any additional length `>= 6` | the additional length is `0x06` | any other length is refused |
 | D4 | walked descriptors over the raw bytes | descriptors live inside the declared additional sense length | the walk is bounded by header byte 7 and by the bytes present; a descriptor past the envelope is refused |
 | D5 | the first match won | one descriptor of each type | a second sense-key-specific descriptor is ambiguous and refused |
+| D6 | validated the extent only of the type `0x02` descriptor | every descriptor declares its own additional length | every descriptor's extent is validated before the cursor advances, so a malformed trailing descriptor refuses the whole chain and never establishes capability evidence |
 | C1 | any ASC `0x24` qualified | `24h/00h` is INVALID FIELD IN CDB | only a current ILLEGAL REQUEST `24/00` is eligible; `24/01`, `24/08`, `24/09` and an unobserved ASCQ are refused |
 | C2 | a deferred sense could reach the pointer | response codes `0x71`/`0x73` are deferred | a deferred sense establishes nothing about this command |
 
@@ -96,8 +103,8 @@ buffer is a hand-written hex literal derived from the layouts above.
 | 4 | fixed pointer with a nonzero high byte | `700005000000000a 00000000 24 00 00 c0 0200` | pointer **512**, `cdbByte 512`, classifier `csUnknown` |
 | 5 | fixed SKSV clear | `700005000000000a 00000000 24 00 00 40 0002` | no pointer, `fieldPointer -1`, classifier `csUnknown` |
 | 6 | fixed truncated field and insufficient declared length | `…000a … c0 00` (17 bytes) and `7000050000000006 … c0 0002` | both refused (`refusal` non-empty), classifier `csUnknown` |
-| 7 | fixed byte-2 pointer, BPV, page-code bit 4 | `700005000000000a 00000000 24 00 00 cb 0002` | `bitPointer 3`, `cdbBit 4`, classifier `csObservedUnsupported`, field `page code` |
-| 8 | fixed byte-2 pointer, BPV, page-control bit 7 | `700005000000000a 00000000 24 00 00 c8 0002` | `cdbBit 7`, classifier `csUnknown`; boundary `c9` (bit 6) unknown, `ca` (bit 5) unsupported |
+| 7 | fixed byte-2 pointer, BPV, page-code bit 3 | `700005000000000a 00000000 24 00 00 cb 0002` | `bitPointer 3`, `cdbBit 3`, classifier `csObservedUnsupported`, field `page code` |
+| 8 | all eight byte-2 bit pointers, in both sense formats | fixed `c8`-`cf` with pointer `0002`; descriptor `0206 0000 c8`-`cf` `0002 00` | `c8`-`cd` (bits 0-5): `cdbBit` equals the encoded pointer, classifier `csObservedUnsupported`, field `page code`; `ce`/`cf` (bits 6-7): `csUnknown`, no field; `c0` (no bit pointer) stays ambiguous per witness 1 |
 | 9 | descriptor `02 06 00 00 C0 00 03 00` | `7205240000000008 02060000c0000300` | pointer 3, `cdbByte 3`, classifier `csObservedUnsupported`, field `subpage code` |
 | 10 | descriptor type `0x00` cannot establish a field pointer | `720524000000000c 000a80000000020000000000` | no pointer, `cdbByte -1`, classifier `csUnknown` (the predecessor read byte 2 here) |
 | 11 | descriptor with invalid SKSV, a data pointer, or the wrong additional length | `…08 0206000040000300`; `…08 0206000080000300`; `…06 02040000c00003` | SKSV clear: no pointer; data pointer: `commandField false`, `cdbByte -1`; wrong length: refused |
@@ -105,44 +112,55 @@ buffer is a hand-written hex literal derived from the layouts above.
 | 13 | generic `24/00` without a valid pointer | `…00 0000` and `7205240000000000` | classifier `csUnknown` in both layouts |
 | 14 | deferred sense cannot establish a current-command rejection | `710005000000000a 00000000 24 00 00 c0 0002` | `deferred` true, pointer readable, classifier `csUnknown` |
 | 15 | non-standard ASCQ is not `24/00` evidence | `700005000000000a 00000000 24 02 00 cb 0002` | classifier `csUnknown`, no field named |
+| 16 | a malformed **trailing** descriptor refuses the chain | `720524000000000e 02060000c0000300 000600000000` (the second descriptor declares six bytes, four remain inside the envelope) | no pointer (`fieldPointer -1`, `present false`), `refusal` non-empty, classifier `csUnknown`; the converse `720524000000000c 02060000c0000300 00020000` leaves the chain walkable and the pointer is still read (`csObservedUnsupported`) |
 
-## 4. Non-vacuity against the predecessor interpretation
+## 4. Non-vacuity against the reversed interpretations
 
-The two layout decoders and the ASCQ gate were temporarily reversed to the
-predecessor's interpretation - fixed: the single byte at offset 16 and no
-length check; descriptor: type `0x00` with the pointer at descriptor-relative
-byte 6; the ASCQ gate removed - the protocol suite was rebuilt and run, and
-the implementation was then restored from a saved copy and re-run with the
-same command.
+Each correction was reversed in place, the protocol suite was rebuilt and run,
+and the implementation was then restored from a saved copy and re-run with the
+same command. Two lineages were exercised:
 
-Reversed implementation:
+* the predecessor layout interpretation - fixed: the single byte at offset 16
+  and no length check; descriptor: type `0x00` with the pointer at
+  descriptor-relative byte 6; the ASCQ gate removed;
+* the reversed **bit numbering** (`7 - bitPointer`) with the extent check
+  narrowed back to the type `0x02` descriptor.
+
+Reversed bit numbering and type-`0x02`-only extent check (the lineage this
+fix-forward corrects):
 
 ```
-FAIL scsi_protocol_witnesses (26 of 273 checks failed)
-  - T: the pointer is the sixteen-bit big-endian value 2: expected 2 but got 0
-  - T: a command pointer names CDB byte 2: expected 2 but got 0
-  - T: the high pointer byte is the high byte: expected 512 but got 2
-  - T: a command pointer at CDB byte 3 is page-specific evidence: expected csObservedUnsupported but got csUnknown
-  - T: the subpage pointer is read from both pointer bytes: expected 3 but got 0
-  - T: a command pointer with a nonzero high byte is 512: expected 512 but got 2
-  - T: the named CDB byte is 512 and not byte 2: expected 512 but got 2
-  - T: expected a field the response truncates is refused
-  - T: expected a field outside the declared length is refused
-  - T: a bit pointer into bits 0-5 is page-code evidence: expected csObservedUnsupported but got csUnknown
-  … 26 failures in total
-NONVAC_EXIT=1
+FAIL scsi_protocol_witnesses (32 of 313 checks failed)
+  - T: fixed c8 resolves to bit 0: expected 0 but got 7
+  - T: fixed ce resolves to bit 6: expected 6 but got 1
+  - T: fixed ce classifies CDB byte 2 bit 6: expected csUnknown but got csObservedUnsupported
+  - T: fixed cf resolves to bit 7: expected 7 but got 0
+  - T: fixed cf classifies CDB byte 2 bit 7: expected csUnknown but got csObservedUnsupported
+  - T: descriptor c8 resolves to bit 0: expected 0 but got 7
+  - T: descriptor cd resolves to bit 5: expected 5 but got 2
+  - T: descriptor ce classifies CDB byte 2 bit 6: expected csUnknown but got csObservedUnsupported
+  - T: descriptor cf resolves to bit 7: expected 7 but got 0
+  - T: the malformed chain carries no field pointer: expected -1 but got 3
+  - T: expected a malformed trailing descriptor is refused
+  - T: a malformed trailing descriptor establishes nothing: expected csUnknown but got csObservedUnsupported
+  … 32 failures in total
+REVERSED_EXIT=1
 ```
 
 Restored implementation, same command:
 
 ```
-ok   scsi_protocol_witnesses (273 checks, 3 ms)
+ok   scsi_protocol_witnesses (313 checks, 3 ms)
 RESTORED_PROTOCOL_EXIT=0
 ```
 
-The witnesses therefore fail without the correction and pass with it. Witness
-10 shows the converse direction: the reversed descriptor rule finds a "field
-pointer" inside the information descriptor and the corrected rule does not.
+The boundary witnesses therefore fail without the correction and pass with it,
+in both sense layouts. Witness 10 shows the converse direction of the layout
+correction: the reversed descriptor rule finds a "field pointer" inside the
+information descriptor and the corrected rule does not. Witness 16 shows the
+converse direction of the extent correction: the type-`0x02`-only check walks
+past a malformed trailing descriptor and reports `csObservedUnsupported`, while
+the corrected check refuses the chain.
 
 ## 5. Affected golden fixtures
 
@@ -151,7 +169,7 @@ decoder:
 
 | Fixture | Was | Why it was wrong | Now |
 | --- | --- | --- | --- |
-| `rejectedPageFieldResponse()` (`storage_scsi_protocol_tests.nim`) | flags `80`, pointer `nn 00` | C/D clear (parameter data), and the CDB offset written into the pointer's **high** byte, so the field pointer was 512 | flags `cb` (SKSV, C/D, BPV, bit pointer 3 = page-code bit 4), pointer `00 nn` |
+| `rejectedPageFieldResponse()` (`storage_scsi_protocol_tests.nim`) | flags `80`, pointer `nn 00` | C/D clear (parameter data), and the CDB offset written into the pointer's **high** byte, so the field pointer was 512 | flags `cb` (SKSV, C/D, BPV, bit pointer 3 = page-code bit 3), pointer `00 nn` |
 | `pageRejectedAt()` (`service_diagnostic_tests.nim`) | flags `80`, pointer `nn 00`, one caller on ASCQ `0x02` | the same two errors, plus a non-standard `24/02` qualifier treated as `24/00` | flags `cb`, pointer `00 nn`, both callers on ASCQ `0x00` |
 
 The `24/24` call site was a witness of "a pointer at another CDB byte"; it now
@@ -165,15 +183,15 @@ Workstation (`darwin`, arm64, Nim 2.2.4), production flag set
 --passC:-I$PWD/src`:
 
 ```
-ok   scsi_protocol_witnesses (273 checks, 3 ms)              PROTOCOL_EXIT=0
+ok   scsi_protocol_witnesses (313 checks, 4 ms)              PROTOCOL_EXIT=0
 ok   service-diagnostic/plan (7 checks, 0 ms)
 ok   service-diagnostic/guard (16 checks, 0 ms)
 ok   service-diagnostic/boundary (11 checks, 0 ms)
 ok   service-diagnostic/executor (7 checks, 0 ms)
 ok   service-diagnostic/composition (29 checks, 4 ms)
-ok   service-diagnostic/lifecycle (37 checks, 9 ms)
+ok   service-diagnostic/lifecycle (37 checks, 12 ms)
 ok   service-diagnostic/capability (16 checks, 5 ms)
-ok   service-diagnostic/receipt (18 checks, 36 ms)
+ok   service-diagnostic/receipt (18 checks, 35 ms)
 skip service-diagnostic/dispatch (worker custody requires /proc)
                                                              DIAG_EXIT=0
 ```
@@ -294,7 +312,3 @@ environmental reason recorded in section 6, pass inside the aggregate run,
 which is the environment the product's own gate provides.
 
 Terminal disposition: `SAS_DIAGNOSTIC_READY_FOR_PHYSICAL_COMMISSIONING`.
-
-
-
-

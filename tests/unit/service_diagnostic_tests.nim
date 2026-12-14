@@ -870,7 +870,7 @@ proc pageRejectedAt(asc, ascq, cdbByte: int): ScsiResponse =
   ## field pointer at the named CDB byte.
   ##
   ## Byte 15 carries the sense-key-specific flags - SKSV, C/D (a command
-  ## field), BPV and a bit pointer that names page-code bit 4 - and bytes
+  ## field), BPV and a bit pointer that names page-code bit 3 - and bytes
   ## 16-17 carry the CDB byte the device refused, big-endian. The pointer is
   ## the difference between "the page field of this command is invalid" and
   ## "some field of this command is invalid", and the witnesses below

@@ -273,8 +273,14 @@ Consequences the witnesses pin down:
   reads one byte turns `02 00` (512) into `02`;
 * C/D set means the pointer addresses the **CDB**, C/D clear means the
   parameter data, so a parameter-data pointer is not a CDB field at all;
-* BPV set means the three low bits are the bit pointer, and the pointer counts
-  from the most significant bit, so bit position = `7 - bitPointer`;
+* BPV set means the three low bits are the bit pointer, and the bit pointer is
+  **numbered directly**: the value is the bit position inside the addressed
+  byte, counted from the least significant bit. It is *not* complemented.
+  Linux `drivers/scsi/scsi_debug.c` (`resp_start_stop()`, `mk_sense_invalid_fld()`)
+  encodes the convention: the START field is extracted with mask `0x01` and
+  reported with bit pointer `0`, and the power condition field with mask `0xf0`
+  is reported with bit pointer `7`. The resolved position is therefore the
+  encoded pointer itself;
 * the field must be inside both the response and the additional sense length
   the response declares (`if (len < 18) buf[7] = 18` in the reference);
 * the descriptor-format pointer lives in the type `0x02` descriptor, never in

@@ -401,8 +401,10 @@ type
     cdbBit*: int
       ## The bit position the bit pointer names inside `cdbByte`, counted
       ## from the least significant bit, or `-1` when there is no bit
-      ## pointer. The pointer counts from the most significant bit, so the
-      ## least significant bit is numbered seven.
+      ## pointer. The pointer is encoded directly: bit pointer `0` names
+      ## bit 0 (the least significant bit) and bit pointer `7` names bit 7
+      ## (the most significant bit), so the resolved position is the
+      ## encoded value itself.
     refusal*: string
       ## Why pointer-shaped evidence was refused, or `""` when nothing was
       ## refused. A refusal is evidence that the response carried something
@@ -430,8 +432,9 @@ const
   BitPointerValidBit = 0x08
     ## BPV: set when the bit pointer is defined.
   BitPointerMask = 0x07
-    ## The three-bit pointer to the bit in error, counted from the most
-    ## significant bit of the addressed byte.
+    ## The three-bit pointer to the bit in error, numbered directly: the
+    ## value is the bit position inside the addressed byte, counted from
+    ## the least significant bit.
 
   FixedSenseFieldOffset = 15
     ## The first byte of the fixed-format sense-key-specific field.
@@ -477,7 +480,11 @@ proc decodeSenseField(flags: byte, pointer: int): FieldPointer =
                         int(flags and BitPointerMask)
                       else:
                         -1
-  result.cdbBit = if result.bitPointerValid: 7 - result.bitPointer else: -1
+  # The bit pointer is numbered directly (Linux `scsi_debug.c`
+  # `resp_start_stop()` reports the START field, mask 0x01, with bit pointer
+  # 0 and the power condition field, mask 0xf0, with bit pointer 7), so the
+  # resolved bit position is the encoded value and never its complement.
+  result.cdbBit = if result.bitPointerValid: result.bitPointer else: -1
 
 proc fixedFieldPointer(sense: SenseData, result: var FieldPointer) =
   ## The fixed-format sense-key-specific field, or why it is unusable.
@@ -516,11 +523,16 @@ proc descriptorFieldPointer(sense: SenseData, result: var FieldPointer) =
   ## - its byte 7 additional sense length, bounded by the bytes actually
   ## present - so a descriptor that runs past the declared sense data is
   ## refused instead of being read out of padding or out of a neighbouring
-  ## descriptor. Two sense-key-specific descriptors are ambiguous and are
-  ## refused, and so is one that declares any additional length other than
-  ## six. The flags and the pointer come from descriptor-relative bytes 4
-  ## and 5-6; byte 6 of the descriptor is neither, and reading a pointer
-  ## from it is the mistake type `0x02` exists to prevent.
+  ## descriptor. **Every** descriptor's extent is validated before the
+  ## cursor advances, including a descriptor of a type this decoder does not
+  ## interpret: a malformed trailing descriptor means the descriptor chain
+  ## itself is unusable, and a chain that cannot be walked establishes no
+  ## field pointer even when an earlier descriptor looked well formed. Two
+  ## sense-key-specific descriptors are ambiguous and are refused, and so is
+  ## one that declares any additional length other than six. The flags and
+  ## the pointer come from descriptor-relative bytes 4 and 5-6; byte 6 of
+  ## the descriptor is neither, and reading a pointer from it is the mistake
+  ## type `0x02` exists to prevent.
   if sense.raw.len < DescriptorSenseHeaderLength:
     return
   let declared = int(sense.raw[DescriptorSenseHeaderLength - 1])
@@ -530,6 +542,16 @@ proc descriptorFieldPointer(sense: SenseData, result: var FieldPointer) =
   while offset + 2 <= envelope:
     let descriptorType = int(sense.raw[offset])
     let descriptorLength = int(sense.raw[offset + 1])
+    if offset + 2 + descriptorLength > envelope:
+      # The extent is checked for every type, and before anything else is
+      # read from the descriptor, so that the cursor can never step past
+      # the declared envelope on the strength of a length the response
+      # does not back with bytes.
+      refusePointer(result, "the descriptor of type 0x" &
+        descriptorType.toHex(2) & " declares " & $descriptorLength &
+        " additional bytes, which are not contained in the additional " &
+        "sense length the response declares")
+      return
     if descriptorType == SenseKeySpecificDescriptorType:
       if found >= 0:
         refusePointer(result, "the response carries more than one " &
@@ -538,10 +560,6 @@ proc descriptorFieldPointer(sense: SenseData, result: var FieldPointer) =
       if descriptorLength != SenseKeySpecificDescriptorLength:
         refusePointer(result, "the sense-key-specific descriptor declares an " &
           "additional length of " & $descriptorLength & " instead of 6")
-        return
-      if offset + 2 + descriptorLength > envelope:
-        refusePointer(result, "the sense-key-specific descriptor is not " &
-          "contained in the additional sense length the response declares")
         return
       found = offset
     offset += 2 + descriptorLength
