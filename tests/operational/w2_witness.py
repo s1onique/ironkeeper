@@ -905,7 +905,14 @@ def large_response(key, seq):
           str(served.get("execution", {}).get("disposition")))
 
 
+def conserve(name):
+    """The positive job's receipt survives a control-plane restart.
 
+    This body was indented inside `large_response`, so after the
+    large-response witness it ran with `name` unresolved and with a receipt
+    digest the large job never set - the campaign could not terminate. It is
+    its own witness, and `main` calls it as `conserve(name)`.
+    """
     job_id = globals().get("POSITIVE_JOB")
     digest = globals().get("POSITIVE_RECEIPT_DIGEST")
     if not job_id:
