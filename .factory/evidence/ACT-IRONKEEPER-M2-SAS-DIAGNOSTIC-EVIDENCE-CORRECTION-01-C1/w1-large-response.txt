@@ -1,0 +1,148 @@
+ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C1
+W1 — realistic large-response qualification
+==============================================================
+
+1. THE FINDING
+--------------
+The incumbent parser bounded the parameter roster at 512 entries
+(`MaxLogParameters = 512` in src/ironkeeper/storage/scsilog.nim). A
+protocol-correct `0x15/0x00` background-scan page carrying 2,048 ordinary event
+parameters cannot be represented under that bound. The predecessor witness used
+a 44-byte response, which fits any bound and therefore proved nothing about the
+limit.
+
+Correction: `MaxLogParameters* = 16384` — explicit and finite, derived from the
+65,536-byte maximum admissible LOG SENSE response and the four-byte parameter
+header (at most 16,383 parameters of one byte). The bound is a stated ceiling,
+not a sentinel and not an unbounded read.
+
+2. THE PAGE (protocol-correct, not filler)
+------------------------------------------
+  2.1 size        : 49,172 bytes = 4-byte header + 49,168 payload bytes
+  2.2 header      : 15 00 c0 10 (page 0x15, subpage 0x00, declared 49,168)
+  2.3 parameter 0 : 12-byte status parameter with its own code, 0x0e10
+                    parameters available, 1 event, no pending defect
+  2.4 parameters 1..2048 : 20-byte event parameters, each with its parameter
+                    code (index), power-on hours (3600 + index), sense and
+                    address fields, and a distinct 8-byte block address
+  2.5 the run ends exactly on the declared boundary: no oversized filler
+      parameter is used to reach the limit, and nothing is padded
+
+3. UNIT-LEVEL WITNESSES (production seams only)
+-----------------------------------------------
+tests/unit/storage_scsi_diagnostic_correction_tests.nim, witnesses L01-L07,
+at the qualified subject 0e1393a9:
+
+  L01 the page is 49,172 bytes
+  L02 `parseLogPage`: complete, not truncated, not malformed, whole roster,
+      declared length = available length = the header payload
+  L03 `decodeBackgroundScan`: status established, every event kept with its
+      code, hours and address in order, each address once, outcome observed
+  L04 the acquisition takes the one permitted expansion, asks for the declared
+      allocation, the expansion is the authoritative answer, limit `alNone`,
+      the acquired response is the whole page
+  L05 `runDiagnosticComposition`: every event conserved, complete roster, two
+      transport commands, one expansion, one question answered, each command
+      keeps its evidence, the expansion evidence keeps every byte and its whole
+      literal
+  L06/L07 the JSON document conserves the roster and the retained literal
+
+  suite result at 0e1393a9: ok scsi_diagnostic_correction (296 checks)
+
+4. OPERATIONAL WITNESSES (transport, durable receipt, RPC, HTTP)
+----------------------------------------------------------------
+Invocation (host root@192.168.50.201, x86_64, Nim 2.2.4):
+
+  tree      : /root/irk-c1-w1b, `git archive` of commit 8f19c51, whose product
+              source is byte-identical to the qualified subject 0e1393a9
+              (`git diff 0e1393a9..8f19c51 -- src schemas tools tests/unit
+              tests/contract tests/integration` is empty; the three commits
+              after 0e1393a9 change tests/operational/w2_witness.py only)
+  binaries  : build/ironkeeper-testing sha256 6c501c70… (test seams),
+              build/qualify (native qualifier built with the descriptor-bound
+              libblkid provider)
+  command   : IRONKEEPER_BIN=build/ironkeeper-testing \
+              W2_QUALIFIER_BIN=build/qualify \
+              W2_MD_WITNESS=/root/irk-md-witness.img \
+              python3 tests/operational/w2_witness.py
+  log       : /root/irk-c1-w1b/w2-witness.log
+  verdict   : "91 checks, 0 failed"
+
+  The subject is an invocation-owned loop-backed fixture; the response bytes
+  come from a test-build-only transport document bound to that exact device and
+  registration. No physical device is opened by this witness.
+
+  large-response job: job-20261214T143225Z-0003, state completed.
+
+  verbatim results:
+    PASS the realistic page is 49,172 bytes :: 49172
+    PASS the large-response submission is accepted
+    PASS the large-response job published a terminal receipt
+    PASS the receipt carries both responses of the expanded question :: 14 rows
+    PASS the receipt records the one issued expansion :: 1 rows
+    PASS the expansion retained the whole declared response :: 49172/49172/False
+    PASS the expansion preserved the whole response literal :: 98344
+    PASS the receipt conserves every background-scan event :: 2048 events
+    PASS the receipt states the event roster is complete :: True
+    PASS the receipt keeps every event address in order
+    PASS the fixture transport received the roster and one expansion :: 14 commands
+    PASS the large-response receipt is retrievable over the control socket
+    PASS the large-response roster is conserved over HTTP :: 2048 events
+    PASS the large-response execution completed :: completed
+
+5. WHAT THE NUMBERS SAY
+-----------------------
+  * conservation: 2,048 events in the response, 2,048 in the durable receipt,
+    2,048 over the control socket, 2,048 over HTTP, with the block addresses in
+    the order the page wrote them. No event is dropped, duplicated or reordered.
+  * no silent truncation: the expansion row states raw_bytes 49,172,
+    available_length 49,172 and truncated false, and carries a 98,344-character
+    literal — exactly two hex characters per retained byte.
+  * the whole page is retained: the first command (1,024-byte prefix) and the
+    expansion (49,172 bytes) are both charged, and the expansion is the
+    authoritative answer with no limit recorded (`alNone`).
+  * the roster is the roster: 14 transport commands = 13 planned questions + 1
+    expansion, one issued expansion, and the question counters stay question
+    counts.
+
+6. THE WITNESS FOUND TWO DEFECTS IN ITS OWN CLIENT (both corrected)
+-------------------------------------------------------------------
+A 49,172-byte page is a 467 KB JSON document, which the incumbent harness could
+not carry:
+
+  a. the control-socket client treated "the bytes received so far end with a
+     newline" as the end of the frame, so it stopped mid-document at a 64 KB
+     chunk boundary and failed on a truncated JSON frame. The frame is now
+     complete when the whole document parses (commit a082107).
+  b. the restart-conservation body was indented inside `large_response`, so it
+     ran immediately after the large-response checks with `name` unresolved and
+     a receipt digest the large job never set; `main` calls `conserve(name)` and
+     no such function existed, so the campaign could not terminate. The body is
+     extracted unchanged into `def conserve(name)` (commit 8f19c51).
+
+Both are witness-client corrections; no product source changed. Before them the
+same large-response checks passed and the campaign then died; after them the
+campaign terminates with 91 checks and 0 failures, and the restart witness also
+passes (exact terminal state conserved, byte-identical receipt, no second
+worker, no journal, registry or roster change).
+
+7. ENVIRONMENT PROVENANCE (recorded, not claimed as product behaviour)
+---------------------------------------------------------------------
+  * the native qualifier must link libblkid or no residual detector can be
+    qualified and the guard correctly fails closed; it was built with
+    `--define:ironkeeperBlkid … -lblkid` (ldd shows libblkid.so.1).
+  * the md detector's positive witness was produced by `mdadm --create
+    --metadata=1.2 --level=1` on two loop-backed files; after the array was
+    stopped and the loops detached, libblkid 2.41.5 reports
+    `TYPE="linux_raid_member" VERSION="1.2"` for the backing file. The zfs and
+    LVM2 witnesses are the producer-created images already on the host.
+  * two earlier runs failed for these environment reasons and are not reported
+    as product results: one without the libblkid backend (qualification
+    impossible), one with the md witness absent (the guard refused the job).
+
+8. NOT PERFORMED
+----------------
+No physical diagnostic command, no device wake, no self-test initiation, no
+LOG SELECT, no deployment, no profile activation. The fixture is an
+invocation-owned loop device over a sparse image; nothing outside the
+invocation roots, the staging area and /root/irk-md-witness.img was written.
