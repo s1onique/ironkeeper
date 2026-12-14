@@ -1235,6 +1235,91 @@ storage device.
   `receipt-job-20261213T153619Z-0001.json`, `receipt-summary.json`,
   `job-list.json`, `system-status.json`, `http_api_v1_*.json`,
   `protocol.log`, `aggregate.log`, `STAMP`, `MANIFEST.sha256`.
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01 — submission integration (INCOMPLETE)
+
+* **Status:** the submission omission is **corrected and qualified**; the complete
+  submission-to-receipt path is **not** qualified. Disposition:
+  `SAS_DIAGNOSTIC_SUBMISSION_INTEGRATION_INCOMPLETE`. The superseded assertion
+  above — that only an operator authorization remained — is wrong and is
+  replaced by what was measured here.
+* **The entry failure (reproduced):** a new witness reads the captured
+  `submission-request.json` of the refused commissioning and submits its exact
+  bytes through `handleRequest`, the function the control socket calls. On the
+  incumbent resolver it answered `code 1002` with the same sentence the deployed
+  service answered, and the witness failed 2 of 6 checks; the omission was
+  `service/operations.nim:resolveOperation` having no `opSasDiagnostics` branch
+  while `service/executor.nim` already listed it as executable.
+* **The correction:** `resolveOperation` now binds `sas_diagnostics` to
+  `policyVersionOf(opSasDiagnostics)` = `irk-ownership-policy-1`, carries **no**
+  media qualification (so the operation cannot inherit a surface-scan plan from
+  the supplied profile), and leaves the wake decision to the frozen
+  `allow_wake`. No admission, ownership or durable-submission rule was
+  bypassed and no other operation's branch changed. `schemas/v1/preflight.schema.json`
+  now enumerates `sas_diagnostics` (embedded module regenerated), so
+  `device preflight --operation sas_diagnostics` produces a schema-valid
+  advisory document that still grants nothing. A test-seam-only line in the
+  diagnostic dispatch names the invocation-owned fixture authority exactly as
+  the surface path does; a production build compiles it out.
+* **Witnesses:** `tests/unit/service_diagnostic_submission_tests.nim` passes 27
+  checks (captured request reaches admission, preflight document validates,
+  resolver/executor/record/manifest identity conserved). Restoring the
+  incumbent omission makes it fail again with the deployed refusal; restoring
+  the correction makes it pass — the correction is a witness, not an assertion.
+* **Native aggregate:** at the corrected subject `79562ff` on
+  `root@192.168.50.201`, 42 suites `ok`, 0 failures, `AGG_EXIT=0`, including the
+  new suite (27 checks) and `scsi_protocol_witnesses` (313 checks).
+* **Operational witness over the real socket (what was actually observed):** an
+  isolated service instance with its own state root, socket and HTTP port
+  accepted one `sas_diagnostics` submission for the inventory-published fixture
+  `7:4`: the durable job record, the frozen manifest, the durable submission
+  (state `submitted`), the systemd unit `ironkeeper-job-20261214T011848Z-0001.service`
+  with its invocation identity, and the pinned executable all carried the
+  diagnostic operation and policy version — 11 checks PASS. No surface-reader
+  entry occurred.
+* **The blocking defect (the actual result):** the worker then died with
+  `SIGSEGV` in `service/diagnostic_receipt.nim:129` (`diagnosticReceipt` →
+  `identityOf`, nil dereference) while composing the terminal receipt, so **no
+  receipt was published** and the reconciler classified the job `abandoned`.
+  AC08 (receipt through RPC), AC09 (report through HTTP) and AC10 (restart
+  conservation) are therefore **unmet**, and AC06 is only partially met: the
+  worker entered the diagnostic executor and exhausted its path up to receipt
+  composition. The negative-authority table was executed but its refusals were
+  answered by the device-not-in-inventory and active-operation rules rather
+  than by the intended authority rules, so AC11 is **not established** and must
+  be re-run against a valid subject once the receipt defect is fixed. The
+  inventory was **not** widened to admit fixture loops: restricting it to real
+  physical devices is a safety property of the accepted implementation.
+* **Environment finding (not a product defect):** a worker unit runs with
+  `ProtectHome=yes`, so an isolated instance whose state root lives under
+  `/root` makes `systemd-run` fail and the submission outcome unresolved. The
+  witness instance was moved outside `/root`.
+* **Staged artefact:** one Linux amd64 production executable from `79562ff`
+  with the established native libblkid recipe and commit stamp — ELF 64-bit LSB
+  pie x86-64, BuildID `189d62e0…`, sha256
+  `f93564dbe1b7216ee10ecdaca3f0d061fd0e8cbd06a7b6c1d8a6425537757e78`,
+  3 682 856 bytes, libblkid linked with no metadata-writing interface, zero
+  test-seam identifiers, `build_variant production`. Staged at
+  `/root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/ironkeeper`; the
+  deployed incumbent (`da0d60a`, sha256 `107a3dad…`) was **not** replaced and no
+  physical submission was made.
+* **Conserved:** the incumbent maintenance authority was restored byte for byte
+  (`868c96cb…`), the historical surface-read receipt
+  `job-20261213T153619Z-0001` is untouched, and no diagnostic command reached a
+  physical device.
+* **Next step:** fix the receipt-composition nil dereference with its own
+  regression witness, re-run the negative table against a valid subject, and
+  only then request the operator authorization for deployment and one physical
+  diagnostic. The physical operation was **not** performed and must never be
+  described as performed.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01/`
+  — `w1-entry-refusal.log`, `w1-repair-witness.log`,
+  `w2-reversal-omission-restored.log`, `w2-reversal-correction-restored.log`,
+  `w2-socket-witness.log`, `w2-socket-witness-accepted.log`,
+  `w2-socket-witness-trace.log`, `w2-worker-journal-segv.log`,
+  `w2-inventory-observation.txt`, `w3-native-aggregate.log`,
+  `w3-artifact-verification.log`, `w3-staged-artifact.md`.
+
+
 
 ### ACT-IRONKEEPER-M2-SERVICE-AND-VISUAL-ATTESTATION-01 — persistent service and visual attestation
 
