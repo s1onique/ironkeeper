@@ -1,0 +1,13 @@
+subject: 146f3498ca062f79c390e47d7fee819ea19a92cc
+tree_clean: yes
+== gate_build_test started
+ok   gate_build_test
+== gate_schema_drift started
+ok   gate_schema_drift
+== gate_mutation_isolation started
+ok   gate_mutation_isolation
+== gate_storage_non_vacuity started
+ok   gate_storage_non_vacuity
+== gate_fault_injection started
+ok   gate_fault_injection
+ALL_GATES_DONE

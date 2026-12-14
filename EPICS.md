@@ -1440,6 +1440,76 @@ storage device.
 
 
 
+#### FINALIZATION-C1R — claim-recovery inference corrected, commissioning handoff (2026-12-14)
+
+* **Status:** `SAS_DIAGNOSTIC_READY_FOR_PHYSICAL_COMMISSIONING`. The remaining
+  claim-recovery inference is corrected at one committed subject that passes the
+  incumbent mandatory gates, and one qualified Linux amd64 production executable
+  is staged with the conserved detector record. This is a **candidate awaiting
+  operator commissioning**: no deployment, no physical command, no profile
+  activation and no storage admission was performed.
+* **Subject:** HEAD `146f3498ca062f79c390e47d7fee819ea19a92cc`
+  (`fix(service): preserve a claim whose submission history is ambiguous`),
+  parent `030d4344374e380cf1868de8feb202d9928a944d`, five files changed with
+  explicit pathspecs, worktree clean before and after. F01, F02, F04 and the
+  predecessor's native qualification evidence are accepted unchanged.
+* **The corrected inference.** A completed `systemd-run` client run with a
+  non-zero status followed by a unit that does not exist **now** was treated as
+  proof that the unit was never created, and the request claim was reclaimed.
+  A completed transient unit is garbage-collected and the client's error code is
+  not the manager's refusal, so `ssRejected` without an acknowledged worker now
+  preserves the claim and requires explicit operator reconciliation;
+  `rcsRefused` is removed from `RequestClaimState` and from
+  `ReclaimableClaimStates`, which is now `{rcsUnpublished, rcsUnsubmitted}`.
+  A missing record or submission intent is conclusive only while nothing that
+  outranks it survives: `survivingSuccessorEvidence` makes a surviving
+  submission intent, worker identity, custody identity or terminal receipt
+  outrank it, counting an unobservable successor as surviving (fail closed). No
+  supervision or authorization architecture was added.
+* **Witnesses (native Linux, at the subject).** `service-durability` is 300
+  checks including the rejected-and-absent-unit preserve witness, the missing
+  record with surviving submission intent, the missing intent with surviving
+  custody and worker identity, and the completed worker with a surviving
+  terminal receipt; `service-diagnostic-submission` 27, `service-units` 56,
+  `unit-suites` ok. The genuine pre-submission interruption witnesses still
+  reclaim, and the pending, unresolved and acknowledged submission witnesses
+  remain green. `tests/operational/w1_receipt_crash.sh` exits 0
+  (`worker_rc=3`, `PASS: the production receipt constructor published a truthful
+  receipt`).
+* **Non-vacuity.** Reversing only the reclamation decision in the clone at the
+  subject (`ssRejected` reclaimable, surviving-evidence precedence disabled)
+  fails exactly the ten new witness checks and leaves the recovery witnesses
+  green; the decision was restored and the tree re-verified clean.
+* **Mandatory gates at the subject** (one run, from a clone whose HEAD is that
+  commit, `tree_clean: yes`): `gate_build_test`, `gate_schema_drift`,
+  `gate_mutation_isolation`, `gate_storage_non_vacuity`, `gate_fault_injection`
+  all ok with `ALL_GATES_DONE`; `gate_requalification_decision` passes (21
+  passed, 0 failed). Two earlier failures were **transfer artefacts of a
+  hand-made export** — the tracked `examples/` directory was absent, so
+  `config validate` produced an error report and the integration witness raised
+  `KeyError: report_type`, and the export had no git repository for the mutation
+  gate's `git archive` — and both disappeared with an exact clone; no gate was
+  weakened and no product byte changed for them.
+* **Delivered artefact:** `/root/irk-stage/c1-146f349/` holds exactly one
+  executable, `ironkeeper`, sha256
+  `750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1`,
+  `3729192` bytes, `build_variant=production`,
+  `source_commit=146f3498ca062f79c390e47d7fee819ea19a92cc`,
+  `source_qualified=true`, alongside the conserved seven-entry record
+  `residual-detectors.record` (sha256 `9ca2dbe6…`, 919 bytes), `MANIFEST.txt`
+  and `sha256sums.txt`. `libblkid.so.1` is linked and only the 15 read-only
+  probe symbols are undefined; no metadata-writing interface is referenced; and
+  no fixture or test seam is compiled in (`IRONKEEPER_FIXTURE_AUTHORITY`,
+  `IRONKEEPER_TEST_TOOL_DIR`, `ironkeeperTestSeams`, `fixtureTransport`,
+  `IRONKEEPER_FIXTURE` are all 0, with the testing build reporting 4 as the
+  detecting control). The predecessor stage `/root/irk-stage/c1-3a17e47` is
+  preserved in place and marked `SUPERSEDED-BY-c1-146f349.md`.
+* **Not claimed:** the production artefact was **not** observed running a
+  worker; a production build compiles the fixture path out, so that observation
+  needs a physical submission, which this instruction does not authorise.
+* **Evidence:** `c1r-claim-recovery.md`, `c1r-native-durability.txt`,
+  `c1r-nonvacuity.log`, `c1r-gates-status.txt`, `c1r-successor-identity.txt`.
+
 #### Continuation-01 — receipt correction and the operational boundary (2026-12-14)
 
 * **Entry:** `319f69d`; the superseded staged subject remains `79562ff`,

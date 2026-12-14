@@ -1,0 +1,12 @@
+ok   service-diagnostic/executor (7 checks, 0 ms)
+ok   service-diagnostic/composition (29 checks, 5 ms)
+ok   service-diagnostic/lifecycle (54 checks, 12 ms)
+ok   service-diagnostic/capability (16 checks, 7 ms)
+ok   service-diagnostic/receipt (18 checks, 1619 ms)
+ok   service-diagnostic/dispatch (19 checks, 4722 ms)
+ok   service-diagnostic/transport (73 checks, 50 ms)
+ok   service-diagnostic-submission (27 checks, 3181 ms)
+ok   service-disposition/terminal-classification (83 checks, 4713 ms)
+ok   service-durability (300 checks, 8173 ms)
+ok   service-units (56 checks, 0 ms)
+ok   unit-suites

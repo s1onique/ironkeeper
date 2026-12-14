@@ -1,0 +1,17 @@
+subject=146f3498ca062f79c390e47d7fee819ea19a92cc
+staged_at=/root/irk-stage/c1-146f349
+version_json={  "name": "ironkeeper",  "version": "0.1.0-dev",  "schema_versions": [    1  ],  "contract": "https://json-schema.org/draft/2020-12/schema",  "build_variant": "production",  "source_commit": "146f3498ca062f79c390e47d7fee819ea19a92cc",  "source_qualified": true}
+sha256=750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1
+size=3729192
+file=ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=e44218602384647b8867890cff2a9cc8d7d37185, for GNU/Linux 3.2.0, not stripped
+linked=	libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1 (0x000078b11b1c7000)
+undefined_blkid_symbols=blkid_do_probe blkid_do_safeprobe blkid_free_probe blkid_get_library_version blkid_known_fstype blkid_new_probe blkid_probe_enable_partitions blkid_probe_enable_superblocks blkid_probe_get_value blkid_probe_numof_values blkid_probe_set_device blkid_probe_set_partitions_flags blkid_probe_set_superblocks_flags blkid_reset_probe blkid_superblocks_get_name 
+record_sha256=9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c
+record_entries=7
+record_bytes=919
+seam_IRONKEEPER_FIXTURE_AUTHORITY=0
+seam_IRONKEEPER_TEST_TOOL_DIR=0
+seam_ironkeeperTestSeams=0
+seam_fixtureTransport=0
+seam_IRONKEEPER_FIXTURE=0
+control_fixture_authority_in_testing_build=4
