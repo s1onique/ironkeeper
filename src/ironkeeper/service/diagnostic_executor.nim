@@ -40,6 +40,13 @@ type
     ## unit: `ok` says whether the plan was asked in full, and the report is
     ## returned either way, because the questions that were answered are
     ## evidence of what the device said up to that point.
+    ##
+    ## `ok` is the **execution** completion, and it is not the completeness of
+    ## the evidence in `report`. An operation that asked every question it
+    ## planned exhausted its roster and therefore completed, even when a page
+    ## answered nothing usable and the diagnostic completeness is `partial`:
+    ## the device was asked everything and answered as it answered. The two
+    ## facts are reported separately and neither is derived from the other.
     ok*: bool
     admissionRefused*: bool
       ## True when the incumbent admission authority refused the operation.
@@ -62,6 +69,38 @@ type
     questionsAsked*: int
     stop*: GuardStop
     stopReason*: string
+
+proc settleExecution*(execution: var DiagnosticExecution,
+                      guard: OperationGuard, planned: DiagnosticPlan,
+                      report: DiagnosticReport) =
+  ## Record what a finished composition established.
+  ##
+  ## This is the one place that says what an execution that ran did: the
+  ## roster it planned, the questions the guard permitted, whether the roster
+  ## was exhausted, and - when it was not - the exact reason it stopped. The
+  ## executor and the witnesses that decide whether an execution completed
+  ## call the same procedure, so a witness cannot disagree with production
+  ## about what "completed" means.
+  ##
+  ## The roster is exhausted exactly when the guard permitted every planned
+  ## question. The composition asks one command per planned question, in the
+  ## order of the plan, so a permitted question is an issued command and a
+  ## question the guard refused never became one. Completion is recorded from
+  ## the guard's count and **not** from the report's assessment: how much the
+  ## device answered is the completeness of the evidence, and it decides
+  ## nothing about whether every question was asked.
+  execution.report = report
+  execution.questionsAsked = guard.asked
+  execution.plan = @[]
+  for plannedQuestion in planned.questions:
+    execution.plan.add plannedQuestion.name
+  if guard.stop == gsAuthorised and guard.asked == planned.questions.len:
+    finished(guard)
+  execution.stop = guard.stop
+  execution.stopReason = guard.reason
+  # A stopped operation did not ask the whole plan, so its execution did not
+  # complete - whatever evidence it did collect.
+  execution.ok = not stopped(guard)
 
 proc runDiagnosticOperation*(context: GuardContext, device: DeviceRecord,
                              timestamp: string,
@@ -138,10 +177,4 @@ proc runDiagnosticOperation*(context: GuardContext, device: DeviceRecord,
     guardedTransport(onDevice, operationGuard), device, plan, timestamp, clock)
   result.report = report
   result.questionsAsked = operationGuard.asked
-  result.stop = operationGuard.stop
-  result.stopReason = operationGuard.reason
-  # A stopped operation did not ask the whole plan, so its report is not a
-  # complete observation of the unit. The report is still returned: the
-  # questions that were answered are evidence, and discarding them would throw
-  # away an observation that was really made.
-  result.ok = not stopped(operationGuard)
+  settleExecution(result, operationGuard, plan, report)

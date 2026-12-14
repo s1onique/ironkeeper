@@ -43,7 +43,7 @@ from ironkeeper/storage/scsitransport import ScsiResponse, SenseData,
   ScsiOutcome, sooCompleted, sooDeviceRejected, sooTransportFailed,
   sooTimedOut, sooPermissionDenied, sooUnavailable, sooCommandRefused,
   senseClassName, classifySense, refusesCommand, succeeded, sclInvalidCommand,
-  sclInvalidField
+  sclInvalidField, SenseFormat, sfFixed, sfDescriptor
 
 const
   DecoderIdentity* = "irk-scsi-log-v1"
@@ -160,6 +160,15 @@ type
       ## recorded beside the page support so that "LOG SENSE is not
       ## implemented" and "this page is not supported" are never the same
       ## conclusion.
+    fieldRejected*: string
+      ## The CDB field a page-specific invalid-field rejection named (`page
+      ## code` or `subpage code`), or the empty string.
+      ##
+      ## It is what keeps "the device refused the page field" distinct from
+      ## "the device refused some field of this command" in the document
+      ## itself, and not only in the prose of `evidence`: a reader that wants
+      ## to know whether a rejection addressed the page can ask this field
+      ## instead of parsing a sentence.
 
 proc supportName*(s: CapabilitySupport): string =
   ## The stable wire name of a capability support state.
@@ -358,6 +367,65 @@ proc senseText*(sense: SenseData): string =
   let ascq = if sense.ascq < 0: "unknown" else: "0x" & sense.ascq.toHex(2)
   "sense_key=" & key & " asc=" & asc & " ascq=" & ascq
 
+type
+  FieldPointer* = object
+    ## The CDB field a sense response names as invalid.
+    ##
+    ## ILLEGAL REQUEST / INVALID FIELD IN CDB names **a field of the
+    ## command**, and the sense also says which field: in fixed-format sense
+    ## the field pointer is the sense-key-specific field, and in
+    ## descriptor-format sense it is the sense-key-specific descriptor. A
+    ## response that carries no pointer names no field, and a response whose
+    ## pointer names a field other than the page or the subpage is not a
+    ## statement about this page.
+    present*: bool
+      ## True when the response carried a valid field pointer.
+    cdbByte*: int
+      ## The zero-based CDB byte offset the pointer names, or `-1`.
+
+const
+  ## The CDB byte offsets of the two fields that address a log page. A
+  ## LOG SENSE carries the page code in byte 2 and the subpage code in byte
+  ## 3, so a field pointer at either of them is a statement about the page
+  ## the command addressed.
+  LogSensePageField* = 2
+  LogSenseSubpageField* = 3
+
+proc fieldPointerOf*(sense: SenseData): FieldPointer =
+  ## The field pointer a sense response carries, if it carries one.
+  ##
+  ## Only a current sense describes this command; a deferred response is
+  ## read by the caller before this procedure is consulted. Both sense
+  ## formats are read, because a device may answer in either and the pointer
+  ## is the difference between "this page field is invalid" and "something
+  ## in this command was invalid".
+  result.present = false
+  result.cdbByte = -1
+  case sense.format
+  of sfFixed:
+    # Fixed format: byte 15 carries the sense-key-specific valid bit and the
+    # field pointer is the byte at offset 16. Without the valid bit there is
+    # no pointer, and a zero-filled byte is not one either.
+    if sense.raw.len >= 17 and (sense.raw[15] and 0x80) != 0:
+      result.present = true
+      result.cdbByte = int(sense.raw[16])
+  of sfDescriptor:
+    # Descriptor format: the descriptors follow the eight-byte header, and
+    # the sense-key-specific descriptor (type 0x00) carries the field
+    # pointer at its seventh byte.
+    var offset = 8
+    while offset + 2 <= sense.raw.len:
+      let descriptorType = sense.raw[offset]
+      let descriptorLength = int(sense.raw[offset + 1])
+      if descriptorType == 0x00 and descriptorLength >= 6 and
+         offset + 2 + 6 <= sense.raw.len:
+        result.present = true
+        result.cdbByte = int(sense.raw[offset + 6])
+        return
+      offset += 2 + descriptorLength
+  else:
+    discard
+
 proc classifyProbe*(response: ScsiResponse, page: PageIdentity,
                     record: var CapabilityRecord) =
   ## Turn one transport result into a capability state and an outcome.
@@ -426,12 +494,36 @@ proc classifyProbe*(response: ScsiResponse, page: PageIdentity,
         "itself (" & senseText(sense) & "); no page support is established " &
         "by it"
     elif senseClass == sclInvalidField and sense.asc == 0x24:
-      # ILLEGAL REQUEST / INVALID FIELD IN CDB. For a LOG SENSE this names
-      # the addressing fields of the command - the page and subpage codes -
-      # so it is the page-level rejection.
-      record.support = csObservedUnsupported
-      record.evidence = "the device rejected the page field of this request (" &
-        senseText(sense) & ")"
+      # ILLEGAL REQUEST / INVALID FIELD IN CDB. The additional sense code
+      # alone says only that *some* field of the command was refused; it is a
+      # statement about the command, not about the page. The field pointer -
+      # which is available sense-key-specific evidence when the device
+      # supplies it - names the field, and only a pointer at the page code
+      # (CDB byte 2) or the subpage code (CDB byte 3) is a page-specific
+      # rejection. A response with no pointer, or a pointer at another field,
+      # leaves the page capability indeterminate: the command was refused and
+      # this operation cannot say why.
+      let pointer = fieldPointerOf(sense)
+      if pointer.present and
+         pointer.cdbByte in {LogSensePageField, LogSenseSubpageField}:
+        record.support = csObservedUnsupported
+        record.fieldRejected = (if pointer.cdbByte == LogSensePageField:
+                                  "page code"
+                                else: "subpage code")
+        record.evidence = "the device rejected the " & record.fieldRejected &
+          " field of this request, which is CDB byte " & $pointer.cdbByte &
+          " (" & senseText(sense) & ")"
+      elif pointer.present:
+        record.support = csUnknown
+        record.evidence = "the device rejected CDB byte " & $pointer.cdbByte &
+          ", which is neither the page nor the subpage field of this " &
+          "request (" & senseText(sense) & "); no page support is " &
+          "established by it"
+      else:
+        record.support = csUnknown
+        record.evidence = "the device rejected a field of the command " &
+          "without naming it, and an invalid field in the CDB is not " &
+          "evidence that the page is unsupported (" & senseText(sense) & ")"
     elif senseClass == sclInvalidField:
       # ILLEGAL REQUEST / INVALID FIELD IN PARAMETER LIST, and the other
       # field codes: the request carried something the device would not

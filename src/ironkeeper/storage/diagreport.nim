@@ -154,6 +154,16 @@ type
     missingMeasurements*: seq[string]
       ## The measurements the operation did not establish. An empty list is
       ## part of what `complete` means.
+    enumerationProblems*: int
+      ## The supported-pages enumerations that did not establish a complete
+      ## advertisement: malformed, unhonoured, truncated or never answered.
+      ## An incomplete advertisement names what it saw and never what it did
+      ## not see, so an operation that carries one cannot call its capability
+      ## evidence complete - even when every measurement it took is valid.
+    contradictoryPages*: int
+      ## The probes whose advertisement and answer disagreed. The
+      ## contradiction is preserved on the capability record; it is counted
+      ## here because it also withholds a claim of complete evidence.
     completeness*: string
       ## `complete`, `partial` or `failed`.
     detail*: string
@@ -524,19 +534,39 @@ proc statusOf(outcome: DiagnosticOutcome, support: CapabilitySupport):
     return osUnavailable
 
 proc observationOf(name: string, counter: Counter, source: string,
-                   collectedAt: string): Observation =
+                   collectedAt: string, reference = ""): Observation =
   ## One observation of one counter.
+  ##
+  ## `reference` is the identity of the command evidence the counter was read
+  ## from. A counter observation without it would name the parameter it came
+  ## from but not the command, and a reader could not walk from the value to
+  ## the response.
   if counter.present:
     Observation(name: name, status: osObserved, value: counter.value,
                 unit: counter.unit, source: source,
-                sourceField: counterKindName(counter.kind),
+                sourceField: boundTo(reference, counterKindName(counter.kind)),
                 collectedAt: collectedAt)
   else:
     Observation(name: name, status: osUnavailable, value: "",
                 unit: counter.unit, source: source,
-                sourceField: counterKindName(counter.kind),
+                sourceField: boundTo(reference, counterKindName(counter.kind)),
                 collectedAt: collectedAt,
                 reason: "the device did not report this counter")
+
+proc commandInstantOf*(report: DiagnosticReport, pageCode, subpageCode: int):
+    string =
+  ## The instant the command that addressed one page was observed.
+  ##
+  ## An observation of a measurement comes from exactly one command, and the
+  ## instant that command was observed is the instant the measurement was
+  ## taken. Falling back to the operation instant would stamp a measurement
+  ## with a time at which it may not have been taken, so the fallback is used
+  ## only when the operation established no such command at all.
+  for record in report.capabilities:
+    if record.page.pageCode == pageCode and
+       record.page.subpageCode == subpageCode and record.timestamp.len > 0:
+      return record.timestamp
+  report.timestamp
 
 proc pendingDefectObservation*(report: DiagnosticReport, source: string):
     Observation =
@@ -567,7 +597,8 @@ proc pendingDefectObservation*(report: DiagnosticReport, source: string):
     value: (if status == osObserved: report.pendingDefects.count else: ""),
     unit: "defects", source: source,
     sourceField: boundTo(reference, "0x15/0x01 parameter 0x0000"),
-    collectedAt: report.timestamp, reason: report.pendingDefects.detail)
+    collectedAt: commandInstantOf(report, 0x15, 0x01),
+    reason: report.pendingDefects.detail)
   if status != osObserved and result.reason.len == 0:
     result.reason = "the pending defect count was not established: " &
       outcomeName(report.pendingDefects.outcome)
@@ -579,6 +610,16 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
   ## capability name never carries a measured value, and a measurement is
   ## never published for a page that did not answer.
   report.observations = @[]
+  # Each observation is stamped with the instant of the command it came from,
+  # not with the instant the operation started. The operation may take a
+  # minute or more, and a measurement stamped with the start of the operation
+  # would claim to have been taken at a time at which that command had not
+  # been issued.
+  let scanInstant = commandInstantOf(report, 0x15, 0x00)
+  let nonMediumInstant = commandInstantOf(report, 0x06, 0x00)
+  let temperatureInstant = commandInstantOf(report, 0x0d, 0x00)
+  let lifetimeInstant = commandInstantOf(report, 0x0e, 0x00)
+  let historyInstant = commandInstantOf(report, 0x10, 0x00)
   report.observations.add pendingDefectObservation(report, source)
   let scanRef = evidenceRefOf(report, 0x15, 0x00)
   let scan = report.backgroundScan
@@ -590,48 +631,58 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
     value: (if scan.statusPresent: scan.statusName else: ""), unit: "state",
     source: source,
     sourceField: boundTo(scanRef, "0x15/0x00 status parameter"),
-    collectedAt: report.timestamp,
+    collectedAt: scanInstant,
     reason: (if scan.statusPresent: "" else: scan.detail))
   if scan.statusPresent and scan.accumulatedPowerOnMinutes.len > 0:
     report.observations.add Observation(
       name: "scsi.background_power_on_minutes", status: osObserved,
       value: scan.accumulatedPowerOnMinutes, unit: "minutes", source: source,
       sourceField: boundTo(scanRef, "0x15/0x00 accumulated power on time"),
-      collectedAt: report.timestamp)
+      collectedAt: scanInstant)
     report.observations.add Observation(
       name: "scsi.background_power_on_hours", status: osDerived,
       value: scan.accumulatedPowerOnHours, unit: "hours", source: source,
       sourceField: boundTo(scanRef, "0x15/0x00 accumulated power on time " &
-        "divided by 60"), collectedAt: report.timestamp)
+        "divided by 60"), collectedAt: scanInstant)
   else:
     report.observations.add Observation(
       name: "scsi.background_power_on_minutes", status: scanStatus, value: "",
       unit: "minutes", source: source,
       sourceField: boundTo(scanRef, "0x15/0x00 accumulated power on time"),
-      collectedAt: report.timestamp, reason: scan.detail)
+      collectedAt: scanInstant, reason: scan.detail)
   for counters in report.errorCounters:
     let prefix = "scsi." & counters.direction & "_errors"
+    let directionPage = (if counters.direction == "write": 0x02
+                         elif counters.direction == "read": 0x03 else: 0x05)
+    let instant = commandInstantOf(report, directionPage, 0x00)
+    let reference = evidenceRefOf(report, directionPage, 0x00)
     report.observations.add observationOf(prefix & ".corrected_total",
-      counters.totalErrorsCorrected, source, report.timestamp)
+      counters.totalErrorsCorrected, source, instant, reference)
     report.observations.add observationOf(prefix & ".uncorrected_total",
-      counters.totalUncorrectedErrors, source, report.timestamp)
+      counters.totalUncorrectedErrors, source, instant, reference)
     report.observations.add observationOf(prefix & ".bytes_processed",
-      counters.totalBytesProcessed, source, report.timestamp)
+      counters.totalBytesProcessed, source, instant, reference)
     report.observations.add observationOf(prefix & ".correction_invocations",
-      counters.correctionAlgorithmInvocations, source, report.timestamp)
+      counters.correctionAlgorithmInvocations, source, instant, reference)
   report.observations.add observationOf("scsi.non_medium_errors",
-    report.nonMediumErrors.count, source, report.timestamp)
+    report.nonMediumErrors.count, source, nonMediumInstant,
+    evidenceRefOf(report, 0x06, 0x00))
   report.observations.add observationOf("scsi.temperature_current",
-    report.temperature.current, source, report.timestamp)
+    report.temperature.current, source, temperatureInstant,
+    evidenceRefOf(report, 0x0d, 0x00))
+  let cycleReference = evidenceRefOf(report, 0x0e, 0x00)
   report.observations.add observationOf("scsi.start_stop_count",
-    report.lifetimeCycles.accumulatedStartStopCycles, source, report.timestamp)
+    report.lifetimeCycles.accumulatedStartStopCycles, source, lifetimeInstant,
+    cycleReference)
   report.observations.add observationOf("scsi.load_unload_count",
     report.lifetimeCycles.accumulatedLoadUnloadCycles, source,
-    report.timestamp)
+    lifetimeInstant, cycleReference)
   report.observations.add observationOf("scsi.specified_start_stop_cycles",
-    report.lifetimeCycles.specifiedStartStopCycles, source, report.timestamp)
+    report.lifetimeCycles.specifiedStartStopCycles, source, lifetimeInstant,
+    cycleReference)
   report.observations.add observationOf("scsi.specified_load_unload_cycles",
-    report.lifetimeCycles.specifiedLoadUnloadCycles, source, report.timestamp)
+    report.lifetimeCycles.specifiedLoadUnloadCycles, source, lifetimeInstant,
+    cycleReference)
   let lifetimeRef = evidenceRefOf(report, 0x0e, 0x00)
   if report.lifetimeCycles.manufacturedYear.len > 0:
     report.observations.add Observation(
@@ -639,13 +690,13 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
       value: report.lifetimeCycles.manufacturedYear, unit: "year",
       source: source,
       sourceField: boundTo(lifetimeRef, "0x0e/0x00 parameter 0x0001"),
-      collectedAt: report.timestamp)
+      collectedAt: lifetimeInstant)
     report.observations.add Observation(
       name: "scsi.manufactured_week", status: osObserved,
       value: report.lifetimeCycles.manufacturedWeek, unit: "week",
       source: source,
       sourceField: boundTo(lifetimeRef, "0x0e/0x00 parameter 0x0001"),
-      collectedAt: report.timestamp)
+      collectedAt: lifetimeInstant)
   let history = report.selfTestHistory
   let historyRef = evidenceRefOf(report, 0x10, 0x00)
   # The number of entries is a measurement only when the whole entry list was
@@ -662,13 +713,13 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
     value: (if history.complete: $history.entries.len else: ""),
     unit: "entries", source: source,
     sourceField: boundTo(historyRef, "0x10/0x00"),
-    collectedAt: report.timestamp, reason: history.detail)
+    collectedAt: historyInstant, reason: history.detail)
   for entry in history.entries:
     report.observations.add Observation(
       name: "scsi.self_test_" & $entry.index & ".result", status: osObserved,
       value: entry.resultName, unit: "state", source: source,
       sourceField: boundTo(historyRef, "0x10/0x00 result code " &
-        $entry.resultCode), collectedAt: report.timestamp)
+        $entry.resultCode), collectedAt: historyInstant)
   for record in report.capabilities:
     report.observations.add Observation(
       name: "scsi.capability." & record.page.pageCode.toHex(2) & "_" &
@@ -701,12 +752,22 @@ proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet) =
   var commandUnsupported = 0
   var failed = 0
   var truncatedPages = 0
+  var enumerationProblems = 0
+  var contradictions = 0
   for record in report.capabilities:
     case record.support
     of csObservedSupported: inc observed
     of csObservedUnsupported: inc unsupported
     of csCommandUnsupported: inc commandUnsupported
+    of csContradictory: inc contradictions
     else: discard
+    if isEnumeration(record.page) and not record.advertisement.complete:
+      # Malformed, unhonoured, truncated and unanswered enumerations all say
+      # the same thing about what was not established: the advertisement is
+      # not a complete statement, so the operation cannot claim complete
+      # capability evidence. The measurements it did take keep their own
+      # validity - it is the claim to completeness that is withheld.
+      inc enumerationProblems
     if record.outcome == doTruncated:
       # A truncated answer carries a prefix of the page. The prefix can hold
       # an independently valid count, but it cannot establish that the page
@@ -796,10 +857,13 @@ proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet) =
     if not established:
       missing.add planned.name
   report.assessment.missingMeasurements = missing
+  report.assessment.enumerationProblems = enumerationProblems
+  report.assessment.contradictoryPages = contradictions
   if issued == 0:
     report.assessment.completeness = "failed"
   elif not report.evidenceComplete or issued < planned or failed > 0 or
-       missing.len > 0 or truncatedPages > 0:
+       missing.len > 0 or truncatedPages > 0 or enumerationProblems > 0 or
+       contradictions > 0:
     report.assessment.completeness = "partial"
   else:
     report.assessment.completeness = "complete"
@@ -808,8 +872,10 @@ proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet) =
     ", was refused " & $refused & " and left " & $unattempted &
     " unattempted; it established " & $observed & " observed page(s), " &
     $unsupported & " unsupported page(s), " & $commandUnsupported &
-    " unsupported command(s) and " & $failed & " failed transfer(s); it " &
-    "establishes no surface coverage and no media acceptance"
+    " unsupported command(s) and " & $failed & " failed transfer(s); " &
+    $enumerationProblems & " enumeration(s) did not establish a complete " &
+    "advertisement and " & $contradictions & " probe(s) contradicted one; " &
+    "it establishes no surface coverage and no media acceptance"
 
 proc jsonOf(subject: DiagnosticSubject): JsonNode =
   ## The subject of a diagnostic document.
@@ -830,17 +896,38 @@ proc jsonOf(record: CapabilityRecord): JsonNode =
   result = newJObject()
   result["page"] = newJString(pageText(record.page))
   result["command"] = newJString(record.command)
+  result["cdb"] = newJString(record.cdb)
+  # The identity of the command evidence this record came from. Without it a
+  # reader of the document can see a capability but cannot walk to the
+  # response that established it.
+  result["evidence_id"] = newJString(record.evidenceId)
   result["support"] = newJString(supportName(record.support))
   result["outcome"] = newJString(outcomeName(record.outcome))
   result["evidence"] = newJString(record.evidence)
   result["sense_class"] = newJString(record.senseClass)
   result["sense"] = newJString(senseText(record.sense))
+  result["command_rejected"] = newJBool(record.commandRejected)
+  if record.fieldRejected.len > 0:
+    result["field_rejected"] = newJString(record.fieldRejected)
   result["requested_length"] = newJInt(record.requestedLength)
   result["available_length"] = newJInt(record.availableLength)
   result["raw_bytes"] = newJInt(record.rawBytes)
   result["evidence_ref"] = newJString(record.evidenceRef)
   result["timestamp"] = newJString(record.timestamp)
   result["decoder"] = newJString(record.decoder)
+  if isEnumeration(record.page):
+    # An enumeration states what it established about itself: whether it was
+    # honoured, whether it was complete and how far it got. A reader can then
+    # see that an incomplete advertisement contributed no absence.
+    var advertisement = newJObject()
+    advertisement["honoured"] = newJBool(record.advertisement.honoured)
+    advertisement["complete"] = newJBool(record.advertisement.complete)
+    advertisement["outcome"] =
+      newJString(outcomeName(record.advertisement.outcome))
+    advertisement["declared_length"] = newJInt(record.advertisement.declaredLength)
+    advertisement["available_length"] = newJInt(record.advertisement.availableLength)
+    advertisement["pairs"] = newJInt(record.advertisement.pairs.len)
+    result["advertisement"] = advertisement
   if record.detail.len > 0:
     result["detail"] = newJString(record.detail)
 
@@ -954,6 +1041,11 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   for event in scan.events:
     var item = newJObject()
     item["index"] = newJInt(event.index)
+    # The lifetime reference the event carries: without it an event says where
+    # the block was but not when in the device's life it was recorded, and a
+    # reader cannot relate it to the counters of the same operation.
+    item["accumulated_power_on_minutes"] =
+      newJString(event.accumulatedPowerOnMinutes)
     item["lba"] = newJString(event.lba)
     item["sense_key"] = newJInt(event.senseKey)
     item["asc"] = newJInt(event.asc)
@@ -1043,6 +1135,10 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   assessment["command_unsupported"] =
     newJInt(report.assessment.commandUnsupported)
   assessment["failed_pages"] = newJInt(report.assessment.failedPages)
+  assessment["enumeration_problems"] =
+    newJInt(report.assessment.enumerationProblems)
+  assessment["contradictory_pages"] =
+    newJInt(report.assessment.contradictoryPages)
   assessment["pending_defects"] = newJString(report.assessment.pendingDefects)
   assessment["background_scan"] = newJString(report.assessment.backgroundScan)
   var missing = newJArray()

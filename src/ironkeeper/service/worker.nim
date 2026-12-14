@@ -28,6 +28,8 @@ from ironkeeper/service/submission import readSubmission
 from ironkeeper/service/disposition import classifyReceipt, exitStatusFor
 from ironkeeper/service/executor import selectExecutor
 from ironkeeper/service/diagnostic_executor import runDiagnosticOperation
+from ironkeeper/service/diagnostic_receipt import DiagnosticReceiptIdentity,
+  diagnosticReceipt, diagnosticRefusalReceipt
 from ironkeeper/storage/safety/policy import opSasDiagnostics, OperationIntent,
   policyVersionOf
 from ironkeeper/storage/safety/guard import GuardContext
@@ -37,10 +39,8 @@ from ironkeeper/storage/safety/maintenance import MaintenanceSource,
 from ironkeeper/storage/ownership/collect import CollectionRequest
 from ironkeeper/storage/ownership/metadataprobe import ProbeRequest
 from ironkeeper/storage/ownership/providers import passiveUndertaking,
-  pvResidualSignature, providerName, outcomeName
-from ironkeeper/storage/diagreport import toJson
+  pvResidualSignature
 from ironkeeper/storage/types import DeviceRecord
-from ironkeeper/service/diagnostic_guard import GuardStop, gsCancelled
 
 import std/times
 from ironkeeper/service/workers import processStartTicks
@@ -697,16 +697,26 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
   ## worker owns the custody identity and the terminal receipt: a diagnostic
   ## executor in its own module would have to re-enter both, and the receipt
   ## would then have two publishers.
+  ##
+  ## The receipt identity is established before the first validation: the
+  ## operation and the job are known the moment the dispatch is entered, so a
+  ## refusal of a malformed manifest still publishes a durable refusal that
+  ## names them. The subject, the registration and the campaign join the
+  ## identity as they are established, and never before.
+  var identity = DiagnosticReceiptIdentity(operation: current.operation,
+                                           jobId: jobId)
+
   proc refuse(reason: string): int =
-    var refusal = newJObject()
-    refusal["schema_version"] = newJInt(1)
-    refusal["operation"] = newJString(current.operation)
-    refusal["error"] = newJString(reason)
-    discard publishDisposition(stateDirectory, jobId, refusal, jsRefused,
-      "the worker refused the diagnostic operation " & current.operation &
-      ": " & reason)
+    # The refusal goes through the same receipt builder and the same
+    # classifier as a receipt the executor produced: a malformed manifest is
+    # a refusal that needs one durable statement, not a second kind of
+    # document with its own shape.
+    let refusal = diagnosticRefusalReceipt(identity, reason)
+    let classification = classifyReceipt(refusal)
+    discard publishDisposition(stateDirectory, jobId, refusal,
+      classification.state, classification.reason)
     stderr.writeLine("service-worker: " & reason)
-    exitStatusFor(jsRefused)
+    exitStatusFor(classification.state)
 
   let options = attestmod.AttestOptions(
     selector: Selector(kind: skPath, value: ""),
@@ -722,10 +732,40 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
     manifest = attestmod.manifestDocument(options.manifest)
   except CatchableError as failure:
     return refuse("the manifest of the job is not readable: " & failure.msg)
-  let subject = attestmod.manifestSubject(manifest)
-  let registration = attestmod.manifestField(manifest, "registration")
-  let campaign = attestmod.manifestField(manifest, "campaign_id")
-  if attestmod.manifestField(manifest, "authorized") != "true":
+  # Each field is read on its own, so that a manifest which names its subject
+  # but not its registration - or not its authorisation - is refused with the
+  # identity it did establish rather than with a stack trace. A required
+  # field that is absent is a refusal, not an exception: the job still has to
+  # end in a durable statement of why it did not run.
+  var subject = ""
+  try:
+    subject = attestmod.manifestSubject(manifest)
+  except CatchableError as failure:
+    return refuse("the manifest names no subject: " & failure.msg)
+  # The subject is established, so every later refusal can state it.
+  identity.subject = subject
+  var registration = ""
+  try:
+    registration = attestmod.manifestField(manifest, "registration")
+  except CatchableError as failure:
+    return refuse("the manifest names no registration: " & failure.msg)
+  identity.registration = registration
+  var campaign = ""
+  try:
+    campaign = attestmod.manifestField(manifest, "campaign_id")
+  except CatchableError as failure:
+    return refuse("the manifest names no campaign: " & failure.msg)
+  identity.campaign = campaign
+  var authorized = ""
+  try:
+    authorized = attestmod.manifestField(manifest, "authorized")
+  except CatchableError:
+    # An absent authorisation is not an authorisation. The operation is
+    # refused as decisively as an explicit false, and the refusal states the
+    # field rather than an exception message, because the operator has to be
+    # able to see which field is missing.
+    authorized = ""
+  if authorized != "true":
     return refuse("the manifest does not carry the explicit operator " &
                   "authorisation of the diagnostic operation")
 
@@ -796,64 +836,13 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
   let execution = runDiagnosticOperation(guardContext, device,
     clock(), remainingMs, cancelled, clock)
 
-  # The receipt carries the whole report - observations, assessment and the
-  # preserved command evidence - so that nothing the operation established is
-  # discarded on publication. The `execution` block states what happened to
-  # the execution, separately from what the report established about the
-  # medium, and it is the block the incumbent classifier reads.
-  var receipt = toJson(execution.report)
-  var executionBlock = newJObject()
-  let state =
-    if execution.admissionRefused or
-       (execution.refused.len > 0 and execution.questionsAsked == 0):
-      "refused"
-    elif execution.stop == gsCancelled:
-      "cancelled"
-    elif not execution.ok or
-         execution.report.assessment.completeness != "complete":
-      "partial"
-    else:
-      "completed"
-  executionBlock["schema_version"] = newJInt(1)
-  executionBlock["state"] = newJString(state)
-  executionBlock["admission_refused"] = newJBool(execution.admissionRefused)
-  executionBlock["stop"] = newJString($execution.stop)
-  executionBlock["questions_asked"] = newJInt(execution.questionsAsked)
-  executionBlock["planned_questions"] = newJInt(execution.plan.len)
-  executionBlock["completeness"] =
-    newJString(execution.report.assessment.completeness)
-  if execution.stopReason.len > 0:
-    executionBlock["stop_reason"] = newJString(execution.stopReason)
-  if execution.refused.len > 0:
-    executionBlock["reason"] = newJString(execution.refused)
-  receipt["execution"] = executionBlock
-  var planned = newJArray()
-  for name in execution.plan:
-    planned.add newJString(name)
-  receipt["plan"] = planned
-  if execution.refused.len > 0:
-    receipt["error"] = newJString(execution.refused)
-  # ---- the admission evidence, preserved as evidence ------------------------
-  #
-  # A refusal is not published as a joined sentence: the authority's own
-  # reasons stay separate statements, and the provider table the guard
-  # observed is preserved row by row beside them.
-  var refusal = newJObject()
-  var reasons = newJArray()
-  for reason in execution.reasons:
-    reasons.add newJString(reason)
-  refusal["reasons"] = reasons
-  var providers = newJArray()
-  for row in execution.providerRows:
-    var item = newJObject()
-    item["provider"] = newJString(providerName(row.provider))
-    item["outcome"] = newJString(outcomeName(row.outcome))
-    item["reason"] = newJString(row.reason)
-    item["source"] = newJString(row.source)
-    providers.add item
-  refusal["provider_rows"] = providers
-  refusal["preserved"] = newJBool(execution.providerRows.len > 0)
-  receipt["admission"] = refusal
+  # The receipt is built by the module that owns its shape, from the report
+  # the operation produced and the identity this dispatch established. The
+  # execution block states what happened to the execution, separately from
+  # what the report established about the medium, and the identity of the
+  # job is stated beside it - so a refusal, an interruption and a completion
+  # are all publishable statements about a named operation.
+  let receipt = diagnosticReceipt(execution, identity)
 
   # ---- the one deterministic classification ---------------------------------
   #

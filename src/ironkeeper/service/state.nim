@@ -11,7 +11,7 @@
 import std/[json, os, strutils, times, algorithm]
 
 from ironkeeper/core/version import Version, BuildVariant
-from ironkeeper/service/atomic import utcNow
+from ironkeeper/service/atomic import utcNow, textField
 from ironkeeper/service/inventory import InventorySnapshot,
   observeInventory, deviceDocument, deviceHeading, DeviceObservation
 from ironkeeper/service/jobs import JobRecord, JobState, stateName,
@@ -22,7 +22,8 @@ from ironkeeper/service/association import DeviceIdentity, Association,
   evidenceRank, asNotObserved, asConflict, asUnavailable, asAmbiguous
 from ironkeeper/service/progressmath import basisPointsFromText, humanDuration,
   parseExactBytes
-from ironkeeper/service/disposition import admissionDecisionOf, classifyReceipt
+from ironkeeper/service/disposition import admissionDecisionOf, classifyReceipt,
+  DiagnosticOperationName
 from ironkeeper/service/checkpoint import Checkpoint, readCheckpoint,
   conservesIdentity, CheckpointBinding
 from ironkeeper/service/submission import readSubmission
@@ -44,6 +45,18 @@ const
   MaxRequestBytes* = 64 * 1024
     ## The bounded size of one request.
   MinControlSocketMode* = 0o600
+
+const
+  DiagnosticReportMembers* = ["schema_version", "subject", "observed_at",
+    "plan", "capabilities", "observations", "command_evidence",
+    "pending_defects", "background_scan", "self_test_history",
+    "error_counters", "non_medium_errors", "temperature", "lifetime",
+    "port_inventory", "limitations", "evidence_bytes", "evidence_complete",
+    "assessment"]
+    ## The members of a diagnostic report the read-only receipt endpoint
+    ## returns. The list is the report's own document, minus the execution
+    ## block: the execution state is published as `terminal.execution` so
+    ## that the disposition and the report stay separate statements.
 
 type
   ServiceConfig* = object
@@ -493,6 +506,20 @@ proc jobView*(state: ServiceState, record: JobRecord): JsonNode =
     execution["reason"] = newJString(classification.reason)
     execution["media_verdict"] = newJString(classification.mediaVerdict)
     terminal["execution"] = execution
+    # ---- the diagnostic report ----------------------------------------------
+    #
+    # A diagnostic receipt carries the whole report the operation produced:
+    # the capabilities, the observations, the assessment and the command
+    # evidence behind all of them. The read-only receipt endpoint returns that
+    # report rather than a summary of it, because a surface that shows a
+    # capability without the response behind it asks the reader to trust a
+    # conclusion it cannot check. The members are copied, not recomputed.
+    if textField(receipt.node, "operation") == DiagnosticOperationName:
+      var diagnostic = newJObject()
+      for key in DiagnosticReportMembers:
+        if receipt.node.hasKey(key):
+          diagnostic[key] = receipt.node[key]
+      terminal["diagnostic_report"] = diagnostic
   else:
     terminal["published"] = newJBool(false)
     if receipt.reason.len > 0:

@@ -21,7 +21,8 @@ from ironkeeper/service/jobs import jsCompleted, jsCancelled, jsRefused,
 from ironkeeper/storage/diagreport import runDiagnosticComposition, toJson,
   evidenceRefOf
 from ironkeeper/storage/scsicapability import cdbHex, doMalformed,
-  csCommandUnsupported, csObservedSupported, csUnknown
+  csCommandUnsupported, csObservedSupported, csObservedUnsupported, csUnknown,
+  CapabilitySupport
 from ironkeeper/storage/scsitransport import interpretSense, ScsiStatusGood,
   HostStatusOk, DriverStatusOk, sooDeviceRejected
 from ironkeeper/storage/types import osObserved, osUnavailable, osInvalid,
@@ -39,10 +40,18 @@ from ironkeeper/storage/scsicapability import DiagnosticTransport
 from ironkeeper/storage/scsitransport import ScsiResponse, sooCommandRefused,
   sooCompleted
 from ironkeeper/service/diagnostic_io import guardedTransport
-from ironkeeper/service/diagnostic_executor import runDiagnosticOperation
+from ironkeeper/service/diagnostic_executor import runDiagnosticOperation,
+  settleExecution, DiagnosticExecution
+from ironkeeper/service/diagnostic_receipt import diagnosticReceipt,
+  diagnosticRefusalReceipt, DiagnosticReceiptIdentity
 from ironkeeper/service/jobs import JobRecord, pathsOf, publishRecord,
-  readTerminal, readProgress, jsAccepted
-from ironkeeper/service/worker import runWorker
+  readTerminal, readProgress, jsAccepted, isTerminal
+from ironkeeper/service/worker import runWorker, publishDisposition
+from ironkeeper/service/state import ServiceConfig, ServiceState, initState,
+  attachJobs, findJob, jobView
+from ironkeeper/service/http import route
+from ironkeeper/service/rpc import handleRequest
+from ironkeeper/service/net import PeerIdentity
 from ironkeeper/storage/safety/guard import GuardContext
 from ironkeeper/storage/safety/policy import OperationIntent, policyVersionOf,
   opSasDiagnostics
@@ -302,8 +311,14 @@ proc pageBody(text: string): string =
   ## Every page is a four-byte header and a run of log parameters, each of
   ## which is a two-byte code, a control byte, a length byte and its data.
   case text.toUpperAscii
-  of "LOG SENSE 0X00/0X00": "00000003" & "00" & "0d" & "15"
-  of "LOG SENSE 0X00/0XFF": "40ff0004" & "0d00" & "1501"
+  # The advertisement lists every page this fixture device answers. A device
+  # that answered a page it never advertised would contradict its own
+  # enumeration, and the assessment now counts that contradiction against
+  # completeness - so a fixture that claims completeness has to be
+  # self-consistent to mean it.
+  of "LOG SENSE 0X00/0X00": "0000000a" & "020305060d0e1015182f"
+  of "LOG SENSE 0X00/0XFF":
+    "40ff0016" & "0200030005000600" & "0d000e001000" & "1500150118002f00"
   of "LOG SENSE 0X02/0X00":
     "0200" & "0008" & "0000" & "00" & "04" & "0000002a"
   of "LOG SENSE 0X03/0X00":
@@ -343,6 +358,19 @@ proc answeringTransport(asked: AskedLog): DiagnosticTransport =
       {.closure, gcsafe.} =
     asked.texts.add commandText.toUpperAscii
     bodyResponse(pageBody(commandText), built.transferLength)
+
+proc partialTransport(): DiagnosticTransport =
+  ## A device that answers every question and answers the pending-defect
+  ## page without its count parameter. Every command of the plan is issued,
+  ## so the execution can complete; one measurement is absent, so the
+  ## evidence of that execution is partial.
+  result = proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    if commandText.toUpperAscii == "LOG SENSE 0X15/0X01":
+      bodyResponse("5501" & "0008" & "0001" & "00" & "04" & "00000000",
+                   built.transferLength)
+    else:
+      bodyResponse(pageBody(commandText), built.transferLength)
 
 proc tickingClock(): proc (): string {.closure, gcsafe.} =
   ## A clock that distinguishes the commands of one operation.
@@ -549,57 +577,124 @@ proc lifecycleWitnesses(): int =
   t.checkEq("the evidence of a refused command records no answer",
             refusedRun.commandEvidence[0].outcome, "refused_by_authority")
 
-  # AC12/AC13: the incumbent classifier reads the diagnostic receipt shape.
-  let report = runDiagnosticComposition(answeringTransport(asked),
-                                        DeviceRecord(), plan,
-                                        "2026-12-13T00:00:00Z",
-                                        tickingClock())
-  var cancelledReceipt = toJson(report)
-  var cancelled = newJObject()
-  cancelled["state"] = newJString("cancelled")
-  cancelled["stop"] = newJString("gsCancelled")
-  cancelled["admission_refused"] = newJBool(false)
-  cancelledReceipt["execution"] = cancelled
+  # AC12/AC13: the terminal receipt is built by the production builder from a
+  # real execution, and the incumbent classifier decides its disposition.
+  # Nothing below assembles a receipt by hand: a hand-built document would
+  # prove only that the test agrees with itself.
+  let identity = DiagnosticReceiptIdentity(operation: DiagnosticOperationName,
+                                           jobId: "job-20261213T000000Z-0002",
+                                           subject: "8:16",
+                                           registration: "SYNTH0000000000000001",
+                                           campaign: "witness")
+
+  # A cancellation observed before the third question: two commands were
+  # issued, and the execution is cancelled rather than completed.
+  var observedCancellations = 0
+  let cancelling = newOperationGuard(
+    authoritative(100),
+    proc (): bool =
+      inc observedCancellations
+      observedCancellations > 2,
+    proc (): int = 600000,
+    QuestionTimeoutMs)
+  let cancelledActions = AskedLog(texts: @[])
+  let cancelledReport = runDiagnosticComposition(
+    guardedTransport(answeringTransport(cancelledActions), cancelling),
+    DeviceRecord(), plan, "2026-12-13T00:00:00Z", tickingClock())
+  var cancelledExecution: DiagnosticExecution
+  settleExecution(cancelledExecution, cancelling, plan, cancelledReport)
+  let cancelledReceipt = diagnosticReceipt(cancelledExecution, identity)
+  t.checkEq("the cancelled execution asked the two questions it was allowed",
+            cancelledReceipt["execution"]["questions_asked"].getInt, 2)
+  t.checkEq("the cancelled execution reached the device twice",
+            cancelledActions.texts.len, 2)
   t.checkEq("an observed cancellation is a cancelled execution",
             classifyReceipt(cancelledReceipt).state, jsCancelled)
+  t.checkEq("the cancelled receipt names the cancellation",
+            cancelledReceipt["execution"]["stop"].getStr, "gsCancelled")
+  t.check("the cancelled receipt states that the roster was not exhausted",
+          not cancelledReceipt["execution"]["roster_exhausted"].getBool)
+  t.checkEq("the cancelled receipt keeps the identity of the job",
+            cancelledReceipt["job_id"].getStr, identity.jobId)
 
-  var partialReceipt = toJson(report)
-  partialReceipt["assessment"]["completeness"] = newJString("partial")
-  var partial = newJObject()
-  partial["state"] = newJString("partial")
-  partial["completeness"] = newJString("partial")
-  partialReceipt["execution"] = partial
+  # AC13: the roster is exhausted and the evidence is partial. The
+  # pending-defect page answers without its count, so a measurement is
+  # missing, but every question of the plan was asked: the execution
+  # completed and the evidence did not.
+  let partialOnly = partialTransport()
+  let completed = newOperationGuard(
+    authoritative(100), neverCancelled, proc (): int = 600000,
+    QuestionTimeoutMs)
+  let completedReport = runDiagnosticComposition(
+    guardedTransport(partialOnly, completed), DeviceRecord(), plan,
+    "2026-12-13T00:00:00Z", tickingClock())
+  var completedExecution: DiagnosticExecution
+  settleExecution(completedExecution, completed, plan, completedReport)
+  let completedReceipt = diagnosticReceipt(completedExecution, identity)
+  t.checkEq("the exhausted roster left the evidence partial",
+            completedReceipt["assessment"]["completeness"].getStr, "partial")
+  t.check("the receipt states that the roster was exhausted",
+          completedReceipt["execution"]["roster_exhausted"].getBool)
   t.checkEq("a completed execution with partial diagnostic evidence remains " &
-            "completed", classifyReceipt(partialReceipt).state, jsCompleted)
+            "completed", classifyReceipt(completedReceipt).state, jsCompleted)
   t.checkContains("the classification names the diagnostic completeness",
-                  classifyReceipt(partialReceipt).reason, "partial")
+                  classifyReceipt(completedReceipt).reason, "partial")
 
-  var refusedReceipt = toJson(report)
-  var refusal = newJObject()
-  refusal["state"] = newJString("refused")
-  refusal["admission_refused"] = newJBool(true)
-  refusedReceipt["execution"] = refusal
-  t.checkEq("an admission refusal is a refused execution",
-            classifyReceipt(refusedReceipt).state, jsRefused)
+  # The same partial evidence, with the authority withdrawn after the fourth
+  # question: the execution did not exhaust its roster, so it did not
+  # complete - and the reason it stopped is its own.
+  let withdrawnGuard = newOperationGuard(
+    authoritative(4), neverCancelled, proc (): int = 600000,
+    QuestionTimeoutMs)
+  let interruptedReport = runDiagnosticComposition(
+    guardedTransport(partialTransport(), withdrawnGuard), DeviceRecord(), plan,
+    "2026-12-13T00:00:00Z", tickingClock())
+  var interruptedExecution: DiagnosticExecution
+  settleExecution(interruptedExecution, withdrawnGuard, plan, interruptedReport)
+  let interruptedReceipt = diagnosticReceipt(interruptedExecution, identity)
+  t.checkEq("the interrupted execution asked only what it was permitted",
+            interruptedReceipt["execution"]["questions_asked"].getInt, 4)
+  t.checkEq("the interrupted execution did not exhaust its roster",
+            interruptedReceipt["execution"]["stop"].getStr,
+            "gsAuthorityWithdrawn")
+  t.checkContains("the interruption keeps its exact reason",
+                  interruptedReceipt["execution"]["stop_reason"].getStr,
+                  "no longer covers the device")
+  t.checkEq("an interrupted execution with partial evidence is not completed",
+            classifyReceipt(interruptedReceipt).state, jsFailed)
+  t.checkContains("the failed execution preserves its evidence",
+                  interruptedReceipt["execution"]["completeness"].getStr,
+                  "partial")
 
-  var withdrawnReceipt = toJson(report)
-  var withdrawn = newJObject()
-  withdrawn["state"] = newJString("partial")
-  withdrawn["stop"] = newJString("gsAuthorityWithdrawn")
-  withdrawn["stop_reason"] = newJString("the maintenance authority expired")
-  withdrawnReceipt["execution"] = withdrawn
-  t.checkEq("an authority withdrawal is not a failed execution",
-            classifyReceipt(withdrawnReceipt).state, jsCompleted)
-  t.checkContains("the withdrawal keeps its own reason",
-                  withdrawn["stop_reason"].getStr, "expired")
+  # An operation whose maintenance window cannot cover one command issued
+  # nothing at all, and an execution that issued no command is not a
+  # completion.
+  let noWindow = newOperationGuard(
+    authoritative(100), neverCancelled, proc (): int = 0, QuestionTimeoutMs)
+  let nothingReport = runDiagnosticComposition(
+    guardedTransport(partialTransport(), noWindow), DeviceRecord(), plan,
+    "2026-12-13T00:00:00Z", tickingClock())
+  var nothingExecution: DiagnosticExecution
+  settleExecution(nothingExecution, noWindow, plan, nothingReport)
+  let nothingReceipt = diagnosticReceipt(nothingExecution, identity)
+  t.checkEq("an execution that issued no command asked nothing",
+            nothingReceipt["execution"]["questions_asked"].getInt, 0)
+  t.checkEq("an execution that issued no command did not complete",
+            classifyReceipt(nothingReceipt).state, jsFailed)
 
   # AC16: the served document is the published document, and it keeps the
-  # diagnostic evidence.
-  let served = parseJson($(toJson(report)))
-  var servedExecution = newJObject()
-  servedExecution["state"] = newJString("completed")
-  servedExecution["completeness"] = newJString("complete")
-  served["execution"] = servedExecution
+  # diagnostic evidence. The published document here is the one the
+  # production builder produced for a completed execution whose device
+  # answered every page in full.
+  let fullGuard = newOperationGuard(
+    authoritative(100), neverCancelled, proc (): int = 600000,
+    QuestionTimeoutMs)
+  let fullReport = runDiagnosticComposition(
+    guardedTransport(answeringTransport(AskedLog(texts: @[])), fullGuard),
+    DeviceRecord(), plan, "2026-12-13T00:00:00Z", tickingClock())
+  var fullExecution: DiagnosticExecution
+  settleExecution(fullExecution, fullGuard, plan, fullReport)
+  let served = parseJson($(diagnosticReceipt(fullExecution, identity)))
   t.checkEq("the served document keeps every command evidence row",
             served["command_evidence"].len, plan.questions.len)
   t.check("the served document keeps its observations",
@@ -609,23 +704,44 @@ proc lifecycleWitnesses(): int =
   t.checkEq("the served document classifies as a completion",
             classifyReceipt(served).state, jsCompleted)
 
-  # AC15: the admission refusal keeps the authority's reasons as separate
-  # statements rather than a joined sentence.
+  # AC15/F02: an admission refusal is a durable statement about a *named*
+  # operation, and it keeps the authority's reasons as separate statements
+  # rather than a joined sentence.
   let remaining = 600000
   let context = GuardContext(
     intent: OperationIntent(operation: opSasDiagnostics,
                             policyVersion: policyVersionOf(opSasDiagnostics)),
     path: "/dev/null")
-  let execution = runDiagnosticOperation(context, DeviceRecord(),
+  let refusedExecution = runDiagnosticOperation(context, DeviceRecord(),
     "2026-01-01T00:00:00Z", proc (): int = remaining)
   t.check("the admission authority refuses the unauthorised operation",
-          execution.admissionRefused)
+          refusedExecution.admissionRefused)
   t.check("the refusal keeps the authority's reasons as a list",
-          execution.reasons.len > 0)
-  t.checkContains("the refusal names the first reason", execution.refused,
-                  execution.reasons[0])
+          refusedExecution.reasons.len > 0)
+  t.checkContains("the refusal names the first reason",
+                  refusedExecution.refused, refusedExecution.reasons[0])
   t.checkEq("no command is issued by a refused admission",
-            execution.questionsAsked, 0)
+            refusedExecution.questionsAsked, 0)
+  let refusedReceipt = diagnosticReceipt(refusedExecution, identity)
+  t.checkEq("an admission refusal is a refused execution",
+            classifyReceipt(refusedReceipt).state, jsRefused)
+  t.checkEq("the refusal names the operation it refused",
+            refusedReceipt["operation"].getStr, DiagnosticOperationName)
+  t.checkEq("the refusal names the job it belongs to",
+            refusedReceipt["job_id"].getStr, identity.jobId)
+  t.checkEq("the refusal keeps the subject identity it established",
+            refusedReceipt["subject_identity"].getStr, identity.subject)
+  t.checkEq("the refusal keeps its reasons as a list, not a sentence",
+            refusedReceipt["admission"]["reasons"].len,
+            refusedExecution.reasons.len)
+  t.checkEq("the refusal states the provider rows the boundary observed",
+            refusedReceipt["admission"]["provider_rows"].len,
+            refusedExecution.providerRows.len)
+  # A boundary that refused before it observed any provider states that it
+  # preserved none, rather than claiming an evidence table it never had.
+  t.check("the refusal does not claim provider evidence it lacks",
+          refusedReceipt["admission"]["preserved"].getBool ==
+            (refusedExecution.providerRows.len > 0))
   t.finish()
 
 proc dispatchWitnessesOnLinux(): int =
@@ -646,40 +762,81 @@ proc dispatchWitnessesOnLinux(): int =
   const JobId = "job-20261213T000000Z-0001"
   let paths = pathsOf(stateDirectory, JobId)
   createDir(paths.root)
-  var record = JobRecord(jobId: JobId, state: jsAccepted)
-  record.operation = "sas_diagnostics"
-  record.profile = "sas-used-v1"
-  record.supervisor = "ironkeeper-service"
-  record.createdAt = "2026-12-13T00:00:00Z"
-  record.updatedAt = record.createdAt
-  doAssert publishRecord(stateDirectory, record)
-  # The manifest names the subject and the registration but its authorisation
-  # is explicitly false, so the diagnostic dispatch refuses it at its own
-  # branch - before any device is resolved and before any surface option is
-  # built.
-  writeFile(paths.manifest,
-    "{\"schema_version\":1,\"subject\":\"8:16\"," &
-    "\"registration\":\"6XS362L10000B2399EB6\",\"campaign_id\":\"witness\"," &
-    "\"authorized\":\"false\"}\n")
+  # ---- three manifests, one dispatch each --------------------------------
+  #
+  # Every manifest below is refused before any device is resolved and before
+  # any surface option is built, and every refusal must leave one durable
+  # statement naming the operation and the job.
+  proc dispatch(suffix, manifestText: string): JsonNode =
+    let jobId = "job-20261213T000000Z-" & suffix
+    let jobPaths = pathsOf(stateDirectory, jobId)
+    createDir(jobPaths.root)
+    var jobRecord = JobRecord(jobId: jobId, state: jsAccepted)
+    jobRecord.operation = "sas_diagnostics"
+    jobRecord.profile = "sas-used-v1"
+    jobRecord.supervisor = "ironkeeper-service"
+    jobRecord.createdAt = "2026-12-13T00:00:00Z"
+    jobRecord.updatedAt = jobRecord.createdAt
+    doAssert publishRecord(stateDirectory, jobRecord)
+    writeFile(jobPaths.manifest, manifestText)
+    discard runWorker(jobPaths.root)
+    let receipt = readTerminal(stateDirectory, jobId)
+    if receipt.ok: receipt.node else: newJObject()
 
-  let exitCode = runWorker(paths.root)
-  t.check("the worker refused the unauthorised diagnostic job", exitCode != 0)
-  let terminal = readTerminal(stateDirectory, JobId)
-  t.check("the dispatch reached one terminal disposition", terminal.ok)
-  if terminal.ok:
-    t.checkEq("the dispatch took the diagnostic branch",
-              (if terminal.node.hasKey("operation"):
-                 terminal.node["operation"].getStr
-               else: "<no operation>"), "sas_diagnostics")
-    t.checkContains("the refusal is the diagnostic one",
-                    (if terminal.node.hasKey("error"):
-                       terminal.node["error"].getStr
-                     else: "<no error>"), "diagnostic operation")
-    t.check("no surface attestation was published",
-            not terminal.node.hasKey("attestation"))
-    t.check("the receipt is not a surface-read receipt",
-            not terminal.node.hasKey("surface"))
-  let progress = readProgress(stateDirectory, JobId)
+  # An explicit false authorisation: the diagnostic dispatch refuses it at its
+  # own branch.
+  let refusedFalse = dispatch("0001",
+    "{\"schema_version\":1,\"subject\":\"8:16\"," &
+    "\"registration\":\"SYNTH0000000000000011\",\"campaign_id\":\"witness\"," &
+    "\"authorized\":\"false\"}\n")
+  t.check("the dispatch published a terminal receipt for the false " &
+          "authorisation", refusedFalse.len > 0)
+  t.checkEq("the dispatch took the diagnostic branch",
+            refusedFalse{"operation"}.getStr, "sas_diagnostics")
+  t.checkContains("the refusal is the diagnostic one",
+                  refusedFalse{"error"}.getStr, "diagnostic operation")
+  t.checkEq("the refusal names the job it belongs to",
+            refusedFalse{"job_id"}.getStr, "job-20261213T000000Z-0001")
+  t.checkEq("the refusal keeps the subject the manifest established",
+            refusedFalse{"subject_identity"}.getStr, "8:16")
+  t.check("no surface attestation was published",
+          not refusedFalse.hasKey("attestation"))
+  t.check("the receipt is not a surface-read receipt",
+          not refusedFalse.hasKey("surface"))
+  t.checkEq("the refusal is classified as a refused execution",
+            classifyReceipt(refusedFalse).state, jsRefused)
+
+  # An absent authorisation field. The manifest names its subject and its
+  # registration, so those are established and stated; the missing field is
+  # a refusal, not an exception and not an implicit permission.
+  let refusedAbsent = dispatch("0002",
+    "{\"schema_version\":1,\"subject\":\"8:16\"," &
+    "\"registration\":\"SYNTH0000000000000011\",\"campaign_id\":\"witness\"}\n")
+  t.check("the dispatch published a terminal receipt for the absent " &
+          "authorisation", refusedAbsent.len > 0)
+  t.checkEq("the absent authorisation refuses the operation",
+            classifyReceipt(refusedAbsent).state, jsRefused)
+  t.checkEq("the absent authorisation keeps the subject it established",
+            refusedAbsent{"subject_identity"}.getStr, "8:16")
+  t.checkEq("the absent authorisation keeps the registration it established",
+            refusedAbsent{"registration"}.getStr, "SYNTH0000000000000011")
+  t.checkContains("the refusal names the missing authorisation",
+                  refusedAbsent{"error"}.getStr, "authorisation")
+
+  # A manifest that is not a manifest at all.
+  let refusedMalformed = dispatch("0003", "{not a manifest\n")
+  t.check("the malformed manifest produced a durable refusal",
+          refusedMalformed.len > 0)
+  t.checkEq("the malformed manifest is refused",
+            classifyReceipt(refusedMalformed).state, jsRefused)
+  t.checkEq("the malformed manifest refusal names the operation",
+            refusedMalformed{"operation"}.getStr, "sas_diagnostics")
+  t.checkEq("the malformed manifest refusal names the job",
+            refusedMalformed{"job_id"}.getStr, "job-20261213T000000Z-0003")
+  t.checkContains("the malformed manifest refusal says it was not readable",
+                  refusedMalformed{"error"}.getStr, "not readable")
+
+  let progress = readProgress(stateDirectory, "job-20261213T000000Z-0001")
   t.check("the diagnostic dispatch published no surface progress snapshot",
           not progress.ok)
   t.finish()
@@ -694,6 +851,311 @@ proc dispatchWitnesses(): int =
     echo "skip service-diagnostic/dispatch (worker custody requires /proc)"
     result = 0
 
+proc pageBodyWithoutTemperature(text: string): string =
+  ## The golden body of one planned page, with the temperature page left out
+  ## of both enumerations.
+  ##
+  ## A device that rejects a page is consistent with itself only when it does
+  ## not also advertise that page. The rejection witnesses use this fixture so
+  ## that the state they measure is the rejection itself rather than the
+  ## contradiction an over-advertising fixture would create.
+  case text.toUpperAscii
+  of "LOG SENSE 0X00/0X00": "00000009" & "020305060e1015182f"
+  of "LOG SENSE 0X00/0XFF":
+    "40ff0014" & "0200030005000600" & "0e0010001500150118002f00"
+  else: pageBody(text)
+
+proc pageRejectedAt(asc, ascq, cdbByte: int): ScsiResponse =
+  ## A device rejection whose current fixed-format sense carries an explicit
+  ## field pointer at the named CDB byte.
+  ##
+  ## Byte 15 sets the sense-key-specific valid bit and byte 16 names the CDB
+  ## byte the device refused. The pointer is the difference between "the page
+  ## field of this command is invalid" and "some field of this command is
+  ## invalid", and the witnesses below measure exactly that.
+  ScsiResponse(outcome: sooDeviceRejected, ioctlOk: true, scsiStatus: 0x02,
+               hostStatus: HostStatusOk, driverStatus: DriverStatusOk,
+               residual: 0, requestedLength: 1024, availableLength: -1,
+               sense: interpretSense(bytesOf("700005000000000a" & "00000000" &
+                 int(asc).toHex(2) & int(ascq).toHex(2) & "00" & "80" &
+                 int(cdbByte).toHex(2) & "00")))
+
+proc evidenceIdIn(field: string): string =
+  ## The `cmd-N` identity an observation's source field names, or `""`.
+  let start = field.find("cmd-")
+  if start < 0:
+    return ""
+  var stop = start + 4
+  while stop < field.len and field[stop] in {'0' .. '9'}:
+    inc stop
+  if stop == start + 4:
+    return ""
+  field[start ..< stop]
+
+proc rejectedTemperature(transport: DiagnosticTransport): CapabilitySupport =
+  ## The support state a composition established for the temperature page.
+  let report = runDiagnosticComposition(transport, DeviceRecord(),
+                                        planQuestions(),
+                                        "2026-12-13T00:00:00Z", tickingClock())
+  result = csUnknown
+  for record in report.capabilities:
+    if record.page.pageCode == 0x0d and record.page.subpageCode == 0x00:
+      result = record.support
+
+proc capabilityWitnesses(): int =
+  ## F03/F05: the unsupported-page inference and the truthfulness of the
+  ## serialized document, measured through the production composition.
+  var t = newTestSuite("service-diagnostic/capability")
+  let plan = planQuestions()
+  const instant = "2026-12-13T00:00:00Z"
+
+  # ILLEGAL REQUEST / INVALID FIELD IN CDB with a field pointer at CDB byte 2
+  # names the page code field, and that is a statement about the page.
+  let pageField = proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    if commandText.toUpperAscii == "LOG SENSE 0X0D/0X00":
+      pageRejectedAt(0x24, 0x02, 0x02)
+    else:
+      bodyResponse(pageBodyWithoutTemperature(commandText), built.transferLength)
+  let specific = runDiagnosticComposition(pageField, DeviceRecord(), plan,
+                                          instant, tickingClock())
+  var specificSupport = csUnknown
+  var specificField = ""
+  for record in specific.capabilities:
+    if record.page.pageCode == 0x0d and record.page.subpageCode == 0x00:
+      specificSupport = record.support
+      specificField = record.fieldRejected
+  t.checkEq("a field pointer at the page field establishes an unsupported page",
+            specificSupport, csObservedUnsupported)
+  t.checkEq("the rejection records the field it named", specificField,
+            "page code")
+  t.checkEq("the page rejection is counted as an unsupported page",
+            specific.assessment.unsupportedPages, 1)
+
+  # The same additional sense code with no field pointer says only that some
+  # field was refused. It establishes nothing about the page.
+  let generic = proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    if commandText.toUpperAscii == "LOG SENSE 0X0D/0X00":
+      pageRejected(0x24)
+    else:
+      bodyResponse(pageBodyWithoutTemperature(commandText), built.transferLength)
+  let indeterminate = runDiagnosticComposition(generic, DeviceRecord(), plan,
+                                               instant, tickingClock())
+  var genericSupport = csObservedSupported
+  var genericField = "unset"
+  for record in indeterminate.capabilities:
+    if record.page.pageCode == 0x0d and record.page.subpageCode == 0x00:
+      genericSupport = record.support
+      genericField = record.fieldRejected
+  t.checkEq("an invalid-field response with no pointer establishes nothing",
+            genericSupport, csUnknown)
+  t.checkEq("an indeterminate rejection names no rejected field", genericField,
+            "")
+  t.checkEq("an indeterminate rejection is not counted as an unsupported page",
+            indeterminate.assessment.unsupportedPages, 0)
+  var serializedField = ""
+  for capability in toJson(indeterminate)["capabilities"]:
+    if capability["page"].getStr == "0x0d/0x00" and
+       capability.hasKey("field_rejected"):
+      serializedField = capability["field_rejected"].getStr
+  t.checkEq("the serialized indeterminate rejection claims no rejected field",
+            serializedField, "")
+
+  # A pointer at another CDB byte names a field that is not the page.
+  let elsewhere = proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    if commandText.toUpperAscii == "LOG SENSE 0X0D/0X00":
+      pageRejectedAt(0x24, 0x24, 0x07)
+    else:
+      bodyResponse(pageBodyWithoutTemperature(commandText), built.transferLength)
+  t.checkEq("a pointer at another CDB byte does not establish an unsupported " &
+            "page", rejectedTemperature(elsewhere), csUnknown)
+
+  # A malformed enumeration withholds complete evidence without discarding
+  # the measurements that were really taken.
+  let malformedEnumeration = proc (built: BuiltCommand,
+                                   commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    if commandText.toUpperAscii == "LOG SENSE 0X00/0X00":
+      bodyResponse("01000003" & "020305", built.transferLength)
+    else:
+      bodyResponse(pageBody(commandText), built.transferLength)
+  let malformed = runDiagnosticComposition(malformedEnumeration,
+                                           DeviceRecord(), plan, instant,
+                                           tickingClock())
+  t.checkNe("a malformed enumeration never establishes complete evidence",
+            malformed.assessment.completeness, "complete")
+  t.checkEq("the malformed enumeration is accounted for in the assessment",
+            malformed.assessment.enumerationProblems, 1)
+  t.check("the independent measurement survives the malformed enumeration",
+          malformed.temperature.current.present)
+  var temperatureObserved = false
+  for observation in malformed.observations:
+    if observation.name == "scsi.temperature_current" and
+       observation.status == osObserved:
+      temperatureObserved = true
+  t.check("the surviving measurement is still published as observed",
+          temperatureObserved)
+
+  # ---- traceability and command instants on a fully answered operation ----
+  let document = toJson(runDiagnosticComposition(
+    answeringTransport(AskedLog(texts: @[])), DeviceRecord(), plan, instant,
+    tickingClock()))
+  var unboundCapability = ""
+  for capability in document["capabilities"]:
+    let id = capability["evidence_id"].getStr
+    var known = false
+    for row in document["command_evidence"]:
+      if row["id"].getStr == id:
+        known = true
+    if id.len == 0 or not known:
+      unboundCapability = capability["page"].getStr
+  t.checkEq("every serialized capability names its command evidence",
+            unboundCapability, "")
+  var mismatched = ""
+  for observation in document["observations"]:
+    let id = evidenceIdIn(observation["source_field"].getStr)
+    var stamp = ""
+    for row in document["command_evidence"]:
+      if row["id"].getStr == id:
+        stamp = row["timestamp"].getStr
+    if id.len == 0 or stamp.len == 0 or
+       observation["collected_at"].getStr != stamp:
+      mismatched = observation["name"].getStr
+  t.checkEq("every observation carries the instant of its own command",
+            mismatched, "")
+
+  # ---- the background-event lifetime reference ----------------------------
+  let withEvent = proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    if commandText.toUpperAscii == "LOG SENSE 0X15/0X00":
+      bodyResponse("1500" & "0028" & "0000" & "00" & "0c" & "00000e10" & "00" &
+                   "00" & "0001" & "ffff" & "0000" & "0100" & "00" & "14" &
+                   "00000e11" & "00" & "00" & "00" & "0000000000" &
+                   "0000000000000000", built.transferLength)
+    else:
+      bodyResponse(pageBody(commandText), built.transferLength)
+  let scanDocument = toJson(runDiagnosticComposition(
+    withEvent, DeviceRecord(), plan, instant, tickingClock()))
+  let scanEvents = scanDocument["background_scan"]["events"]
+  t.checkEq("the background scan event is serialized", scanEvents.len, 1)
+  let scanEvent = scanEvents[0]
+  t.checkEq("the background scan event keeps its lifetime reference",
+            scanEvent["accumulated_power_on_minutes"].getStr, "3601")
+  t.finish()
+
+proc receiptBoundaryWitnesses(): int =
+  ## The production receipt, through the actual registry, the actual control
+  ## plane and the actual read-only endpoint.
+  ##
+  ## Nothing here re-serializes the document to imitate a boundary: the
+  ## receipt is published by the incumbent publisher, read back by the
+  ## registry the service restarts from, requested over the JSON-RPC handler
+  ## the socket uses, and fetched from the HTTP route the dashboard calls.
+  var t = newTestSuite("service-diagnostic/receipt")
+  let plan = planQuestions()
+  let directory = uniqueTempDir("irk-diag-receipt")
+  defer: removeDir(directory)
+  createDir(directory / "jobs")
+  const JobId = "job-20261213T000000Z-0100"
+  let paths = pathsOf(directory, JobId)
+  createDir(paths.root)
+  var record = JobRecord(jobId: JobId, state: jsAccepted)
+  record.operation = "sas_diagnostics"
+  record.profile = "sas-used-v1"
+  record.supervisor = "ironkeeper-service"
+  record.createdAt = "2026-12-13T00:00:00Z"
+  record.updatedAt = record.createdAt
+  doAssert publishRecord(directory, record)
+
+  # ---- a settled diagnostic execution -------------------------------------
+  let identity = DiagnosticReceiptIdentity(operation: DiagnosticOperationName,
+                                           jobId: JobId, subject: "8:16",
+                                           registration: "SYNTH0000000000000003",
+                                           campaign: "witness")
+  let guard = newOperationGuard(authoritative(100), neverCancelled,
+                                proc (): int = 600000, QuestionTimeoutMs)
+  let report = runDiagnosticComposition(
+    guardedTransport(answeringTransport(AskedLog(texts: @[])), guard),
+    DeviceRecord(), plan, "2026-12-13T00:00:00Z", tickingClock())
+  var execution: DiagnosticExecution
+  settleExecution(execution, guard, plan, report)
+  let receipt = diagnosticReceipt(execution, identity)
+  let classification = classifyReceipt(receipt)
+  t.checkEq("the receipt of the settled execution is a completion",
+            classification.state, jsCompleted)
+  t.check("the production publisher accepted the diagnostic receipt",
+          publishDisposition(directory, JobId, receipt, classification.state,
+                             classification.reason))
+  let stored = readTerminal(directory, JobId)
+  t.check("the diagnostic receipt is durable", stored.ok)
+
+  # ---- the service restart and the registry reconciliation ----------------
+  #
+  # `initState` plus `attachJobs` is what a restarted service does: it reads
+  # the registry from the durable directory and reconciles every job with its
+  # receipt. Nothing is re-executed: the receipt on disk is the same object
+  # afterwards, byte for byte, and the job stays terminal.
+  var state = initState(ServiceConfig(stateDirectory: directory))
+  attachJobs(state)
+  let found = state.findJob(JobId)
+  t.check("the restarted registry knows the diagnostic job", found.ok)
+  t.check("the restarted registry keeps the job terminal",
+          isTerminal(found.record.state))
+  let view = state.jobView(found.record)
+  t.checkEq("the restarted registry reconciles the receipt disposition",
+            view["terminal"]["execution"]["disposition"].getStr,
+            stateName(jsCompleted))
+  t.checkContains("the restarted registry keeps the diagnostic reason",
+                  view["terminal"]["execution"]["reason"].getStr,
+                  "diagnostic")
+  let reconciled = readTerminal(directory, JobId)
+  t.check("the restart did not replay or rewrite the receipt",
+          reconciled.ok and reconciled.node == stored.node)
+
+  # ---- the control plane --------------------------------------------------
+  var request = newJObject()
+  request["jsonrpc"] = newJString("2.0")
+  request["id"] = newJInt(17)
+  request["method"] = newJString("attestation.report")
+  var params = newJObject()
+  params["job_id"] = newJString(JobId)
+  request["params"] = params
+  let answered = handleRequest(state, $request,
+                               PeerIdentity(available: true, uid: 0))
+  let document = parseJson(answered.body)
+  t.check("the control plane returned a result and no error",
+          not document.hasKey("error"))
+  t.checkEq("the control plane returns the diagnostic report",
+            document["result"]["operation"].getStr, DiagnosticOperationName)
+  t.checkEq("the control plane keeps every command evidence row",
+            document["result"]["command_evidence"].len, plan.questions.len)
+  t.checkEq("the control plane keeps the execution state",
+            document["result"]["execution"]["state"].getStr, "completed")
+  t.check("the control plane keeps the diagnostic observations",
+          document["result"]["observations"].len > 0)
+
+  # ---- the read-only HTTP endpoint ---------------------------------------
+  let served = route(state, "/api/v1/jobs/" & JobId)
+  t.checkEq("the receipt endpoint answers 200", served.status, 200)
+  let page = parseJson(served.body)
+  t.checkEq("the receipt endpoint names the diagnostic operation",
+            page["operation"].getStr, DiagnosticOperationName)
+  t.checkEq("the receipt endpoint returns the report with its command evidence",
+            page["terminal"]["diagnostic_report"]["command_evidence"].len,
+            plan.questions.len)
+  var evidenceIds = true
+  for row in page["terminal"]["diagnostic_report"]["command_evidence"]:
+    if row["cdb"].getStr.len == 0 or row["raw_hex"].getStr.len == 0:
+      evidenceIds = false
+  t.check("the receipt endpoint keeps the command bytes of every row",
+          evidenceIds)
+  t.checkEq("the receipt endpoint keeps the diagnostic assessment",
+            page["terminal"]["diagnostic_report"]["assessment"]["completeness"]
+              .getStr, "complete")
+  t.finish()
+
 proc runSuite*(): int =
   result = 0
   result += planWitnesses()
@@ -702,9 +1164,9 @@ proc runSuite*(): int =
   result += executorWitnesses()
   result += compositionWitnesses()
   result += lifecycleWitnesses()
+  result += capabilityWitnesses()
+  result += receiptBoundaryWitnesses()
   result += dispatchWitnesses()
-
-
 
 when isMainModule:
   quit(runSuite())

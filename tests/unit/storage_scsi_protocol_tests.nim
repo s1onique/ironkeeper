@@ -602,6 +602,22 @@ proc rejectedResponse(asc: int): ScsiResponse =
                residual: 0, requestedLength: 1024, availableLength: -1,
                sense: sense)
 
+proc rejectedPageFieldResponse(cdbByte = 2): ScsiResponse =
+  ## A page-level rejection: ILLEGAL REQUEST / INVALID FIELD IN CDB whose
+  ## sense-key-specific field pointer names the page code field of the CDB.
+  ##
+  ## This is what a device that does not implement a page actually answers.
+  ## The additional sense code alone would say only that *some* field of the
+  ## command was refused, which establishes nothing about the page, so the
+  ## fixture states the pointer a real device supplies.
+  let sense = interpretSense(bytesOf("700005000000000a" & "00000000" &
+                                     "24" & "00" & "00" & "80" &
+                                     int(cdbByte).toHex(2) & "00"))
+  ScsiResponse(outcome: sooDeviceRejected, ioctlOk: true, scsiStatus: 0x02,
+               hostStatus: HostStatusOk, driverStatus: DriverStatusOk,
+               residual: 0, requestedLength: 1024, availableLength: -1,
+               sense: sense)
+
 proc reportWitnesses(t: TestSuite) =
   ## F09/F08/F14: the evidence of a whole operation.
   ##
@@ -623,7 +639,10 @@ proc reportWitnesses(t: TestSuite) =
       # contradicting the advertisement.
       bodyResponse("00000003" & "00" & "0d" & "15", 252)
     elif asked == "LOG SENSE 0X00/0XFF":
-      bodyResponse("00ff0006" & "0d00" & "1500" & "1501", 1020)
+      # The subpage form, answered in the subpage form: SPF set and subpage
+      # 0xff. An answer that cleared SPF would be a valid ordinary
+      # enumeration and not a subpage enumeration at all.
+      bodyResponse("40ff0006" & "0d00" & "1500" & "1501", 1020)
     elif asked == "LOG SENSE 0X15/0X01":
       bodyResponse("5501" & "0008" & "0000" & "0004" & "00000000", 1024)
     elif asked == "LOG SENSE 0X15/0X00":
@@ -632,10 +651,12 @@ proc reportWitnesses(t: TestSuite) =
       bodyResponse("0d00" & "0006" & "0000" & "0002" & "0023", 1024)
     else:
       # A page this medium does not implement is refused with ILLEGAL
-      # REQUEST / INVALID FIELD IN CDB, which names the page field of the
-      # request. The operation-code rejection (0x20) is exercised separately,
-      # because it establishes something different.
-      rejectedResponse(0x24)
+      # REQUEST / INVALID FIELD IN CDB whose field pointer names the page
+      # code field of the request, which is what a device that does not
+      # implement the page actually answers. The operation-code rejection
+      # (0x20) is exercised separately, because it establishes something
+      # different.
+      rejectedPageFieldResponse(2)
 
   let plan = planQuestions()
   var report = runDiagnosticComposition(send, DeviceRecord(), plan,
