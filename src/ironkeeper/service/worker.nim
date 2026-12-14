@@ -47,6 +47,8 @@ from ironkeeper/service/workers import processStartTicks
 from ironkeeper/service/progressmath import basisPoints, humanDuration
 from ironkeeper/storage/attestation/surface import SurfaceProgress
 from ironkeeper/storage/identity import Selector, skPath
+when defined(ironkeeperTestSeams):
+  from ironkeeper/storage/identity import installFixtureAuthority
 from ironkeeper/storage/sysfs import defaultRoots
 from ironkeeper/core/errors import IrkErrorImpl, EInvalidInvocation
 
@@ -726,6 +728,18 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
     roots: defaultRoots(),
     mediaQualification: false,
     allowWake: current.allowWake)
+  when defined(ironkeeperTestSeams):
+    # A test build may exercise this composition over the one
+    # invocation-owned fixture the service was given, exactly as the surface
+    # path does through `options.fixtureAuthority`. The seam is named here
+    # because the diagnostic dispatch does not build the surface options, and
+    # a fixture authority that were not named would leave the admission
+    # composition reading the host for a subject the host does not have. The
+    # branch is compiled out of a production build, which therefore has no way
+    # to name a fixture at all.
+    let fixture = getEnv(FixtureAuthorityEnv)
+    if fixture.len > 0:
+      installFixtureAuthority(fixture)
 
   var manifest: JsonNode
   try:

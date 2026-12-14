@@ -1430,7 +1430,7 @@ let
       "maxLength": 32
     },
     "operation": {
-      "description": "The evaluated operation.",
+      "description": "The evaluated operation. The vocabulary is the closed one of the policy: every name here is an operation the policy can judge against a device. It names no executor and grants no authority - an operation this schema can describe is not an operation this build can run.",
       "type": "string",
       "enum": [
         "passive_inventory",
@@ -1438,7 +1438,8 @@ let
         "metadata_probe",
         "smart_short_self_test",
         "smart_extended_self_test",
-        "surface_read"
+        "surface_read",
+        "sas_diagnostics"
       ]
     },
     "policy_version": {

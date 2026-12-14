@@ -39,8 +39,9 @@ from ironkeeper/storage/safety/maintenance import MaintenanceScope,
   MaintenanceSource, observeMaintenance, isCoordinated, parseScopeDocument,
   parseInstant
 from ironkeeper/storage/safety/policy import OperationType, OperationIntent,
-  operationName, parseOperation, PolicyVersion,
-  MediaQualificationPolicyVersion, opSurfaceRead, opMediaQualification
+  operationName, parseOperation, policyVersionOf, PolicyVersion,
+  MediaQualificationPolicyVersion, opSurfaceRead, opMediaQualification,
+  opSasDiagnostics
 from ironkeeper/json/strictjson import parseStrict
 
 const
@@ -92,6 +93,25 @@ proc resolveOperation*(name: string):
     selection.mediaQualification = true
   of opSurfaceRead:
     selection.policyVersion = PolicyVersion
+    selection.mediaQualification = false
+  of opSasDiagnostics:
+    # The diagnostic operation is a submission the service supervises, and it
+    # is bound to the three things that already existed for it: the policy
+    # version the diagnostic intent is judged against, the executor the worker
+    # selects from its closed table, and the guarded admission path the worker
+    # re-establishes before it opens a descriptor.
+    #
+    # It is **not** a media qualification here, and that is a statement about
+    # execution: a submission that selected a scan plan because it inherited a
+    # profile rather than because it named the operation is exactly how a
+    # diagnostic job becomes a surface read. The selection therefore carries
+    # no media qualification, and the worker's dispatch branches on the
+    # operation - never on the profile - before any surface option is built.
+    #
+    # The wake decision is not decided here either: `allow_wake` travelled with
+    # the request and is frozen into the record and the manifest as the
+    # operator's explicit decision.
+    selection.policyVersion = policyVersionOf(opSasDiagnostics)
     selection.mediaQualification = false
   else:
     return (false, OperationSelection(),

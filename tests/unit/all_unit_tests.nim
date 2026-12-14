@@ -16,6 +16,7 @@ import qualification_tests
 import schemapolicy_tests
 import service_jobs_tests
 import service_diagnostic_tests
+import service_diagnostic_submission_tests
 import service_disposition_tests
 import service_durability_tests
 import service_units_tests
@@ -49,6 +50,7 @@ proc main(): int =
   failures += schemapolicy_tests.runSuite()
   failures += service_jobs_tests.runSuite()
   failures += service_diagnostic_tests.runSuite()
+  failures += service_diagnostic_submission_tests.runSuite()
   failures += service_disposition_tests.runSuite()
   failures += service_durability_tests.runSuite()
   failures += service_units_tests.runSuite()
