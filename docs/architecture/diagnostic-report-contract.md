@@ -183,3 +183,33 @@ informational exception was reported" as a health verdict. Do not present a
 complete roster of the acquired page as the device's whole history, and do not
 present an inherited limitation as a limitation of the current decoder, or the
 reverse.
+
+## A spatial distribution is bucketed by address, not by population
+
+A chart of background-scan event addresses must divide the **address space**
+into fixed-width integer intervals, never the observed events into groups of
+equal size. Equal-population groups produce near-equal bar heights by
+construction, so the one thing the operator needs from the chart - where the
+events concentrate - is precisely what that geometry destroys.
+
+Two modes exist, and a surface must say which one it is in:
+
+| mode | geometry | what the buckets mean |
+|---|---|---|
+| geometry established | the historical addressable LBA range of the diagnostic subject | twelve intervals of approximately equal width covering the addressable medium; an event outside the range stays out-of-range and is reported, never clamped into the nearest bucket |
+| geometry unavailable | the observed address range only | an explicitly labelled distribution over the range the events happen to occupy |
+
+The second mode must not be presented as a percentage of the medium, and the
+current geometry of a device must not be used to reinterpret historical
+addresses: the applicability of that geometry has to be established first, not
+assumed from the fact that the same stable identity is still present.
+
+Interval boundaries are integer values and are published, not implied; the
+counts conserve the authoritative roster exactly; and arithmetic stays within
+the exact-integer range rather than being carried through a JavaScript number
+that cannot represent a large LBA. An empty bucket in a partially acquired
+roster establishes no clean region.
+
+Accumulated operating time is the same kind of statement: the source unit is
+power-on minutes, derived hours and remaining minutes are published as a
+derivation, and no calendar instant is invented from an accumulated counter.
