@@ -277,9 +277,9 @@ if [ -z "$SOURCE_FLAGS" ]; then
   exit 1
 fi
 build_one src/ironkeeper.nim build/ironkeeper \
-  "-d:release --opt:speed $BLKID_FLAGS $SOURCE_FLAGS"
+  "-d:release --opt:speed $BLKID_FLAGS $SOURCE_FLAGS $SOURCE_QUALIFIED_FLAGS"
 build_one src/ironkeeper.nim build/ironkeeper-testing \
-  "-d:release --opt:speed -d:ironkeeperTesting -d:ironkeeperTestSeams $BLKID_FLAGS $SOURCE_FLAGS"
+  "-d:release --opt:speed -d:ironkeeperTesting -d:ironkeeperTestSeams $BLKID_FLAGS $SOURCE_FLAGS $SOURCE_QUALIFIED_FLAGS"
 # The unit tests exercise the **fault-injection controls** of the
 # bounded execution boundary. Those controls exist only in a
 # test-enabled compilation unit, so the unit tests are compiled with
