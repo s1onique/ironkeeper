@@ -210,6 +210,36 @@ func scopePath*(source: MaintenanceSource): string =
   ## The path the declaration of maintenance intent is read from.
   if source.root.len == 0: "" else: source.root / maintenanceScopeRelativePath
 
+const TestAuthorityRootEnv* = "IRONKEEPER_TEST_AUTHORITY_ROOT"
+  ## Names an alternative filesystem root for the maintenance declaration.
+  ##
+  ## This is a **test-build-only** seam. In a production build the constant
+  ## exists but the environment is never consulted: `scopeRoot` answers `"/"`
+  ## and the declaration is read from
+  ## `/etc/ironkeeper/maintenance-scope.json`, exactly as before.
+  ##
+  ## It exists because an operational witness must exercise the **real**
+  ## parser, the real authority checks, the real expiry evaluation and the
+  ## real worker revalidation, and every one of those reads the declaration
+  ## from a root. A witness that cannot name its own root has only two options:
+  ## rewrite the production document - which is prohibited and dangerous - or
+  ## replace the authority check with a synthetic approval, which would prove
+  ## nothing. Naming a root is the smallest seam that keeps the production
+  ## behaviour intact and the witness honest.
+
+proc scopeRoot*(): string =
+  ## The filesystem root the maintenance declaration is observed from.
+  ##
+  ## Production: the host's own tree, `"/"`. Test-seam build: the root named by
+  ## `IRONKEEPER_TEST_AUTHORITY_ROOT`, when one is named. The seam is compiled
+  ## out of a production build entirely, so a production process has no way to
+  ## be pointed at another authority document by its environment.
+  when defined(ironkeeperTestSeams):
+    let configured = getEnv(TestAuthorityRootEnv)
+    if configured.len > 0:
+      return configured
+  "/"
+
 func textField(node: JsonNode, key: string): tuple[present: bool, text: string] =
   ## One text field of a document, present or absent.
   if node.kind != JObject or not node.contains(key) or node[key].kind != JString:

@@ -17,7 +17,7 @@
 ## came back and returns the report, so that a second reader can recompute the
 ## same verdict from the same evidence.
 
-import std/strutils
+import std/[json, os, strutils]
 
 import ironkeeper/storage/types
 import ironkeeper/storage/diagreport
@@ -102,6 +102,140 @@ proc settleExecution*(execution: var DiagnosticExecution,
   # complete - whatever evidence it did collect.
   execution.ok = not stopped(guard)
 
+when defined(ironkeeperTestSeams):
+  const
+    FixtureTransportEnv = "IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT"
+    FixtureJournalEnv = "IRONKEEPER_TEST_DIAGNOSTIC_JOURNAL"
+    FixtureDelayEnv = "IRONKEEPER_TEST_DIAGNOSTIC_DELAY_MS"
+    MaxFixtureResponseBytes = 65536
+      ## The largest fixture response this transport will decode. A literal
+      ## above it is refused rather than truncated: a truncated answer would be
+      ## a different medium answer.
+    MaxFixtureDelayMs = 5000
+      ## The largest delay a fixture may inject between commands. It is
+      ## bounded so a fixture document cannot hold the worker indefinitely.
+
+  proc fixtureBytes(text: string, decoded: var seq[byte]): bool =
+    ## Decode one fixture response literal.
+    ##
+    ## A malformed literal is a **refusal** and not an empty answer. The two
+    ## are different facts: an empty answer says the medium returned nothing,
+    ## a malformed literal says the witness itself is broken. Promoting the
+    ## second to the first would report a fixture defect as a medium
+    ## observation, which is exactly what this boundary must never do.
+    decoded = @[]
+    if text.len mod 2 != 0:
+      return false
+    if text.len div 2 > MaxFixtureResponseBytes:
+      return false
+    var index = 0
+    while index + 1 < text.len:
+      try:
+        decoded.add byte(parseHexInt(text[index .. index + 1]))
+      except ValueError:
+        decoded = @[]
+        return false
+      index += 2
+    true
+
+  proc fixtureRefusal(detail: string): DiagnosticTransport =
+    ## A fixture transport that refuses every command. It is used when the
+    ## fixture document cannot be trusted or does not name this subject.
+    result = proc (built: BuiltCommand, commandText: string): ScsiResponse
+        {.closure, gcsafe.} =
+      refusedResponse(built, detail)
+
+  proc fixtureTransport(context: GuardContext,
+                        path: string): DiagnosticTransport =
+    ## A test-build transport over an independently supplied fixture document.
+    ##
+    ## The document is bound to the exact subject and registration of the
+    ## operation. A mismatch refuses every command; it never falls back to the
+    ## physical descriptor. The transport records the commands it actually
+    ## received, so the operational witness can compare the intended roster
+    ## with the issued roster.
+    let stateRoot = getEnv("IRONKEEPER_STATE_ROOT")
+    if stateRoot.len > 0 and not path.startsWith(stateRoot & "/"):
+      return fixtureRefusal("the fixture transport is outside the worker " &
+        "state root")
+    var document: JsonNode
+    try:
+      document = parseFile(path)
+    except CatchableError as failure:
+      return fixtureRefusal("the fixture transport could not be read: " &
+        failure.msg)
+    if document.kind != JObject or not document.hasKey("subject") or
+       not document.hasKey("registration") or not document.hasKey("responses"):
+      return fixtureRefusal("the fixture transport document is incomplete")
+    let subject = document["subject"].getStr
+    let registration = document["registration"].getStr
+    let responses = document["responses"]
+    if subject.len == 0 or registration.len == 0 or
+       responses.kind != JObject:
+      return fixtureRefusal("the fixture transport document is incomplete")
+    let journal = getEnv(FixtureJournalEnv)
+    var delayMs = 0
+    try:
+      delayMs = parseInt(getEnv(FixtureDelayEnv))
+    except ValueError:
+      delayMs = 0
+    let matches = context.subject == subject and
+                  context.registration == registration
+    result = proc (built: BuiltCommand, commandText: string): ScsiResponse
+        {.closure, gcsafe.} =
+      if not matches:
+        return refusedResponse(built, "the fixture transport is not " &
+          "authorised for subject " & context.subject & " registration " &
+          context.registration)
+      if journal.len > 0:
+        try:
+          var handle = open(journal, fmAppend)
+          try:
+            handle.writeLine(commandText)
+          finally:
+            handle.close()
+        except CatchableError as failure:
+          # Journal publication is part of the witness, not a courtesy: a
+          # command that was issued but not journaled cannot be counted, so the
+          # transport fails the command. Reporting the command as answered
+          # while its own record of issue was lost would make the roster
+          # comparison meaningless.
+          return refusedResponse(built,
+            "the fixture journal could not be published: " & failure.msg)
+      let key = commandText.toUpperAscii
+      if not responses.hasKey(key):
+        return refusedResponse(built, "the fixture transport has no response " &
+          "for " & commandText)
+      if delayMs > 0:
+        sleep(delayMs)
+      var data: seq[byte] = @[]
+      if not fixtureBytes(responses[key].getStr, data):
+        # The literal is not hexadecimal data within the bound. That is a
+        # defect of the witness, and it is reported as a refusal so it can
+        # never be read as a medium that returned nothing.
+        return refusedResponse(built, "the fixture response for " & commandText &
+          " is not hexadecimal data within the transport bound")
+      result = ScsiResponse(outcome: sooCompleted, ioctlOk: true,
+        scsiStatus: ScsiStatusGood, hostStatus: HostStatusOk,
+        driverStatus: DriverStatusOk, requestedLength: built.transferLength,
+        availableLength: data.len, residual: built.transferLength - data.len,
+        data: data)
+
+proc deviceTransport(context: GuardContext, fd: cint): DiagnosticTransport =
+  ## The inner transport of the executor.
+  ##
+  ## In a production build this is the SG_IO transport over the descriptor the
+  ## admission capability owns. In a test build, and only when the fixture
+  ## environment names a document, it is the fixture transport. The guard,
+  ## the capability and the receipt publisher are unchanged in both cases.
+  when defined(ironkeeperTestSeams):
+    let fixture = getEnv(FixtureTransportEnv)
+    if fixture.len > 0:
+      return fixtureTransport(context, fixture)
+  result = proc (built: BuiltCommand, commandText: string): ScsiResponse
+      {.closure, gcsafe.} =
+    execute(fd, built, commandText)
+
 proc runDiagnosticOperation*(context: GuardContext, device: DeviceRecord,
                              timestamp: string,
                              remainingMs: proc (): int {.closure, gcsafe.},
@@ -165,10 +299,7 @@ proc runDiagnosticOperation*(context: GuardContext, device: DeviceRecord,
     remainingMs = remainingMs,
     questionTimeoutMs = QuestionTimeoutMs)
 
-  let onDevice: DiagnosticTransport =
-    proc (built: BuiltCommand, commandText: string): ScsiResponse
-        {.closure, gcsafe.} =
-      execute(fd, built, commandText)
+  let onDevice = deviceTransport(context, fd)
 
   # One authoritative composition performs the acquisition, the decoding, the
   # observation emission and the assessment, and it returns the finalized

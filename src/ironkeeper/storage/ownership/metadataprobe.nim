@@ -532,16 +532,46 @@ proc addResidualObligations(contribution: var ProbeContribution,
           "its format exists, so this build cannot establish the residual " &
           obligation.detector & " metadata of this medium; the obligation " &
           "stays open"
-      else:
-        # The library had no detector for this obligation. The answer is
-        # not a negative: it is the statement that this build cannot answer
-        # the question.
+      elif not available:
+        # The **linked library** enumerates no detector for this format. That
+        # is a capability fact about the library, and it is the only case in
+        # which this build may say that the detector does not exist.
         outcome = poUnsupported
-        reason = "the qualified detector set of libblkid " &
+        reason = "the linked library libblkid " &
           (if version.len > 0: version else: "an unversioned library") &
-          " contains no detector for " & obligation.detector & ", so this build " &
-          "cannot establish the residual " & obligation.detector &
+          " enumerates no detector for " & obligation.detector & ", so this " &
+          "build cannot establish the residual " & obligation.detector &
           " metadata of this medium; the obligation stays open"
+      elif not configured:
+        # The detector exists, but the qualified probing configuration was not
+        # accepted for this acquisition: the detector was never applied to the
+        # medium, so its absence answers nothing.
+        outcome = poUnsupported
+        reason = "the detector " & obligation.detector & " is enumerated by " &
+          "the linked library libblkid " &
+          (if version.len > 0: version else: "an unversioned library") &
+          ", but the qualified probing configuration was not accepted for this " &
+          "acquisition, so the detector was never applied to this medium and its " &
+          "absence is not an answer about it; the obligation stays open"
+      else:
+        # The detector is present **and** the probing configuration was
+        # accepted, so the library had both the means and the configuration to
+        # answer. What is missing is Ironkeeper's own qualification of that
+        # detector for **this** library configuration: no producer-created
+        # witness is bound to it in the deployment's record. That is a
+        # qualification fact, not a capability fact, and conflating the two -
+        # claiming the library has no detector when it demonstrably does - was
+        # the defect this branch corrects. The obligation still stays open,
+        # because an unqualified detector's silence is not an absence.
+        outcome = poUnsupported
+        reason = "the detector " & obligation.detector & " is enumerated by the " &
+          "linked library libblkid " &
+          (if version.len > 0: version else: "an unversioned library") &
+          " and the qualified probing configuration was accepted, but this " &
+          "deployment's qualification record does not qualify it for that " &
+          "library configuration, so its silence on this medium is not an " &
+          "absence of residual " & obligation.detector &
+          " metadata; the obligation stays open"
     elif probe.outcome == bkUnavailable:
       outcome = poUnavailable
       reason = configuration.reason

@@ -1,0 +1,29 @@
+==== FIXED_CLEAN
+worker_rc=3
+fixture=/dev/loop8 key=7:8 registration=71
+--- worker stderr ---
+service-worker: the admission authority refused the diagnostic operation; no command was issued and this is not an observation of the medium
+--- terminal receipt ---
+PASS: the production receipt constructor published a truthful receipt
+fixed_rc=0
+==== REVERTED_PREDECESSOR
+worker_rc=139
+fixture=/dev/loop8 key=7:8 registration=73
+--- worker stderr ---
+Traceback (most recent call last)
+ironkeeper.nim(23)       ironkeeper
+app.nim(988)             run
+app.nim(973)             dispatch
+worker.nim(991)          runWorker
+worker.nim(859)          runDiagnosticDispatch
+diagnostic_receipt.nim(129) diagnosticReceipt
+diagnostic_receipt.nim   identityOf
+SIGSEGV: Illegal storage access. (Attempt to read from nil?)
+--- terminal receipt ---
+/var/lib/irk-w1-repro/w1_receipt_crash.sh: line 101: 397856 Segmentation fault      IRONKEEPER_FIXTURE_AUTHORITY="$NAME" "$BIN" service-worker --job "$JDIR" > "$STATE/worker.out" 2> "$STATE/worker.err"
+FAIL: no terminal receipt was published
+rejected_rc=1
+==== AUTH
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json
+==== LOOPS
+0

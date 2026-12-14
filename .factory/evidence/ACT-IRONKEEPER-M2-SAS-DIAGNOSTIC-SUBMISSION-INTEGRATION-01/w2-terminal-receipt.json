@@ -1,0 +1,228 @@
+{
+  "schema_version": 0,
+  "subject": {
+    "device_key": "",
+    "registration": "",
+    "kernel_name": "",
+    "wwn": "",
+    "serial": "",
+    "vendor": "",
+    "model": "",
+    "firmware": "",
+    "capacity_bytes": "",
+    "transport": ""
+  },
+  "operation": "sas_diagnostics",
+  "observed_at": "",
+  "plan": [
+    "supported_pages",
+    "supported_subpages",
+    "write_error_counters",
+    "read_error_counters",
+    "verify_error_counters",
+    "non_medium_errors",
+    "temperature",
+    "lifetime_cycles",
+    "self_test_results",
+    "background_scan",
+    "pending_defects",
+    "protocol_port",
+    "vendor_page_2f"
+  ],
+  "capabilities": [],
+  "observations": [],
+  "pending_defects": {
+    "outcome": "not_attempted",
+    "count_observed": false,
+    "count": "",
+    "agreement": "",
+    "records_complete": false,
+    "truncated": false,
+    "detail": "",
+    "records": []
+  },
+  "background_scan": {
+    "outcome": "not_attempted",
+    "status": "",
+    "accumulated_power_on_minutes": "",
+    "accumulated_power_on_hours": "",
+    "scans_performed": "",
+    "medium_scans_performed": "",
+    "scan_progress_percent": "",
+    "events_complete": false,
+    "detail": "",
+    "events": []
+  },
+  "self_test_history": [],
+  "error_counters": [],
+  "non_medium_errors": {
+    "present": false,
+    "value": "",
+    "unit": "",
+    "kind": "monotonic"
+  },
+  "temperature": {
+    "present": false,
+    "value": "",
+    "unit": "",
+    "kind": "monotonic"
+  },
+  "lifetime": {
+    "manufactured_year": "",
+    "manufactured_week": "",
+    "start_stop": {
+      "present": false,
+      "value": "",
+      "unit": "",
+      "kind": "monotonic"
+    },
+    "load_unload": {
+      "present": false,
+      "value": "",
+      "unit": "",
+      "kind": "monotonic"
+    },
+    "specified_start_stop": {
+      "present": false,
+      "value": "",
+      "unit": "",
+      "kind": "monotonic"
+    },
+    "specified_load_unload": {
+      "present": false,
+      "value": "",
+      "unit": "",
+      "kind": "monotonic"
+    }
+  },
+  "port_parameters": [],
+  "command_evidence": [],
+  "limitations": [],
+  "assessment": {
+    "planned_commands": 0,
+    "issued_commands": 0,
+    "executed_commands": 0,
+    "answered_commands": 0,
+    "refused_commands": 0,
+    "unattempted_commands": 0,
+    "observed_pages": 0,
+    "unsupported_pages": 0,
+    "command_unsupported": 0,
+    "failed_pages": 0,
+    "enumeration_problems": 0,
+    "contradictory_pages": 0,
+    "pending_defects": "",
+    "background_scan": "",
+    "missing_measurements": [],
+    "completeness": "",
+    "detail": ""
+  },
+  "evidence_bytes": 0,
+  "evidence_complete": false,
+  "media_verdict": null,
+  "job_id": "job-20261214T015243Z-0001",
+  "subject_identity": "7:8",
+  "registration": "79",
+  "campaign_id": "job-20261214T015243Z-0001",
+  "execution": {
+    "schema_version": 1,
+    "state": "refused",
+    "admission_refused": true,
+    "stop": "gsAuthorised",
+    "roster_exhausted": false,
+    "questions_asked": 0,
+    "planned_questions": 13,
+    "completeness": "",
+    "reason": "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor; the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on"
+  },
+  "error": "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor; the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on",
+  "admission": {
+    "reasons": [
+      "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor",
+      "the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on"
+    ],
+    "provider_rows": [
+      {
+        "provider": "block_graph",
+        "outcome": "complete",
+        "reason": "",
+        "source": "sysfs"
+      },
+      {
+        "provider": "block_dependencies",
+        "outcome": "complete",
+        "reason": "",
+        "source": "sysfs"
+      },
+      {
+        "provider": "mount_namespaces",
+        "outcome": "complete",
+        "reason": "",
+        "source": "procfs"
+      },
+      {
+        "provider": "swap",
+        "outcome": "complete",
+        "reason": "",
+        "source": "procfs"
+      },
+      {
+        "provider": "lvm_active",
+        "outcome": "complete",
+        "reason": "every consumer of the subject was enumerated and none carries a device-mapper uuid with the LVM- prefix",
+        "source": "sysfs"
+      },
+      {
+        "provider": "md_active",
+        "outcome": "complete",
+        "reason": "every consumer of the subject was enumerated and none exposes an md/level attribute",
+        "source": "sysfs"
+      },
+      {
+        "provider": "multipath",
+        "outcome": "complete",
+        "reason": "every consumer of the subject was enumerated and none carries a device-mapper uuid with the mpath- prefix",
+        "source": "sysfs"
+      },
+      {
+        "provider": "zfs_active_membership",
+        "outcome": "complete",
+        "reason": "",
+        "source": "zpool-status-json+sysfs"
+      },
+      {
+        "provider": "zfs_residual_label",
+        "outcome": "unsupported",
+        "reason": "the detector zfs_member stays unqualified until producer-created native evidence for its format exists, so this build cannot establish the residual zfs_member metadata of this medium; the obligation stays open",
+        "source": "metadata_probe"
+      },
+      {
+        "provider": "lvm_residual",
+        "outcome": "unsupported",
+        "reason": "the qualified detector set of libblkid 2.41.5 contains no detector for LVM2_member, so this build cannot establish the residual LVM2_member metadata of this medium; the obligation stays open",
+        "source": "metadata_probe"
+      },
+      {
+        "provider": "md_residual",
+        "outcome": "unsupported",
+        "reason": "the qualified detector set of libblkid 2.41.5 contains no detector for linux_raid_member, so this build cannot establish the residual linux_raid_member metadata of this medium; the obligation stays open",
+        "source": "metadata_probe"
+      },
+      {
+        "provider": "raw_consumers",
+        "outcome": "complete",
+        "reason": "the raw-consumer observation found no consumer of the subject in the inventory it read; the enumeration is a point-in-time view and this establishes no absence of a consumer that was not observed",
+        "source": "procfs"
+      },
+      {
+        "provider": "residual_signature",
+        "outcome": "complete",
+        "reason": "nothing was recognised by the qualified detector set of this library version; this establishes nothing about data, proprietary metadata or residual ownership outside that set",
+        "source": "metadata_probe"
+      }
+    ],
+    "preserved": true
+  },
+  "service_disposition": "refused",
+  "service_job_id": "job-20261214T015243Z-0001"
+}

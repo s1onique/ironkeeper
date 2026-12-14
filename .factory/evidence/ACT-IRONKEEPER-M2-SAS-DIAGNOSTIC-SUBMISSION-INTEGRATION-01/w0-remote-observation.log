@@ -1,0 +1,141 @@
+captured_at_utc=2026-12-14T01:39:34Z
+entry_head=319f69d6407b0d4408258127feeb4567d0433bb4
+worktree_status_begin
+## act/ironkeeper-device-ownership-safety-01...origin/act/ironkeeper-device-ownership-safety-01
+?? .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01/w0-remote-observation.log
+worktree_status_end
+
+remote_host=pve
+remote_utc=2026-12-14T01:39:35Z
+=== deployed service
+active
+MainPID=369830
+ExecStart={ path=/usr/local/bin/ironkeeper ; argv[]=/usr/local/bin/ironkeeper serve --config /etc/ironkeeper/ironkeeper.json ; ignore_errors=no ; start_time=[Mon 2026-12-14 04:05:07 MSK] ; stop_time=[n/a] ; pid=369830 ; code=(null) ; status=0/0 }
+FragmentPath=/etc/systemd/system/ironkeeper.service
+InvocationID=a0cceda3084045b7ba5edb2eeb21a9c9
+deployed_exe_sha256=107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303
+ironkeeper: source d516ba29cc6fb11148dfc99a146363e157277fd1 (0.1.0-dev, production), executable d9a5fd83cd23c7e7e099f4481849b2728d4a511e0f88c061d9e3e373974ee948
+ironkeeper: listening on unix /run/ironkeeper/control.sock and tcp 127.0.0.1:9187
+ironkeeper: source 8a20f589a258a9e95d7dd3081190291d8f318def (0.1.0-dev, production), executable aca024b4f96b8b63d5f91d5943028fb45f7ce6dd3f959f0b2f92a298d969c0b8
+ironkeeper: listening on unix /run/ironkeeper/control.sock and tcp 127.0.0.1:9187
+ironkeeper: source da0d60ae29f0cf48dfc1a2c75fbc16b9c6fd48f4 (0.1.0-dev, production), executable 107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303
+=== staged 79562ff
+subject=79562ffc613369905d4d861c785bcf0e53b49f95
+subject_title=Admit sas_diagnostics in the service submission path (+ witnesses)
+digest_sha256=f93564dbe1b7216ee10ecdaca3f0d061fd0e8cbd06a7b6c1d8a6425537757e78
+size_bytes=3682856
+platform=ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=189d62e0df3c93a3d85ddbbd30a78e48978bd274, for GNU/Linux 3.2.0, not stripped
+build_id=Build ID: 189d62e0df3c93a3d85ddbbd30a78e48978bd274
+blkid=linked:libblkid.so.1 libblkid.so.1
+test_seams=0
+source_stamp=@79562ffc613369905d4d861c785bcf0e53b49f95
+recipe=nim c --mm:orc --hints:off --path:src --path:.deps/jschema --passC:-Isrc -d:release --opt:speed -d:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread --passL:-pthread --passL:-lblkid -d:ironkeeperSourceCommit=79562ffc613369905d4d861c785bcf0e53b49f95 -o:build/ironkeeper src/ironkeeper.nim
+aggregate=42 suites ok, AGG_EXIT=AGG_EXIT=0
+deployed=no
+note=staged only
+staged_sha256=f93564dbe1b7216ee10ecdaca3f0d061fd0e8cbd06a7b6c1d8a6425537757e78
+staged /root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/ironkeeper size=3682856 mode=755 owner=root:root mtime=2026-12-14 04:20:58.765696333 +0300
+staged /root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/STAMP.txt size=987 mode=644 owner=root:root mtime=2026-12-14 04:20:58.839696959 +0300
+/root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/ironkeeper: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=189d62e0df3c93a3d85ddbbd30a78e48978bd274, for GNU/Linux 3.2.0, not stripped
+=== abandoned units
+--- ironkeeper-job-20261214T011826Z-0001.service
+MainPID=0
+Result=signal
+ExecMainStartTimestamp=Mon 2026-12-14 04:18:26 MSK
+ExecMainStatus=11
+Id=ironkeeper-job-20261214T011826Z-0001.service
+ActiveState=failed
+SubState=failed
+FragmentPath=/run/systemd/transient/ironkeeper-job-20261214T011826Z-0001.service
+InvocationID=323e3afae30544e78586aa825b8c41e8
+--- ironkeeper-job-20261214T011848Z-0001.service
+MainPID=0
+Result=signal
+ExecMainStartTimestamp=Mon 2026-12-14 04:18:49 MSK
+ExecMainStatus=11
+Id=ironkeeper-job-20261214T011848Z-0001.service
+ActiveState=failed
+SubState=failed
+FragmentPath=/run/systemd/transient/ironkeeper-job-20261214T011848Z-0001.service
+InvocationID=9a53e4be3f2c465c8252d5b49ab936fc
+--- ironkeeper-job-20261214T011801Z-0001.service
+MainPID=0
+Result=exit-code
+ExecMainStartTimestamp=Mon 2026-12-14 04:18:01 MSK
+ExecMainStatus=203
+Id=ironkeeper-job-20261214T011801Z-0001.service
+ActiveState=failed
+SubState=failed
+FragmentPath=/run/systemd/transient/ironkeeper-job-20261214T011801Z-0001.service
+InvocationID=cee112aa39624cecb5835f9ea93e68fd
+=== attempt 011826 durable directory
+absent: /var/lib/irk-w2/state/jobs/job-20261214T011826Z-0001
+absent: /root/irk-w2/state/jobs/job-20261214T011826Z-0001
+=== attempt 011848 durable directory
+/var/lib/irk-w2/state/jobs/job-20261214T011848Z-0001/authority.json 536
+/var/lib/irk-w2/state/jobs/job-20261214T011848Z-0001/custody.json 833
+/var/lib/irk-w2/state/jobs/job-20261214T011848Z-0001/job.json 1963
+/var/lib/irk-w2/state/jobs/job-20261214T011848Z-0001/manifest.json 401
+/var/lib/irk-w2/state/jobs/job-20261214T011848Z-0001/submission.json 1754
+/var/lib/irk-w2/state/jobs/job-20261214T011848Z-0001/worker.json 506
+=== attempt 011801 durable directory
+/root/irk-w2/state/jobs/job-20261214T011801Z-0001/authority.json 536
+/root/irk-w2/state/jobs/job-20261214T011801Z-0001/job.json 1955
+/root/irk-w2/state/jobs/job-20261214T011801Z-0001/manifest.json 401
+/root/irk-w2/state/jobs/job-20261214T011801Z-0001/submission.json 1712
+=== journal for both accepted attempts
+2026-12-14T04:18:26+03:00 pve systemd[1]: Starting ironkeeper-job-20261214T011826Z-0001.service - Ironkeeper job job-20261214T011826Z-0001...
+2026-12-14T04:18:26+03:00 pve systemd[1]: Started ironkeeper-job-20261214T011826Z-0001.service - Ironkeeper job job-20261214T011826Z-0001.
+2026-12-14T04:18:27+03:00 pve ironkeeper-job-worker[377796]: SIGSEGV: Illegal storage access. (Attempt to read from nil?)
+2026-12-14T04:18:27+03:00 pve systemd[1]: ironkeeper-job-20261214T011826Z-0001.service: Main process exited, code=killed, status=11/SEGV
+2026-12-14T04:18:27+03:00 pve systemd[1]: ironkeeper-job-20261214T011826Z-0001.service: Failed with result 'signal'.
+2026-12-14T04:18:49+03:00 pve systemd[1]: Starting ironkeeper-job-20261214T011848Z-0001.service - Ironkeeper job job-20261214T011848Z-0001...
+2026-12-14T04:18:49+03:00 pve systemd[1]: Started ironkeeper-job-20261214T011848Z-0001.service - Ironkeeper job job-20261214T011848Z-0001.
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: Traceback (most recent call last)
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: ironkeeper.nim(23)       ironkeeper
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: app.nim(988)             run
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: app.nim(973)             dispatch
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: worker.nim(991)          runWorker
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: worker.nim(859)          runDiagnosticDispatch
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: diagnostic_receipt.nim(129) diagnosticReceipt
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: diagnostic_receipt.nim   identityOf
+2026-12-14T04:18:49+03:00 pve ironkeeper-job-worker[378665]: SIGSEGV: Illegal storage access. (Attempt to read from nil?)
+2026-12-14T04:18:49+03:00 pve systemd[1]: ironkeeper-job-20261214T011848Z-0001.service: Main process exited, code=killed, status=11/SEGV
+2026-12-14T04:18:49+03:00 pve systemd[1]: ironkeeper-job-20261214T011848Z-0001.service: Failed with result 'signal'.
+=== loop4 ownership
+NAME       SIZELIMIT OFFSET AUTOCLEAR RO BACK-FILE                                DIO LOG-SEC
+/dev/loop4         0      0         0  0 /var/lib/ironkeeper-fixture/campaign.img   0     512
+/var/lib/ironkeeper-fixture/campaign.img
+7:4
+/var/lib/ironkeeper-fixture/campaign.img size=2147483648 owner=root:root mode=644 mtime=2026-12-13 15:13:21.912228227 +0300
+/dev/loop4 size=0 owner=root:disk mode=660 mtime=2026-12-13 15:13:21.934228413 +0300
+MainPID=4128312
+ExecStart={ path=/opt/irk-act02/ironkeeper-fixture ; argv[]=/opt/irk-act02/ironkeeper-fixture serve --config /etc/ironkeeper-fixture/ironkeeper.json --http-port 9189 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+Environment=IRONKEEPER_FIXTURE_AUTHORITY=loop4 IRONKEEPER_TEST_PACING_MICROSECONDS=40000
+WorkingDirectory=/var/lib/ironkeeper-fixture
+Id=ironkeeper-fixture.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/ironkeeper-fixture.service
+=== registration 50 authority
+{"schema_version": "2", "subject_key": "7:4", "registration": "50", "operations": ["media_qualification"], "policy_version": "irk-media-qualification-policy-1", "exclusion_mechanism": "kernel-exclusive-claim", "issued_at": "2026-12-13T12:19:55Z", "starts_at": "2026-12-13T12:19:55Z", "expires_at": "2026-12-13T14:11:55Z", "operator": "act-durable-worker-supervision-01", "reason": "invocation-owned block fixture durability witness"}
+=== loop4 reservation
+device=7:4
+whole_disk=7:4
+registration=50
+operation=media_qualification
+pid=4155764
+device=7:4
+whole_disk=7:4
+registration=50
+operation=media_qualification
+pid=4130698
+=== operator maintenance document
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json
+57c3e6fef5029ef1c09edaae186a83060155ec35656b80a51ced3aec1a4e8321  /etc/ironkeeper/ironkeeper.json
+/etc/ironkeeper/maintenance-scope.json size=614 owner=root:root mode=600 mtime=2026-12-13 18:36:03.551548107 +0300
+/etc/ironkeeper/ironkeeper.json size=238 owner=root:root mode=644 mtime=2026-12-13 14:13:37.215742392 +0300
+=== deployed job registry
+/var/lib/ironkeeper/jobs/job-20260101T000000Z-9001/job.json
+/var/lib/ironkeeper/jobs/job-20260101T000000Z-9002/job.json
+/var/lib/ironkeeper/jobs/job-20261213T153619Z-0001/job.json

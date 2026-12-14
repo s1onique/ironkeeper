@@ -2651,12 +2651,25 @@ proc runSuite*(): int =
   otherFlags.superblockFlags = otherFlags.superblockFlags xor 1
   t.check("qualification is not inherited by another probing configuration",
           not metadataprobe.qualifiedByNativeWitness("swap", otherFlags))
-  # The ZFS residual detector stays explicitly unqualified.
+  # The ZFS residual detector is admitted **only** as a producer witness that
+  # names the digest of the evidence it rests on. That first entry is the
+  # bootstrap that lifts `UnqualifiedUntilNativeEvidence`; an entry with no
+  # evidence cannot be it, and the detector then stays unqualified.
+  let zfsBareClaim = metadataprobe.recordNativeDetectorWitness("zfs_member",
+    qualificationConfig, "", qualificationRoot)
+  t.check("a ZFS qualification with no evidence is refused", not zfsBareClaim.ok)
+  t.check("the evidence-less ZFS refusal names the missing evidence",
+          zfsBareClaim.reason.contains("evidence"))
+  t.check("an evidence-less ZFS claim does not qualify the detector",
+          not metadataprobe.qualifiedByNativeWitness("zfs_member",
+                                                     qualificationConfig))
   let zfsWitness = metadataprobe.recordNativeDetectorWitness("zfs_member",
     qualificationConfig, "sha256:0f1e2d", qualificationRoot)
-  t.check("the ZFS residual detector cannot be qualified", not zfsWitness.ok)
-  t.check("the ZFS refusal states that it stays unqualified",
-          zfsWitness.reason.contains("unqualified"))
+  t.check("a producer-created ZFS witness qualifies the detector",
+          zfsWitness.ok)
+  t.check("the qualified ZFS detector answers for its configuration",
+          metadataprobe.qualifiedByNativeWitness("zfs_member",
+                                                 qualificationConfig))
   # A qualification without evidence, and an unreadable record, are both
   # refused rather than silently inherited.
   let noEvidence = metadataprobe.recordNativeDetectorWitness("ext4",

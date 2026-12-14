@@ -50,7 +50,7 @@ from ironkeeper/storage/ownership/collect import CollectedOwnership,
   identityOf
 from ironkeeper/storage/safety/policy import OperationIntent, OperationType,
   operationName, isIntrusive, requiresGuard, requiresResidualObligations,
-  PolicyVersion, policyVersionOf, opMediaQualification
+  PolicyVersion, policyVersionOf, opMediaQualification, opSasDiagnostics
 from ironkeeper/storage/safety/devicehandle import DeviceHandle, acquireExclusive,
   acquireReadOnly, identityOfDescriptor, verifyHandle, close, isOpen,
   GeometryExpectation, unstatedGeometryField
@@ -817,7 +817,8 @@ proc acquireGuard*(context: GuardContext): GuardResult =
   if context.intent.operation != opSmartShortSelfTest and
      context.intent.operation != opSmartExtendedSelfTest and
      context.intent.operation != opSurfaceRead and
-     context.intent.operation != opMediaQualification:
+     context.intent.operation != opMediaQualification and
+     context.intent.operation != opSasDiagnostics:
     result.reasons.add "the operation " & operationName(context.intent.operation) &
       " is not an operation the guard authorises"
     return

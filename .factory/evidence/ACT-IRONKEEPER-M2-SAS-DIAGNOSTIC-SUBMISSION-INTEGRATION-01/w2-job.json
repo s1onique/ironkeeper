@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "job_id": "job-20261214T015243Z-0001",
+  "state": "refused",
+  "state_reason": "recovered from the published terminal receipt: recovered from the disposition the receipt published",
+  "operator": "uid:0 pid:400888",
+  "device": {
+    "key": "7:8",
+    "wwn": "",
+    "serial": "",
+    "model": "",
+    "registration": "79",
+    "capacity_bytes": "8388608"
+  },
+  "operation": "sas_diagnostics",
+  "policy_version": "irk-ownership-policy-1",
+  "profile": "sas-used-v1",
+  "attempt": 1,
+  "authority": {
+    "path": "maintenance-scope.json",
+    "digest": "a84b2556a516f0d9063a94f44f5827a9412dcb53f6eb0d933952999f8dae3407",
+    "operator": "operator-act-sas-diagnostic-submission-integration-01",
+    "expires_at": "2026-12-14T02:02:41Z"
+  },
+  "allow_wake": true,
+  "source": {
+    "version": "0.1.0-dev",
+    "commit": "unknown"
+  },
+  "executable": {
+    "path": "/var/lib/irk-w2-cont/ironkeeper-w2",
+    "digest": "0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1"
+  },
+  "pinned_executable": {
+    "path": "/var/lib/irk-w2-cont/state/executables/0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1/ironkeeper",
+    "digest": "0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1"
+  },
+  "request_identity": "d15417aeefb409bbab2c2d1e9a287173dff8d0ee825de9ad138a75ef71df1a5f",
+  "supervision": {
+    "service_pid": 400890,
+    "worker_pid": 400906,
+    "worker_start_ticks": "52628239",
+    "supervisor": "ironkeeper-service",
+    "unit": "ironkeeper-job-20261214T015243Z-0001.service",
+    "invocation_id": "8e25bede022a41b0adadff86d3a52e6b",
+    "boot_id": "b5665439-6b2f-461d-98ab-82d09852e409"
+  },
+  "created_at": "2026-12-14T01:52:43Z",
+  "updated_at": "2026-12-14T01:52:49Z",
+  "terminal_at": "2026-12-14T01:52:49Z",
+  "progress": {
+    "bytes_read": ""
+  }
+}

@@ -35,7 +35,7 @@ from ironkeeper/storage/safety/policy import opSasDiagnostics, OperationIntent,
 from ironkeeper/storage/safety/guard import GuardContext
 from ironkeeper/storage/safety/scope import DeploymentSource
 from ironkeeper/storage/safety/maintenance import MaintenanceSource,
-  observeMaintenance, parseInstant
+  observeMaintenance, parseInstant, scopeRoot
 from ironkeeper/storage/ownership/collect import CollectionRequest
 from ironkeeper/storage/ownership/metadataprobe import ProbeRequest
 from ironkeeper/storage/ownership/providers import passiveUndertaking,
@@ -685,6 +685,26 @@ proc establishCustody*(paths: JobPaths, record: JobRecord):
     "the process " & $heldPid & " with the start time " & heldTicks &
     ", and this process is " & $pid & " with " & ticks
 
+proc refuseDiagnostic(stateDirectory, jobId: string,
+                      identity: DiagnosticReceiptIdentity,
+                      reason: string): int =
+  ## Publish the durable refusal of a diagnostic job that never reached the
+  ## executor.
+  ##
+  ## This is deliberately a top-level procedure rather than a nested closure.
+  ## The receipt identity is a value the dispatch establishes and later hands
+  ## to the receipt builder; keeping it in a closure environment lets a later
+  ## nested closure move that environment and leave the identity fields
+  ## uninitialised. Passing the identity explicitly keeps its provenance in
+  ## the dispatch that established it.
+  let refusal = diagnosticRefusalReceipt(identity, reason)
+  let classification = classifyReceipt(refusal)
+  discard publishDisposition(stateDirectory, jobId, refusal,
+    classification.state, classification.reason)
+  stderr.writeLine("service-worker: " & reason)
+  exitStatusFor(classification.state)
+
+
 proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
                            current: JobRecord, jobDirectory: string): int =
   ## Execute one diagnostic job under the incumbent admission authority.
@@ -707,18 +727,6 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
   ## identity as they are established, and never before.
   var identity = DiagnosticReceiptIdentity(operation: current.operation,
                                            jobId: jobId)
-
-  proc refuse(reason: string): int =
-    # The refusal goes through the same receipt builder and the same
-    # classifier as a receipt the executor produced: a malformed manifest is
-    # a refusal that needs one durable statement, not a second kind of
-    # document with its own shape.
-    let refusal = diagnosticRefusalReceipt(identity, reason)
-    let classification = classifyReceipt(refusal)
-    discard publishDisposition(stateDirectory, jobId, refusal,
-      classification.state, classification.reason)
-    stderr.writeLine("service-worker: " & reason)
-    exitStatusFor(classification.state)
 
   let options = attestmod.AttestOptions(
     selector: Selector(kind: skPath, value: ""),
@@ -745,7 +753,7 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
   try:
     manifest = attestmod.manifestDocument(options.manifest)
   except CatchableError as failure:
-    return refuse("the manifest of the job is not readable: " & failure.msg)
+    return refuseDiagnostic(stateDirectory, jobId, identity, "the manifest of the job is not readable: " & failure.msg)
   # Each field is read on its own, so that a manifest which names its subject
   # but not its registration - or not its authorisation - is refused with the
   # identity it did establish rather than with a stack trace. A required
@@ -755,20 +763,20 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
   try:
     subject = attestmod.manifestSubject(manifest)
   except CatchableError as failure:
-    return refuse("the manifest names no subject: " & failure.msg)
+    return refuseDiagnostic(stateDirectory, jobId, identity, "the manifest names no subject: " & failure.msg)
   # The subject is established, so every later refusal can state it.
   identity.subject = subject
   var registration = ""
   try:
     registration = attestmod.manifestField(manifest, "registration")
   except CatchableError as failure:
-    return refuse("the manifest names no registration: " & failure.msg)
+    return refuseDiagnostic(stateDirectory, jobId, identity, "the manifest names no registration: " & failure.msg)
   identity.registration = registration
   var campaign = ""
   try:
     campaign = attestmod.manifestField(manifest, "campaign_id")
   except CatchableError as failure:
-    return refuse("the manifest names no campaign: " & failure.msg)
+    return refuseDiagnostic(stateDirectory, jobId, identity, "the manifest names no campaign: " & failure.msg)
   identity.campaign = campaign
   var authorized = ""
   try:
@@ -780,21 +788,21 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
     # able to see which field is missing.
     authorized = ""
   if authorized != "true":
-    return refuse("the manifest does not carry the explicit operator " &
+    return refuseDiagnostic(stateDirectory, jobId, identity, "the manifest does not carry the explicit operator " &
                   "authorisation of the diagnostic operation")
 
   var device: DeviceRecord
   try:
     device = attestmod.resolveDevice(options, subject)
   except CatchableError as failure:
-    return refuse("the subject of the job could not be resolved: " &
+    return refuseDiagnostic(stateDirectory, jobId, identity, "the subject of the job could not be resolved: " &
                   failure.msg)
   if device.major & ":" & device.minor != subject:
-    return refuse("the manifest names the subject " & subject & " and the " &
+    return refuseDiagnostic(stateDirectory, jobId, identity, "the manifest names the subject " & subject & " and the " &
                   "selection resolved the device " & device.major & ":" &
                   device.minor)
   if device.diskSequence != registration:
-    return refuse("the manifest names the registration " & registration &
+    return refuseDiagnostic(stateDirectory, jobId, identity, "the manifest names the registration " & registration &
                   " and the device reports the registration " &
                   device.diskSequence)
 
@@ -803,7 +811,7 @@ proc runDiagnosticDispatch(stateDirectory, jobId: string, paths: JobPaths,
   # The maintenance authority is re-observed from the deployment root, exactly
   # as the surface path observes it, and the remaining window is measured from
   # the document's own expiry rather than from a deadline the caller invented.
-  let authoritySource = MaintenanceSource(root: "/")
+  let authoritySource = MaintenanceSource(root: scopeRoot())
   let guardContext = GuardContext(
     intent: OperationIntent(operation: opSasDiagnostics, target: subject,
       scope: campaign, policyVersion: policyVersionOf(opSasDiagnostics),

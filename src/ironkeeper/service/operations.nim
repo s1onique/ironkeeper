@@ -37,7 +37,7 @@ from ironkeeper/storage/evidence import sha256Hex
 from ironkeeper/storage/attestation/profile import SasUsedProfile
 from ironkeeper/storage/safety/maintenance import MaintenanceScope,
   MaintenanceSource, observeMaintenance, isCoordinated, parseScopeDocument,
-  parseInstant
+  parseInstant, scopeRoot, TestAuthorityRootEnv
 from ironkeeper/storage/safety/policy import OperationType, OperationIntent,
   operationName, parseOperation, policyVersionOf, PolicyVersion,
   MediaQualificationPolicyVersion, opSurfaceRead, opMediaQualification,
@@ -123,6 +123,21 @@ proc resolveOperation*(name: string):
   (true, selection, "")
 
 
+proc authorityDirectory*(): string =
+  ## The directory the maintenance authority documents are read from.
+  ##
+  ## Production is `"/etc/ironkeeper"`, resolved from the host root. A
+  ## **test-seam build** resolves it under the root named by
+  ## `IRONKEEPER_TEST_AUTHORITY_ROOT`, so an operational witness can exercise
+  ## the real authority path without writing the production document. The
+  ## environment is consulted only in a test-seam build; a production process
+  ## cannot be redirected, and `AuthorityRoot` remains the production value.
+  when defined(ironkeeperTestSeams):
+    let root = scopeRoot()
+    if root != "/":
+      return root / "etc" / "ironkeeper"
+  AuthorityRoot
+
 proc authorityPath*(reference: string):
                     tuple[ok: bool, path: string, reason: string] =
   ## The path of one maintenance authority document.
@@ -131,6 +146,13 @@ proc authorityPath*(reference: string):
   ## A reference that carries a separator, a parent component or an
   ## absolute prefix is refused: the control plane does not navigate the
   ## file system.
+  ##
+  ## The name is resolved through `authorityDirectory()`, so a document name
+  ## and the directory the maintenance boundary observes are the *same*
+  ## directory by construction. In a production build `authorityDirectory()` is
+  ## `AuthorityRoot`, so the resolved path is unchanged; in a test-seam build
+  ## the two would otherwise disagree and no submission could ever be admitted
+  ## under an isolated authority.
   var name = reference
   if name.len == 0:
     name = DefaultAuthorityReference
@@ -140,7 +162,7 @@ proc authorityPath*(reference: string):
   if not name.endsWith(".json"):
     return (false, "", "the maintenance authority reference " & reference &
       " is not a JSON document")
-  (true, AuthorityRoot / name, "")
+  (true, authorityDirectory() / name, "")
 
 proc readAuthority*(path: string):
                     tuple[ok: bool, scope: MaintenanceScope, text: string,
@@ -256,12 +278,12 @@ proc reconcileSubmission*(state: var ServiceState, deviceSelector,
   if not named.ok:
     return (false, device, resolved.selection, MaintenanceScope(), "",
       named.reason)
-  let observed = observeMaintenance(MaintenanceSource(root: "/"))
+  let observed = observeMaintenance(MaintenanceSource(root: scopeRoot()))
   if not observed.ok:
     return (false, device, resolved.selection, MaintenanceScope(), "",
       "the maintenance authority was not observed: " &
       observed.failures.join("; "))
-  if named.path != AuthorityRoot / DefaultAuthorityReference:
+  if named.path != authorityDirectory() / DefaultAuthorityReference:
     return (false, device, resolved.selection, MaintenanceScope(), "",
       "the service evaluates the maintenance authority document " &
       DefaultAuthorityReference & " through the incumbent authority " &
@@ -338,7 +360,7 @@ proc prepareJob*(state: var ServiceState, operatorIdentity, deviceSelector,
   var record = baseRecord(state, jobId, operatorIdentity, checks.device,
                           checks.selection, authorityReference, checks.scope,
                           checks.digest, profile, allowWake)
-  let text = readAuthority(AuthorityRoot / DefaultAuthorityReference)
+  let text = readAuthority(authorityDirectory() / DefaultAuthorityReference)
   if not text.ok:
     return PrepareOutcome(ok: false, reason: text.reason)
   if not writeJobArtifacts(state, record, text.text):
@@ -376,23 +398,16 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
   var record = baseRecord(state, jobId, operatorIdentity, checks.device,
                           checks.selection, authorityReference, checks.scope,
                           checks.digest, profile, allowWake)
-  let text = readAuthority(AuthorityRoot / DefaultAuthorityReference)
-  if not text.ok:
-    return (false, "", text.reason, newJNull())
-  if not writeJobArtifacts(state, record, text.text):
-    return (false, "", "the frozen manifest of the job could not be written",
-            newJNull())
-  let paths = pathsOf(state.config.stateDirectory, jobId)
-  # ---- the request identity is claimed once ---------------------------------
+  # ---- the request identity is decided before anything durable exists --------
   #
-  # A request is identified by the digest of its normalized form, and the
-  # claim is an exclusive creation. Two submissions of the same request
-  # therefore cannot both proceed: the second is answered with the job the
-  # first one created. The claim is removed again if nothing is submitted, so
-  # a refusal never blocks an authorisation that was never executed.
+  # A request is identified by the digest of its normalized form. The duplicate
+  # is answered with the job the earlier submission created, and it is answered
+  # **before** any artefact is written: a refused duplicate must not leave a job
+  # directory behind, because an empty reservation is a durable side effect of
+  # an operation that never happened.
   let requestDocument = normalizedRequest(record.operation, record.deviceKey,
     record.registration, record.profile, operatorIdentity,
-    AuthorityRoot / DefaultAuthorityReference, record.authorityDigest,
+    authorityDirectory() / DefaultAuthorityReference, record.authorityDigest,
     (if allowWake: "true" else: "false"))
   let requestIdentity = requestIdentityOf(requestDocument)
   let owner = requestOwner(state.config.stateDirectory, requestIdentity)
@@ -400,12 +415,26 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     return (false, owner.jobId, "the request was already submitted as the " &
       "job " & owner.jobId & "; a request identity launches one worker",
       newJNull())
+  let text = readAuthority(authorityDirectory() / DefaultAuthorityReference)
+  if not text.ok:
+    return (false, "", text.reason, newJNull())
+  # ---- the claim precedes the artifacts --------------------------------------
+  #
+  # The claim is an exclusive creation, so two submissions of the same request
+  # cannot both proceed. It is taken before the job artifacts exist, and it is
+  # removed again whenever nothing is submitted below: a refusal never blocks an
+  # authorisation that was never executed, and a refusal leaves no reservation.
   let claimed = claimRequest(state.config.stateDirectory, requestIdentity,
                              jobId, record.deviceKey)
   if not claimed.ok:
     return (false, "", "the request identity could not be claimed, so no " &
       "worker is submitted: " & claimed.reason, newJNull())
   record.requestIdentity = requestIdentity
+  if not writeJobArtifacts(state, record, text.text):
+    removeFile(requestIndexPath(state.config.stateDirectory, requestIdentity))
+    return (false, "", "the frozen manifest of the job could not be written",
+            newJNull())
+  let paths = pathsOf(state.config.stateDirectory, jobId)
   # ---- the worker executable is pinned before anything is submitted ----------
   let pinned = pinExecutable(state.config.stateDirectory, state.executablePath)
   if not pinned.ok:
@@ -463,7 +492,7 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     manifestDigest: manifestDigest.digest,
     evidenceSnapshot: "inventory " & state.inventory.observedAt &
       "; authority " & record.authorityDigest,
-    authorityDocument: AuthorityRoot / DefaultAuthorityReference,
+    authorityDocument: authorityDirectory() / DefaultAuthorityReference,
     authorityDigest: record.authorityDigest,
     authorityExpiresAt: record.authorityExpiresAt, unit: record.workerUnit,
     slice: JobsSlice, pinnedExecutable: pinned.path,
@@ -495,6 +524,29 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     let pacing = getEnv("IRONKEEPER_TEST_PACING_MICROSECONDS")
     if pacing.len > 0:
       forwarded.add "IRONKEEPER_TEST_PACING_MICROSECONDS=" & pacing
+    # The operational fixture speaks through a test-build transport document
+    # and records the commands it actually received. The control plane does
+    # not interpret either value; it forwards them to the unit because a
+    # transient unit inherits no environment. A production build has no such
+    # branch and therefore no way to name a fixture transport.
+    for name in ["IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT",
+                 "IRONKEEPER_TEST_DIAGNOSTIC_JOURNAL",
+                 "IRONKEEPER_TEST_DIAGNOSTIC_DELAY_MS"]:
+      let value = getEnv(name)
+      if value.len > 0:
+        forwarded.add name & "=" & value
+    # The worker re-establishes the maintenance authority immediately before it
+    # acquires the device, so it has to observe the *same* authority directory
+    # the control plane judged. Without this entry the isolated witness has its
+    # worker read the production document while the control plane read the
+    # invocation's own, and admission refuses for a scope mismatch that no
+    # operator decision could explain. Forwarded for the same reason as the
+    # entries above: a transient unit inherits no environment. The seam is
+    # compiled out of a production build, which therefore cannot relocate the
+    # directory its worker reads.
+    let testAuthorityRoot = getEnv(TestAuthorityRootEnv)
+    if testAuthorityRoot.len > 0:
+      forwarded.add TestAuthorityRootEnv & "=" & testAuthorityRoot
     spec.extraEnvironment = forwarded
   let submitted = submitWorker(spec, epochTime())
   # ---- the observed outcome is durable before the job is reported -------------

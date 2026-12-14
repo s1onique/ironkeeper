@@ -682,6 +682,28 @@ proc lifecycleWitnesses(): int =
   t.checkEq("an execution that issued no command did not complete",
             classifyReceipt(nothingReceipt).state, jsFailed)
 
+  # A receipt may state the requested operation and job while the observed
+  # identity was never established. The observed fields are omitted rather
+  # than filled with the requested values, and the empty report is not turned
+  # into a successful completion.
+  var unavailableExecution: DiagnosticExecution
+  let unavailableIdentity = DiagnosticReceiptIdentity(
+    operation: DiagnosticOperationName, jobId: "job-20261213T000000Z-0004")
+  let unavailableReceipt = diagnosticReceipt(unavailableExecution,
+                                             unavailableIdentity)
+  t.checkEq("a receipt without observed identity still names the operation",
+            unavailableReceipt["operation"].getStr, DiagnosticOperationName)
+  t.checkEq("a receipt without observed identity still names the job",
+            unavailableReceipt["job_id"].getStr, unavailableIdentity.jobId)
+  t.check("a receipt without observed identity omits the observed subject",
+          not unavailableReceipt.hasKey("subject_identity"))
+  t.check("a receipt without observed identity omits the observed " &
+          "registration", not unavailableReceipt.hasKey("registration"))
+  t.check("a receipt without observed identity omits the campaign",
+          not unavailableReceipt.hasKey("campaign_id"))
+  t.checkEq("an execution with no report is not a successful completion",
+            classifyReceipt(unavailableReceipt).state, jsFailed)
+
   # AC16: the served document is the published document, and it keeps the
   # diagnostic evidence. The published document here is the one the
   # production builder produced for a completed execution whose device
@@ -742,6 +764,29 @@ proc lifecycleWitnesses(): int =
   t.check("the refusal does not claim provider evidence it lacks",
           refusedReceipt["admission"]["preserved"].getBool ==
             (refusedExecution.providerRows.len > 0))
+  # A refusal before diagnostic execution established no report, so the receipt
+  # is a versioned refusal document and not a serialised zero-value report. The
+  # distinction is the whole point: `schema_version` 0 with an all-zero
+  # assessment would read as a completed diagnostic that found nothing.
+  t.checkEq("a refusal receipt is a versioned document",
+            refusedReceipt["schema_version"].getInt, 1)
+  t.check("a refusal receipt publishes no report observations",
+          not refusedReceipt.hasKey("observations"))
+  t.check("a refusal receipt publishes no report assessment",
+          not refusedReceipt.hasKey("assessment"))
+  t.check("a refusal receipt publishes no report capabilities",
+          not refusedReceipt.hasKey("capabilities"))
+  t.check("a refusal receipt states the roster it planned",
+          refusedReceipt["execution"]["planned_questions"].getInt > 0)
+  t.checkEq("a refusal receipt issued no command",
+            refusedReceipt["execution"]["questions_asked"].getInt, 0)
+  t.checkEq("a refusal receipt states the guard decision it took",
+            refusedReceipt["execution"]["stop"].getStr,
+            $refusedExecution.stop)
+  t.checkEq("a refusal receipt is not a completion",
+            refusedReceipt["execution"]["state"].getStr, "refused")
+  t.check("a refusal receipt is classified as a refusal by the incumbent",
+          classifyReceipt(refusedReceipt).state == jsRefused)
   t.finish()
 
 proc dispatchWitnessesOnLinux(): int =

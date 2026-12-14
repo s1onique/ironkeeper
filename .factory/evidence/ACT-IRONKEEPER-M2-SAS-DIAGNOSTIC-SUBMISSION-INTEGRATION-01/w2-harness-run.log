@@ -1,0 +1,35 @@
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json
+production authority /etc/ironkeeper/maintenance-scope.json sha256 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+invocation root /var/lib/irk-w2-inv/inv-20261214T022646Z
+fixture /dev/loop8 (loop8) key 7:8 registration 102
+PASS the campaign authority is not the production document :: /var/lib/irk-w2-inv/inv-20261214T022646Z/authority-root/etc/ironkeeper/maintenance-scope.json
+diagnostic authority written, sha256 2493d7fb74ab534f51d76f59665fcfe986e8dadf532756d66d251ea479673cbb
+PASS the production authority is unchanged before the campaign :: 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+FAIL the diagnostic submission is accepted over the control socket :: {"jsonrpc": "2.0", "id": 1, "error": {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}}
+PASS the production authority is unchanged during the campaign :: 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+FAIL the fixture-controlled active submission is accepted :: {"jsonrpc": "2.0", "id": 1, "error": {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}}
+PASS an operation outside the closed vocabulary: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}
+PASS an operation outside the closed vocabulary: no durable job was created :: 0 -> 0
+PASS an operation this build has no executor for: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}
+PASS an operation this build has no executor for: no durable job was created :: 0 -> 0
+PASS a subject that is not in the inventory: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "the service evaluates the maintenance authority document maintenance-scope.json through the incumbent authority boundary; the reference maintenance-scope.json names another document, which this build does not evaluate"}
+PASS a subject that is not in the inventory: no durable job was created :: 0 -> 0
+PASS a submission with no maintenance authority: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}
+PASS a submission with no maintenance authority: no durable job was created :: 0 -> 0
+PASS a submission under an expired authority: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}
+PASS a submission under an expired authority: no durable job was created :: 0 -> 0
+PASS an authority that names another operation: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}
+PASS an authority that names another operation: no durable job was created :: 0 -> 0
+PASS an authority that names another subject: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}
+PASS an authority that names another subject: no durable job was created :: 0 -> 0
+PASS an authority that names another registration: refused before any worker was submitted :: {"code": 1002, "message": "the submission was refused", "data": "no physical device matches 7:8"}
+PASS an authority that names another registration: no durable job was created :: 0 -> 0
+FAIL the restart conservation could not be attempted
+PASS the production authority is unchanged after the campaign :: 868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781
+
+23 checks, 3 failed
+  FAILED: the diagnostic submission is accepted over the control socket
+  FAILED: the fixture-controlled active submission is accepted
+  FAILED: the restart conservation could not be attempted
+HARNESS_EXIT=1
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json

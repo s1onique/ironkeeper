@@ -1,0 +1,29 @@
+== settlement
+2026-12-14T01:54:38Z
+====AUTH_BEFORE
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json
+====RESET_OUR_UNITS
+====REMOVE_INVOCATION_ROOTS
+====AUTH_AFTER
+868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781  /etc/ironkeeper/maintenance-scope.json
+====OUR_ROOTS
+ls: cannot access '/var/lib/irk-w2-cont': No such file or directory
+ls: cannot access '/var/lib/irk-w1-repro': No such file or directory
+ls: cannot access '/var/lib/irk-w1-receipt.*': No such file or directory
+ls: cannot access '/var/lib/ironkeeper-fixture/irk-w2-cont-fixture.img': No such file or directory
+====OUR_UNITS
+====LOOPS
+/dev/loop1: [0029]:130583 (/root/irk-lvm-witness.img)
+/dev/loop6: [0029]:222473 (/root/irk-w2/fixture.img)
+/dev/loop4: [0029]:155163 (/var/lib/ironkeeper-fixture/campaign.img)
+/dev/loop2: [0029]:125048 (/root/irk-zfs-witness.img)
+/dev/loop0: [0029]:114529 (/root/irk-m2lite-fixture.img)
+/dev/loop7: [0029]:222473 (/root/irk-w2/fixture.img)
+/dev/loop5: [0029]:222473 (/root/irk-w2/fixture.img)
+/dev/loop3: [0029]:151259 (/root/ms-fixture.img)
+====PREDECESSOR
+brw-rw---- 1 root disk       7, 4 Dec 13 15:13 /dev/loop4
+drwxr-xr-x 3 root root         14 Dec 14 04:18 /root/irk-w2
+drwxr-xr-x 3 root root          7 Dec 14 04:18 /var/lib/irk-w2
+-rw-r--r-- 1 root root 2147483648 Dec 13 15:13 /var/lib/ironkeeper-fixture/campaign.img
+====PORTS

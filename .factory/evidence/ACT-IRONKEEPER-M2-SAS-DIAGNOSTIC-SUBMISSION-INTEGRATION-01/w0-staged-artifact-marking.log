@@ -1,0 +1,16 @@
+captured_at_utc=2026-12-14T01:39:44Z
+===MARKER
+operational_qualification=failed
+deployment_authorised=no
+reason=diagnostic receipt composition crashed in identityOf at diagnostic_receipt.nim:105 before terminal receipt publication; see .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01/w2-worker-journal-segv.log
+subject=79562ffc613369905d4d861c785bcf0e53b49f95
+digest_sha256=f93564dbe1b7216ee10ecdaca3f0d061fd0e8cbd06a7b6c1d8a6425537757e78
+marked_by=ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01-CONTINUATION-01
+marked_at_utc=2026-12-14T01:39:40Z
+===IMMUTABLE_ARTIFACT
+f93564dbe1b7216ee10ecdaca3f0d061fd0e8cbd06a7b6c1d8a6425537757e78  /root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/ironkeeper
+63a215c7a179cb5d0fcae9db31c780a90884af25ef9c225c393fcc8bce193e39  /root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/STAMP.txt
+===DIRECTORY
+/root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/OPERATIONAL_QUALIFICATION.txt size=541 owner=root:root mode=644 mtime=2026-12-14 04:39:40.945196804 +0300
+/root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/ironkeeper size=3682856 owner=root:root mode=755 mtime=2026-12-14 04:20:58.765696333 +0300
+/root/irk-staging/79562ffc613369905d4d861c785bcf0e53b49f95/STAMP.txt size=987 owner=root:root mode=644 mtime=2026-12-14 04:20:58.839696959 +0300

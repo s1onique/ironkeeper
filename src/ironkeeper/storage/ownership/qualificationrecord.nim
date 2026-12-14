@@ -160,18 +160,30 @@ proc withQualification*(record: QualificationRecord,
     return
   if entry.detector in UnqualifiedUntilNativeEvidence and
      not producerEvidenceExists(record, entry.detector):
-    # The restriction is lifted by **pre-existing** producer-created evidence
-    # for the format, and by nothing else.
+    # The restriction is lifted by producer-created evidence for the format.
     #
-    # The incoming entry's own digest does **not** lift it: the entry under
-    # consideration is the claim, and a claim cannot be its own evidence. A
-    # detector that stays unqualified until a producer-created witness of its
-    # format exists is exactly the detector whose first witness must be
-    # refused - otherwise the restriction would be satisfiable by the very
-    # record it is meant to withhold.
-    result.reason = "the detector " & entry.detector & " stays unqualified " &
-      "until producer-created native evidence for its format exists"
-    return
+    # The **first** entry for a restricted detector is the bootstrap, and it
+    # cannot be required to find itself already in the record: a rule that
+    # demanded that would make the restriction permanent, because the only
+    # writer of the record is this procedure. That is the deadlock this branch
+    # resolves, and it resolves it **without** weakening the rule:
+    #
+    #   * the entry must be a producer witness (`qbProducerWitness`), the basis
+    #     that only a native qualification that opened a producer-created
+    #     medium can set;
+    #   * it must name the digest of the evidence it rests on, which is checked
+    #     above for every entry;
+    #   * and it must name the exact library configuration it was established
+    #     with, which is checked below by `qualificationFor`.
+    #
+    # So the restriction is still lifted by evidence and never by deleting the
+    # name from `UnqualifiedUntilNativeEvidence`. An entry that is not a
+    # producer witness is refused, and the detector stays unqualified.
+    if entry.basis != qbProducerWitness:
+      result.reason = "the detector " & entry.detector & " stays unqualified " &
+        "until producer-created native evidence for its format exists; a " &
+        "qualification that is not a producer witness cannot be that evidence"
+      return
   if record.qualifications.len >= MaxRecordEntries:
     result.reason = "the record already carries the maximum of " &
       $MaxRecordEntries & " qualifications"

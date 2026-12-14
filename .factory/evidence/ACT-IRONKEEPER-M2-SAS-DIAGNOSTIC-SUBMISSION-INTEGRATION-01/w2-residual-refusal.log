@@ -1,0 +1,159 @@
+====TERMINAL
+{
+  "execution": {
+    "schema_version": 1,
+    "state": "refused",
+    "admission_refused": true,
+    "stop": "gsAuthorised",
+    "roster_exhausted": false,
+    "questions_asked": 0,
+    "planned_questions": 13,
+    "completeness": "",
+    "reason": "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor; the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on"
+  },
+  "admission": {
+    "reasons": [
+      "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor",
+      "the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on"
+    ],
+    "provider_rows": [
+      {
+        "provider": "block_graph",
+        "outcome": "complete",
+        "reason": "",
+        "source": "sysfs"
+      },
+      {
+        "provider": "block_dependencies",
+        "outcome": "complete",
+        "reason": "",
+        "source": "sysfs"
+      },
+      {
+        "provider": "mount_namespaces",
+        "outcome": "complete",
+        "reason": "",
+        "source": "procfs"
+      },
+      {
+        "provider": "swap",
+        "outcome": "complete",
+        "reason": "",
+        "source": "procfs"
+      },
+      {
+        "provider": "lvm_active",
+        "outcome": "complete",
+        "reason": "every consumer of the subject was enumerated and none carries a device-mapper uuid with the LVM- prefix",
+        "source": "sysfs"
+      },
+      {
+        "provider": "md_active",
+        "outcome": "complete",
+        "reason": "every consumer of the subject was enumerated and none exposes an md/level attribute",
+        "source": "sysfs"
+      },
+      {
+        "provider": "multipath",
+        "outcome": "complete",
+        "reason": "every consumer of the subject was enumerated and none carries a device-mapper uuid with the mpath- prefix",
+        "source": "sysfs"
+      },
+      {
+        "provider": "zfs_active_membership",
+        "outcome": "complete",
+        "reason": "",
+        "source": "zpool-status-json+sysfs"
+      },
+      {
+        "provider": "zfs_residual_label",
+        "outcome": "unsupported",
+        "reason": "the detector zfs_member stays unqualified until producer-created native evidence for its format exists, so this build cannot establish the residual zfs_member metadata of this medium; the obligation stays open",
+        "source": "metadata_probe"
+      },
+      {
+        "provider": "lvm_residual",
+        "outcome": "unsupported",
+        "reason": "the qualified detector set of libblkid 2.41.5 contains no detector for LVM2_member, so this build cannot establish the residual LVM2_member metadata of this medium; the obligation stays open",
+        "source": "metadata_probe"
+      },
+      {
+        "provider": "md_residual",
+        "outcome": "unsupported",
+        "reason": "the qualified detector set of libblkid 2.41.5 contains no detector for linux_raid_member, so this build cannot establish the residual linux_raid_member metadata of this medium; the obligation stays open",
+        "source": "metadata_probe"
+      },
+      {
+        "provider": "raw_consumers",
+        "outcome": "complete",
+        "reason": "the raw-consumer observation found no consumer of the subject in the inventory it read; the enumeration is a point-in-time view and this establishes no absence of a consumer that was not observed",
+        "source": "procfs"
+      },
+      {
+        "provider": "residual_signature",
+        "outcome": "complete",
+        "reason": "nothing was recognised by the qualified detector set of this library version; this establishes nothing about data, proprietary metadata or residual ownership outside that set",
+        "source": "metadata_probe"
+      }
+    ],
+    "preserved": true
+  },
+  "error": "the collection leaves the mandatory ownership evidence incomplete for an intrusive operation: the prerequisites of the operation are uncovered, because the residual metadata of the subject has not been probed yet, and the bounded probe of the next stage is what attempts it through the held descriptor; the revalidated collection leaves the mandatory ownership evidence incomplete: 0 missing provider(s), 3 unresolved provider(s) and 0 contradictory provider(s); the revalidated collection leaves the prerequisites of an intrusive operation uncovered, so the operation has no residual-ownership evidence to act on",
+  "service_disposition": "refused",
+  "subject_identity": "7:8",
+  "registration": "79"
+}
+====WORKER
+{
+  "schema_version": 1,
+  "unit": "ironkeeper-job-20261214T015243Z-0001.service",
+  "slice": "ironkeeper-jobs.slice",
+  "invocation_id": "8e25bede022a41b0adadff86d3a52e6b",
+  "boot_id": "b5665439-6b2f-461d-98ab-82d09852e409",
+  "main_pid": 400906,
+  "main_pid_start_ticks": "52628239",
+  "executable": "/var/lib/irk-w2-cont/ironkeeper-w2",
+  "executable_digest": "0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1",
+  "supervisor": "systemd",
+  "submitted_at": "2026-12-14T01:52:45Z"
+}
+====CUSTODY
+{
+  "schema_version": 2,
+  "job_id": "job-20261214T015243Z-0001",
+  "pid": 400906,
+  "start_ticks": "52628239",
+  "unit": "ironkeeper-job-20261214T015243Z-0001.service",
+  "invocation_id": "8e25bede022a41b0adadff86d3a52e6b",
+  "boot_id": "b5665439-6b2f-461d-98ab-82d09852e409",
+  "supervised_by": "systemd",
+  "pinned_executable": "/var/lib/irk-w2-cont/state/executables/0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1/ironkeeper",
+  "pinned_executable_digest": "0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1",
+  "running_executable_digest": "0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1",
+  "source_commit": "unknown",
+  "manifest": "/var/lib/irk-w2-cont/state/jobs/job-20261214T015243Z-0001/manifest.json",
+  "established_at": "2026-12-14T01:52:47Z"
+}
+====UNIT
+× ironkeeper-job-20261214T015243Z-0001.service - Ironkeeper job job-20261214T015243Z-0001
+     Loaded: loaded (/run/systemd/transient/ironkeeper-job-20261214T015243Z-0001.service; transient)
+  Transient: yes
+     Active: failed (Result: exit-code) since Mon 2026-12-14 04:52:47 MSK; 13s ago
+   Duration: 2.604s
+ Invocation: 8e25bede022a41b0adadff86d3a52e6b
+    Process: 400906 ExecStart=/var/lib/irk-w2-cont/state/executables/0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1/ironkeeper service-worker --job /var/lib/irk-w2-cont/state/jobs/job-20261214T015243Z-0001 (code=exited, status=3)
+   Main PID: 400906 (code=exited, status=3)
+   Mem peak: 34.7M
+        CPU: 2.584s
+
+Dec 14 04:52:45 pve systemd[1]: Starting ironkeeper-job-20261214T015243Z-0001.service - Ironkeeper job job-20261214T015243Z-0001...
+Dec 14 04:52:45 pve systemd[1]: Started ironkeeper-job-20261214T015243Z-0001.service - Ironkeeper job job-20261214T015243Z-0001.
+Dec 14 04:52:47 pve ironkeeper-job-worker[400906]: service-worker: the admission authority refused the diagnostic operation; no command was issued and this is not an observation of the medium
+Dec 14 04:52:47 pve systemd[1]: ironkeeper-job-20261214T015243Z-0001.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+Dec 14 04:52:47 pve systemd[1]: ironkeeper-job-20261214T015243Z-0001.service: Failed with result 'exit-code'.
+Dec 14 04:52:47 pve systemd[1]: ironkeeper-job-20261214T015243Z-0001.service: Consumed 2.584s CPU time, 34.7M memory peak.
+====SERVICE
+ironkeeper: listening on unix /var/lib/irk-w2-cont/control.sock and tcp 127.0.0.1:8113
+ironkeeper: source unknown (0.1.0-dev, production), executable 0a2e9c8558d8f289e2b86fa23449153c8dca4dfd321d8771e111942793b5d4c1
+ironkeeper: 17 physical device(s) observed; no operation is started by the service
+ironkeeper: stopped

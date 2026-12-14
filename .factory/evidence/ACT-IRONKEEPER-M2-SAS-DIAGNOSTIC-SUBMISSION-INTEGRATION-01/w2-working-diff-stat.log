@@ -1,0 +1,6 @@
+ src/ironkeeper/service/diagnostic_executor.nim | 112 +++++++++++++++++++++++--
+ src/ironkeeper/service/operations.nim          |  11 +++
+ src/ironkeeper/service/worker.nim              |  48 ++++++-----
+ src/ironkeeper/storage/safety/guard.nim        |   5 +-
+ tests/unit/service_diagnostic_tests.nim        |  22 +++++
+ 5 files changed, 171 insertions(+), 27 deletions(-)

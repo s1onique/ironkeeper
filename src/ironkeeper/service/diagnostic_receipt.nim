@@ -119,12 +119,56 @@ proc identityOf(identity: DiagnosticReceiptIdentity, receipt: var JsonNode) =
 
 proc diagnosticReceipt*(execution: DiagnosticExecution,
                         identity: DiagnosticReceiptIdentity): JsonNode =
-  ## The terminal receipt of an operation that reached the executor.
+  ## The terminal receipt of an operation.
   ##
   ## The report is the operation's own document; the execution block and the
   ## admission evidence are added beside it. Nothing the operation
   ## established is discarded on a refusal or an interruption: the report of
   ## a stopped operation is the evidence of the questions that were answered.
+  ##
+  ## ## A refusal that established no report publishes no report
+  ##
+  ## An operation refused before a single question was asked established
+  ## **nothing** about the medium. Serialising its zero-value report would
+  ## publish a `schema_version` of `0` and an `assessment` whose every
+  ## quantity is `0`, which reads as a completed diagnostic with no findings -
+  ## the exact inversion of what happened. That receipt is therefore built the
+  ## same way the refusal receipt is: a versioned document that names the
+  ## requested identity, the planned roster it never issued, the guard decision
+  ## it actually took, and the admission evidence - and no observations, no
+  ## assessment and no completeness, because there were none.
+  ##
+  ## The distinction the two documents draw is the distinction the contract
+  ## requires: planned commands are stated, issued commands are `0`, answered
+  ## commands are absent rather than zero, and the guard decision is the one
+  ## observed rather than an enum default.
+  if execution.questionsAsked == 0 and execution.stop != gsComplete:
+    result = newJObject()
+    result["schema_version"] = newJInt(1)
+    identityOf(identity, result)
+    if execution.refused.len > 0:
+      result["error"] = newJString(execution.refused)
+    var refused = newJObject()
+    refused["schema_version"] = newJInt(1)
+    refused["state"] = newJString(executionStateOf(execution))
+    refused["admission_refused"] = newJBool(execution.admissionRefused)
+    refused["stop"] = newJString($execution.stop)
+    refused["roster_exhausted"] = newJBool(false)
+    refused["questions_asked"] = newJInt(0)
+    refused["planned_questions"] = newJInt(execution.plan.len)
+    if execution.stopReason.len > 0:
+      refused["stop_reason"] = newJString(execution.stopReason)
+    if execution.refused.len > 0:
+      refused["reason"] = newJString(execution.refused)
+    result["execution"] = refused
+    var intended = newJArray()
+    for name in execution.plan:
+      intended.add newJString(name)
+    result["plan"] = intended
+    result["admission"] = admissionDocument(execution.reasons,
+                                            execution.providerRows)
+    return
+
   result = toJson(execution.report)
   identityOf(identity, result)
 
