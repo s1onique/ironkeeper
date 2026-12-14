@@ -1,0 +1,41 @@
+== identity
+build/ironkeeper: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=189d62e0df3c93a3d85ddbbd30a78e48978bd274, for GNU/Linux 3.2.0, not stripped
+== sha256
+f93564dbe1b7216ee10ecdaca3f0d061fd0e8cbd06a7b6c1d8a6425537757e78  build/ironkeeper
+== size
+3682856
+== commit stamp
+@79562ffc613369905d4d861c785bcf0e53b49f95
+== libblkid link
+	libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1 (0x000075166f0ef000)
+== libblkid undefined symbols
+15
+                 U blkid_do_probe@BLKID_2.15
+                 U blkid_do_safeprobe@BLKID_2.15
+                 U blkid_free_probe@BLKID_2.15
+                 U blkid_get_library_version@BLKID_1.0
+                 U blkid_known_fstype@BLKID_1.0
+                 U blkid_new_probe@BLKID_2.15
+                 U blkid_probe_enable_partitions@BLKID_2.17
+                 U blkid_probe_enable_superblocks@BLKID_2.17
+                 U blkid_probe_get_value@BLKID_2.15
+                 U blkid_probe_numof_values@BLKID_2.15
+                 U blkid_probe_set_device@BLKID_2.15
+                 U blkid_probe_set_partitions_flags@BLKID_2.17
+                 U blkid_probe_set_superblocks_flags@BLKID_2.17
+                 U blkid_reset_probe@BLKID_2.15
+                 U blkid_superblocks_get_name@BLKID_2.20
+== metadata-writing interfaces (must be 0)
+0
+== test seams (must be 0)
+0
+== variant
+{
+  "name": "ironkeeper",
+  "version": "0.1.0-dev",
+  "schema_versions": [
+    1
+  ],
+  "contract": "https://json-schema.org/draft/2020-12/schema",
+  "build_variant": "production"
+}
