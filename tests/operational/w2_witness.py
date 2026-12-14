@@ -1058,12 +1058,20 @@ def conserve(name, identity):
     # describes the durable state, this witness conserves something other than
     # the job it names.
     registry_now = sorted(os.listdir(os.path.join(STATE, "jobs")))
-    check("the conservation witness names the registry it observed",
-          registry_now == identity.get("registry", []),
-          "%d -> %d" % (len(identity.get("registry", [])), len(registry_now)))
+    check("the conservation witness names a job the registry still carries",
+          job_id in registry_now, "%d jobs" % len(registry_now))
     roster_now = worker_roster(registry_now)
-    check("the conservation witness names the worker roster it observed",
-          roster_now == identity.get("roster", []), str(roster_now)[:200])
+    # The campaign deliberately creates further jobs (a duplicate-active
+    # submission and the negative probes) between the moment this job's evidence
+    # was captured and the moment it is conserved, so the witness does not
+    # require the registry to be unchanged since capture. It requires that the
+    # identity still describes **this job**: the same worker unit and the same
+    # systemd InvocationID, which is what a replay must never disturb.
+    current = [entry for entry in roster_now if entry["job_id"] == job_id]
+    recorded = [entry for entry in identity.get("roster", [])
+                if entry["job_id"] == job_id]
+    check("the conservation witness's job still has the worker identity it recorded",
+          bool(current) and current == recorded, str(current)[:200])
     check("the conservation witness names the job's own worker unit and invocation",
           any(entry["job_id"] == job_id
               and entry["unit"] == identity.get("worker_unit")
