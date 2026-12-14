@@ -95,6 +95,26 @@ proc exactMember(node: JsonNode, key: string): string =
   ## The exact decimal text of one member, or the empty string.
   if node.kind == JObject and node.hasKey(key): integerText(node[key]) else: ""
 
+proc signedMember(node: JsonNode, key: string): string =
+  ## The exact text of one member whose value may carry a sign, or the empty
+  ## string.
+  ##
+  ## A temperature is the one quantity the contract permits to be signed: the
+  ## standard's informational-exceptions page can state a reading below zero,
+  ## so a reading is read as its **exact text** and validated by
+  ## `signedDecimal`, which accepts an optional sign. Reading it through the
+  ## non-negative reader would silently drop a sub-zero observation and report a
+  ## range over the remaining ones - a range narrower than what was measured.
+  ## Counters and addresses keep the non-negative reader, because a negative
+  ## count is not a count.
+  if node.kind == JObject and node.hasKey(key):
+    case node[key].kind
+    of JInt: $node[key].getInt
+    of JString: node[key].getStr
+    else: ""
+  else:
+    ""
+
 func textMember(node: JsonNode, key: string): string =
   ## The string member of one object, or the empty string.
   if node.kind == JObject and node.hasKey(key) and node[key].kind == JString:
@@ -221,22 +241,22 @@ proc thermalRange(thermal: JsonNode): tuple[minC, maxC, count: string] =
       if entry.kind != JObject or not entry.hasKey("status") or
          entry["status"].kind != JString or entry["status"].getStr != "observed":
         continue
-      let parsed = signedDecimal(exactMember(entry, "value_celsius"))
+      let parsed = signedDecimal(signedMember(entry, "value_celsius"))
       if not parsed.ok:
         continue
       inc observed
       if observed == 1:
         lowestValue = parsed.value
         highestValue = parsed.value
-        lowest = exactMember(entry, "value_celsius")
+        lowest = signedMember(entry, "value_celsius")
         highest = lowest
         continue
       if compareDecimal(parsed.value, lowestValue) < 0:
         lowestValue = parsed.value
-        lowest = exactMember(entry, "value_celsius")
+        lowest = signedMember(entry, "value_celsius")
       if compareDecimal(parsed.value, highestValue) > 0:
         highestValue = parsed.value
-        highest = exactMember(entry, "value_celsius")
+        highest = signedMember(entry, "value_celsius")
   (lowest, highest, $(observed))
 
 proc backgroundScanSummary*(report: JsonNode): JsonNode

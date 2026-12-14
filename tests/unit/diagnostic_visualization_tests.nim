@@ -11,7 +11,8 @@ import testkit
 
 from ironkeeper/service/diagnostic_view import BackgroundScanPageSize,
   ScanMalformedOutcome, ScanObservationOutcome, accumulatedHours,
-  backgroundScanSummary, backgroundScanPage, eventDistributions
+  backgroundScanSummary, backgroundScanPage, eventDistributions,
+  evidenceMeasurements
 
 proc scanReport(eventCount: int, outcome, captured, declared, unretrieved,
                 minutes: string, complete: bool): JsonNode =
@@ -288,6 +289,127 @@ proc witnessSpatialBucketsConserve(t: TestSuite) =
   t.check("U32 an absent roster publishes no distribution",
           not absent["available"].getBool)
 
+proc thermalMeasures(observations: seq[(string, string)]): JsonNode =
+  ## A receipt carrying the incumbent thermal shape, projected through the
+  ## **production** measurement projection: a thermal member with an approved
+  ## limit and one observation per pair of status and exact value.
+  var entries = newJArray()
+  for (status, value) in observations:
+    entries.add %*{"status": status, "within_limit": true,
+                   "value_celsius": value}
+  evidenceMeasurements(%*{"schema_version": 1,
+    "thermal": {"approved_limit_celsius": "55", "observations": entries}}, 1)
+
+proc witnessThermalRange(t: TestSuite) =
+  ## W1.5: the observed temperature range is compared **numerically** across a
+  ## digit boundary, counts only observations the incumbent contract establishes
+  ## as measured, supports zero and signed values, and never promotes an
+  ## unavailable, invalid or derived value into a physical observation.
+  ##
+  ## The `9`/`10` and `29`/`100` cases are the load-bearing ones: a comparison
+  ## that preferred the longer decimal text would report `10` and `100` as the
+  ## minimum in those two pairs, which is exactly the defect this witness exists
+  ## to catch.
+  let rangeCases = [
+    (@[("observed", "29"), ("observed", "31")], "29", "31",
+     "29 and 31"),
+    (@[("observed", "9"), ("observed", "10")], "9", "10",
+     "9 and 10 across a digit boundary"),
+    (@[("observed", "29"), ("observed", "100")], "29", "100",
+     "29 and 100 across a digit boundary"),
+    (@[("observed", "0"), ("observed", "7")], "0", "7",
+     "zero beside a positive value"),
+    (@[("observed", "-5"), ("observed", "3")], "-5", "3",
+     "signed values")]
+  for (observations, expectedMin, expectedMax, label) in rangeCases:
+    let measures = thermalMeasures(observations)
+    t.checkEq("W1.5 " & label & " state the minimum",
+              measures["thermal_min_celsius"].getStr, expectedMin)
+    t.checkEq("W1.5 " & label & " state the maximum",
+              measures["thermal_max_celsius"].getStr, expectedMax)
+    t.checkEq("W1.5 " & label & " count every measured observation",
+              measures["thermal_observations"].getStr, $observations.len)
+
+  # An unavailable observation carries no physical temperature: a placeholder
+  # beside that status is never counted and never becomes an extremum.
+  let unavailable = thermalMeasures(
+    @[("unavailable", "n/a"), ("observed", "31")])
+  t.checkEq("W1.5 an unavailable placeholder is not counted",
+            unavailable["thermal_observations"].getStr, "1")
+  t.checkEq("W1.5 the unavailable placeholder does not become the minimum",
+            unavailable["thermal_min_celsius"].getStr, "31")
+
+  # An invalid observation may carry a plausible-looking number. It is still
+  # not a measurement, so it may not become the maximum.
+  let invalid = thermalMeasures(@[("invalid", "99"), ("observed", "30")])
+  t.checkEq("W1.5 an invalid observation is not counted",
+            invalid["thermal_observations"].getStr, "1")
+  t.checkEq("W1.5 an invalid plausible number does not become the maximum",
+            invalid["thermal_max_celsius"].getStr, "30")
+
+  # A derived value is a computation over another value, not an observation.
+  let derived = thermalMeasures(@[("derived", "28"), ("observed", "30")])
+  t.checkEq("W1.5 a derived value is not counted",
+            derived["thermal_observations"].getStr, "1")
+
+  # An observation with no status states no measured observation, and a value
+  # that is not an exact decimal is refused even when its status is `observed`.
+  var statuLess = newJArray()
+  statuLess.add %*{"value_celsius": "30"}
+  statuLess.add %*{"status": "observed", "value_celsius": "about 30"}
+  let unstated = evidenceMeasurements(%*{"schema_version": 1,
+    "thermal": {"approved_limit_celsius": "55", "observations": statuLess}}, 1)
+  t.check("W1.5 a statusless or unparsable observation establishes no count",
+          not unstated.hasKey("thermal_observations"))
+  t.checkEq("W1.5 the approved limit is still stated",
+            unstated["thermal_approved_limit_celsius"].getStr, "55")
+
+  # No established thermal observation publishes no range at all: absence is
+  # neither a zero nor a placeholder.
+  let none = thermalMeasures(@[])
+  t.check("W1.5 no established observation publishes no count",
+          not none.hasKey("thermal_observations"))
+  t.check("W1.5 no established observation publishes no minimum",
+          not none.hasKey("thermal_min_celsius"))
+  t.check("W1.5 no established observation publishes no maximum",
+          not none.hasKey("thermal_max_celsius"))
+
+proc witnessObservedRangeOnly(t: TestSuite) =
+  ## U27/U28: a report that establishes no historical geometry buckets the
+  ## **observed** address range and says so, and an address that falls beyond the
+  ## last interval of that range is kept explicit rather than clamped into a
+  ## neighbouring bar.
+  let noGeometry = eventDistributions(bucketReport(@["100", "200", "300"]))
+  t.check("U27 the distribution is available without historical geometry",
+          noGeometry["available"].getBool)
+  t.check("U27 the basis names the observed address range",
+          noGeometry["lba_bucket_basis"].getStr.contains(
+            "observed address range"))
+  t.check("U27 the basis denies a fraction of the medium",
+          noGeometry["lba_bucket_basis"].getStr.contains(
+            "not a fraction of the medium"))
+  t.checkEq("U27 the observed range start is published",
+            noGeometry["lba_range_from"].getStr, "100")
+  t.checkEq("U27 the observed range end is published",
+            noGeometry["lba_range_to"].getStr, "300")
+  # U28: a span that divides evenly by the bucket count leaves the highest
+  # address outside the twelfth interval. It is published as an explicit
+  # out-of-range entry, so the counts conserve every observed address instead of
+  # silently folding one into a bar it does not belong to.
+  let even = eventDistributions(bucketReport(@["0", "12"]))
+  var tail = 0
+  var outside = false
+  var total = 0
+  for bucket in even["lba_buckets"]:
+    total += bucket["count"].getInt
+    if bucket.hasKey("outside_bucket_range") and
+       bucket["outside_bucket_range"].getBool:
+      outside = true
+      tail = bucket["count"].getInt
+  t.check("U28 the address beyond the last interval is explicit", outside)
+  t.checkEq("U28 the out-of-range address is counted", tail, 1)
+  t.checkEq("U28 every observed address is conserved", total, 2)
+
 proc runSuite*(): int =
   var t = newTestSuite("diagnostic-visualization")
   witnessCompleteRoster(t)
@@ -298,4 +420,6 @@ proc runSuite*(): int =
   witnessSpatialBucketsConcentrated(t)
   witnessSpatialBucketsBoundaries(t)
   witnessSpatialBucketsConserve(t)
+  witnessObservedRangeOnly(t)
+  witnessThermalRange(t)
   t.finish()

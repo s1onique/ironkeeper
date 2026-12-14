@@ -506,6 +506,26 @@ def http_matches_receipt(job_id):
           provenance.get("original") == "terminal_receipt"
           and provenance.get("derived") == "service_projection",
           json.dumps(provenance)[:200])
+    # The strengthened oracle: the served report must be the receipt's report
+    # **bidirectionally** (no omitted member, no hollow member, no drift) and the
+    # served roster must reconstruct the receipt's own roster with conserving
+    # distributions. The negative controls below then corrupt copies of these
+    # same documents and require the validators to refuse each one.
+    failures = projection_failures(report, receipt)
+    check("the served report is the receipt's own report, bidirectionally",
+          not failures, " | ".join(failures)[:300])
+    page_size = (detail.get("events") or {}).get("page_size") or 50
+    roster_issues = roster_failures(detail, receipt, page_size)
+    check("the served roster reconstructs the receipt's own roster",
+          not roster_issues, " | ".join(roster_issues)[:300])
+    artifact_path = os.path.join(job_dir(job_id), "interpretation.json")
+    artifact = json.load(open(artifact_path)) if os.path.exists(artifact_path) else None
+    served_interpretation = http("/api/v1/diagnostics/" + job_id + "/interpretation")
+    derived_issues = interpretation_failures(
+        served_interpretation, artifact, sha(path), job_id)
+    check("the served corrected interpretation is bound to this receipt",
+          not derived_issues, " | ".join(derived_issues)[:300])
+    negative_controls(receipt, page_size, sha(path))
 
 
 def main():
@@ -1226,6 +1246,225 @@ def conserve(name, identity):
           str([entry["invocation_id"] for entry in roster_after])[:200])
 
 
+# ---- the declared projection contract --------------------------------------
+# The report members the service declares it publishes (its `DiagnosticMembers`
+# constant), copied from the receipt rather than recomputed. The witness
+# requires exactly these, so a member the service stops serving fails here
+# instead of quietly passing a subset comparison.
+REQUIRED_REPORT_MEMBERS = (
+    "schema_version", "subject", "observed_at", "plan", "capabilities",
+    "observations", "pending_defects", "self_test_history", "error_counters",
+    "non_medium_errors", "temperature", "lifetime", "port_inventory",
+    "limitations", "evidence_bytes", "evidence_complete", "assessment",
+    "informational_exceptions", "self_test_slots", "self_test_established",
+    "self_test_unused_slots", "evidence_semantics")
+
+REQUIRED_EVENT_FIELDS = ("index", "lba")
+
+# These members of the contract are **derived** by the service from the receipt
+# rather than copied out of it: the self-test slot totals, the evidence
+# semantics, the port inventory and the informational-exceptions reading are
+# computations over preserved bytes. They must be present, but comparing them
+# with the receipt would compare a computation with its input, so they are
+# required and not equality-compared.
+DERIVED_REPORT_MEMBERS = frozenset([
+    "informational_exceptions", "self_test_slots", "self_test_established",
+    "self_test_unused_slots", "evidence_semantics", "port_inventory"])
+
+
+def projection_failures(report, receipt):
+    """The reasons a served diagnostic report is not the receipt's own report.
+
+    The comparison is **bidirectional**, which the earlier equality check was
+    not: every member the contract declares must be present, every **copied**
+    member must equal the receipt's, and a served member that is neither copied
+    nor derived is refused as hollow. A one-directional check over only the
+    members that happened to be served passes when a required member is simply
+    omitted.
+    """
+    failures = []
+    if not isinstance(report, dict):
+        return ["the served diagnostic report is not a document"]
+    missing = [name for name in REQUIRED_REPORT_MEMBERS if name not in report]
+    if missing:
+        failures.append("the served report omits required member(s): %s"
+                        % ",".join(missing))
+    hollow = sorted(name for name in report
+                    if name not in receipt
+                    and name not in DERIVED_REPORT_MEMBERS)
+    if hollow:
+        failures.append("the served report publishes member(s) the receipt "
+                        "does not carry and the contract does not derive: %s"
+                        % ",".join(hollow))
+    drifted = sorted(name for name in report
+                     if name in receipt
+                     and name not in DERIVED_REPORT_MEMBERS
+                     and report[name] != receipt[name])
+    if drifted:
+        failures.append("the served report drifts from the receipt at: %s"
+                        % ",".join(drifted))
+    return failures
+
+
+def _identity(row):
+    return (row.get("index"), row.get("lba"))
+
+
+def roster_failures(detail, receipt, page_size):
+    """The reasons the served event roster is not the receipt's own roster."""
+    failures = []
+    scan = receipt.get("background_scan") or {}
+    roster = scan.get("events") or []
+    page = detail.get("events") or {}
+    served = page.get("events") or []
+    expected_pages = (len(roster) + page_size - 1) // page_size if roster else 0
+    if page.get("page_count") != max(expected_pages, 1):
+        failures.append("the served page count is %s while %d events need %d"
+                        % (page.get("page_count"), len(roster),
+                           max(expected_pages, 1)))
+    if page.get("page") != 0:
+        failures.append("the served first page is page %s, not page zero"
+                        % page.get("page"))
+    if not served and roster:
+        failures.append("the served page is empty while the roster is not")
+    if [_identity(row) for row in served] != \
+       [_identity(row) for row in roster][:len(served)]:
+        failures.append("the served first page is not the roster's own prefix")
+    if served:
+        for name in REQUIRED_EVENT_FIELDS:
+            if name not in served[0]:
+                failures.append("a served event omits the required field %r"
+                                % name)
+    distributions = detail.get("distributions") or {}
+    buckets = distributions.get("lba_buckets") or []
+    conserved = 0
+    for bucket in buckets:
+        if not isinstance(bucket, dict):
+            failures.append("a published bucket is not an object")
+            continue
+        conserved += bucket.get("count", 0)
+    observed = distributions.get("lba_observations")
+    if isinstance(observed, int) and conserved != observed:
+        failures.append("the distribution conserves %d of %d observed addresses"
+                        % (conserved, observed))
+    return failures
+
+
+def interpretation_failures(document, artifact, receipt_digest, job_id):
+    """The reasons a served corrected interpretation is not bound to its receipt.
+
+    The interpretation is derived evidence: it must name the exact receipt it
+    was produced from, belong to the job the route names, agree with the
+    authoritative derived artifact field for field, and never present itself as
+    a fresh physical observation.
+    """
+    failures = []
+    if not isinstance(document, dict):
+        return ["the served interpretation is not a document"]
+    if document.get("origin") != "offline_reinterpretation":
+        failures.append("the served document does not state the offline "
+                        "reinterpretation origin, so it is not derived evidence")
+    binding = document.get("binding") or {}
+    if binding.get("source_receipt_sha256") != receipt_digest:
+        failures.append("the served interpretation names the source receipt %r, "
+                        "not %r" % (binding.get("source_receipt_sha256"),
+                                    receipt_digest))
+    original = document.get("original") or {}
+    if job_id and original.get("job_id") != job_id:
+        failures.append("the served interpretation belongs to job %r and the "
+                        "route names %r" % (original.get("job_id"), job_id))
+    if original.get("modified") is not False:
+        failures.append("the served interpretation does not state that the "
+                        "original receipt was left unmodified")
+    if "acquired_at" in document:
+        failures.append("the corrected interpretation is presented as a fresh "
+                        "physical observation")
+    if artifact is not None:
+        expected = artifact.get("corrected_observations") or {}
+        served = document.get("corrected_observations") or {}
+        if served != expected:
+            failures.append("the served corrected observations are not the "
+                            "derived artifact's own")
+    return failures
+
+
+def negative_controls(receipt, page_size, digest):
+    """I01-I07: each deliberate corruption must be refused for its own reason.
+
+    Every control below feeds a **mutated** copy of an accepted document to the
+    same validator the live witness uses, so a control cannot pass by exercising
+    a different code path than the one that guards the service. A control that
+    is accepted, or refused for a reason other than the intended one, fails.
+    """
+    print("---- negative controls ----", flush=True)
+    report = {name: receipt.get(name) for name in REQUIRED_REPORT_MEMBERS}
+    detail = {"events": {"page": 0, "page_count": 1,
+                         "events": (receipt.get("background_scan") or {})
+                         .get("events") or []},
+              "distributions": {}}
+    check("negative basis: the unmodified report is accepted",
+          projection_failures(report, receipt) == [],
+          " | ".join(projection_failures(report, receipt))[:200])
+
+    def refused(label, failures, needle):
+        joined = " | ".join(failures)
+        check(label + " is refused for its intended reason",
+              bool(failures) and needle in joined, joined[:220])
+
+    # I01: a required original report member is removed.
+    i01 = dict(report)
+    i01.pop("informational_exceptions", None)
+    refused("I01 a removed required report member",
+            projection_failures(i01, receipt), "omits required member")
+
+    # I02: an empty page answers a non-empty expected roster.
+    i02 = json.loads(json.dumps(detail))
+    i02["events"]["events"] = []
+    refused("I02 an empty page for a non-empty roster",
+            roster_failures(i02, receipt, page_size), "page is empty")
+
+    # I03: an event identity is changed.
+    i03 = json.loads(json.dumps(detail))
+    if i03["events"]["events"]:
+        i03["events"]["events"][0]["index"] = 999999
+    refused("I03 a changed event identity",
+            roster_failures(i03, receipt, page_size), "not the roster's own")
+
+    # I04: an exact LBA is changed.
+    i04 = json.loads(json.dumps(detail))
+    if i04["events"]["events"]:
+        row = i04["events"]["events"][0]
+        row["lba"] = str(int(row.get("lba") or 0) + 1)
+    refused("I04 a changed exact LBA",
+            roster_failures(i04, receipt, page_size), "not the roster's own")
+
+    # I05: a distribution count is altered.
+    roster = (receipt.get("background_scan") or {}).get("events") or []
+    i05 = {"events": {"page": 0, "page_count": 1, "events": roster},
+           "distributions": {"lba_observations": max(len(roster), 1),
+                             "lba_buckets": [{"from_lba": "0", "to_lba": "1",
+                                              "count": max(len(roster), 1) + 1}]}}
+    refused("I05 an altered distribution count",
+            roster_failures(i05, receipt, page_size), "conserves")
+
+    # I06: a derived artifact names the wrong source digest.
+    artifact = {"corrected_observations": {"background_scan": {"events": 1}}}
+    bound = {"origin": "offline_reinterpretation",
+             "original": {"job_id": "job-x", "modified": False},
+             "binding": {"source_receipt_sha256": "0" * 64},
+             "corrected_observations": artifact["corrected_observations"]}
+    refused("I06 a derived artifact with the wrong source digest",
+            interpretation_failures(bound, artifact, digest, "job-x"),
+            "names the source receipt")
+
+    # I07: evidence is attributed to the wrong stable device identity.
+    i07 = dict(report)
+    i07["subject"] = {"wwn": "naa.deadbeef"}
+    refused("I07 evidence attributed to the wrong stable identity",
+            projection_failures(i07, receipt), "drifts from the receipt")
+
+
 SERVICE = None
 if __name__ == "__main__":
     sys.exit(main())
+

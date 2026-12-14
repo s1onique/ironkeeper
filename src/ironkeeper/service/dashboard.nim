@@ -288,7 +288,7 @@ function cachedDetail(jobId,choice,page){
    device, the transport filter, the evidence filter and the expanded detail
    sections survive because they live here and are re-applied on every render. */
 var ui={transport:"all",evidence:"all",selected:"",open:{},diagPage:{},
- diagChoice:{},detailGen:{}};
+ diagChoice:{},detailGen:{},selectedSignature:""};
 function pctText(bp){var n=Number(bp);
  if(!isFinite(n)){return ""}
  return (Math.floor(n/100)+"."+String(Math.abs(n%100)).padStart(2,"0"))+"%"}
@@ -358,6 +358,17 @@ function selectKeyOf(d){
  if(d&&known(d.selection_identity)&&String(d.selection_identity).length>0){
   return String(d.selection_identity)}
  return "transient:"+String((d&&d.key)||"unknown")}
+function transientSignature(d){
+ /* What the service published about a device that confirmed no stable identity.
+    This is **not** an identity and never becomes one: it is the set of
+    consistency attributes a transient key was pointing at, recorded so the
+    panel can notice that a different disk now answers to that key. A transient
+    selection that survives a replacement would silently describe another disk,
+    so the panel invalidates it instead. */
+ if(!d){return ""}
+ return [String(d.serial||""),String(d.model||""),
+  String(d.registration||"")].join("|")}
+
 function deviceCardId(d){
  return "device-"+selectKeyOf(d).replace(/[^A-Za-z0-9_-]/g,"-")}
 function operationCardId(jobId){return "operation-"+String(jobId)
@@ -558,8 +569,6 @@ function renderDevices(doc){
   devices.length+" of "+lastDevices.length+" devices";
  document.getElementById("inventory-note").textContent=lastInventoryComplete?"":
   ("the inventory is incomplete: "+((lastInventoryFindings||[]).join("; ")||
-   "no reason was published"));
-  ("the inventory is incomplete: "+((doc.findings||[]).join("; ")||
    "no reason was published"));
  devices.forEach(function(d){
   var card=el("div",deviceClass(d));card.id=deviceCardId(d);
@@ -1234,9 +1243,14 @@ function showDevice(d){
    rt.appendChild(tr)});box.appendChild(rt)}}
 function selectDevice(key){
  ui.selected=key;
- renderDevices();
  var match=null;
  lastDevices.forEach(function(d){if(selectKeyOf(d)===key){match=d}});
+ /* A transient key is remembered together with the consistency attributes the
+    service published for the disk it pointed at, so a replacement at the same
+    number cannot inherit the selection. A confirmed stable identity needs no
+    such record: it is the association authority itself. */
+ ui.selectedSignature=match?transientSignature(match):"";
+ renderDevices();
  if(match){showDevice(match)}else{
   var box=document.getElementById("detail");
   box.classList.add("hidden");box.textContent=""}}
@@ -1250,7 +1264,14 @@ function renderDetail(){
      told the truth rather than shown a panel that no longer describes anything
      on this host. The selection itself is kept, so a disk that returns with the
      same stable identity is re-displayed. */
-  ui.selected="";
+  ui.selected="";ui.selectedSignature="";
+  if(box){box.classList.add("hidden");box.textContent=""}
+  return}
+ if(ui.selected.indexOf("transient:")===0&&
+    transientSignature(match)!==ui.selectedSignature){
+  /* The transient key still resolves, but to a different disk: the selection is
+     dropped rather than silently describing the replacement. */
+  ui.selected="";ui.selectedSignature="";
   if(box){box.classList.add("hidden");box.textContent=""}
   return}
  showDevice(match)}
