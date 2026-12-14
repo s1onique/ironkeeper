@@ -1,0 +1,157 @@
+ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C1
+W4 — qualification and delivery
+==============================================================
+
+ENTRY_HEAD (subject of this fix-forward) : 2209ae4c7ef3512cd8768df1063c0c996311be96
+corrected subject (final)               : 0e1393a92b1c8177c956f31ce49fabc64b7e5670
+
+1. THE THREE COMMITTED EOF WHITESPACE ERRORS
+---------------------------------------------
+The predecessor commit left multiple trailing newlines at the end of the file
+in three files. Each now ends with exactly one newline:
+
+  src/ironkeeper/storage/diagreport.nim
+      10 trailing newlines -> 1
+  src/ironkeeper/storage/reinterpret.nim
+       6 trailing newlines -> 1
+  tests/unit/storage_scsi_diagnostic_correction_tests.nim
+       5 trailing newlines -> 1
+
+`git diff --check` over the working tree reports no whitespace error. The files
+that legitimately end with a single blank line (EPICS.md and the captured
+evidence text) were not touched beyond what the correction itself changed.
+
+2. COMMIT IDENTITY AND SCOPE
+----------------------------
+commit    : 0e1393a92b1c8177c956f31ce49fabc64b7e5670
+parent    : 2209ae4c7ef3512cd8768df1063c0c996311be96 (ENTRY_HEAD)
+paths     : explicit pathspecs, 14 paths staged and committed:
+  EPICS.md
+  docs/architecture/diagnostic-report-contract.md
+  src/ironkeeper/service/diagnostic_executor.nim
+  src/ironkeeper/storage/diagreport.nim
+  src/ironkeeper/storage/reinterpret.nim
+  src/ironkeeper/storage/scsiacquisition.nim
+  src/ironkeeper/storage/scsiinfoexc.nim
+  src/ironkeeper/storage/scsilog.nim
+  src/ironkeeper/storage/scsiltl.nim
+  tests/unit/storage_scsi_diagnostic_correction_tests.nim
+  tests/operational/w2_witness.py
+  .factory/evidence/…-01/offline-reinterpretation.json
+  .factory/evidence/…-C1/w2-observations.txt
+  .factory/evidence/…-C1/w3-accounting.txt
+excluded  : tests/operational/__pycache__/ (untracked interpreter cache; no
+            pathspec named it and nothing under it is evidence)
+
+3. THE VERIFIED SUBJECT EXPORTED TO THE NATIVE HOST
+----------------------------------------------------
+export    : git archive --format=tar 0e1393a92b1c8177c956f31ce49fabc64b7e5670
+            sha256 7950913b7afff92ccbde8c65d6ef7570eaf9faa028b05d74bf03b65db943cfa8
+            extracted to /root/irk-c1-subject on the pinned host
+provenance: .git-archive-commit = 0e1393a92b1c8177c956f31ce49fabc64b7e5670
+            (Git substituted it at archive time, so the tree states the commit
+            it implements and tools/build.sh can bind the artefact to it)
+subject   : MaxLogParameters* = 16384 (src/ironkeeper/storage/scsilog.nim:35)
+            sha256 diagreport.nim    0eff76f3…
+            sha256 reinterpret.nim   8b2c515f…
+            sha256 diagnostic_executor.nim cbeb57ad…
+            sha256 scsiacquisition.nim     983337d5…
+
+4. ONE AUTHORITATIVE NATIVE BUILD/TEST GATE AT THE FINAL SUBJECT
+------------------------------------------------------------------
+The gate is the repository's own authoritative implementation
+(`tools/gate_build_test.sh`, which sources `tools/gate.sh` so no later success
+can mask an earlier failure), run on the pinned host against the exported
+commit — not against a working tree.
+
+host               : root@192.168.50.201, x86_64 Linux
+toolchain          : Nim Compiler Version 2.2.4 [Linux: amd64]
+invocation         : IRK_SOURCE_COMMIT=0e1393a92b1c8177c956f31ce49fabc64b7e5670
+                     IRK_BLKID=1 IRK_DEPS_PATH=/root/ironkeeper-work/.deps/jschema
+                     GATE_LOG_DIR=/root/irk-c1-subject/gate-logs
+log                : /root/irk-c1-subject/gate.log
+labels (verbatim)  :
+  gate: ok   typecheck-main
+  gate: ok   typecheck-unit
+  gate: ok   typecheck-contract
+  gate: ok   typecheck-integration
+  gate: ok   build
+  gate: ok   test-unit
+  gate: ok   test-contract
+  gate: ok   test-integration
+  gate: ok   test-isolation: 4 concurrent runs of unit succeeded
+  gate: ok   test-isolation: 2 concurrent runs of integration succeeded
+  gate: info test-isolation: the unit runs left 4 discovery trees
+  gate: PASS test-isolation
+  gate: ok   test-isolation
+  gate: PASS build-test
+suite evidence     :
+  test-unit        45 suites reported ok, ending `ok unit-suites`, and the
+                   correction suite at this subject reported
+                   `ok scsi_diagnostic_correction (296 checks, 190 ms)`
+  test-contract    `ok contracts (90 checks, 793 ms)`,
+                   `ok version-contract (6 checks, 0 ms)`, `ok contract-suites`
+  test-integration `ok storage-profiles (101 checks, 1600 ms)`,
+                   `ok integration-suites`
+No label failed, so the FAILED list the gate derives its verdict from was empty.
+
+5. APPLICABLE SCHEMA AND INDEPENDENT VALIDATION
+-----------------------------------------------
+schema (repository) : `nim r tools/embed_schemas.nim --check` ->
+                      `embed_schemas: OK (12 schemas, no drift)`. The embedded
+                      schema text is byte-identical to `schemas/v1/*`, so no
+                      contract was changed by this ACT.
+contract documents  : the gate's contract suites validate the produced
+                      machine-readable documents against those schemas and
+                      reported `ok contract-suites` (90 + 6 checks).
+independent check   : NOT ESTABLISHED, and recorded as an environment
+                      limitation rather than a product result. `tools/gate_independent_check.sh`
+                      requires `check-jsonschema`; the pinned host reports
+                      `/usr/bin/python3: No module named pip` and
+                      `No module named check_jsonschema`, and the workstation has
+                      no `check-jsonschema` either. Two bounded attempts were
+                      made (host path lookup and a pip install) and the approach
+                      was not pursued further, per the bounded-troubleshooting
+                      rule. The independent validator was not silently skipped
+                      and this ACT does not claim its verdict: the runtime
+                      validator's result is corroborated only by the
+                      schema text check and by the contract suites above.
+
+6. EXACTLY ONE SUCCESSOR ARTEFACT STAGED
+---------------------------------------
+staged path        : /root/ironkeeper-staging/0e1393a/ironkeeper
+sha256             : fa0b0f691d8393597ebbdc475ea516fc4415533ea59243454eef1ec6dc775acf
+size (bytes)       : 3785256
+build variant      : production
+embedded identity  : ./build/ironkeeper version --json ->
+                       build_variant     = "production"
+                       source_commit     = "0e1393a92b1c8177c956f31ce49fabc64b7e5670"
+                       source_qualified  = true
+linkage            : libm.so.6, libblkid.so.1, libc.so.6, ld-linux-x86-64.so.2
+                     (no other shared object)
+test seams         : strings -a build/ironkeeper | grep -c
+                     IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT = 0
+staged beside it   : offline-reinterpretation.json (the regenerated derived
+                     document; the receipt itself is not staged and not copied,
+                     because it is unchanged and belongs to the predecessor ACT)
+exactly one        : build/ironkeeper is the only application artefact staged.
+                     build/ironkeeper-testing, build/unit_tests,
+                     build/contract_tests and build/integration_tests are
+                     harness binaries and are NOT staged.
+
+7. PREDECESSOR ARTEFACT MARKED SUPERSEDED
+-----------------------------------------
+/root/ironkeeper-staging/1a27e14/ now carries `SUPERSEDED-BY-0e1393a.txt`:
+  "SUPERSEDED by 0e1393a92b1c8177c956f31ce49fabc64b7e5670 (ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C1)"
+The predecessor build (session `1a27e149…`, artefact sha256 d2c92424…) predates
+W1–W4 and is retained only as a historical staging record. Its file, its
+linkage report and its staged reinterpretation were not modified; only the
+marker was added. Nothing was deployed: no service was replaced, no unit was
+restarted, no file under /usr/local/bin was written.
+
+8. NOT PERFORMED (out of scope, unchanged)
+------------------------------------------
+No deployment, no service replacement, no physical diagnostic command, no device
+open, no device wake, no self-test initiation, no LOG SELECT, no profile
+activation, no registry write and no global mutation campaign. Every result
+above belongs to commit 0e1393a92b1c8177c956f31ce49fabc64b7e5670 alone.

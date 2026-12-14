@@ -2686,6 +2686,22 @@ predecessor F01–F04 corrections were preserved; the subject is ENTRY_HEAD
   empty, `count_observed` false) and the explicitly incomplete 41-event history
   are conserved. No physical command, no device wake, no deployment and no
   profile activation was performed.
+* **Qualification at the committed subject.** The subject was committed with
+  explicit pathspecs (`0e1393a9…`, parent `2209ae4c…`), exported with
+  `git archive` (provenance file carries the commit) and built on the pinned
+  Linux host (x86_64, Nim 2.2.4) by the repository's authoritative gate
+  `tools/gate_build_test.sh`: every label `ok`, ending `gate: PASS build-test`
+  (four type-checks, build, unit 45 suites incl. `scsi_diagnostic_correction`
+  296 checks, contract 90 + 6 checks, integration 101 checks, isolation 4 + 2
+  concurrent runs). `embed_schemas --check` reports `OK (12 schemas, no drift)`.
+  The independent `check-jsonschema` validation is **not established**: neither
+  the host (no `pip`, no module) nor the workstation provides the validator, and
+  this is recorded as an environment limitation, not claimed as a pass. Exactly
+  one successor artefact is staged — `/root/ironkeeper-staging/0e1393a/ironkeeper`,
+  sha256 `fa0b0f69…`, 3,785,256 bytes, `build_variant=production`,
+  `source_commit=0e1393a9…`, `source_qualified=true`, no test seam compiled in —
+  and `1a27e149…` is marked superseded beside its retained staging record.
+  Nothing was deployed.
 * **Evidence:**
   `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C1/`
   (`w1-large-response.txt`, `w2-observations.txt`, `w3-accounting.txt`,
