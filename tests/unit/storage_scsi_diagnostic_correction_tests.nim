@@ -1086,17 +1086,32 @@ proc accountingWitnesses(t: TestSuite) =
     ReinterpretationProvenance(receiptPath: "synthetic-receipt.json",
                                receiptDigest: "digest-of-the-input",
                                interpretationTimestamp: "2026-12-14T00:00:00Z"))
-  t.checkEq("G05 the receipt's own limitation is inherited",
-            derived["inherited_limitations"][0].getStr,
-            "a historical acquisition limitation")
-  t.check("G05 the inherited list states the acquisition limit",
-          derived["inherited_limitations"].len > 1)
+  # Under the corrected contract the receipt's own recorded limitation is
+  # **historical-decoder provenance**, kept verbatim under
+  # `historical_decoder_limitations`; it is not silently dropped and it is not
+  # presented as a current inability. The acquisition limitation - here, that the
+  # receipt carries no command evidence - is derived into its own list.
+  t.checkEq("G05 the receipt's own recorded limitation is retained under " &
+    "historical provenance",
+    derived["historical_decoder_limitations"][0].getStr,
+    "a historical acquisition limitation")
+  var acquisitionNamesNoEvidence = false
+  for limitation in derived["acquisition_limitations"]:
+    if limitation.getStr.contains("carries no command evidence"):
+      acquisitionNamesNoEvidence = true
+  t.check("G05 the acquisition limitation is derived into its own list",
+          acquisitionNamesNoEvidence)
+  t.checkEq("G05 the inherited compatibility union is acquisition plus " &
+    "historical provenance",
+    derived["inherited_limitations"].len,
+    derived["acquisition_limitations"].len +
+      derived["historical_decoder_limitations"].len)
   t.checkEq("G05 the decoder limitations are a separate list",
-            derived["decoder_limitations"].len, 4)
-  t.checkEq("G05 the union is inherited plus decoder",
-            derived["remaining_limitations"].len,
-            derived["inherited_limitations"].len +
-              derived["decoder_limitations"].len)
+    derived["decoder_limitations"].len, 5)
+  t.checkEq("G05 the compatibility remainder is acquisition plus decoder",
+    derived["remaining_limitations"].len,
+    derived["acquisition_limitations"].len +
+      derived["decoder_limitations"].len)
   var inheritedNamesDecoder = false
   for limitation in derived["inherited_limitations"]:
     if limitation.getStr.contains("informational-exceptions reading"):
@@ -1283,10 +1298,31 @@ proc informationalExceptionsProtocolWitnesses(t: TestSuite) =
 ## log is not a log containing zero events, and an unavailable count is never a
 ## zero count.
 
+proc syntheticDecoderCommit(): string =
+  ## A full forty-hexadecimal-character decoder implementation identity, the
+  ## shape a real reading carries. It is synthetic but well-formed, so the
+  ## provenance witness exercises the established-commit branch.
+  "0123456789abcdef0123456789abcdef01234567"
+
 proc provenance(): ReinterpretationProvenance =
+  ## A provenance whose interpretation instant is **later** than the source
+  ## acquisition (the historical receipt was observed at 2026-12-14T12:27:10Z),
+  ## so it never claims a reading produced before the bytes it reads. The
+  ## decoder commit binds the reading to a full implementation identity.
   ReinterpretationProvenance(receiptPath: "synthetic-receipt.json",
                              receiptDigest: "digest-of-the-input",
-                             interpretationTimestamp: clock())
+                             interpretationTimestamp: "2026-12-14T21:00:00Z",
+                             decoderImplementationCommit: syntheticDecoderCommit(),
+                             reproducibilityTimestamp: "")
+
+proc unestablishedProvenance(): ReinterpretationProvenance =
+  ## A provenance that establishes neither the interpretation instant nor the
+  ## decoder commit, so the document must say so rather than invent either.
+  ReinterpretationProvenance(receiptPath: "synthetic-receipt.json",
+                             receiptDigest: "digest-of-the-input",
+                             interpretationTimestamp: "",
+                             decoderImplementationCommit: "",
+                             reproducibilityTimestamp: "")
 
 proc capturedHex(id: string): string =
   ## The response bytes the historical receipt preserved for one command, as the
@@ -1319,6 +1355,15 @@ proc inheritedText(document: JsonNode): string =
   var parts: seq[string] = @[]
   for limitation in document["inherited_limitations"]:
     parts.add limitation.getStr
+  parts.join("\n")
+
+proc joinedArray(array: JsonNode): string =
+  ## A JSON array of strings joined into one text, so a witness can assert on a
+  ## named limitation list without depending on its order.
+  var parts: seq[string] = @[]
+  if array.kind == JArray:
+    for item in array:
+      parts.add item.getStr
   parts.join("\n")
 
 proc reinterpretationWitnesses(t: TestSuite) =
@@ -1461,6 +1506,169 @@ proc reinterpretationWitnesses(t: TestSuite) =
             noScan["corrected_observations"]["background_scan"]["outcome"].getStr,
             "unavailable")
 
+proc infoJsonOf(hex: string): JsonNode =
+  ## The serialized informational-exceptions node of a production composition
+  ## that received exactly these response bytes. It exercises `toJson`, the
+  ## serializer the durable receipt and `attestation.report` carry.
+  toJson(ieComposition(completed(bytesOf(hex), 1024)))["informational_exceptions"]
+
+proc protocolSemanticsTemperatureWitnesses(t: TestSuite) =
+  ## R01: the corrected temperature semantics survive the **production**
+  ## serializer `toJson`, not only the internal decoder object.
+  # Saturated zero: raw 0x00 is a bound at or below zero, never an exact 0 C.
+  let saturated = infoJsonOf("2f00" & "0008" & "0000" & "00" & "04" & "00000000")
+  t.checkEq("R01 the serialized saturated zero keeps its raw encoding",
+            saturated["temperature_raw_encoding"].getInt, 0x00)
+  t.check("R01 the serialized saturated zero is at or below zero",
+          saturated["temperature_at_or_below_zero"].getBool)
+  t.check("R01 the serialized saturated zero is not the sentinel",
+          not saturated["temperature_unavailable"].getBool)
+  t.checkEq("R01 the serialized saturated zero carries the bounded text",
+            saturated["temperature"].getStr, "0")
+  # Unavailable sentinel: raw 0xFF establishes no measurement at all.
+  let sentinel = infoJsonOf("2f00000800000004" & "0000ff00")
+  t.checkEq("R01 the serialized sentinel keeps its raw encoding",
+            sentinel["temperature_raw_encoding"].getInt, 0xff)
+  t.check("R01 the serialized sentinel is unavailable",
+          sentinel["temperature_unavailable"].getBool)
+  t.check("R01 the serialized sentinel is not at or below zero",
+          not sentinel["temperature_at_or_below_zero"].getBool)
+  t.checkEq("R01 the serialized sentinel establishes no reading",
+            sentinel["temperature"].getStr, "")
+
+proc protocolSemanticsQualifierWitnesses(t: TestSuite) =
+  ## R01: the ordinary/missing temperature and the ASC/ASCQ qualifier decision
+  ## survive `toJson`, and the offline `reinterpretReceipt` publishes the same
+  ## four fields for the same captured bytes.
+  # Ordinary reading: 0x21 is exactly 33 C and neither bound nor sentinel.
+  let ordinary = infoJsonOf("2f00" & "0008" & "0000" & "00" & "04" & "00002100")
+  t.checkEq("R01 the serialized ordinary reading keeps its raw encoding",
+            ordinary["temperature_raw_encoding"].getInt, 0x21)
+  t.checkEq("R01 the serialized ordinary reading carries its value",
+            ordinary["temperature"].getStr, "33")
+  t.check("R01 the serialized ordinary reading is not a bound",
+          not ordinary["temperature_at_or_below_zero"].getBool)
+  t.check("R01 the serialized ordinary reading is not the sentinel",
+          not ordinary["temperature_unavailable"].getBool)
+  # Missing temperature: no encoding kept, no reading invented.
+  let missing = infoJsonOf("2f00" & "0006" & "0000" & "00" & "02" & "0000")
+  t.checkEq("R01 the serialized missing temperature keeps no encoding",
+            missing["temperature_raw_encoding"].getInt, -1)
+  t.check("R01 the serialized missing temperature is not the sentinel",
+          not missing["temperature_unavailable"].getBool)
+  t.checkEq("R01 the serialized missing temperature establishes no reading",
+            missing["temperature"].getStr, "")
+  # ASC zero with a nonzero ASCQ: qualifier preserved, no meaning, no exception.
+  let zeroSeventeen = infoJsonOf("2f00" & "0008" & "0000" & "00" & "04" & "00171d00")
+  t.checkEq("R01 the serialized 00/17 publishes the raw qualifier",
+            zeroSeventeen["ascq"].getStr, "0x17")
+  t.check("R01 the serialized 00/17 establishes no qualifier meaning",
+          not zeroSeventeen["ascq_meaning_established"].getBool)
+  t.check("R01 the serialized 00/17 reports no exception",
+          zeroSeventeen["no_exception_reported"].getBool and
+            not zeroSeventeen["reported_exception"].getBool)
+  # Nonzero ASC with qualifier: exception reported, qualifier meaning set.
+  let fiveDTen = infoJsonOf("2f00" & "0008" & "0000" & "00" & "04" & "5d101d00")
+  t.checkEq("R01 the serialized 5D/10 publishes the raw qualifier",
+            fiveDTen["ascq"].getStr, "0x10")
+  t.check("R01 the serialized 5D/10 establishes the qualifier meaning",
+          fiveDTen["ascq_meaning_established"].getBool)
+  t.check("R01 the serialized 5D/10 reports the exception",
+          fiveDTen["reported_exception"].getBool)
+  # Missing qualifier: absent and not invented, exception still reported.
+  let noQualifier = infoJsonOf("2f00" & "0005" & "0000" & "00" & "01" & "03")
+  t.checkEq("R01 the serialized missing qualifier stays absent",
+            noQualifier["ascq"].getStr, "")
+  t.check("R01 the serialized missing qualifier establishes no meaning",
+          not noQualifier["ascq_meaning_established"].getBool)
+  t.check("R01 the serialized missing qualifier still reports the exception",
+          noQualifier["reported_exception"].getBool)
+  # The offline reinterpretation publishes the same four fields.
+  let derived = reinterpretReceipt(receiptWith(@[
+    evidenceRow("LOG SENSE 0x2F/0x00", "observed", "observed_supported",
+                "2f00" & "0008" & "0000" & "00" & "04" & "00000000")]),
+    provenance())["corrected_observations"]["informational_exceptions"]
+  t.checkEq("R01 the offline report publishes the raw encoding",
+            derived["temperature_raw_encoding"].getInt, 0x00)
+  t.check("R01 the offline report publishes the at-or-below-zero bound",
+          derived["temperature_at_or_below_zero"].getBool)
+  t.check("R01 the offline report publishes the sentinel decision",
+          not derived["temperature_unavailable"].getBool)
+  t.check("R01 the offline report publishes the qualifier decision",
+          not derived["ascq_meaning_established"].getBool)
+
+proc historicalProvenanceWitnesses(t: TestSuite) =
+  ## R04 + R06: the derived document keeps the historical-decoder limitation
+  ## under **historical provenance** (never as a current inability when the
+  ## correction now succeeds), and carries the actual interpretation instant, the
+  ## decoder identity, the full decoder implementation commit and an explicit
+  ## offline origin.
+  # A receipt carrying the exact old-decoder statement the C2 decoder superseded,
+  # plus a page 0x2F response the corrected reading now decodes.
+  var receipt = receiptWith(@[
+    evidenceRow("LOG SENSE 0x2F/0x00", "observed", "observed_supported",
+                capturedHex("cmd-13"))])
+  var historicalLimits = newJArray()
+  historicalLimits.add newJString("this decoder does not read the informational " &
+    "exceptions log page, so no informational-exception observation is claimed " &
+    "by this document")
+  receipt["limitations"] = historicalLimits
+  let derived = reinterpretReceipt(receipt, provenance())
+  # R04: the historical statement is retained under historical provenance.
+  t.check("R04 the historical-decoder limitation is retained under historical " &
+    "provenance",
+    joinedArray(derived["historical_decoder_limitations"]).contains(
+      "does not read the informational exceptions log page"))
+  # R04: it is NOT presented as a current inability: neither the current decoder
+  # list nor the compatibility remainder names the page as unread.
+  t.check("R04 the current decoder list does not claim the page is unread",
+    not joinedArray(derived["decoder_limitations"]).contains(
+      "does not read the informational exceptions log page"))
+  t.check("R04 the compatibility remainder does not claim the page is unread",
+    not joinedArray(derived["remaining_limitations"]).contains(
+      "does not read the informational exceptions log page"))
+  t.check("R04 the inherited compatibility union still carries it under " &
+    "historical provenance",
+    joinedArray(derived["inherited_limitations"]).contains(
+      "does not read the informational exceptions log page"))
+  # R04: the corrected reading in fact decodes the page the old decoder could not.
+  t.checkEq("R04 the corrected reading decodes page 0x2F",
+    derived["corrected_observations"]["informational_exceptions"]["outcome"].getStr,
+    "observed")
+  # R06: decoder identity, actual interpretation instant, commit and origin.
+  let decoder = derived["decoder"]
+  t.checkEq("R06 the decoder identity is published",
+    decoder["identity"].getStr, "irk-scsi-diagnostic-offline-v1")
+  t.check("R06 the actual interpretation instant is established",
+    decoder["interpretation_timestamp_established"].getBool)
+  t.checkEq("R06 the actual interpretation instant is the one supplied",
+    decoder["interpretation_timestamp"].getStr, "2026-12-14T21:00:00Z")
+  t.check("R06 the interpretation instant is not earlier than the acquisition " &
+    "it reads (2026-12-14T12:27:10Z)",
+    decoder["interpretation_timestamp"].getStr > "2026-12-14T12:27:10Z")
+  t.check("R06 the decoder implementation commit is established",
+    decoder["implementation_commit_established"].getBool)
+  t.checkEq("R06 the decoder implementation commit is the full identity",
+    decoder["implementation_commit"].getStr, syntheticDecoderCommit())
+  t.checkEq("R06 the origin is an explicit offline reinterpretation",
+    derived["origin"].getStr, "offline_reinterpretation")
+  t.check("R06 the offline flag is set", derived["offline"].getBool)
+  t.checkEq("R06 the original job identity is published",
+    derived["original"]["job_id"].getStr, "job-synthetic")
+  t.checkEq("R06 the original receipt digest is published",
+    derived["original"]["receipt_sha256"].getStr, "digest-of-the-input")
+  # R06: a provenance that establishes nothing invents neither an instant nor a
+  # commit.
+  let unestablished = reinterpretReceipt(receipt, unestablishedProvenance())
+  t.check("R06 an unestablished instant is not claimed",
+    not unestablished["decoder"]["interpretation_timestamp_established"].getBool)
+  t.checkEq("R06 an unestablished instant stays empty",
+    unestablished["decoder"]["interpretation_timestamp"].getStr, "")
+  t.check("R06 an unestablished instant states why none is shown",
+    unestablished["decoder"].hasKey("interpretation_timestamp_note"))
+  t.check("R06 an unestablished commit is not claimed",
+    not unestablished["decoder"]["implementation_commit_established"].getBool)
+
 proc runSuite*(): int =
   ## Run every acquisition and decoding witness of the correction.
   var t = newTestSuite("scsi_diagnostic_correction")
@@ -1471,6 +1679,9 @@ proc runSuite*(): int =
   largeResponseWitnesses(t)
   informationalExceptionsProtocolWitnesses(t)
   reinterpretationWitnesses(t)
+  protocolSemanticsTemperatureWitnesses(t)
+  protocolSemanticsQualifierWitnesses(t)
+  historicalProvenanceWitnesses(t)
   t.finish()
 
 

@@ -1,0 +1,601 @@
+## The bounded, exact projection of a diagnostic report for presentation.
+##
+## The dashboard shows a diagnostic report through this module rather than by
+## interpreting raw command bytes. Three properties are load-bearing:
+##
+##   * acquisition completeness is expressed as captured bytes over declared
+##     bytes and is never presented as surface coverage, because the two
+##     quantities have different denominators and different meanings;
+##   * a logical block address is carried as its exact decimal **string**, never
+##     as a floating point number, so identity and placement stay exact;
+##   * accumulated operating time is preserved in its source unit (minutes) and
+##     any hours value is an explicit division whose remainder is kept.
+##
+## The module performs no I/O: it reads a report document the receipt endpoint
+## already returns.
+
+import std/[json, strutils]
+
+const
+  BackgroundScanPageSize* = 50
+    ## The bounded number of events one page of the roster renders, so a large
+    ## roster never produces an unbounded number of DOM rows at once.
+
+type
+  ScanEvidenceState* = enum
+    ## The state of the background-scan evidence a report carries.
+    ##
+    ## The five states answer different questions and are never collapsed:
+    ##
+    ##   * `sesAbsent` - the report carries no background-scan member at all,
+    ##     so no roster was acquired;
+    ##   * `sesEmpty` - the page was acquired completely and held no event,
+    ##     which is an established *empty* roster and not an absent one;
+    ##   * `sesPartial` - the page was acquired only in part, so the roster is
+    ##     a prefix of the events the device holds;
+    ##   * `sesMalformed` - the page was acquired but did not decode, so it
+    ##     establishes no roster;
+    ##   * `sesComplete` - the page was acquired completely and its roster was
+    ##     decoded in full.
+    sesAbsent = "absent"
+    sesEmpty = "empty"
+    sesPartial = "partial"
+    sesMalformed = "malformed"
+    sesComplete = "complete"
+
+const
+  ScanObservationOutcome* = "observed"
+    ## The incumbent decoding outcome of a page that was decoded.
+  ScanTruncatedOutcome* = "truncated"
+    ## The incumbent decoding outcome of a page acquired only in part.
+  ScanMalformedOutcome* = "malformed"
+    ## The incumbent decoding outcome of a page that did not decode.
+
+proc integerText(node: JsonNode): string =
+  ## The exact decimal text of an integer member, or the empty string when the
+  ## member is absent or not an integer. A missing value stays missing.
+  if node.isNil:
+    return ""
+  case node.kind
+  of JInt:
+    $node.getInt
+  of JString:
+    let text = node.getStr
+    if text.len > 0 and text.allCharsInSet({'0' .. '9'}):
+      text
+    else:
+      ""
+  else:
+    ""
+
+proc accumulatedHours*(minutesText: string):
+    tuple[hours: string, remainderMinutes: string, ok: bool] =
+  ## Derive hours from accumulated power-on **minutes**, keeping the remainder.
+  ## The conversion is explicit and never turns minutes into calendar dates: an
+  ## accumulated operating time has no anchor to a wall clock.
+  if minutesText.len == 0 or not minutesText.allCharsInSet({'0' .. '9'}):
+    return ("", "", false)
+  var total = 0'u64
+  for ch in minutesText:
+    let digit = uint64(ord(ch) - ord('0'))
+    if total > (high(uint64) - digit) div 10'u64:
+      return ("", "", false)
+    total = total * 10'u64 + digit
+  ($(total div 60'u64), $(total mod 60'u64), true)
+
+proc objectMember(node: JsonNode, key: string): JsonNode =
+  ## The object member of one document, or an empty object.
+  if node.kind == JObject and node.hasKey(key) and
+     node[key].kind == JObject:
+    node[key]
+  else:
+    newJObject()
+
+proc exactMember(node: JsonNode, key: string): string =
+  ## The exact decimal text of one member, or the empty string.
+  if node.kind == JObject and node.hasKey(key): integerText(node[key]) else: ""
+
+func textMember(node: JsonNode, key: string): string =
+  ## The string member of one object, or the empty string.
+  if node.kind == JObject and node.hasKey(key) and node[key].kind == JString:
+    node[key].getStr
+  else:
+    ""
+
+proc counterComparisons(receipt: JsonNode, measures: JsonNode) =
+  ## The counters a qualification receipt states in its one bounded comparison
+  ## array, projected by their stable names.
+  ##
+  ## Only the counters a card renders are read, and each keeps its exact
+  ## decimal text beside the status it actually had. A counter whose status is
+  ## not `observed` is published as unobserved - never as a zero - so an
+  ## unread gauge cannot be mistaken for a clean disk.
+  if not receipt.hasKey("comparisons") or
+     receipt["comparisons"].kind != JArray:
+    return
+  for entry in receipt["comparisons"]:
+    case textMember(entry, "name")
+    of "scsi.grown_defect_count":
+      measures["grown_defects"] = newJString(textMember(entry, "final_value"))
+      measures["grown_defects_status"] =
+        newJString(textMember(entry, "final_status"))
+      measures["grown_defects_relation"] = newJString(textMember(entry, "relation"))
+    of "scsi.non_medium_errors":
+      measures["non_medium_errors"] = newJString(textMember(entry, "final_value"))
+      measures["non_medium_errors_baseline"] =
+        newJString(textMember(entry, "baseline_value"))
+      measures["non_medium_errors_status"] =
+        newJString(textMember(entry, "final_status"))
+    of "scsi.pending_defect_count":
+      measures["pending_defect_capability"] =
+        newJString(textMember(entry, "final_status"))
+      measures["pending_defect_capability_note"] =
+        newJString(textMember(entry, "note"))
+    else:
+      discard
+
+proc thermalRange(thermal: JsonNode): tuple[minC, maxC, count: string] =
+  ## The observed temperature range of a scan, from the receipt's own
+  ## observations. A range states what was measured; it is never an average and
+  ## never a claim about a limit.
+  var lowest = ""
+  var highest = ""
+  var observed = 0
+  if thermal.kind == JObject and thermal.hasKey("observations") and
+     thermal["observations"].kind == JArray:
+    for entry in thermal["observations"]:
+      let value = exactMember(entry, "value_celsius")
+      if value.len == 0:
+        continue
+      inc observed
+      if lowest.len == 0 or value.len > lowest.len or
+         (value.len == lowest.len and value < lowest):
+        lowest = value
+      if highest.len == 0 or value.len > highest.len or
+         (value.len == highest.len and value > highest):
+        highest = value
+  (lowest, highest, $(observed))
+
+proc backgroundScanSummary*(report: JsonNode): JsonNode
+  ## Forward declaration: the measurement projection below reports the
+  ## background-scan summary of the same receipt, and the summary is defined
+  ## after it because it is the larger projection.
+
+proc evidenceMeasurements*(receipt: JsonNode, kind: int): JsonNode =
+  ## The bounded measurements one established receipt publishes, in the shape a
+  ## card renders.
+  ##
+  ## Every value is taken verbatim from the receipt - the exact decimal strings
+  ## are preserved and a value the receipt did not state is omitted rather than
+  ## rendered as a zero. The projection states what was measured; it draws no
+  ## conclusion about the medium.
+  var measures = newJObject()
+  if receipt.isNil or receipt.kind != JObject:
+    return measures
+  if kind == 1:
+    let coverage = objectMember(receipt, "coverage")
+    let bytesRead = exactMember(coverage, "bytes_read")
+    let capacity = exactMember(coverage, "capacity_bytes")
+    if bytesRead.len > 0:
+      measures["bytes_read"] = newJString(bytesRead)
+    if capacity.len > 0:
+      measures["capacity_bytes"] = newJString(capacity)
+    if coverage.kind == JObject and coverage.hasKey("complete"):
+      measures["coverage_complete"] = coverage["complete"]
+    let basisPoints = exactMember(coverage, "coverage_basis_points")
+    if basisPoints.len > 0:
+      measures["coverage_basis_points"] = newJString(basisPoints)
+    let transfers = exactMember(coverage, "transfers")
+    if transfers.len > 0:
+      measures["transfers"] = newJString(transfers)
+  # ---- timing --------------------------------------------------------------
+  let timing = objectMember(receipt, "timing")
+  for key in ["duration_ms", "scan_duration_ms", "bytes_per_second"]:
+    let value = exactMember(timing, key)
+    if value.len > 0:
+      measures[key] = newJString(value)
+  # ---- thermal -------------------------------------------------------------
+  let thermal = objectMember(receipt, "thermal")
+  let limit = exactMember(thermal, "approved_limit_celsius")
+  if limit.len > 0:
+    measures["thermal_approved_limit_celsius"] = newJString(limit)
+  let range = thermalRange(thermal)
+  if range.count != "0":
+    measures["thermal_observations"] = newJString(range.count)
+    if range.minC.len > 0:
+      measures["thermal_min_celsius"] = newJString(range.minC)
+    if range.maxC.len > 0:
+      measures["thermal_max_celsius"] = newJString(range.maxC)
+  if thermal.kind == JObject and thermal.hasKey("failure"):
+    measures["thermal"] = thermal["failure"]
+  # ---- defects and non-medium errors ---------------------------------------
+  let pending = objectMember(receipt, "pending_defects")
+  if pending.len > 0:
+    measures["pending_defect_outcome"] = newJString(
+      if pending.hasKey("outcome") and pending["outcome"].kind == JString:
+        pending["outcome"].getStr else: "")
+    let observed = pending.hasKey("count_observed") and
+      pending["count_observed"].kind == JBool and pending["count_observed"].getBool
+    measures["pending_defect_count_observed"] = newJBool(observed)
+    if observed:
+      measures["pending_defect_count"] = newJString(exactMember(pending, "count"))
+    measures["pending_defect_detail"] = newJString(
+      if pending.hasKey("detail") and pending["detail"].kind == JString:
+        pending["detail"].getStr else: "")
+  if receipt.hasKey("non_medium_errors") and
+     receipt["non_medium_errors"].kind == JArray:
+    measures["non_medium_error_count"] = newJInt(receipt["non_medium_errors"].len)
+  if receipt.hasKey("command_evidence") and
+     receipt["command_evidence"].kind == JArray:
+    measures["command_evidence_rows"] = newJInt(receipt["command_evidence"].len)
+  # ---- the counters the receipt itself compared ----------------------------
+  counterComparisons(receipt, measures)
+  # ---- the background scan, in its own bounded shape -----------------------
+  if receipt.hasKey("background_scan"):
+    measures["background_scan"] = backgroundScanSummary(receipt)
+  measures
+
+proc backgroundScanSummary*(report: JsonNode): JsonNode =
+  ## The bounded summary of the background-scan evidence of a report.
+  var summary = newJObject()
+  if report.isNil or report.kind != JObject or
+     not report.hasKey("background_scan") or
+     report["background_scan"].kind != JObject:
+    summary["available"] = newJBool(false)
+    summary["evidence_state"] = newJString($sesAbsent)
+    summary["evidence_reason"] = newJString(
+      "the report carries no background-scan member, so no page was acquired " &
+      "and no roster of any state exists")
+    # An absent page establishes nothing about completeness: the value is
+    # absent, never `false`, so a reader cannot mistake it for a partial one.
+    summary["acquisition_complete"] = newJNull()
+    summary["event_count"] = newJInt(0)
+    summary["reason"] = newJString(
+      "the report carries no background-scan evidence")
+    return summary
+  let scan = report["background_scan"]
+  summary["available"] = newJBool(true)
+  summary["outcome"] = newJString(
+    if scan.hasKey("outcome") and scan["outcome"].kind == JString:
+      scan["outcome"].getStr else: "")
+  summary["status"] = newJString(
+    if scan.hasKey("status") and scan["status"].kind == JString:
+      scan["status"].getStr else: "")
+  summary["events_complete"] = newJBool(
+    scan.hasKey("events_complete") and scan["events_complete"].kind == JBool and
+    scan["events_complete"].getBool)
+  # Acquisition completeness is captured bytes over declared bytes. It states
+  # how much of the response was retrieved, not how much of the medium has been
+  # read, and the summary says so explicitly.
+  let captured = integerText(
+    if scan.hasKey("captured_bytes"): scan["captured_bytes"] else: newJNull())
+  let declared = integerText(
+    if scan.hasKey("declared_bytes"): scan["declared_bytes"] else: newJNull())
+  let unretrieved = integerText(
+    if scan.hasKey("unretrieved_bytes"): scan["unretrieved_bytes"] else: newJNull())
+  summary["acquisition_scope"] = newJString(
+    "captured_bytes / declared_bytes describe how much of the background-scan " &
+    "results page was retrieved; they are not surface coverage and never state " &
+    "how much of the medium has been read")
+  if captured.len > 0:
+    summary["captured_bytes"] = newJString(captured)
+  if declared.len > 0:
+    summary["declared_bytes"] = newJString(declared)
+  if unretrieved.len > 0:
+    summary["unretrieved_bytes"] = newJString(unretrieved)
+  let eventsNode =
+    if scan.hasKey("events") and scan["events"].kind == JArray: scan["events"]
+    else: newJArray()
+  let eventCount = eventsNode.len
+  # ---- the acquisition evidence state --------------------------------------
+  #
+  # The state is derived from the **incumbent acquisition and decoding
+  # outcomes**, not from a byte-count comparison: a page can be acquired in
+  # full and fail to decode, and a page can carry a plausible byte count while
+  # its roster is a prefix. Byte equality is therefore an observation, never a
+  # verdict, and the five states stay distinct.
+  let outcome = if scan.hasKey("outcome") and scan["outcome"].kind == JString:
+                  scan["outcome"].getStr else: ""
+  let incumbentComplete = scan.hasKey("events_complete") and
+    scan["events_complete"].kind == JBool and scan["events_complete"].getBool
+  var evidenceState = sesAbsent
+  var evidenceReason = ""
+  if outcome == ScanMalformedOutcome:
+    evidenceState = sesMalformed
+    evidenceReason = "the background-scan page was acquired but did not decode, " &
+      "so it establishes no event roster; any byte counts beside it are an " &
+      "acquisition fact, not a decoded one"
+  elif outcome.len == 0:
+    evidenceState = sesAbsent
+    evidenceReason = "the background-scan member states no acquisition outcome, " &
+      "so the state of the page is not established"
+  elif incumbentComplete and eventCount > 0:
+    evidenceState = sesComplete
+    evidenceReason = "the incumbent decoding outcome establishes a complete " &
+      "roster of " & $eventCount & " event(s)"
+  elif incumbentComplete:
+    evidenceState = sesEmpty
+    evidenceReason = "the page was acquired completely and its decoded roster is " &
+      "empty, which is an established empty roster and not an absent one"
+  else:
+    evidenceState = sesPartial
+    evidenceReason = "the incumbent decoding outcome states the roster is not " &
+      "complete, so the " & $eventCount & " event(s) present are a prefix of " &
+      "the events the device holds"
+  summary["evidence_state"] = newJString($evidenceState)
+  summary["evidence_reason"] = newJString(evidenceReason)
+  # `acquisition_complete` states what the incumbent outcome establishes, and
+  # is absent - never guessed from bytes - when the outcome establishes nothing.
+  if evidenceState in {sesComplete, sesEmpty}:
+    summary["acquisition_complete"] = newJBool(true)
+  elif evidenceState in {sesPartial, sesMalformed}:
+    summary["acquisition_complete"] = newJBool(false)
+  else:
+    summary["acquisition_complete"] = newJNull()
+  summary["event_count"] = newJInt(eventCount)
+  summary["page_size"] = newJInt(BackgroundScanPageSize)
+  summary["page_count"] =
+    newJInt((eventCount + BackgroundScanPageSize - 1) div BackgroundScanPageSize)
+  let minutesText = integerText(
+    if scan.hasKey("accumulated_power_on_minutes"):
+      scan["accumulated_power_on_minutes"] else: newJNull())
+  if minutesText.len > 0:
+    summary["accumulated_power_on_minutes"] = newJString(minutesText)
+    let hours = accumulatedHours(minutesText)
+    if hours.ok:
+      summary["accumulated_power_on_hours"] = newJString(hours.hours)
+      summary["accumulated_power_on_remainder_minutes"] =
+        newJString(hours.remainderMinutes)
+  summary
+
+proc backgroundScanPage*(report: JsonNode, page: int): JsonNode =
+  ## One bounded page of the event roster, with the exact string LBA preserved.
+  var doc = newJObject()
+  doc["page"] = newJInt(page)
+  doc["page_size"] = newJInt(BackgroundScanPageSize)
+  doc["returned"] = newJInt(0)
+  doc["page_count"] = newJInt(0)
+  doc["event_count"] = newJInt(0)
+  if report.isNil or report.kind != JObject or
+     not report.hasKey("background_scan") or
+     report["background_scan"].kind != JObject or
+     not report["background_scan"].hasKey("events") or
+     report["background_scan"]["events"].kind != JArray:
+    doc["events"] = newJArray()
+    doc["reason"] = newJString(
+      "the report carries no background-scan event roster")
+    return doc
+  let roster = report["background_scan"]["events"]
+  let eventCount = roster.len
+  let pageCount = (eventCount + BackgroundScanPageSize - 1) div BackgroundScanPageSize
+  doc["event_count"] = newJInt(eventCount)
+  doc["page_count"] = newJInt(pageCount)
+  var events = newJArray()
+  if page < 0 or page >= pageCount:
+    doc["events"] = events
+    doc["reason"] = newJString("the requested page is outside the bounded roster")
+    return doc
+  let first = page * BackgroundScanPageSize
+  let last = min(first + BackgroundScanPageSize, eventCount)
+  for index in first ..< last:
+    let event = roster[index]
+    var item = newJObject()
+    if event.kind == JObject:
+      if event.hasKey("index") and event["index"].kind == JInt:
+        item["index"] = newJInt(event["index"].getInt)
+      # The LBA is carried as its exact decimal text. It is never parsed into a
+      # floating point number, so a 64-bit address keeps its identity.
+      if event.hasKey("lba") and event["lba"].kind == JString:
+        item["lba"] = newJString(event["lba"].getStr)
+      let minutes = integerText(
+        if event.hasKey("accumulated_power_on_minutes"):
+          event["accumulated_power_on_minutes"] else: newJNull())
+      if minutes.len > 0:
+        item["accumulated_power_on_minutes"] = newJString(minutes)
+        let hours = accumulatedHours(minutes)
+        if hours.ok:
+          item["accumulated_power_on_hours"] = newJString(hours.hours)
+          item["accumulated_power_on_remainder_minutes"] =
+            newJString(hours.remainderMinutes)
+      for key in ["sense_key", "asc", "ascq"]:
+        if event.hasKey(key) and event[key].kind == JInt:
+          item[key] = newJInt(event[key].getInt)
+      for key in ["reassign_status", "recovered", "unresolved"]:
+        if event.hasKey(key):
+          item[key] = event[key]
+    events.add item
+  doc["events"] = events
+  doc["returned"] = newJInt(events.len)
+  doc
+
+# ---- distributions ---------------------------------------------------------
+
+const
+  DistributionBuckets* = 12
+    ## The number of buckets a distribution publishes.
+
+proc decimalCompare(left, right: string): int =
+  ## Compare two non-negative decimal integers of unbounded length.
+  ##
+  ## The comparison never converts to a machine integer, so a 64-bit LBA keeps
+  ## its identity: a longer decimal is larger, and two decimals of equal length
+  ## compare as their text does.
+  if left.len != right.len:
+    (if left.len < right.len: -1 else: 1)
+  elif left == right: 0
+  elif left < right: -1
+  else: 1
+
+proc sortedDecimals(values: seq[string]): seq[string] =
+  ## The values in ascending numeric order.
+  result = values
+  for index in 1 ..< result.len:
+    let value = result[index]
+    var position = index - 1
+    while position >= 0 and decimalCompare(result[position], value) > 0:
+      result[position + 1] = result[position]
+      dec position
+    result[position + 1] = value
+
+proc minutesOf(text: string): int64 =
+  ## The minute count of one decimal text, or -1 when it is not a decimal.
+  var value: int64 = 0
+  var seen = false
+  for character in text:
+    if character in {'0' .. '9'}:
+      value = value * 10 + int64(ord(character) - ord('0'))
+      seen = true
+    else:
+      return -1
+  if seen: value else: -1
+
+proc eventDistributions*(report: JsonNode): JsonNode =
+  ## The LBA and operating-time distributions of the one event roster.
+  ##
+  ## Both histograms are computed from the same decoded roster the event table
+  ## pages through, so a chart and its table cannot disagree. A report whose
+  ## roster did not decode publishes no distribution at all: an empty chart
+  ## would be a fabricated measurement presented as an observation.
+  ##
+  ## The LBA buckets are the empirical quantiles of the observed addresses, and
+  ## the projection says so. They are therefore a shape of the observed roster,
+  ## not a medium-relative range, and no address is ever turned into a float.
+  var doc = newJObject()
+  if report.isNil or report.kind != JObject or
+     not report.hasKey("background_scan") or
+     report["background_scan"].kind != JObject or
+     not report["background_scan"].hasKey("events") or
+     report["background_scan"]["events"].kind != JArray:
+    doc["available"] = newJBool(false)
+    doc["reason"] = newJString(
+      "the report carries no decoded event roster, so no distribution is " &
+      "published; an empty chart would be a fabricated measurement")
+    return doc
+  let roster = report["background_scan"]["events"]
+  doc["available"] = newJBool(true)
+  doc["roster_size"] = newJInt(roster.len)
+  doc["bucket_count"] = newJInt(DistributionBuckets)
+  doc["source"] = newJString(
+    "the same decoded roster the event table pages through")
+  doc["lba_bucket_basis"] = newJString(
+    "empirical quantiles of the observed addresses: they describe the shape of " &
+    "this roster, not a fraction of the medium")
+  var addresses: seq[string] = @[]
+  var minutes: seq[int64] = @[]
+  for event in roster:
+    if event.kind != JObject:
+      continue
+    if event.hasKey("lba") and event["lba"].kind == JString:
+      addresses.add event["lba"].getStr
+    if event.hasKey("accumulated_power_on_minutes"):
+      let value = minutesOf(integerText(event["accumulated_power_on_minutes"]))
+      if value >= 0:
+        minutes.add value
+  var lbaBuckets = newJArray()
+  if addresses.len > 0:
+    let ordered = sortedDecimals(addresses)
+    for index in 0 ..< DistributionBuckets:
+      let first = (index * ordered.len) div DistributionBuckets
+      let stop = ((index + 1) * ordered.len) div DistributionBuckets
+      if stop <= first:
+        continue
+      var bucket = newJObject()
+      bucket["from_lba"] = newJString(ordered[first])
+      bucket["to_lba"] = newJString(ordered[stop - 1])
+      bucket["count"] = newJInt(stop - first)
+      lbaBuckets.add bucket
+  doc["lba_buckets"] = lbaBuckets
+  doc["lba_observations"] = newJInt(addresses.len)
+  var hourBuckets = newJArray()
+  if minutes.len > 0:
+    var lowest = minutes[0]
+    var highest = minutes[0]
+    for value in minutes:
+      if value < lowest: lowest = value
+      if value > highest: highest = value
+    let width = if highest > lowest:
+                  (highest - lowest + int64(DistributionBuckets) - 1) div
+                    int64(DistributionBuckets)
+                else: int64(1)
+    for index in 0 ..< DistributionBuckets:
+      var bucket = newJObject()
+      let fromMinutes = lowest + width * int64(index)
+      bucket["from_minutes"] = newJString($fromMinutes)
+      bucket["to_minutes"] = newJString($(fromMinutes + width - 1))
+      let fromHours = accumulatedHours($fromMinutes)
+      if fromHours.ok:
+        bucket["from_hours"] = newJString(fromHours.hours)
+      var count = 0
+      for value in minutes:
+        if value >= fromMinutes and value < fromMinutes + width:
+          inc count
+      bucket["count"] = newJInt(count)
+      hourBuckets.add bucket
+  doc["operating_time_buckets"] = hourBuckets
+  doc["operating_time_observations"] = newJInt(minutes.len)
+  doc
+
+# ---- the served diagnostic detail ------------------------------------------
+
+const
+  DiagnosticMembers* = ["schema_version", "subject", "observed_at", "plan",
+    "capabilities", "observations", "pending_defects", "self_test_history",
+    "error_counters", "non_medium_errors", "temperature", "lifetime",
+    "port_inventory", "limitations", "evidence_bytes", "evidence_complete",
+    "assessment", "informational_exceptions", "self_test_slots",
+    "self_test_established", "self_test_unused_slots", "evidence_semantics"]
+    ## The report members the diagnostic detail publishes, copied from the
+    ## receipt rather than recomputed.
+
+proc diagnosticDetail*(report: JsonNode, page: int): JsonNode =
+  ## One bounded diagnostic detail document, served to the dashboard.
+  ##
+  ## The document is a projection of the receipt the operation published: every
+  ## member is copied from that receipt, and the derived members - the
+  ## acquisition summary, the event page and the distributions - are computed
+  ## from the same decoded roster. Nothing here re-decodes a response, re-reads
+  ## a device or forms a media verdict; the verdict member is the receipt's own.
+  ##
+  ## The document states which part of it is the original evidence and which
+  ## part is the service's derived view, so a reader is never asked to treat a
+  ## projection as the original capture.
+  var doc = newJObject()
+  doc["schema_version"] = newJInt(1)
+  if report.isNil or report.kind != JObject:
+    doc["available"] = newJBool(false)
+    doc["reason"] = newJString(
+      "no diagnostic report was published for this operation, so there is no " &
+      "detail to present")
+    return doc
+  doc["available"] = newJBool(true)
+  for member in DiagnosticMembers:
+    if report.hasKey(member):
+      doc[member] = report[member]
+  # ---- provenance ----------------------------------------------------------
+  #
+  # The receipt is the original evidence: it is the document the operation
+  # wrote. Everything this view adds is derived from it, and the view says so
+  # rather than presenting a derived number as a captured one.
+  var provenance = newJObject()
+  provenance["original"] = newJString("terminal_receipt")
+  provenance["original_statement"] = newJString(
+    "the members copied below are the receipt's own statements, published " &
+    "verbatim")
+  provenance["derived"] = newJString("service_projection")
+  provenance["derived_statement"] = newJString(
+    "the acquisition summary, the event page and the distributions are derived " &
+    "by the service from the receipt's decoded roster")
+  if report.hasKey("evidence_semantics"):
+    provenance["decoder"] = report["evidence_semantics"]
+  provenance["observed_at"] = newJString(textMember(report, "observed_at"))
+  doc["provenance"] = provenance
+  # ---- acquisition completeness is not surface coverage --------------------
+  doc["acquisition"] = backgroundScanSummary(report)
+  doc["surface_coverage_distinction"] = newJString(
+    "acquisition completeness states how much of the background-scan results " &
+    "page was retrieved and decoded; it is not a statement about how much of " &
+    "the medium has been read, and no surface coverage is inferred from it")
+  doc["events"] = backgroundScanPage(report, page)
+  doc["distributions"] = eventDistributions(report)
+  doc
+

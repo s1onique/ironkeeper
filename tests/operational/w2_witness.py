@@ -267,6 +267,11 @@ def validate_rpc(document):
         raise RuntimeError("the JSON-RPC response does not state protocol 2.0")
     if "result" not in document and "error" not in document:
         raise RuntimeError("the JSON-RPC response carries neither result nor error")
+    # A response states one outcome. A document carrying both is not a
+    # superset of the answer: it is two contradictory answers in one frame, and
+    # a reader that takes either one is guessing.
+    if "result" in document and "error" in document:
+        raise RuntimeError("the JSON-RPC response carries both result and error")
     return document
 
 
@@ -435,6 +440,74 @@ def worker_roster(registry):
     return roster
 
 
+def http_matches_receipt(job_id):
+    """The served diagnostic projection equals the authoritative receipt (R02).
+
+    This is an identity check, not a similarity check. The HTTP surface must
+    publish the receipt's own members; a projection that reformats, rounds or
+    silently drops a member makes a different statement about the same
+    evidence, and the witness refuses it. The derived parts are checked against
+    the roster they claim to come from, so a chart and its table cannot drift
+    apart from the receipt either.
+    """
+    if not job_id:
+        check("the HTTP projection identity could not be attempted", False)
+        return
+    path = os.path.join(job_dir(job_id), "terminal.json")
+    check("the served job has a durable terminal receipt", os.path.exists(path),
+          path)
+    if not os.path.exists(path):
+        return
+    receipt = json.load(open(path))
+    served = http("/api/v1/jobs/" + job_id)
+    terminal = served.get("terminal", {})
+    check("the served job states its terminal receipt is published",
+          terminal.get("published") is True, str(terminal.get("published")))
+    report = terminal.get("diagnostic_report")
+    check("the served job carries the diagnostic report",
+          isinstance(report, dict), str(type(report).__name__))
+    if not isinstance(report, dict):
+        return
+    hollow = sorted(key for key in report if key not in receipt)
+    check("every served report member exists in the receipt", not hollow,
+          ",".join(hollow)[:200])
+    drifted = sorted(key for key in report
+                     if key in receipt and report[key] != receipt[key])
+    check("every served report member equals the receipt member", not drifted,
+          ",".join(drifted)[:200])
+    detail = http("/api/v1/diagnostics/" + job_id)
+    check("the served diagnostic detail is available",
+          detail.get("available") is True, str(detail.get("available")))
+    scan = receipt.get("background_scan") or {}
+    roster = scan.get("events") or []
+    acquisition = detail.get("acquisition") or {}
+    check("the served acquisition summary counts the receipt's decoded roster",
+          acquisition.get("event_count") == len(roster),
+          "%s vs %d" % (acquisition.get("event_count"), len(roster)))
+    check("the served evidence state is one of the five distinct states",
+          acquisition.get("evidence_state") in
+          ("absent", "empty", "partial", "malformed", "complete"),
+          str(acquisition.get("evidence_state")))
+    check("the served acquisition completeness is not a byte comparison",
+          "captured_bytes / declared_bytes" in
+          str(acquisition.get("acquisition_scope", "")),
+          str(acquisition.get("acquisition_scope"))[:120])
+    page = detail.get("events") or {}
+    served_rows = [row.get("lba") for row in page.get("events") or []]
+    check("the served event page is the receipt's own roster prefix",
+          served_rows == [row.get("lba") for row in roster][:len(served_rows)],
+          "%d rows" % len(served_rows))
+    distributions = detail.get("distributions") or {}
+    check("the served distributions describe the same roster",
+          distributions.get("roster_size") == len(roster),
+          str(distributions.get("roster_size")))
+    provenance = detail.get("provenance") or {}
+    check("the served detail separates original evidence from its projection",
+          provenance.get("original") == "terminal_receipt"
+          and provenance.get("derived") == "service_projection",
+          json.dumps(provenance)[:200])
+
+
 def main():
     if not BIN or not os.path.exists(BIN):
         print("FAIL: set IRONKEEPER_BIN to the test-seam service build", flush=True)
@@ -539,6 +612,7 @@ def main():
         negatives(key, seq)
         conserve(name, globals().get("POSITIVE_IDENTITY", {}))
         large_response(key, seq, name)
+        http_matches_receipt(globals().get("POSITIVE_JOB"))
     finally:
         if globals().get("SERVICE") is not None:
             stop_service(globals()["SERVICE"])

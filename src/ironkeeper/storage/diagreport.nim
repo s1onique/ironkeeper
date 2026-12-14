@@ -1351,10 +1351,30 @@ proc toJson*(report: DiagnosticReport): JsonNode =
     report.informationalExceptions))
   infoNode["ascq"] = newJString(informationalExceptionsAscqText(
     report.informationalExceptions))
+  # The ASCQ travels as the raw wire byte; whether it qualifies a reported
+  # condition is a separate, explicitly published decision. A nonzero ASCQ
+  # beside a zero ASC has no specified meaning and must not be rendered as an
+  # exception, so the decision is carried rather than inferred by a reader.
+  infoNode["ascq_meaning_established"] =
+    newJBool(report.informationalExceptions.ascqMeaningEstablished)
   infoNode["temperature"] = newJString(
     report.informationalExceptions.temperature)
   infoNode["temperature_unit"] = newJString(
     report.informationalExceptions.temperatureUnit)
+  # The raw encoded temperature byte travels beside the interpretation, so a
+  # reader can always check the encoding behind the reading. `-1` means the
+  # parameter length did not carry the field.
+  infoNode["temperature_raw_encoding"] =
+    newJInt(report.informationalExceptions.temperatureRawEncoding)
+  # The saturated zero encoding (`0x00`) states a temperature at or below
+  # zero degrees, never an exact measurement; `temperature_unavailable`
+  # states the `0xFF` "unable to detect" encoding, which establishes no
+  # measurement at all. Both flags are published so a surface never has to
+  # infer the encoding from the raw command bytes.
+  infoNode["temperature_at_or_below_zero"] =
+    newJBool(report.informationalExceptions.temperatureAtOrBelowZero)
+  infoNode["temperature_unavailable"] =
+    newJBool(report.informationalExceptions.temperatureUnavailableSentinel)
   infoNode["no_exception_reported"] =
     newJBool(report.informationalExceptions.noExceptionReported)
   infoNode["reported_exception"] =

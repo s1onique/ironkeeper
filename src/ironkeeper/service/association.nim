@@ -33,6 +33,12 @@ type
     registration*: string
       ## The kernel registration (`diskseq`) of the incarnation, empty when
       ## the kernel published none.
+    capacityBytes*: string
+      ## The capacity the record states, as exact decimal text, empty when it
+      ## states none. Capacity is a **consistency** attribute, not an
+      ## identity: a stable world-wide name or unit serial still decides the
+      ## association, and a differing capacity is surfaced beside a confirmed
+      ## match rather than used to deny it.
 
   AssociationState* = enum
     asConfirmed = "identity_confirmed"
@@ -60,6 +66,11 @@ type
     registrationNote*: string
       ## Empty, or the note that the same disk is registered under another
       ## registration than the one the operation recorded.
+    capacityNote*: string
+      ## Empty, or the note that the same stable identity now reports a
+      ## different capacity than the record states. A capacity change is a
+      ## consistency fact surfaced beside a confirmed association; it never
+      ## denies a stable-identity match.
 
 func stateName*(state: AssociationState): string =
   ## The stable wire name of an association state.
@@ -114,6 +125,19 @@ func registrationSentence(recorded, observed: DeviceIdentity): string =
   "the disk is the same, but the kernel registered it again: the operation " &
     "was accepted under registration " & recorded.registration &
     " and the device now reports " & observed.registration
+
+func capacitySentence(recorded, observed: DeviceIdentity): string =
+  ## The note a differing capacity deserves beside a confirmed association, or
+  ## the empty string. Capacity is a consistency attribute, so a difference is
+  ## surfaced and never used to deny a stable-identity match; an unstated
+  ## capacity is not a differing one.
+  if recorded.capacityBytes.len == 0 or observed.capacityBytes.len == 0 or
+     recorded.capacityBytes == observed.capacityBytes:
+    return ""
+  "the stable identity is the same, but the capacity changed: the operation " &
+    "was recorded against " & recorded.capacityBytes & " bytes and the device " &
+    "now reports " & observed.capacityBytes & " bytes, which is surfaced for " &
+    "review and does not by itself reattribute or deny the association"
 
 func identityOf(identity: DeviceIdentity, basis: string): string =
   ## The stable identity value a basis names, verbatim.
@@ -172,6 +196,7 @@ func associate*(recorded, observed: DeviceIdentity): Association =
       result.reason = "the world-wide name of the operation and of the " &
         "device are the same"
       result.registrationNote = registrationSentence(recorded, observed)
+      result.capacityNote = capacitySentence(recorded, observed)
       return
     if samePosition:
       result.state = asConflict
@@ -184,6 +209,7 @@ func associate*(recorded, observed: DeviceIdentity): Association =
       result.reason = "the unit serial of the operation and of the device " &
         "are the same"
       result.registrationNote = registrationSentence(recorded, observed)
+      result.capacityNote = capacitySentence(recorded, observed)
       return
     if samePosition:
       result.state = asConflict

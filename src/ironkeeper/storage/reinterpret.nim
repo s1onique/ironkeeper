@@ -46,6 +46,10 @@ const
   ReinterpretationDecoderIdentity* = "irk-scsi-diagnostic-offline-v1"
     ## The identity of the corrected decoder set this document was produced
     ## with. It is not the decoder identity of the receipt it reads.
+  DecoderCommitHexLength = 40
+    ## The length of a full Git object identity. An abbreviation is not the
+    ## subject a reading implements, so a decoder implementation commit is only
+    ## considered established when it is a full forty-character identity.
 
 type
   ReinterpretationProvenance* = object
@@ -57,6 +61,21 @@ type
     receiptPath*: string
     receiptDigest*: string
     interpretationTimestamp*: string
+      ## The **actual** instant this reading was produced, when it was
+      ## established by the caller. Empty when it was not, in which case the
+      ## document states that the interpretation instant is not established
+      ## rather than inventing one.
+    decoderImplementationCommit*: string
+      ## The full forty-hexadecimal-character commit of the decoder
+      ## implementation that produced this reading, when it was established.
+      ## Empty when it was not; an absent commit is published as unavailable,
+      ## never invented. This binds the reading to the exact source that
+      ## decoded the bytes.
+    reproducibilityTimestamp*: string
+      ## A pinned instant used only to make a deterministic regeneration
+      ## reproducible. It is **not** the actual interpretation instant and it
+      ## is **not** the source acquisition instant; the document keeps the
+      ## three apart. Empty when no reproducible instant was pinned.
 
 proc bytesOfHex(hex: string): seq[byte] =
   result = @[]
@@ -276,8 +295,18 @@ proc informationalExceptionsNode(entry: JsonNode): JsonNode =
   result["parameter_present"] = newJBool(exceptions.parameterPresent)
   result["asc"] = newJString(informationalExceptionsAscText(exceptions))
   result["ascq"] = newJString(informationalExceptionsAscqText(exceptions))
+  # The corrected protocol semantics travel with the reinterpretation, exactly as
+  # they travel with a live report: the raw ASCQ byte, whether it qualifies a
+  # reported condition, the raw temperature encoding, whether that encoding is
+  # the saturated zero bound and whether it is the "unable to detect" sentinel.
+  result["ascq_meaning_established"] = newJBool(exceptions.ascqMeaningEstablished)
   result["temperature"] = newJString(exceptions.temperature)
   result["temperature_unit"] = newJString(exceptions.temperatureUnit)
+  result["temperature_raw_encoding"] = newJInt(exceptions.temperatureRawEncoding)
+  result["temperature_at_or_below_zero"] =
+    newJBool(exceptions.temperatureAtOrBelowZero)
+  result["temperature_unavailable"] =
+    newJBool(exceptions.temperatureUnavailableSentinel)
   result["no_exception_reported"] = newJBool(exceptions.noExceptionReported)
   result["reported_exception"] = newJBool(exceptions.reportedException)
   result["detail"] = newJString(exceptions.detail)
@@ -428,8 +457,36 @@ proc reinterpretReceipt*(receipt: JsonNode,
 
   var decoder = newJObject()
   decoder["identity"] = newJString(ReinterpretationDecoderIdentity)
+  # The decoder implementation commit binds this reading to the exact source
+  # that decoded the bytes. An absent commit is published as unavailable, never
+  # invented; `implementation_commit_established` states which case holds.
+  let commitEstablished = provenance.decoderImplementationCommit.len ==
+    DecoderCommitHexLength
+  decoder["implementation_commit"] = newJString(
+    provenance.decoderImplementationCommit)
+  decoder["implementation_commit_established"] = newJBool(commitEstablished)
+  # The **actual** interpretation instant, when one was established. When it was
+  # not, the field is empty and the document says so rather than substituting a
+  # fabricated instant - a derived document must never claim an interpretation
+  # time it does not have.
+  let timestampEstablished = provenance.interpretationTimestamp.len > 0
   decoder["interpretation_timestamp"] =
     newJString(provenance.interpretationTimestamp)
+  decoder["interpretation_timestamp_established"] = newJBool(timestampEstablished)
+  if not timestampEstablished:
+    decoder["interpretation_timestamp_note"] = newJString("the actual " &
+      "interpretation instant was not established by the producer of this " &
+      "reading, so none is stated; an interpretation instant is never invented")
+  # A reproducibility timestamp is only ever a pinned instant used to make a
+  # deterministic regeneration reproducible. It is distinct from the actual
+  # interpretation instant and from the source acquisition instant, and it is
+  # published under its own name so the three can never be confused.
+  if provenance.reproducibilityTimestamp.len > 0:
+    decoder["reproducibility_timestamp"] =
+      newJString(provenance.reproducibilityTimestamp)
+    decoder["reproducibility_timestamp_note"] = newJString("a pinned instant " &
+      "used only to make this regeneration reproducible; it is neither the " &
+      "actual interpretation instant nor the source acquisition instant")
   decoder["origin"] = newJString(ReinterpretationOrigin)
   result["decoder"] = decoder
 
@@ -464,38 +521,48 @@ proc reinterpretReceipt*(receipt: JsonNode,
       newJInt(corrected["self_test"]["unused_slots"].getInt)
   result["correction"] = correction
 
-  # Two kinds of limitation are published separately, because they answer
-  # different questions and a reader must not attribute one to the other.
+  # Three kinds of limitation are published separately, because they answer
+  # different questions and a reader must never attribute one to another.
   #
-  # An **inherited** limitation is a fact the input evidence itself establishes:
-  # the receipt's own recorded limitations, and the state of each question whose
-  # response the original acquisition did not obtain, obtained only in part or
-  # could not interpret. It is derived from the receipt and is never asserted for
-  # a receipt it does not describe - a receipt that carries no command evidence
-  # acquires no device-specific statement at all.
+  # An **acquisition** limitation is a fact the original acquisition itself
+  # establishes: a question that was not obtained, obtained only in part, or
+  # whose count was never observed. It is derived from the receipt's evidence
+  # and is never asserted for a receipt it does not describe - a receipt that
+  # carries no command evidence acquires no device-specific statement at all.
   #
-  # A **decoder** limitation is what this reading itself does not claim. It holds
-  # for the current interpretation whatever receipt is read, and it is kept apart
-  # so that a historical restriction is never attributed to the current decoder.
-  var inherited = newJArray()
+  # A **historical-decoder** limitation is the receipt's own recorded
+  # `limitations` array verbatim: what the decoders that ran at the time did and
+  # did not interpret. It is retained under this name as historical provenance
+  # so that a statement such as "this decoder does not read the informational
+  # exceptions log page" is preserved as a fact about the *old* decoder. When the
+  # corrected reading now succeeds at that same page, the old statement must
+  # **not** be presented as a current inability, so it is kept out of the
+  # current lists below.
+  #
+  # A **decoder** limitation is what this reading itself does not claim. It
+  # holds for the current interpretation whatever receipt is read, and it
+  # restates, in the present tense, only the restrictions that still hold after
+  # the correction.
+  var historicalDecoderLimits = newJArray()
   if receipt.hasKey("limitations"):
     for limitation in receipt["limitations"]:
-      inherited.add limitation
+      historicalDecoderLimits.add limitation
+  var acquisitionLimits = newJArray()
   let evidenceRows = if receipt.hasKey("command_evidence"):
                        receipt["command_evidence"].len else: 0
   if evidenceRows == 0:
-    inherited.add newJString("the receipt carries no command evidence, so " &
-      "this reading establishes no observation and asserts no " &
+    acquisitionLimits.add newJString("the receipt carries no command evidence, " &
+      "so this reading establishes no observation and asserts no " &
       "device-specific history")
   else:
     let scanLimitation = backgroundScanLimitation(evidenceFor(receipt, 0x15, 0x00),
       scan.captured, scan.declaredTotal, scan.unretrieved,
       scan.node["outcome"].getStr)
     if scanLimitation.len > 0:
-      inherited.add newJString(scanLimitation)
+      acquisitionLimits.add newJString(scanLimitation)
     let defectLimitation = pendingDefectLimitation(evidenceFor(receipt, 0x15, 0x01))
     if defectLimitation.len > 0:
-      inherited.add newJString(defectLimitation)
+      acquisitionLimits.add newJString(defectLimitation)
   var decoderLimits = newJArray()
   decoderLimits.add newJString("the background-scan roster published here is " &
     "the event roster of the acquired page at the instant it was read; a " &
@@ -507,14 +574,36 @@ proc reinterpretReceipt*(receipt: JsonNode,
     "informational exception was reported then - whatever the qualifier byte " &
     "contains, because its meaning is unspecified beside a zero ASC - and it " &
     "is not a media-health pass")
+  decoderLimits.add newJString("the protocol-specific port page is presented " &
+    "as an inventory of parameter codes and preserved raw bytes; per-PHY " &
+    "counters are observed through sysfs and are never decoded from those bytes")
   decoderLimits.add newJString("this reinterpretation establishes no surface " &
     "coverage, no storage admission and no media verdict")
   decoderLimits.add newJString("the original terminal receipt is unmodified; " &
     "this document is a separate offline reading of its captured bytes")
+  # `inherited_limitations` is kept for readers of the predecessor document: it
+  # is every fact the input evidence establishes, i.e. the acquisition
+  # limitations plus the historical-decoder statements. `acquisition_limitations`
+  # and `historical_decoder_limitations` are the two explicit, separately named
+  # lists a surface should read instead of inferring the split from this union.
+  var inherited = newJArray()
+  for limitation in acquisitionLimits:
+    inherited.add limitation
+  for limitation in historicalDecoderLimits:
+    inherited.add limitation
+  result["acquisition_limitations"] = acquisitionLimits
+  result["historical_decoder_limitations"] = historicalDecoderLimits
   result["inherited_limitations"] = inherited
   result["decoder_limitations"] = decoderLimits
+  # `remaining_limitations` is the compatibility union of what still limits a
+  # current reading: the acquisition limitations and the current decoder's own
+  # claims. It deliberately does NOT include the historical-decoder statements,
+  # so a superseded old-decoder restriction - such as "this decoder does not read
+  # the informational exceptions log page" when the corrected reading now decodes
+  # it - is never presented as a current inability. The original statement stays
+  # available under `historical_decoder_limitations`.
   var limitations = newJArray()
-  for limitation in inherited:
+  for limitation in acquisitionLimits:
     limitations.add limitation
   for limitation in decoderLimits:
     limitations.add limitation

@@ -12,7 +12,8 @@ import std/[json, os, posix, strutils, times]
 from ironkeeper/service/net import Listener, acceptConnection, receiveSome,
   sendSome
 from ironkeeper/service/state import ServiceState, MaxConnections,
-  statusDocument, devicesDocument, jobsDocument, findJob, jobView
+  statusDocument, devicesDocument, jobsDocument, diagnosticDocument, findJob,
+  jobView
 from ironkeeper/service/dashboard import DashboardHtml
 
 const
@@ -75,6 +76,28 @@ proc route*(state: ServiceState, target: string): HttpResponse =
                      "}\n")
     return respond(200, "application/json",
                    state.jobView(found.record).pretty(2) & "\n")
+  if target.startsWith("/api/v1/diagnostics/"):
+    let rest = target["/api/v1/diagnostics/".len .. ^1]
+    var jobId = rest
+    var page = 0
+    let marker = rest.rfind("/events/")
+    if marker > 0:
+      jobId = rest[0 ..< marker]
+      let pageText = rest[marker + "/events/".len .. ^1]
+      try:
+        page = parseInt(pageText)
+      except ValueError:
+        return respond(400, "application/json",
+                       "{\"error\":\"malformed_page\"}\n")
+    if jobId.len == 0:
+      return respond(404, "application/json", "{\"error\":\"no_job\"}\n")
+    let detail = state.diagnosticDocument(jobId, page)
+    if not detail.ok:
+      return respond(404, "application/json",
+                     "{\"error\":\"" & detail.reason & "\",\"job_id\":" &
+                     escapeJson(jobId) & "}\n")
+    return respond(200, "application/json",
+                   detail.document.pretty(2) & "\n")
   respond(404, "application/json", "{\"error\":\"not_found\"}\n")
 
 # ---- connection handling ---------------------------------------------------

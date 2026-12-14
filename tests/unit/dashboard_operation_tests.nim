@@ -630,6 +630,44 @@ proc witnessAssociationUniqueness(t: TestSuite) =
                                        @[record]))["devices"][0]
   t.checkEq("a single match is still attributed", single["job_id"].getStr, JobOne)
 
+proc witnessCapacityConsistency(t: TestSuite) =
+  ## A changed capacity for the same stable identity is surfaced as a
+  ## consistency note beside a confirmed association, never silently ignored and
+  ## never used to deny a stable-identity match. This is the "changed capacity"
+  ## case of the device-evidence association matrix.
+  let recorded = DeviceIdentity(key: "8:16", wwn: "0x5000", serial: "SN1",
+                                registration: "41",
+                                capacityBytes: "4000787030016")
+  let resized = DeviceIdentity(key: "8:16", wwn: "0x5000", serial: "SN1",
+                               registration: "41",
+                               capacityBytes: "8001574060032")
+  let changed = associate(recorded, resized)
+  t.check("W1 a changed capacity keeps the stable identity confirmed",
+          changed.confirmed)
+  t.check("W1 the capacity change is surfaced beside the association",
+          changed.capacityNote.len > 0)
+  t.checkContains("W1 the capacity note states the recorded capacity",
+                  changed.capacityNote, "4000787030016")
+  t.checkContains("W1 the capacity note states the observed capacity",
+                  changed.capacityNote, "8001574060032")
+  # A unique match with a changed capacity is still unique, and the note travels
+  # with the resolved association.
+  let resolved = resolveAssociation(recorded, @[resized])
+  t.check("W1 a changed capacity does not break a unique attribution",
+          resolved.unique)
+  t.check("W1 the resolved association carries the capacity note",
+          resolved.association.capacityNote.len > 0)
+  # An unchanged capacity states no note.
+  let same = associate(recorded, DeviceIdentity(key: "8:32", wwn: "0x5000",
+                                                serial: "SN1", registration: "41",
+                                                capacityBytes: "4000787030016"))
+  t.check("W1 an unchanged capacity states no note", same.capacityNote.len == 0)
+  # An unstated capacity is not a differing one.
+  let unstated = associate(recorded, DeviceIdentity(key: "8:16", wwn: "0x5000",
+                                                    serial: "SN1"))
+  t.check("W1 an unstated capacity states no note",
+          unstated.capacityNote.len == 0)
+
 proc witnessTerminalPresentation(t: TestSuite) =
   ## A finished operation is presented from its validated receipt.
   let directory = uniqueTempDir("irk-dashboard-terminal")
@@ -875,6 +913,186 @@ proc witnessRefreshConsistency(t: TestSuite) =
   t.checkContains("coverage and execution read the same presentation", doc,
                   "var j=presentationFor(view&&view.job_id)||view;")
 
+proc witnessDeviceEvidence(t: TestSuite) =
+  ## Persistent device evidence: a newer refused attempt that **published a
+  ## durable refusal receipt** neither erases nor conceals an older established
+  ## observation, and the fleet counts are derived from that same evidence
+  ## rather than asserted as constants.
+  ##
+  ## The two receipts are deliberately different in the way that matters: the
+  ## established one carries the coverage a real surface read publishes, and
+  ## the refusal one carries no measured byte. Receipt publication alone is
+  ## therefore not what the projection counts - the measurement is.
+  let directory = uniqueTempDir("irk-dashboard-evidence")
+  defer: removeDir(directory)
+  let established = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023",
+                              jsCompleted)
+  doAssert publishRecord(directory, established)
+  let incomplete = publishTerminalOnce(directory, established.jobId,
+    %*{"schema_version": 1, "verdict": "INCOMPLETE", "stage": "TERMINAL",
+       "authority": {"admission_decision": "granted"},
+       "coverage": {"capacity_bytes": 4000787030016,
+                    "bytes_read": 4000787030016,
+                    "bytes_requested": 4000787030016, "complete": true,
+                    "coverage_basis_points": 10000, "transfers": 10,
+                    "direct_io": true}})
+  doAssert incomplete.ok, incomplete.reason
+  # A newer attempt of the same operation that **actually publishes** a durable
+  # refusal receipt. It read no byte, so it must appear as the latest attempt
+  # and as the latest published receipt, and must establish nothing.
+  let refused = newRecord(JobTwo, "8:16", "0x5000", "SN1", "ST4000NM0023",
+                          jsRefused)
+  doAssert publishRecord(directory, refused)
+  let refusal = publishTerminalOnce(directory, refused.jobId,
+    %*{"schema_version": 1, "verdict": "REFUSED", "stage": "TERMINAL",
+       "authority": {"admission_decision": "denied"}})
+  doAssert refusal.ok, refusal.reason
+  let scanned = observation("8:16", "sdb", "0x5000", "SN1", "ST4000NM0023",
+                            vendor = "SEAGATE", registration = "41")
+  let untouched = observation("8:32", "sdc", "0x5001", "SN9", "OTHER",
+                              vendor = "OTHER", registration = "77")
+  let document = devicesDocument(
+    stateOf(directory, @[scanned, untouched], @[refused, established]))
+  let card = document["devices"][0]
+  t.checkEq("the latest attempt is the newer refused job",
+            textOf(card, "evidence", "surface", "latest_attempt", "job_id"),
+            JobTwo)
+  let attemptReceipt = card["evidence"]["surface"]["latest_attempt"]
+  t.check("the newer refusal published its durable receipt",
+          attemptReceipt["receipt_published"].getBool)
+  t.check("a refusal with zero bytes read establishes no measurement",
+          not attemptReceipt["establishes_evidence"].getBool)
+  t.checkEq("the refusal is the latest published receipt",
+            textOf(card, "evidence", "surface", "latest_published_receipt",
+                    "job_id"), JobTwo)
+  t.checkEq("the refusal does not erase the established observation",
+            textOf(card, "evidence", "surface", "latest_established", "job_id"),
+            JobOne)
+  t.checkEq("the established observation keeps its media verdict",
+            textOf(card, "evidence", "surface", "latest_established",
+                    "media_verdict"), "INCOMPLETE")
+  t.check("the established observation states it establishes a measurement",
+          card["evidence"]["surface"]["latest_established"][
+            "establishes_evidence"].getBool)
+  t.check("a device with no diagnostic has no established diagnostic",
+          card["evidence"]["diagnostic"]["latest_established"].kind == JNull)
+  let untouchedEstablished =
+    document["devices"][1]["evidence"]["surface"]["latest_established"]
+  t.check("the untouched device has no established surface evidence",
+          untouchedEstablished.kind == JNull)
+  let fleet = document["fleet"]
+  t.checkEq("both disks are counted by transport",
+            fleet["transport"]["sas"].getInt, 2)
+  t.checkEq("one device has established surface evidence",
+            fleet["surface_evidence"].getInt, 1)
+  t.checkEq("no device has established diagnostic evidence",
+            fleet["diagnostic_evidence"].getInt, 0)
+  t.checkEq("the untouched device is unassessed",
+            fleet["unassessed"].getInt, 1)
+  t.checkEq("the incomplete verdict requires review",
+            fleet["attention"].getInt, 1)
+  t.checkEq("no operation is active", fleet["active_operations"].getInt, 0)
+
+proc witnessMediaQualificationEvidence(t: TestSuite) =
+  ## F01: the historical physical campaign carries `media_qualification`. A
+  ## surface collection that knew only `surface_read` would silently drop it, so
+  ## the projected device must retain its established surface coverage and its
+  ## historical INCOMPLETE verdict.
+  let directory = uniqueTempDir("irk-dashboard-mq")
+  defer: removeDir(directory)
+  var qualification = newRecord(JobOne, "8:16", "0x5000", "SN1",
+                                "ST4000NM0023", jsCompleted)
+  qualification.operation = "media_qualification"
+  doAssert publishRecord(directory, qualification)
+  let receipt = publishTerminalOnce(directory, qualification.jobId,
+    %*{"schema_version": 1, "verdict": "INCOMPLETE", "stage": "TERMINAL",
+       "authority": {"admission_decision": "granted"},
+       "coverage": {"capacity_bytes": 900185481216, "bytes_read": 900185481216,
+                    "complete": true, "coverage_basis_points": 10000}})
+  doAssert receipt.ok, receipt.reason
+  let scanned = observation("8:16", "sdj", "0x5000", "SN1", "ST4000NM0023",
+                            vendor = "IBM-ESXS", registration = "18",
+                            capacity = "900185481216")
+  let document = devicesDocument(stateOf(directory, @[scanned], @[qualification]))
+  let card = document["devices"][0]
+  t.checkEq("F01 a media qualification is surface evidence",
+            textOf(card, "evidence", "surface", "latest_established", "job_id"),
+            JobOne)
+  t.checkEq("F01 the historical INCOMPLETE verdict is retained",
+            textOf(card, "evidence", "surface", "latest_established",
+                    "media_verdict"), "INCOMPLETE")
+  t.check("F01 the historical coverage is retained",
+          card["evidence"]["surface"]["latest_established"][
+            "establishes_evidence"].getBool)
+  t.checkEq("F01 the device retains established surface coverage",
+            document["fleet"]["surface_evidence"].getInt, 1)
+
+proc witnessApplicability(t: TestSuite) =
+  ## F03: a historical full scan against a different capacity is published with
+  ## the capacity it was accepted against, and is not presented as a current
+  ## full-device qualification.
+  let directory = uniqueTempDir("irk-dashboard-applicability")
+  defer: removeDir(directory)
+  var recorded = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023",
+                           jsCompleted)
+  recorded.capacityBytes = "4000787030016"
+  doAssert publishRecord(directory, recorded)
+  let receipt = publishTerminalOnce(directory, recorded.jobId,
+    %*{"schema_version": 1, "verdict": "SURFACE_ATTESTED", "stage": "TERMINAL",
+       "authority": {"admission_decision": "granted"},
+       "coverage": {"bytes_read": 4000787030016, "complete": true}})
+  doAssert receipt.ok, receipt.reason
+  # The same stable identity now reports twice the capacity.
+  let resized = observation("8:16", "sdb", "0x5000", "SN1", "ST4000NM0023",
+                            vendor = "SEAGATE", registration = "41",
+                            capacity = "8001574060032")
+  let document = devicesDocument(stateOf(directory, @[resized], @[recorded]))
+  let established =
+    document["devices"][0]["evidence"]["surface"]["latest_established"]
+  t.checkEq("F03 the original capacity is published",
+            established["capacity_bytes"].getStr, "4000787030016")
+  t.check("F03 the consistency note is published",
+          established["capacity_note"].getStr.len > 0)
+  t.check("F03 the historical scan is not a current qualification",
+          not established["applies_to_current_capacity"].getBool)
+  t.check("F03 the applicability statement is published",
+          established["applicability"].getStr.len > 0)
+
+proc witnessAttentionDecision(t: TestSuite) =
+  ## F04/F05: attention is one decision with explicit reasons. A diagnostic
+  ## failure and an evidence-backed adverse observation are included, and the
+  ## fleet count reads the same decision the device card publishes.
+  let directory = uniqueTempDir("irk-dashboard-attention")
+  defer: removeDir(directory)
+  var diagnostic = newRecord(JobOne, "8:16", "0x5000", "SN1", "ST4000NM0023",
+                             jsCompleted)
+  diagnostic.operation = "sas_diagnostics"
+  doAssert publishRecord(directory, diagnostic)
+  let receipt = publishTerminalOnce(directory, diagnostic.jobId,
+    %*{"schema_version": 1, "operation": "sas_diagnostics",
+       "execution": {"state": "completed", "completeness": "partial"},
+       "command_evidence": [{"page": "0x15"}],
+       "pending_defects": {"count_observed": true, "count": "3"},
+       "reasons": [{"code": "mandatory_observation_missing"}]})
+  doAssert receipt.ok, receipt.reason
+  let scanned = observation("8:16", "sdb", "0x5000", "SN1", "ST4000NM0023",
+                            vendor = "SEAGATE", registration = "41")
+  let document = devicesDocument(stateOf(directory, @[scanned], @[diagnostic]))
+  let card = document["devices"][0]
+  t.check("F04 the diagnostic establishes its command evidence",
+          card["evidence"]["diagnostic"]["latest_established"][
+            "establishes_evidence"].getBool)
+  t.check("F05 the device needs attention", card["needs_attention"].getBool)
+  let reasons = $card["attention_reasons"]
+  t.checkContains("F05 the grown defects are an attention reason", reasons,
+                  "grown pending defect")
+  t.checkContains("F05 the receipt reason code is an attention reason", reasons,
+                  "mandatory_observation_missing")
+  t.checkEq("F05 the fleet count reads the same decision",
+            document["fleet"]["attention"].getInt, 1)
+  t.checkEq("F09 the projection publishes its collection bound",
+            card["evidence"]["collection_bound"].getInt, 16)
+
 proc runSuite*(): int =
   var t = newTestSuite("dashboard-operation-presentation")
   witnessBasisPoints(t)
@@ -885,6 +1103,11 @@ proc runSuite*(): int =
   witnessSnapshotIdentity(t)
   witnessOperationIdentity(t)
   witnessAssociationUniqueness(t)
+  witnessCapacityConsistency(t)
+  witnessDeviceEvidence(t)
+  witnessMediaQualificationEvidence(t)
+  witnessApplicability(t)
+  witnessAttentionDecision(t)
   witnessTerminalPresentation(t)
   witnessMissingTelemetry(t)
   witnessDurableCoverage(t)
