@@ -1,0 +1,70 @@
+Production artifact staged from the committed subject
+=====================================================
+
+ACT: ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01 (W6)
+
+Committed subject
+-----------------
+commit             : 1a27e1495786db153af7dc1dd6384ff8b5da0a9e
+parent (ENTRY_HEAD): 49c51e435a72fb29b2ca8c71f755231f4f61596b
+branch             : act/ironkeeper-device-ownership-safety-01
+commit subject     : Correct the SAS diagnostic acquisition, decoding and evidence semantics
+
+Exported tree
+-------------
+git archive --format=tar HEAD -> /tmp/irk-subject.tar
+archive sha256     : c6a52fc417bc52ddcbe003bedb74380d995c4ca4349f648f01cbd6610d29b4f1
+archive members    : 1664
+provenance file    : .git-archive-commit = 1a27e1495786db153af7dc1dd6384ff8b5da0a9e (= HEAD)
+host extraction    : /root/irk-subject-1a27e14 (clean, no .git, no reuse of the working tree)
+
+Build
+-----
+command            : IRK_BLKID=1 IRK_DEPS_PATH=/root/ironkeeper-work/.deps/jschema \
+                     bash tools/build.sh
+host               : root@192.168.50.201 (x86_64 Linux)
+log                : /tmp/irk-build.log (build_exit=0)
+tail               : "==> build/ironkeeper links libblkid.so.1 ... and references no libblkid
+                      writing interface" / "==> build complete"
+exactly one        : build/ironkeeper is the only application artefact produced for delivery;
+                     build/ironkeeper-testing, build/unit_tests, build/contract_tests and
+                     build/integration_tests are harness binaries and are NOT staged.
+
+Staged artefact
+---------------
+staged path        : /root/ironkeeper-staging/1a27e14/ironkeeper
+sha256             : d2c9242482454563e59d492bd429e17744ae8a787affcedc9f02e28e376293fe
+size (bytes)       : 3776296
+build variant      : production
+embedded identity  : ./build/ironkeeper version --json ->
+                       build_variant  = "production"
+                       source_commit  = "1a27e1495786db153af7dc1dd6384ff8b5da0a9e"
+                       source_qualified = true
+linkage            : libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1
+                     (libm, libc, ld-linux-x86-64 only besides; see ironkeeper.linkage.txt)
+test seams         : strings -a build/ironkeeper | grep -c IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT = 0
+                     (no test-only transport, no fixture seam compiled into the artefact)
+
+Deployed incumbent preserved (untouched)
+---------------------------------------
+/usr/local/bin/ironkeeper
+sha256             : 750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1
+systemd unit       : ironkeeper = active (not restarted, not stopped, not replaced)
+No file under /usr/local/bin, /etc/systemd/system, the job registry or the
+maintenance-authority store was written by this ACT.
+
+Offline reinterpretation of the physical receipt
+------------------------------------------------
+source (committed): .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01/offline-reinterpretation.json
+staged copy       : /root/ironkeeper-staging/1a27e14/offline-reinterpretation.json
+origin            : offline_reinterpretation
+decoder           : irk-scsi-diagnostic-offline-v1
+receipt digest    : 61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f (unchanged)
+job identity      : job-20261214T122710Z-0001
+Not registered as a production job; it is a separate document beside the staged
+artefact, never inside the job registry.
+
+Not performed (out of scope)
+----------------------------
+No deployment, no service replacement, no physical diagnostic submission, no
+device open, no self-test initiation, no LOG SELECT, no registry write.
