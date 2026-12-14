@@ -187,16 +187,25 @@ def write_authority(key, seq, operations, minutes=10, start_offset=0):
     return document
 
 
-def write_transport(key, seq):
+def write_transport(key, seq, bodies=None, allocation_limited=False):
     """Write the independently specified response document of the fixture.
 
     The transport in the worker is a test-build-only seam. It checks the
     subject and registration below against the admitted operation and refuses
     every command when they do not match. It records each command it receives
     in JOURNAL; the witness compares that journal with the intended roster.
+
+    `allocation_limited` is stated only by a document that models a
+    variable-length device: the response literal is then the device's whole
+    page and the transport answers the validated allocation with its prefix,
+    exactly as a device with a larger page does. A document that omits the
+    flag keeps the incumbent rule - a literal larger than the allocation
+    contradicts the command it answers.
     """
     document = {"subject": key, "registration": seq,
-                "responses": {name: body for name, body in PAGE_BODIES.items()}}
+                "responses": dict(PAGE_BODIES) if bodies is None else bodies}
+    if allocation_limited:
+        document["allocation_limited"] = True
     with open(TRANSPORT, "w") as handle:
         json.dump(document, handle, indent=1, sort_keys=True)
         handle.write("\n")
@@ -204,6 +213,37 @@ def write_transport(key, seq):
         os.unlink(JOURNAL)
     except OSError:
         pass
+
+
+LARGE_EVENTS = 2048
+LARGE_TOTAL = 49172
+
+
+def large_scan_page():
+    """The realistic complete background-scan page of exactly 49,172 bytes.
+
+    A four-byte header declaring 49,168 payload bytes, the twelve-byte status
+    parameter and 2,048 ordinary twenty-byte event parameters, each with its
+    own parameter code. Every parameter is written at its defined length and
+    the run ends exactly on the declared boundary, so the page is
+    protocol-correct rather than padded with oversized filler.
+    """
+    payload = bytearray()
+    payload += bytes.fromhex("0000" + "03" + "0c" + "00000e10" + "00" + "00"
+                             + "0001" + "ffff" + "0000")
+    for index in range(1, LARGE_EVENTS + 1):
+        payload += bytes([(index >> 8) & 0xFF, index & 0xFF, 0x03, 0x14])
+        payload += (3600 + index).to_bytes(4, "big")
+        payload += bytes([0x51, 0x17, 0x01, 0x30, 0x00, 0x00, 0x00, 0x00])
+        payload += (index * 8 + 0x1000).to_bytes(8, "big")
+    header = bytes([0x15, 0x00, (len(payload) >> 8) & 0xFF,
+                    len(payload) & 0xFF])
+    return (header + payload).hex()
+
+
+def large_event_lba(index):
+    """The block address the page above writes for one event."""
+    return str(index * 8 + 0x1000)
 
 
 def rpc(method, params):
@@ -431,6 +471,7 @@ def main():
               sha(PRODUCTION_AUTHORITY))
         duplicate_active(key, seq)
         negatives(key, seq)
+        large_response(key, seq)
         conserve(name)
     finally:
         if globals().get("SERVICE") is not None:
@@ -771,7 +812,88 @@ def negatives(key, seq):
     write_authority(key, seq, OPS)
 
 
-def conserve(name):
+def large_response(key, seq):
+    """Carry a realistic 49,172-byte page through the production boundary.
+
+    The fixture transport is declared `allocation_limited`, so the planned
+    1,024-byte command is answered with the prefix of the page and the one
+    length-driven expansion with the whole page - the same two-command shape
+    the physical capture established. The witness then reads the durable
+    receipt, the control socket and the HTTP surface and requires each of them
+    to conserve the event roster exactly.
+    """
+    page = large_scan_page()
+    check("the realistic page is 49,172 bytes", len(page) // 2 == LARGE_TOTAL,
+          str(len(page) // 2))
+    bodies = dict(PAGE_BODIES)
+    bodies["LOG SENSE 0X15/0X00"] = page
+    write_transport(key, seq, bodies, allocation_limited=True)
+    write_authority(key, seq, OPS)
+    answer = submit(key)
+    check("the large-response submission is accepted", "result" in answer,
+          json.dumps(answer)[:300])
+    if "result" not in answer:
+        return
+    job_id = answer["result"]["job_id"]
+    print("  accepted large-response job %s" % job_id, flush=True)
+    wait_terminal(job_id)
+    path = os.path.join(job_dir(job_id), "terminal.json")
+    check("the large-response job published a terminal receipt",
+          os.path.exists(path))
+    if not os.path.exists(path):
+        return
+    receipt = json.load(open(path))
+    evidence = receipt.get("command_evidence", [])
+    check("the receipt carries both responses of the expanded question",
+          len(evidence) == len(PAGE_BODIES) + 1, "%d rows" % len(evidence))
+    expansion = [row for row in evidence
+                 if row.get("question") == "background_scan"
+                 and row.get("attempt") == 2]
+    check("the receipt records the one issued expansion",
+          len(expansion) == 1, "%d rows" % len(expansion))
+    if expansion:
+        row = expansion[0]
+        check("the expansion retained the whole declared response",
+              row.get("raw_bytes") == LARGE_TOTAL
+              and row.get("available_length") == LARGE_TOTAL
+              and row.get("truncated") is False,
+              "%s/%s/%s" % (row.get("raw_bytes"), row.get("available_length"),
+                            row.get("truncated")))
+        check("the expansion preserved the whole response literal",
+              len(row.get("raw_hex", "")) == LARGE_TOTAL * 2,
+              str(len(row.get("raw_hex", ""))))
+    scan = receipt.get("background_scan", {})
+    events = scan.get("events", [])
+    check("the receipt conserves every background-scan event",
+          len(events) == LARGE_EVENTS, "%d events" % len(events))
+    check("the receipt states the event roster is complete",
+          scan.get("events_complete") is True, str(scan.get("events_complete")))
+    conserved = len(events) == LARGE_EVENTS and all(
+        event.get("lba") == large_event_lba(index + 1)
+        for index, event in enumerate(events))
+    check("the receipt keeps every event address in order", conserved,
+          "" if conserved else str(events[:2]))
+    journal = [line.strip().upper() for line in open(JOURNAL)]
+    check("the fixture transport received the roster and one expansion",
+          len(journal) == len(PAGE_BODIES) + 1, "%d commands" % len(journal))
+    over_socket = rpc("attestation.report", {"job_id": job_id})
+    check("the large-response receipt is retrievable over the control socket",
+          "result" in over_socket and over_socket["result"] == receipt,
+          json.dumps(over_socket.get("error", {}))[:200])
+    served = http("/api/v1/jobs/" + job_id).get("terminal", {})
+    view = served.get("diagnostic_report", {}).get("background_scan", {})
+    check("the large-response roster is conserved over HTTP",
+          served.get("published") is True
+          and len(view.get("events", [])) == LARGE_EVENTS
+          and [event.get("lba") for event in view.get("events", [])]
+          == [event.get("lba") for event in events],
+          "%d events" % len(view.get("events", [])))
+    check("the large-response execution completed",
+          served.get("execution", {}).get("disposition") == "completed",
+          str(served.get("execution", {}).get("disposition")))
+
+
+
     job_id = globals().get("POSITIVE_JOB")
     digest = globals().get("POSITIVE_RECEIPT_DIGEST")
     if not job_id:

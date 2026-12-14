@@ -1,0 +1,141 @@
+W3 - ACCOUNTING AND REINTERPRETATION
+====================================
+
+ENTRY_HEAD: 2209ae4c7ef3512cd8768df1063c0c996311be96
+Focused witness host: macOS arm64 developer workstation, Nim 2.2.4
+Focused witness command (reproduced verbatim):
+  nim c -r --mm:orc --nimcache:/tmp/irk-c1/nimcache --passC:-I$(pwd)/src \
+      --path:src --path:tests/unit -d:ironkeeperTestSeams \
+      -o:/tmp/irk-c1/correction \
+      tests/unit/storage_scsi_diagnostic_correction_tests.nim
+AFTER (subject with these corrections):
+  ok   scsi_diagnostic_correction (296 checks, 131 ms)
+
+1. CORRECTIONS
+---------------
+C-W3-1 src/ironkeeper/storage/scsiacquisition.nim, acquire().
+  Before: the affordability of the one expansion was decided against the
+  evidence budget the first command received, so the bytes the first response
+  already retains were not charged. A budget that covered the expansion alone
+  admitted a retained pair larger than the operation budget.
+  After: the expansion is decided against `evidenceBudget - retainedPrefix`,
+  where the prefix is what the first response retains (bounded by the same
+  per-command ceiling the evidence writer applies). A pair above the budget is
+  refused with `alEvidenceBudget` and the detail states both numbers.
+
+C-W3-2 src/ironkeeper/storage/diagreport.nim, assess(); the assessment document.
+  Before: every evidence row with attempt > 1 counted as an issued expansion,
+  including the row of an expansion the guarded boundary refused. A refused
+  attempt was therefore reported as an issued command.
+  After: `acquisition_expansions` counts only expansion attempts that reached
+  the transport; `refused_expansions` counts the attempts refused by the
+  guarded boundary. Both are counted from the evidence rows, so the two
+  quantities cannot disagree with what the rows state.
+
+C-W3-3 src/ironkeeper/service/diagnostic_executor.nim, settleExecution().
+  Before: completion was `guard.asked >= planned.questions.len` - the guard's
+  transport-command count compared with the plan's question count - and the
+  receipt's `questions_asked` was `guard.asked`.
+  After: completion is `report.assessment.attemptedQuestions >=
+  planned.questions.len and unattemptedQuestions == 0`, and `questions_asked`
+  is the logical question count. An expansion spends a further command on a
+  question the plan already named, so the question count no longer depends on a
+  command count at all.
+
+C-W3-4 src/ironkeeper/storage/reinterpret.nim, limitations.
+  Before: the receipt's own limitations and the statements of the current
+  reading were appended to one array (`remaining_limitations`), so a historical
+  restriction could be read as a limit of the present decoder.
+  After: `inherited_limitations` states the receipt's own limitations verbatim
+  plus the two inherited facts (the acquisition-limited background-scan history
+  and the unsupported pending-defect measurement); `decoder_limitations` states
+  the three limits of this reading (one page at one instant, no surface
+  coverage, a separate document beside an unmodified receipt);
+  `remaining_limitations` keeps the union for readers of the predecessor
+  document.
+
+C-W3-5 src/ironkeeper/storage/reinterpret.nim, correction block.
+  Before: the corrected self-test counts were read unconditionally from the
+  corrected node, so a receipt that preserved no self-test response bytes
+  aborted the reinterpretation with a missing-key error.
+  After: the counts are stated only when the corrected reading established
+  them; a missing count stays absent instead of becoming a zero or an abort.
+
+2. WITNESSES (production seams: acquire, runDiagnosticComposition, settleExecution,
+   reinterpretReceipt)
+------------------------------------------------------------------------------
+G01 both responses charged to the retention budget. The pair is 1,024 + 49,172
+    = 50,196 bytes.
+      budget 50,195 -> limit = alEvidenceBudget, one command issued, the first
+                       response remains the evidence;
+      budget 50,196 -> limit = alNone, both commands issued.
+G02 an expansion refused at the guarded boundary:
+      acquisition_expansions = 0, refused_expansions = 1,
+      transport_commands = 1, attempted_questions = 1.
+G03 an expansion actually issued:
+      acquisition_expansions = 1, refused_expansions = 0,
+      transport_commands = 2, attempted_questions = 1.
+G04 settleExecution over a one-question roster that cost two transport commands:
+      stop = gsComplete, questionsAsked = 1 (the logical question count, not
+      the two commands), unattemptedQuestions = 0.
+G05 offline reinterpretation of a receipt with one historical limitation and no
+    preserved self-test bytes:
+      inherited_limitations[0] = the receipt's own limitation,
+      inherited_limitations.len > 1 (the two inherited facts),
+      decoder_limitations.len = 3,
+      remaining_limitations.len = inherited + decoder,
+      no decoder limitation is attributed to history,
+      the input receipt is not modified (its limitations array is unchanged),
+      no corrected self-test count is stated (absent, not zero).
+
+3. NON-VACUITY REVERSAL (temporarily reversed, then restored byte-exact)
+--------------------------------------------------------------------------
+Reversals applied to the same subject:
+  * scsiacquisition: remainingBudget = evidenceBudget (the prefix is not
+    charged);
+  * diagreport: every attempt > 1 counted as an issued expansion;
+  * diagnostic_executor: questionsAsked = guard.asked and completion from
+    guard.asked >= planned.questions.len.
+Result: FAIL scsi_diagnostic_correction (7 of 296 checks failed):
+  G01 a budget covering only the expansion refuses it: expected
+      alEvidenceBudget but got alNone
+  G01 the refused expansion reached no transport: expected 1 but got 2
+  G01 the first response remains the evidence: expected 1 but got 2
+  G02 a refused expansion is not an issued expansion: expected 0 but got 1
+  G02 the refused expansion is counted as refused: expected 1 but got 0
+  G04 the fully attempted roster completes: expected gsComplete but got
+      gsAuthorised
+  G04 the question count is the logical question count: expected 1 but got 0
+Restore: the three files were copied back from a pre-reversal backup and the
+recorded digests re-verified:
+  src/ironkeeper/storage/scsiacquisition.nim: OK
+  src/ironkeeper/storage/diagreport.nim: OK
+  src/ironkeeper/service/diagnostic_executor.nim: OK
+  (sha256 983337d57424326d28bde0747ec73345477bf6e05e398e6a8b30b7117d62472c,
+   3690a9fe784c990e34f3966c7a171e4827b9820881e817d5bf2692e3b8f5f459,
+   cbeb57ad827f1919a87e1e12e214e2cdb511ffe8a1c1bef98c960c3a6186f3d2)
+Re-run after restore: ok scsi_diagnostic_correction (296 checks, 131 ms).
+
+4. DERIVED REPORT REGENERATED, ORIGINAL RECEIPT UNMODIFIED
+------------------------------------------------------------
+tool      : tools/reinterpret_receipt.nim (built with nim c --mm:orc --path:src)
+command   : reinterpret_receipt \
+            .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-PHYSICAL-COMMISSIONING-01/receipt/terminal.json \
+            .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01/offline-reinterpretation.json \
+            2026-12-14T16:55:00Z
+receipt   : sha256 61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+            before and after the regeneration (identical; the receipt is only
+            read, never written)
+derived   : sha256 4aea34fea000f56fad0ac364305e976667fd9c1c53672011aaee5d83cd2a1deb
+            (the derived document is an artifact of the decoder, not the
+            receipt, and it is regenerated in place)
+preserved :
+  * pending defects: outcome device_rejected, support observed_unsupported,
+    count_observed false, count "" - the measurement stays unavailable and is
+    never a zero count;
+  * background scan: 41 preserved events, events_complete false, 1,024 of
+    49,172 bytes captured, 48,148 unretrieved - the history stays incomplete;
+  * informational exceptions: 0x00/0x00 with 29 C, canonical page name;
+  * the historical execution disposition ("completed", with assessment
+    completeness "partial") is carried unchanged from the receipt, and every
+    receipt field is untouched because the receipt digest is identical.

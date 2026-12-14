@@ -92,17 +92,21 @@ proc settleExecution*(execution: var DiagnosticExecution,
   ## device answered is the completeness of the evidence, and it decides
   ## nothing about whether every question was asked.
   execution.report = report
-  execution.questionsAsked = guard.asked
+  # The question count is the **logical** question count the assessment derived
+  # from the plan and the capability records, not the number of transport
+  # commands the guard permitted: a length-driven expansion spends one further
+  # command on a question the plan already named, so the guard's command count
+  # is not a count of questions.
+  execution.questionsAsked = report.assessment.attemptedQuestions
   execution.plan = @[]
   for plannedQuestion in planned.questions:
     execution.plan.add plannedQuestion.name
-  # The roster is exhausted exactly when no question was left unattempted and
-  # the guard never stopped the operation. The command count is **not** the
-  # question count: a length-driven expansion spends one further command on a
-  # question the plan already named, so `guard.asked` may exceed the plan's
-  # size on a fully completed execution. Comparing the two as equals would
-  # report such an execution as failed while every question had been asked.
-  if guard.stop == gsAuthorised and guard.asked >= planned.questions.len and
+  # The roster is exhausted exactly when every planned logical question was
+  # attempted and the guard never stopped the operation. Completion is derived
+  # from the authoritative logical-question accounting, never from a command
+  # count that an expansion can inflate.
+  if guard.stop == gsAuthorised and
+     report.assessment.attemptedQuestions >= planned.questions.len and
      report.assessment.unattemptedQuestions == 0:
     finished(guard)
   execution.stop = guard.stop
@@ -413,6 +417,20 @@ when defined(ironkeeperTestSeams):
     let registration = registrationNode.getStr
     if subject.len == 0 or registration.len == 0:
       return fixtureRefusal("the fixture transport document is incomplete")
+    # A fixture may model a **variable-length** device: a page whose whole
+    # answer is larger than the allocation the validated command asked for is
+    # then answered with the allocation prefix, exactly as a device with a
+    # larger page answers. The declaration is explicit because the default rule
+    # is the opposite one - a literal larger than the allocation contradicts
+    # the command it answers - and a witness must not be able to break that
+    # rule silently.
+    var allocationLimited = false
+    if document.hasKey("allocation_limited"):
+      let limitedNode = document["allocation_limited"]
+      if limitedNode.kind != JBool:
+        return fixtureRefusal(
+          "the fixture transport allocation_limited flag is not a boolean")
+      allocationLimited = limitedNode.getBool
     # An invocation-owned loop/backing-file identity, when the document names
     # one, must be the backing file it claims to be: it must resolve inside the
     # same trusted state root, it must be a **regular file** as decided by the
@@ -509,11 +527,19 @@ when defined(ironkeeperTestSeams):
         return refusedResponse(built, "the fixture response for " & commandText &
           " is not hexadecimal data within the transport bound")
       if data.len > built.transferLength:
-        # A response larger than the allocation the validated command asked for
-        # is not a short or long transfer of that command: it is a witness that
-        # contradicts the command it answers.
-        return refusedResponse(built, "the fixture response for " & commandText &
-          " exceeds the validated command allocation")
+        if allocationLimited:
+          # The fixture models a device whose page is larger than the
+          # allocation: the validated command asked for a prefix, and the
+          # prefix is what the device transfers. No byte beyond the allocation
+          # is returned, so the transfer is a short one of this command rather
+          # than an answer to a command that was never issued.
+          data.setLen(built.transferLength)
+        else:
+          # A response larger than the allocation the validated command asked
+          # for is not a short or long transfer of that command: it is a
+          # witness that contradicts the command it answers.
+          return refusedResponse(built, "the fixture response for " & commandText &
+            " exceeds the validated command allocation")
       if delayMs > 0:
         sleep(delayMs)
       result = ScsiResponse(outcome: sooCompleted, ioctlOk: true,

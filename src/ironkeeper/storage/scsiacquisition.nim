@@ -232,11 +232,20 @@ proc acquire*(send: DiagnosticTransport, command: DiagnosticCommand,
       $declaration.total & " bytes exceeds the per-page acquisition ceiling " &
       "of " & $pageCeiling & " bytes"
     return
-  if declaration.total > evidenceBudget:
+  # Both responses of one logical question are retained, so the affordability
+  # of the expansion is decided against what the question has left, not against
+  # the budget the first command was given: the prefix the first response
+  # already occupies is charged here, exactly as the evidence writer charges it
+  # afterwards. A budget that only covered the second response would admit an
+  # expansion whose retained pair exceeds the operation's evidence budget.
+  let retainedPrefix = min(probed.raw.len, MaxAcquisitionResponseBytes)
+  let remainingBudget = evidenceBudget - retainedPrefix
+  if remainingBudget < 0 or declaration.total > remainingBudget:
     result.limit = alEvidenceBudget
     result.limitDetail = "the declared complete response of " &
-      $declaration.total & " bytes exceeds the remaining evidence budget of " &
-      $evidenceBudget & " bytes"
+      $declaration.total & " bytes exceeds the evidence budget of " &
+      $remainingBudget & " byte(s) that remains after the " & $retainedPrefix &
+      " byte(s) the first response of this question retains"
     return
 
   # ---- the one permitted expansion ----------------------------------------

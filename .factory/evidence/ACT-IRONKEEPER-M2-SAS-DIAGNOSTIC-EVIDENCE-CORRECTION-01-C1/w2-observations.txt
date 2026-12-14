@@ -1,0 +1,116 @@
+W2 - OBSERVATION TRUTHFULNESS AT THE PRODUCTION COMPOSITION BOUNDARY
+=====================================================================
+
+ENTRY_HEAD: 2209ae4c7ef3512cd8768df1063c0c996311be96
+Focused witness host: macOS arm64 developer workstation, Nim 2.2.4
+Focused witness command (reproduced verbatim):
+  nim c -r --mm:orc --nimcache:/tmp/irk-c1/nimcache --path:src \
+      --path:tests/unit -d:ironkeeperTestSeams \
+      -o:/tmp/irk-c1/correction \
+      tests/unit/storage_scsi_diagnostic_correction_tests.nim
+AFTER (subject with these corrections):
+  ok   scsi_diagnostic_correction (272 checks, 98 ms)
+
+1. CORRECTIONS
+---------------
+C-W2-1 src/ironkeeper/storage/diagreport.nim, emitObservations, page 0x2F/0x00.
+  Before: infoStatus was `observed` whenever the page outcome was observed or
+  truncated, and each field's status then fell back to infoStatus when the
+  field was absent. An answered page that carried no ASC therefore published
+  `observed` with an empty value; an unanswered page whose zero-valued struct
+  field was 0 published `observed 0x00`. Both are fabricated observations.
+  After: a field is `observed` only when the page answered (doObserved or
+  doTruncated) AND the field is present; an absent field of an answered page is
+  `unavailable`; an absent field of a malformed or truncated page is `invalid`.
+  Value is empty for every non-observed field, and the decoder's own detail is
+  the reason.
+
+C-W2-2 src/ironkeeper/storage/scsiinfoexc.nim, decodeInformationalExceptions.
+  Before: a three-byte parameter published byte 2 as the temperature, so the
+  standard's zero "not reported" sentinel became `observed 0`.
+  After: the zero sentinel establishes no temperature; the field stays empty and
+  the detail says the sentinel was reported.
+
+C-W2-3 src/ironkeeper/storage/scsiltl.nim, decodeSelfTestHistory.
+  Before: the duplicate check ran only for populated slots and only slots that
+  reached the established branch recorded their code, so unused/unused,
+  unused/established and established/unused repetitions were not detected. An
+  unused slot excused a repetition, and a repetition after an established slot
+  was silently left as the answer.
+  After: the parameter code is the slot identity; the duplicate check precedes
+  the classification, every well-formed occurrence is recorded, and both
+  occurrences become stsDuplicate. The earlier occurrence is demoted (an
+  established entry is withdrawn from `entries` and `established` is
+  decremented; an unused slot is withdrawn from `unusedSlots`). The roster is
+  not complete, and the detail names the repetition rather than a generic
+  malformed slot.
+
+2. MANDATORY WITNESSES (all read from report.observations produced by
+   runDiagnosticComposition, i.e. the production composition boundary)
+-------------------------------------------------------------------------
+E01 unattempted page (33-question plan, IE question beyond MaxDiagnosticCommands)
+    asc = unavailable / ""   ascq = unavailable / ""
+    temperature = unavailable / ""    no observed empty value
+E02 guard refusal (sooCommandRefused -> refused_by_authority)
+    asc, ascq, temperature = unavailable / ""
+E03 device rejection (SCSI status 0x02 -> device_rejected)
+    asc, temperature = unavailable / ""
+E04 transport failure (sooTransportFailed)
+    asc, temperature = unavailable / ""
+E05 answered page with no parameter 0x0000
+    asc, ascq, temperature = unavailable / ""  (no fabricated 0x00)
+E06 ASC-only parameter (one data byte)
+    asc = observed 0x03; ascq = unavailable / ""; temperature = unavailable / ""
+E07 ASC/ASCQ, two data bytes, no temperature
+    asc = observed 0x03; ascq = observed 0x11; temperature = unavailable / ""
+E08 zero temperature sentinel (three data bytes, temperature byte 0x00)
+    asc = observed 0x03; ascq = observed 0x11
+    temperature = unavailable / ""   (document status also `unavailable`)
+E09 valid zero-valued ASC/ASCQ (0x00/0x00) with the zero temperature sentinel
+    asc = observed 0x00; ascq = observed 0x00; temperature = unavailable / ""
+E10 physical capture cmd-13 (job-20261214T122710Z-0001)
+    asc = observed 0x00; ascq = observed 0x00; temperature = observed 29
+
+F01 unused/unused repetition of parameter code 0x0001
+    both slots stsDuplicate; established 0; unusedSlots 0; complete false
+F02 unused/established repetition
+    both slots stsDuplicate; established 0; entries 0; unusedSlots 0;
+    complete false; detail names the repetition
+    composition: no per-slot result published; scsi.self_test_entries is
+    `invalid` with an empty value
+F03 established/unused repetition
+    both slots stsDuplicate; the established test is withdrawn (established 0,
+    entries 0); complete false
+
+Global invariant asserted for E01-E10: no observation with status `observed`
+carries an empty value, and no informational-exceptions field with status
+`unavailable` or `invalid` carries a value.
+
+3. NON-VACUITY REVERSAL (temporarily reversed, then restored byte-exact)
+--------------------------------------------------------------------------
+Reversal applied to the same subject:
+  * diagreport: `let infoAnswered = info.outcome in {doObserved, doTruncated}`
+    -> `let infoAnswered = true`, and infoAbsentStatus -> osObserved;
+  * scsiltl: the duplicate check moved back after the unused branch and only
+    established slots recorded their code.
+Result: FAIL scsi_diagnostic_correction (53 of 272 checks failed), including
+  E01/E02/E03/E04 observed 0x00 for an unanswered page,
+  E05 three observed empty fields, E06/E07/E08/E09 observed empty fields,
+  E08 document status observed instead of unavailable,
+  F01 both unused slots stsUnused and the roster complete,
+  F02 unused/established repetition left as stsUnused.
+Restore: the three files were copied back from a pre-reversal backup and the
+recorded digests were re-verified:
+  src/ironkeeper/storage/diagreport.nim: OK
+  src/ironkeeper/storage/scsiltl.nim: OK
+  src/ironkeeper/storage/scsiinfoexc.nim: OK
+  (sha256 4895a1f829db0cf855b30d192240737fd498a573d8aa23c1ad790f3ec6704875,
+   9fc83bc270d375c55fd1d77289f8a15b28cc3de121ff190c9030ccfe47430252,
+   dc9877f9cdd2a10391556b961dd700b0e9b3c74f6bb724ce74871db07110da7c)
+Re-run after restore: ok scsi_diagnostic_correction (272 checks, 98 ms).
+
+4. WHAT IS NOT CLAIMED
+-----------------------
+No physical device was opened, no command was issued to any device, and no
+deployment, profile activation or global mutation was performed. The capture
+used by E10 is the committed anonymised fixture of the predecessor receipt.

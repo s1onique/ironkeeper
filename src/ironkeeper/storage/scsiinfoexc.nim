@@ -145,8 +145,13 @@ proc decodeInformationalExceptions*(body: seq[byte]): InformationalExceptions =
   if data.len >= 2:
     result.ascq = int(data[1])
   if data.len >= 3:
-    result.temperature = $int(data[2])
-    result.temperatureUnit = "celsius"
+    # A zero temperature is the standard's "not reported" sentinel, not a
+    # measurement of zero degrees. Publishing it as `0` would turn an absent
+    # observation into a value, so the field stays unestablished and the
+    # decoder states why.
+    if int(data[2]) != 0:
+      result.temperature = $int(data[2])
+      result.temperatureUnit = "celsius"
   if result.asc >= 0 and result.ascq >= 0:
     result.noExceptionReported = result.asc == 0 and result.ascq == 0
     result.reportedException = not result.noExceptionReported
@@ -162,5 +167,9 @@ proc decodeInformationalExceptions*(body: seq[byte]): InformationalExceptions =
     result.detail = "the informational exceptions parameter carries fewer " &
       "than two data bytes, so no ASCQ is established"
   elif result.temperature.len == 0:
-    result.detail = "the informational exceptions parameter carries fewer " &
-      "than three data bytes, so no temperature is established"
+    result.detail = (if data.len >= 3:
+      "the informational exceptions parameter reports the zero temperature " &
+        "sentinel, so no temperature is established"
+    else:
+      "the informational exceptions parameter carries fewer " &
+        "than three data bytes, so no temperature is established")

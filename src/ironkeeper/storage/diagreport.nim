@@ -168,8 +168,14 @@ type
       ## per question. It exceeds `attemptedQuestions` exactly when a
       ## length-driven expansion was issued.
     acquisitionExpansions*: int
-      ## The logical questions whose acquisition issued the one permitted
-      ## length-driven expansion.
+      ## The logical questions whose acquisition actually **issued** the one
+      ## permitted length-driven expansion. An expansion the guarded boundary
+      ## refused never reached the device and is not counted here.
+    refusedExpansions*: int
+      ## The expansion attempts the guarded boundary refused before they
+      ## reached the device. They are recorded as their own evidence row and
+      ## counted separately, so a refused attempt is never read as an issued
+      ## command.
     answeredCommands*: int
       ## The issued commands that carried a usable response.
     refusedCommands*: int
@@ -747,35 +753,57 @@ proc emitObservations*(report: var DiagnosticReport, source: string) =
   let infoInstant = commandInstantOf(report, 0x2f, 0x00)
   let infoRef = evidenceRefOf(report, 0x2f, 0x00)
   let info = report.informationalExceptions
-  let infoStatus =
-    if info.outcome in {doObserved, doTruncated}: osObserved
-    elif info.outcome == doMalformed: osInvalid
+  # The page's own outcome decides what an **absent field** means, and it never
+  # decides that the absence was an observation. A page that answered without a
+  # field established no value for it, so the field is `unavailable`; a page
+  # that was cut off or malformed established nothing that can be trusted, so
+  # the field is `invalid`. Neither is a zero and neither is an empty observed
+  # value: the defect this replaces published `observed` with an empty value
+  # for a field the page never carried, which reads as a measurement of
+  # nothing.
+  let infoAbsentStatus =
+    if info.outcome in {doMalformed, doTruncated}: osInvalid
     else: osUnavailable
+  # A field is observed only when the page **answered** and the field is
+  # present. The page has to have answered first: a zero-valued struct field of
+  # an unanswered page (an unattempted, refused, rejected or failed question)
+  # would otherwise read as an observed `0x00`, which is the fabrication this
+  # guard removes.
+  let infoAnswered = info.outcome in {doObserved, doTruncated}
   report.observations.add Observation(name: "scsi.informational_exception_asc",
-    status: (if info.asc >= 0: osObserved else: infoStatus),
-    value: (if info.asc >= 0: informationalExceptionsAscText(info) else: ""),
+    status: (if infoAnswered and info.asc >= 0: osObserved
+             else: infoAbsentStatus),
+    value: (if infoAnswered and info.asc >= 0:
+              informationalExceptionsAscText(info) else: ""),
     unit: "additional_sense_code", source: source,
     sourceField: boundTo(infoRef, "0x2F/0x00 parameter 0x0000 byte 0"),
-    collectedAt: infoInstant, reason: info.detail)
+    collectedAt: infoInstant,
+    reason: (if infoAnswered and info.asc >= 0: "" else: info.detail))
   report.observations.add Observation(name: "scsi.informational_exception_ascq",
-    status: (if info.ascq >= 0: osObserved else: infoStatus),
-    value: (if info.ascq >= 0: informationalExceptionsAscqText(info) else: ""),
+    status: (if infoAnswered and info.ascq >= 0: osObserved
+             else: infoAbsentStatus),
+    value: (if infoAnswered and info.ascq >= 0:
+              informationalExceptionsAscqText(info) else: ""),
     unit: "additional_sense_code_qualifier", source: source,
     sourceField: boundTo(infoRef, "0x2F/0x00 parameter 0x0000 byte 1"),
-    collectedAt: infoInstant, reason: info.detail)
+    collectedAt: infoInstant,
+    reason: (if infoAnswered and info.ascq >= 0: "" else: info.detail))
   # The temperature the informational-exceptions page reports is a second
   # source of temperature. It is named for its page and keeps its own instant:
   # it never overwrites scsi.temperature_current, and an unavailable value is
-  # the empty string rather than a fabricated zero.
+  # the empty string with an unavailable status rather than a fabricated zero.
   report.observations.add Observation(
     name: "scsi.informational_exceptions_temperature",
-    status: (if info.temperature.len > 0: osObserved else: infoStatus),
-    value: info.temperature,
+    status: (if infoAnswered and info.temperature.len > 0: osObserved
+             else: infoAbsentStatus),
+    value: (if infoAnswered: info.temperature else: ""),
     unit: (if info.temperatureUnit.len > 0: info.temperatureUnit
            else: "celsius"),
     source: source,
     sourceField: boundTo(infoRef, "0x2F/0x00 parameter 0x0000 byte 2"),
-    collectedAt: infoInstant, reason: info.detail)
+    collectedAt: infoInstant,
+    reason: (if infoAnswered and info.temperature.len > 0: ""
+             else: info.detail))
   let cycleReference = evidenceRefOf(report, 0x0e, 0x00)
   report.observations.add observationOf("scsi.start_stop_count",
     report.lifetimeCycles.accumulatedStartStopCycles, source, lifetimeInstant,
@@ -897,6 +925,7 @@ proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet) =
   var answeredQuestions = 0
   var unsupportedQuestions = 0
   var acquisitionExpansions = 0
+  var refusedExpansions = 0
   for record in report.capabilities:
     if record.outcome notin {doNotAttempted, doRefusedByAuthority}:
       inc attemptedQuestions
@@ -906,7 +935,14 @@ proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet) =
       inc unsupportedQuestions
   for evidence in report.commandEvidence:
     if evidence.attempt > 1:
-      inc acquisitionExpansions
+      # An expansion attempt is an issued command only when it actually reached
+      # the transport. A refusal at the guarded boundary keeps its evidence row
+      # - the attempt happened - but no command was issued, so it is counted as
+      # a refused expansion and never as an issued one.
+      if evidence.outcome == "refused_by_authority":
+        inc refusedExpansions
+      elif evidence.outcome != "not_attempted":
+        inc acquisitionExpansions
   var transportCommands = 0
   for evidence in report.commandEvidence:
     if evidence.attempt == 1:
@@ -931,6 +967,7 @@ proc assess*(report: var DiagnosticReport, plan: DiagnosticQuestionSet) =
   report.assessment.unattemptedQuestions = planned - attemptedQuestions
   report.assessment.transportCommands = transportCommands
   report.assessment.acquisitionExpansions = acquisitionExpansions
+  report.assessment.refusedExpansions = refusedExpansions
   report.assessment.observedPages = observed
   report.assessment.unsupportedPages = unsupported
   report.assessment.commandUnsupported = commandUnsupported
@@ -1392,6 +1429,8 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   assessment["transport_commands"] = newJInt(report.assessment.transportCommands)
   assessment["acquisition_expansions"] =
     newJInt(report.assessment.acquisitionExpansions)
+  assessment["refused_expansions"] =
+    newJInt(report.assessment.refusedExpansions)
   assessment["observed_pages"] = newJInt(report.assessment.observedPages)
   assessment["unsupported_pages"] =
     newJInt(report.assessment.unsupportedPages)
@@ -1422,12 +1461,3 @@ proc toJson*(report: DiagnosticReport): JsonNode =
   # A diagnostic operation establishes no media verdict. The field is present
   # and null so that a reader cannot mistake its absence for an omission.
   result["media_verdict"] = newJNull()
-
-
-
-
-
-
-
-
-

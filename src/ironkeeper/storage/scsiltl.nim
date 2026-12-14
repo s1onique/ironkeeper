@@ -567,7 +567,7 @@ proc decodeSelfTestHistory*(body: seq[byte]): SelfTestHistory =
       " bytes but carries " & $available
   let limit = min(declared, available)
   var offset = 0
-  var seen: seq[int] = @[]
+  var seen: seq[tuple[code: int, slot: int]] = @[]
   while offset + 4 <= limit:
     let code = be16(body, 4 + offset)
     let length = int(body[4 + offset + 3])
@@ -591,17 +591,42 @@ proc decodeSelfTestHistory*(body: seq[byte]): SelfTestHistory =
       if b != 0:
         populated = true
         break
+    # The parameter code is the identity of **one** allocated slot, so the
+    # duplicate check comes before the classification and applies to every
+    # well-formed slot whatever its payload. Unused/unused, unused/established
+    # and established/unused are the same defect: the page published one slot
+    # identity twice, so neither occurrence is the slot's one answer. The first
+    # occurrence was classified before the repetition was seen, so it is
+    # demoted here instead of being left as the answer the page did not give.
+    var earlierSlot = -1
+    for known in seen:
+      if known.code == code:
+        earlierSlot = known.slot
+        break
+    if earlierSlot >= 0:
+      if result.slots[earlierSlot].state == stsEstablished:
+        dec result.established
+        var retained: seq[SelfTestEntry] = @[]
+        for entry in result.entries:
+          if entry.index != code:
+            retained.add entry
+        result.entries = retained
+      elif result.slots[earlierSlot].state == stsUnused:
+        dec result.unusedSlots
+      let earlierRaw = result.slots[earlierSlot].raw
+      result.slots[earlierSlot] = SelfTestEntry(index: code,
+                                                state: stsDuplicate,
+                                                raw: earlierRaw)
+      result.slots.add SelfTestEntry(index: code, state: stsDuplicate, raw: data)
+      inc result.malformedSlots
+      offset += 4 + length
+      continue
+    seen.add (code: code, slot: result.slots.len)
     if not populated:
       result.slots.add SelfTestEntry(index: code, state: stsUnused, raw: data)
       inc result.unusedSlots
       offset += 4 + length
       continue
-    if code in seen:
-      result.slots.add SelfTestEntry(index: code, state: stsDuplicate, raw: data)
-      inc result.malformedSlots
-      offset += 4 + length
-      continue
-    seen.add code
     let codeByte = int(data[0])
     let resultCode = codeByte and 0x0f
     var lbaUnavailable = true
@@ -623,7 +648,15 @@ proc decodeSelfTestHistory*(body: seq[byte]): SelfTestHistory =
     result.entries.add entry
     inc result.established
     offset += 4 + length
-  if result.malformedSlots > 0:
+  var duplicates = 0
+  for slot in result.slots:
+    if slot.state == stsDuplicate:
+      inc duplicates
+  if duplicates > 0:
+    result.outcome = doMalformed
+    result.detail = $duplicates & " self-test slot(s) repeat a parameter " &
+      "code, so the page does not establish one answer per slot"
+  elif result.malformedSlots > 0:
     result.outcome = doMalformed
     if result.detail.len == 0:
       result.detail = $result.malformedSlots & " self-test slot(s) do not " &

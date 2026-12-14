@@ -27,12 +27,12 @@ from ironkeeper/storage/scsicapability import DiagnosticTransport, PageIdentity,
   doDeviceRejected, doRefusedByAuthority
 from ironkeeper/storage/scsiacquisition import acquire, AcquisitionLimit,
   limitName
-from ironkeeper/storage/scsilog import parseLogPage, LogPage
+from ironkeeper/storage/scsilog import parseLogPage, LogPage, MaxLogParameters
 from ironkeeper/storage/scsidefects import decodeBackgroundScan
 from ironkeeper/storage/scsiltl import decodeSelfTestHistory,
   selfTestSlotStateName, selfTestResultClassName, selfTestResultClass,
   strcCompleted, strcFailed, strcAborted, strcInProgress, strcReserved,
-  strcUnknown, stsUnused, stsEstablished, stsMalformed
+  strcUnknown, stsUnused, stsEstablished, stsMalformed, stsDuplicate
 from ironkeeper/storage/scsiinfoexc import decodeInformationalExceptions,
   InformationalExceptionsCanonicalName, InformationalExceptionsLegacyName,
   informationalExceptionsPageName, informationalExceptionsAscText
@@ -40,9 +40,16 @@ from ironkeeper/storage/scsitransport import ScsiResponse, sooCompleted,
   sooDeviceRejected, sooTransportFailed, sooCommandRefused, ScsiStatusGood,
   HostStatusOk, DriverStatusOk
 from ironkeeper/storage/diagreport import runDiagnosticComposition, toJson,
-  DiagnosticQuestion, DiagnosticQuestionSet, hexOf
-from ironkeeper/storage/types import DeviceRecord, osObserved
-from ironkeeper/service/diagnostic_plan import planQuestions
+  DiagnosticQuestion, DiagnosticQuestionSet, hexOf, DiagnosticReport,
+  MaxDiagnosticCommands
+from ironkeeper/storage/types import DeviceRecord, osObserved, osUnavailable,
+  osInvalid, Observation, ObservationStatus, statusName
+from ironkeeper/service/diagnostic_plan import planQuestions, QuestionTimeoutMs
+from ironkeeper/service/diagnostic_guard import newOperationGuard, gsComplete
+from ironkeeper/service/diagnostic_executor import settleExecution,
+  DiagnosticExecution
+from ironkeeper/storage/reinterpret import reinterpretReceipt,
+  ReinterpretationProvenance
 
 const FixturePath = currentSourcePath().parentDir.parentDir.parentDir /
   "tests" / "fixtures" / "diagnostics" / "physical-diagnostic-20261214T122710Z.json"
@@ -497,16 +504,619 @@ proc decodingWitnesses(t: TestSuite) =
       namedIncomplete = true
   t.check("D10 the incomplete history is stated as a limitation", namedIncomplete)
 
+## ---- the realistic large response -------------------------------------------
+##
+## A background-scan page is variable-length: its status parameter plus one
+## twenty-byte event per scanned block. A realistic roster is therefore much
+## larger than a hand-written two-parameter page, and the parser's parameter
+## bound has to admit it. The page below is protocol-correct and complete: a
+## four-byte header declaring 49,168 payload bytes, the twelve-byte status
+## parameter, and 2,048 ordinary twenty-byte event parameters, each with its
+## own parameter code. Its total is 49,172 bytes - exactly the declared length
+## of the physical capture's header, and the allocation its expansion asked
+## for.
+
+const LargeEventCount = 2048
+  ## The realistic event roster of the large page.
+
+const LargeDeclaredTotal = 49172
+  ## Four header bytes plus the 49,168 bytes the page declares.
+
+proc largeEventPayload(index, minutes: int): seq[byte] =
+  ## One ordinary twenty-byte event payload, written out field by field: the
+  ## accumulated power-on minutes, the reassignment status and sense key, the
+  ## ASC, the ASCQ, four reserved bytes and the eight-byte LBA of the event.
+  result = @[]
+  result.add byte((minutes shr 24) and 0xff)
+  result.add byte((minutes shr 16) and 0xff)
+  result.add byte((minutes shr 8) and 0xff)
+  result.add byte(minutes and 0xff)
+  result.add 0x51'u8           # reassignment status 5, sense key 1
+  result.add 0x17'u8           # ASC
+  result.add 0x01'u8           # ASCQ
+  result.add 0x30'u8           # reserved
+  result.add 0x00'u8
+  result.add 0x00'u8
+  result.add 0x00'u8
+  result.add 0x00'u8
+  var lba = uint64(index) * 8'u64 + 0x1000'u64
+  var shift = 56
+  while shift >= 0:
+    result.add byte((lba shr uint64(shift)) and 0xff'u64)
+    shift -= 8
+
+proc expectedLba(index: int): string =
+  $(uint64(index) * 8'u64 + 0x1000'u64)
+
+proc largeScanPage(): seq[byte] =
+  ## The realistic complete background-scan page of exactly 49,172 bytes.
+  var payload: seq[byte] = @[]
+  # The status parameter: accumulated power-on minutes 3,600, status 0,
+  # one scan performed, no progress, no medium scan performed.
+  payload.add bytesOf("0000" & "03" & "0c" & "00000e10" & "00" & "00" &
+                      "0001" & "ffff" & "0000")
+  for index in 1 .. LargeEventCount:
+    let event = largeEventPayload(index, 3600 + index)
+    payload.add byte((index shr 8) and 0xff)
+    payload.add byte(index and 0xff)
+    payload.add 0x03'u8
+    payload.add byte(event.len)
+    payload.add event
+  result = @[0x15'u8, 0x00'u8, byte((payload.len shr 8) and 0xff),
+             byte(payload.len and 0xff)]
+  result.add payload
+
+## ---- observation truthfulness at the composition boundary -------------------
+##
+## The informational-exceptions observations are published by the production
+## composition, not by the decoder alone, so every witness below drives
+## `runDiagnosticComposition` and reads the observation the report actually
+## carries. The rule the file pins: a field the page did not establish is never
+## published as an observed value, and a value the page did establish - a zero
+## among them - is never published as unavailable.
+
+proc findObservation(observations: seq[Observation], name: string):
+    tuple[found: bool, status: ObservationStatus, value: string] =
+  ## The observation with the given name, exactly as the report published it.
+  for observation in observations:
+    if observation.name == name:
+      return (true, observation.status, observation.value)
+  (false, osUnavailable, "")
+
+proc expectObservation(t: TestSuite, label, name: string,
+                       report: DiagnosticReport,
+                       expectedStatus: ObservationStatus,
+                       expectedValue: string) =
+  ## Assert one published observation's presence, status and value.
+  let found = findObservation(report.observations, name)
+  t.check(label & " is published", found.found)
+  t.checkEq(label & " status is " & statusName(expectedStatus),
+            statusName(found.status), statusName(expectedStatus))
+  t.checkEq(label & " value", found.value, expectedValue)
+
+proc checkNoFabricatedValues(t: TestSuite, label: string,
+                             report: DiagnosticReport) =
+  ## Every observed observation carries a value, and no informational-exception
+  ## field that is unavailable or invalid carries one: absence is never a zero
+  ## and never an observed empty string.
+  var observedEmpty = 0
+  var unavailableCarrier = 0
+  for observation in report.observations:
+    if observation.status == osObserved and observation.value.len == 0:
+      inc observedEmpty
+    elif observation.status in {osUnavailable, osInvalid} and
+         observation.name.startsWith("scsi.informational") and
+         observation.value.len > 0:
+      inc unavailableCarrier
+  t.checkEq(label & " publishes no observed empty value", observedEmpty, 0)
+  t.checkEq(label & " carries no value for an unavailable field",
+            unavailableCarrier, 0)
+
+proc ieComposition(response: ScsiResponse): DiagnosticReport =
+  ## The production composition of one informational-exceptions question,
+  ## answered by exactly the given transport response.
+  let transport: DiagnosticTransport =
+    proc (built: BuiltCommand, text: string): ScsiResponse = response
+  let plan = DiagnosticQuestionSet(questions: @[
+    DiagnosticQuestion(name: InformationalExceptionsCanonicalName,
+      page: PageIdentity(pageCode: 0x2f, subpageCode: 0x00),
+      command: scan(0x2f, 0x00, 1024))])
+  runDiagnosticComposition(transport, device(), plan, clock())
+
+proc unattemptedInfoReport(): DiagnosticReport =
+  ## A plan whose informational-exceptions question lies beyond the command
+  ## bound, so the composition never attempts it at all.
+  var questions: seq[DiagnosticQuestion] = @[]
+  for index in 1 .. MaxDiagnosticCommands:
+    questions.add DiagnosticQuestion(name: "write_errors",
+      page: PageIdentity(pageCode: 0x02, subpageCode: 0x00),
+      command: scan(0x02, 0x00, 1024))
+  questions.add DiagnosticQuestion(name: InformationalExceptionsCanonicalName,
+    page: PageIdentity(pageCode: 0x2f, subpageCode: 0x00),
+    command: scan(0x2f, 0x00, 1024))
+  let transport: DiagnosticTransport =
+    proc (built: BuiltCommand, text: string): ScsiResponse =
+      completed(bytesOf("0200" & "0008" & "0000" & "00" & "04" & "0000002a"),
+                built.transferLength)
+  runDiagnosticComposition(transport, device(),
+                           DiagnosticQuestionSet(questions: questions), clock())
+
+proc selfTestPageOf(slots: seq[string]): seq[byte] =
+  ## A self-test page carrying exactly the given twenty-byte slot literals and
+  ## nothing else, so a witness controls the slot identities.
+  result = bytesOf("1000" & (20 * slots.len).toHex(4))
+  for slot in slots:
+    result.add bytesOf(slot)
+
+const AscName = "scsi.informational_exception_asc"
+const AscqName = "scsi.informational_exception_ascq"
+const InfoTemperatureName = "scsi.informational_exceptions_temperature"
+
+proc observationWitnesses(t: TestSuite) =
+  ## E01-E10: informational-exceptions presence and status at the production
+  ## composition boundary. F01-F03: the duplicate self-test identity.
+  #
+  # E01: a page that was never attempted.
+  let unattempted = unattemptedInfoReport()
+  expectObservation(t, "E01 the unattempted ASC", AscName, unattempted,
+                    osUnavailable, "")
+  expectObservation(t, "E01 the unattempted ASCQ", AscqName, unattempted,
+                    osUnavailable, "")
+  expectObservation(t, "E01 the unattempted temperature", InfoTemperatureName,
+                    unattempted, osUnavailable, "")
+  checkNoFabricatedValues(t, "E01", unattempted)
+
+  # E02: a page refused at the guarded boundary.
+  let refusal = ieComposition(refused())
+  expectObservation(t, "E02 the refused ASC", AscName, refusal, osUnavailable, "")
+  expectObservation(t, "E02 the refused ASCQ", AscqName, refusal,
+                    osUnavailable, "")
+  expectObservation(t, "E02 the refused temperature", InfoTemperatureName,
+                    refusal, osUnavailable, "")
+  checkNoFabricatedValues(t, "E02", refusal)
+
+  # E03: a page the device rejected.
+  let rejection = ieComposition(rejected())
+  expectObservation(t, "E03 the rejected ASC", AscName, rejection,
+                    osUnavailable, "")
+  expectObservation(t, "E03 the rejected temperature", InfoTemperatureName,
+                    rejection, osUnavailable, "")
+  checkNoFabricatedValues(t, "E03", rejection)
+
+  # E04: a page whose transfer failed.
+  let failure = ieComposition(transportFailed())
+  expectObservation(t, "E04 the failed-transfer ASC", AscName, failure,
+                    osUnavailable, "")
+  expectObservation(t, "E04 the failed-transfer temperature",
+                    InfoTemperatureName, failure, osUnavailable, "")
+  checkNoFabricatedValues(t, "E04", failure)
+
+  # E05: an answered page that carries no parameter 0x0000 at all.
+  let missing = ieComposition(completed(bytesOf("2f00" & "0000"), 1024))
+  expectObservation(t, "E05 the missing-parameter ASC", AscName, missing,
+                    osUnavailable, "")
+  expectObservation(t, "E05 the missing-parameter ASCQ", AscqName, missing,
+                    osUnavailable, "")
+  expectObservation(t, "E05 the missing-parameter temperature",
+                    InfoTemperatureName, missing, osUnavailable, "")
+  checkNoFabricatedValues(t, "E05", missing)
+
+  # E06: a parameter that carries the ASC only.
+  let ascOnly = ieComposition(
+    completed(bytesOf("af00" & "0005" & "0000" & "03" & "01" & "03"), 1024))
+  expectObservation(t, "E06 the ASC-only ASC", AscName, ascOnly, osObserved,
+                    "0x03")
+  expectObservation(t, "E06 the ASC-only ASCQ", AscqName, ascOnly,
+                    osUnavailable, "")
+  expectObservation(t, "E06 the ASC-only temperature", InfoTemperatureName,
+                    ascOnly, osUnavailable, "")
+  checkNoFabricatedValues(t, "E06", ascOnly)
+
+  # E07: a parameter that carries ASC and ASCQ but no temperature at all.
+  let noTemperature = ieComposition(
+    completed(bytesOf("af00" & "0006" & "0000" & "03" & "02" & "0311"), 1024))
+  expectObservation(t, "E07 the ASC/ASCQ ASC", AscName, noTemperature,
+                    osObserved, "0x03")
+  expectObservation(t, "E07 the ASC/ASCQ ASCQ", AscqName, noTemperature,
+                    osObserved, "0x11")
+  expectObservation(t, "E07 the ASC/ASCQ temperature", InfoTemperatureName,
+                    noTemperature, osUnavailable, "")
+  checkNoFabricatedValues(t, "E07", noTemperature)
+
+  # E08: the zero temperature sentinel. The page carries three data bytes and
+  # the temperature byte is the standard's "not reported" value, so the ASC and
+  # ASCQ are established and the temperature is not.
+  let sentinel = ieComposition(
+    completed(bytesOf("af00" & "0007" & "0000" & "03" & "03" & "031100"), 1024))
+  expectObservation(t, "E08 the sentinel ASC", AscName, sentinel, osObserved,
+                    "0x03")
+  expectObservation(t, "E08 the sentinel ASCQ", AscqName, sentinel, osObserved,
+                    "0x11")
+  expectObservation(t, "E08 the sentinel temperature", InfoTemperatureName,
+                    sentinel, osUnavailable, "")
+  checkNoFabricatedValues(t, "E08", sentinel)
+  let sentinelJson = toJson(sentinel)["observations"]
+  var sentinelTemperatureStatus = ""
+  for observation in sentinelJson:
+    if observation["name"].getStr == InfoTemperatureName:
+      sentinelTemperatureStatus = observation["status"].getStr
+  t.checkEq("E08 the document publishes the sentinel as unavailable",
+            sentinelTemperatureStatus, statusName(osUnavailable))
+
+  # E09: a valid zero-valued ASC/ASCQ is an observation, not an absence. The
+  # same page reports the zero temperature sentinel, so the pair is observed
+  # while the temperature is not - the two facts are independent.
+  let zeros = ieComposition(
+    completed(bytesOf("af00" & "0008" & "0000" & "03" & "04" & "00000000"), 1024))
+  expectObservation(t, "E09 the zero ASC", AscName, zeros, osObserved, "0x00")
+  expectObservation(t, "E09 the zero ASCQ", AscqName, zeros, osObserved, "0x00")
+  expectObservation(t, "E09 the zero-temperature page", InfoTemperatureName,
+                    zeros, osUnavailable, "")
+  checkNoFabricatedValues(t, "E09", zeros)
+
+  # E10: the physical page's measured temperature is observed, and its zero
+  # ASC/ASCQ stay observed zeroes.
+  let physical = ieComposition(completed(captured("cmd-13"), 1024))
+  expectObservation(t, "E10 the physical ASC", AscName, physical, osObserved,
+                    "0x00")
+  expectObservation(t, "E10 the physical ASCQ", AscqName, physical, osObserved,
+                    "0x00")
+  expectObservation(t, "E10 the physical temperature", InfoTemperatureName,
+                    physical, osObserved, "29")
+  checkNoFabricatedValues(t, "E10", physical)
+
+  # F01-F03: one slot identity published twice. The code is the identity of the
+  # slot, so an unused slot does not excuse a repetition and neither does an
+  # established one: in every combination neither occurrence is the answer.
+  let unusedSlot = selfTestSlot(1, 0, 0, 0, "0000000000000000")
+  let establishedSlot = selfTestSlot(1, 0x00, 0, 42, AllOnes)
+  let unusedPair = decodeSelfTestHistory(selfTestPageOf(@[unusedSlot,
+                                                           unusedSlot]))
+  t.checkEq("F01 an unused/unused repetition allocates two slots",
+            unusedPair.slots.len, 2)
+  t.checkEq("F01 the first unused repetition is a duplicate",
+            unusedPair.slots[0].state, stsDuplicate)
+  t.checkEq("F01 the second unused repetition is a duplicate",
+            unusedPair.slots[1].state, stsDuplicate)
+  t.checkEq("F01 the unused repetition establishes no test",
+            unusedPair.established, 0)
+  t.checkEq("F01 the repetition leaves no unused slot", unusedPair.unusedSlots, 0)
+  t.check("F01 the repetition is not a complete roster", not unusedPair.complete)
+
+  let unusedEstablished = decodeSelfTestHistory(selfTestPageOf(@[
+    unusedSlot, establishedSlot]))
+  t.checkEq("F02 an unused/established repetition is a duplicate",
+            unusedEstablished.slots[0].state, stsDuplicate)
+  t.checkEq("F02 the established repetition is a duplicate",
+            unusedEstablished.slots[1].state, stsDuplicate)
+  t.checkEq("F02 the repetition establishes no test",
+            unusedEstablished.established, 0)
+  t.checkEq("F02 the repetition publishes no entry", unusedEstablished.entries.len,
+            0)
+  t.checkEq("F02 the repetition leaves no unused slot",
+            unusedEstablished.unusedSlots, 0)
+  t.check("F02 the repetition is not a complete roster",
+          not unusedEstablished.complete)
+  t.check("F02 the repetition is reported as such",
+          unusedEstablished.detail.contains("repeat a parameter code"))
+
+  let establishedUnused = decodeSelfTestHistory(selfTestPageOf(@[
+    establishedSlot, unusedSlot]))
+  t.checkEq("F03 an established/unused repetition is a duplicate",
+            establishedUnused.slots[0].state, stsDuplicate)
+  t.checkEq("F03 the trailing unused repetition is a duplicate",
+            establishedUnused.slots[1].state, stsDuplicate)
+  t.checkEq("F03 the repetition demotes the established test",
+            establishedUnused.established, 0)
+  t.checkEq("F03 the repetition publishes no entry",
+            establishedUnused.entries.len, 0)
+  t.check("F03 the repetition is not a complete roster",
+          not establishedUnused.complete)
+
+  # F02 (composition): the roster observation is invalid with no value, and no
+  # per-slot observation is published for a slot that established nothing.
+  let duplicateTransport: DiagnosticTransport =
+    proc (built: BuiltCommand, text: string): ScsiResponse =
+      completed(selfTestPageOf(@[unusedSlot, establishedSlot]),
+                built.transferLength)
+  let duplicatePlan = DiagnosticQuestionSet(questions: @[
+    DiagnosticQuestion(name: "self_test_results",
+      page: PageIdentity(pageCode: 0x10, subpageCode: 0x00),
+      command: scan(0x10, 0x00, 1024))])
+  let duplicateReport = runDiagnosticComposition(duplicateTransport, device(),
+                                                 duplicatePlan, clock())
+  var perSlot = 0
+  for observation in duplicateReport.observations:
+    if observation.name.startsWith("scsi.self_test_") and
+       observation.name != "scsi.self_test_entries":
+      inc perSlot
+  let roster = findObservation(duplicateReport.observations,
+                               "scsi.self_test_entries")
+  t.checkEq("F02 the composition publishes no per-slot result", perSlot, 0)
+  t.checkEq("F02 the composition roster is invalid",
+            statusName(roster.status), statusName(osInvalid))
+  t.checkEq("F02 the composition roster carries no count", roster.value, "")
+
+proc largeResponseWitnesses(t: TestSuite) =
+  ## L01-L07: the realistic 49,172-byte page through the production seams.
+  let page = largeScanPage()
+  t.checkEq("L01 the realistic page is 49,172 bytes", page.len,
+            LargeDeclaredTotal)
+
+  # L02: the page grammar parses the whole roster. The parameter bound is
+  # explicit and finite, and it admits the realistic roster.
+  let parsed = parseLogPage(page, 0x15, 0x00)
+  t.check("L02 the realistic page is complete", parsed.complete)
+  t.check("L02 the realistic page is not truncated", not parsed.truncated)
+  t.check("L02 the realistic page is not malformed", not parsed.malformed)
+  t.checkEq("L02 the realistic page carries its whole roster",
+            parsed.parameters.len, LargeEventCount + 1)
+  t.checkEq("L02 the declared length is the header payload",
+            parsed.declaredLength, 49168)
+  t.checkEq("L02 the available length is the header payload",
+            parsed.availableLength, 49168)
+
+  # L03: the decoder conserves every event, in order, with its own address.
+  let scanResult = decodeBackgroundScan(parsed)
+  t.check("L03 the realistic page establishes its status",
+          scanResult.statusPresent)
+  t.checkEq("L03 the realistic page carries every event",
+            scanResult.events.len, LargeEventCount)
+  t.check("L03 the realistic page is a complete roster",
+          scanResult.eventsComplete)
+  t.checkEq("L03 the realistic page is observed", scanResult.outcome, doObserved)
+  var conserved = true
+  var seen: seq[string] = @[]
+  var allDistinct = true
+  for index in 0 ..< scanResult.events.len:
+    let event = scanResult.events[index]
+    if event.index != index + 1 or event.lba != expectedLba(index + 1) or
+       event.accumulatedPowerOnMinutes != $(3600 + index + 1):
+      conserved = false
+      break
+    if event.lba in seen:
+      allDistinct = false
+    else:
+      seen.add event.lba
+  t.check("L03 every event keeps its code, hours and address in order",
+          conserved)
+  t.checkEq("L03 the roster counts every event once", seen.len, LargeEventCount)
+  t.check("L03 no event address is duplicated", allDistinct)
+
+  # L04: the bounded acquisition acquires the whole page. The planned command
+  # is answered with the physical capture's 1,024-byte prefix, and the one
+  # permitted expansion is answered with the realistic page.
+  let question = scan(0x15, 0x00, 1024)
+  var issued = 0
+  var allocations: seq[int] = @[]
+  let realistic = proc (built: BuiltCommand, text: string): ScsiResponse =
+    inc issued
+    allocations.add built.transferLength
+    if issued == 1: completed(captured("cmd-10"), built.transferLength)
+    else: completed(page, built.transferLength)
+  let acquired = acquire(realistic, question, clock, EvidenceBudget)
+  t.checkEq("L04 the realistic page takes the one permitted expansion",
+            issued, 2)
+  t.checkEq("L04 the expansion asks for the declared allocation",
+            (if allocations.len > 1: allocations[1] else: -1), LargeDeclaredTotal)
+  t.checkEq("L04 the expansion is the authoritative answer",
+            acquired.authoritative, 2)
+  t.checkEq("L04 the acquisition states no limit", acquired.limit, alNone)
+  t.checkEq("L04 the acquired response is the whole page", acquired.raw.len,
+            LargeDeclaredTotal)
+  t.check("L04 the acquired page is a complete roster",
+          decodeBackgroundScan(parseLogPage(acquired.raw, 0x15, 0x00)).eventsComplete)
+
+  # L05: the whole composition conserves the roster and retains the whole
+  # response as command evidence.
+  var composed = 0
+  let compositionTransport: DiagnosticTransport =
+    proc (built: BuiltCommand, text: string): ScsiResponse =
+      inc composed
+      if composed == 1: completed(captured("cmd-10"), built.transferLength)
+      else: completed(page, built.transferLength)
+  let plan = DiagnosticQuestionSet(questions: @[
+    DiagnosticQuestion(name: "background_scan",
+      page: PageIdentity(pageCode: 0x15, subpageCode: 0x00),
+      command: scan(0x15, 0x00, 1024))])
+  let report = runDiagnosticComposition(compositionTransport, device(), plan,
+                                        clock())
+  t.checkEq("L05 the composition conserves every event",
+            report.backgroundScan.events.len, LargeEventCount)
+  t.check("L05 the composition reports a complete roster",
+          report.backgroundScan.eventsComplete)
+  t.checkEq("L05 the composition counts two transport commands",
+            report.assessment.transportCommands, 2)
+  t.checkEq("L05 the composition counts one expansion",
+            report.assessment.acquisitionExpansions, 1)
+  t.checkEq("L05 the composition answers its only question",
+            report.assessment.answeredQuestions, 1)
+  t.checkEq("L05 both commands keep their evidence", report.commandEvidence.len, 2)
+  let retained =
+    if report.commandEvidence.len > 1: report.commandEvidence[1]
+    else: report.commandEvidence[0]
+  t.checkEq("L05 the expansion evidence keeps every response byte",
+            retained.rawLength, LargeDeclaredTotal)
+  t.checkEq("L05 the preserved bytes are the whole response",
+            retained.availableLength, LargeDeclaredTotal)
+  t.check("L05 the expansion evidence is not truncated", not retained.truncated)
+  t.checkEq("L05 the expansion evidence preserves the whole literal",
+            retained.rawHex.len, LargeDeclaredTotal * 2)
+
+  # L06: the published document conserves the roster member for member.
+  let document = toJson(report)
+  let published = document["background_scan"]["events"]
+  t.checkEq("L06 the document publishes every event", published.len,
+            LargeEventCount)
+  var publishedConserved = true
+  for index in 0 ..< published.len:
+    if published[index]["lba"].getStr != expectedLba(index + 1):
+      publishedConserved = false
+      break
+  t.check("L06 the document keeps every event address in order",
+          publishedConserved)
+  t.check("L06 the document states the event roster is complete",
+          document["background_scan"]["events_complete"].getBool)
+
+  # L07: the bound is explicit and finite, and no admissible response can
+  # reach it. The declared page length is a sixteen-bit field, so the largest
+  # admissible parameter count is 65,535 div 4 = 16,383 minimal parameters; the
+  # bound must exceed that, or a protocol-correct page would be refused. The
+  # extreme admissible page is parsed here and is complete.
+  t.check("L07 the parameter bound is finite", MaxLogParameters > 0)
+  t.check("L07 the bound exceeds the largest admissible parameter count",
+          MaxLogParameters > (65535 div 4))
+  let maximal = 65532 div 4          # 16,383 minimal parameters in 65,532 bytes
+  var maximalPayload: seq[byte] = @[]
+  for code in 1 .. maximal:
+    maximalPayload.add byte((code shr 8) and 0xff)
+    maximalPayload.add byte(code and 0xff)
+    maximalPayload.add 0x03'u8
+    maximalPayload.add 0x00'u8
+  var extreme = @[0x15'u8, 0x00'u8,
+                  byte((maximalPayload.len shr 8) and 0xff),
+                  byte(maximalPayload.len and 0xff)]
+  extreme.add maximalPayload
+  let bounded = parseLogPage(extreme, 0x15, 0x00)
+  t.check("L07 the largest admissible page is complete", bounded.complete)
+  t.checkEq("L07 the largest admissible page parses every parameter",
+            bounded.parameters.len, maximal)
+  t.checkEq("L07 the largest admissible page declares the parsed payload",
+            bounded.declaredLength, maximal * 4)
+  # The realistic roster is larger than the retirement bound of the incumbent
+  # parser, so the corrected bound is what admits it: a witness of the
+  # correction itself, not of the arithmetic alone.
+  t.check("L07 the realistic roster exceeds the retired 512-parameter bound",
+          parsed.parameters.len > 512)
+
+proc accountingWitnesses(t: TestSuite) =
+  ## G01-G05: the accounting of one operation, at the production seams.
+  # G01: both responses of one logical question are charged to the retention
+  # budget. The pair is 1,024 + 49,172 = 50,196 bytes, so a budget that covers
+  # only the expansion must refuse it.
+  let pairQuestion = scan(0x15, 0x00, 1024)
+  var tightIssued = 0
+  let tightTransport = proc (built: BuiltCommand, text: string): ScsiResponse =
+    inc tightIssued
+    if tightIssued == 1: completed(captured("cmd-10"), built.transferLength)
+    else: completed(largeScanPage(), built.transferLength)
+  let tight = acquire(tightTransport, pairQuestion, clock, 50195)
+  t.checkEq("G01 a budget covering only the expansion refuses it",
+            tight.limit, alEvidenceBudget)
+  t.checkEq("G01 the refused expansion reached no transport", tightIssued, 1)
+  t.checkEq("G01 the first response remains the evidence", tight.attempts.len, 1)
+  var exactIssued = 0
+  let exactTransport = proc (built: BuiltCommand, text: string): ScsiResponse =
+    inc exactIssued
+    if exactIssued == 1: completed(captured("cmd-10"), built.transferLength)
+    else: completed(largeScanPage(), built.transferLength)
+  let exact = acquire(exactTransport, pairQuestion, clock, 50196)
+  t.checkEq("G01 a budget covering both responses issues the expansion",
+            exact.limit, alNone)
+  t.checkEq("G01 both commands were issued", exactIssued, 2)
+
+  # G02: an expansion the guarded boundary refused is not an issued expansion.
+  let singlePlan = DiagnosticQuestionSet(questions: @[
+    DiagnosticQuestion(name: "background_scan",
+      page: PageIdentity(pageCode: 0x15, subpageCode: 0x00),
+      command: scan(0x15, 0x00, 1024))])
+  var refusedAttempts = 0
+  let refusing = proc (built: BuiltCommand, text: string): ScsiResponse =
+    inc refusedAttempts
+    if refusedAttempts == 1: completed(captured("cmd-10"), built.transferLength)
+    else: refused()
+  let refusalReport = runDiagnosticComposition(refusing, device(), singlePlan,
+                                               clock())
+  t.checkEq("G02 a refused expansion is not an issued expansion",
+            refusalReport.assessment.acquisitionExpansions, 0)
+  t.checkEq("G02 the refused expansion is counted as refused",
+            refusalReport.assessment.refusedExpansions, 1)
+  t.checkEq("G02 the refused expansion is not a transport command",
+            refusalReport.assessment.transportCommands, 1)
+  t.checkEq("G02 the refused expansion leaves one question attempted",
+            refusalReport.assessment.attemptedQuestions, 1)
+
+  # G03: an issued expansion is counted as issued, and only as issued.
+  var issuedAttempts = 0
+  let expanding = proc (built: BuiltCommand, text: string): ScsiResponse =
+    inc issuedAttempts
+    if issuedAttempts == 1: completed(captured("cmd-10"), built.transferLength)
+    else: completed(largeScanPage(), built.transferLength)
+  let expandedReport = runDiagnosticComposition(expanding, device(), singlePlan,
+                                                clock())
+  t.checkEq("G03 an issued expansion is counted",
+            expandedReport.assessment.acquisitionExpansions, 1)
+  t.checkEq("G03 an issued expansion is not counted as refused",
+            expandedReport.assessment.refusedExpansions, 0)
+  t.checkEq("G03 the expansion is one further transport command",
+            expandedReport.assessment.transportCommands, 2)
+  t.checkEq("G03 the expansion answers the same one question",
+            expandedReport.assessment.attemptedQuestions, 1)
+
+  # G04: roster completion is derived from the logical-question accounting. The
+  # roster is one question that cost two transport commands, so the execution
+  # completed and its question count is the question count, not the command
+  # count.
+  let settledGuard = newOperationGuard(
+    proc (): string = "", proc (): bool = false, proc (): int = 600000,
+    QuestionTimeoutMs)
+  var execution: DiagnosticExecution
+  settleExecution(execution, settledGuard, singlePlan, expandedReport)
+  t.checkEq("G04 the fully attempted roster completes", execution.stop, gsComplete)
+  t.checkEq("G04 the question count is the logical question count",
+            execution.questionsAsked, 1)
+  t.checkEq("G04 the same roster cost two transport commands",
+            expandedReport.assessment.transportCommands, 2)
+  t.checkEq("G04 no question was left unattempted",
+            expandedReport.assessment.unattemptedQuestions, 0)
+
+  # G05: the offline reinterpretation separates the limitations it inherited
+  # from the historical operation from the limits of the current reading, and
+  # it does not modify the receipt it reads.
+  let syntheticReceipt = parseJson("""{
+    "schema_version": 1,
+    "job_id": "job-synthetic",
+    "operation": "sas_diagnostics",
+    "limitations": ["a historical acquisition limitation"],
+    "command_evidence": []
+  }""")
+  let derived = reinterpretReceipt(syntheticReceipt,
+    ReinterpretationProvenance(receiptPath: "synthetic-receipt.json",
+                               receiptDigest: "digest-of-the-input",
+                               interpretationTimestamp: "2026-12-14T00:00:00Z"))
+  t.checkEq("G05 the receipt's own limitation is inherited",
+            derived["inherited_limitations"][0].getStr,
+            "a historical acquisition limitation")
+  t.check("G05 the inherited list states the acquisition limit",
+          derived["inherited_limitations"].len > 1)
+  t.checkEq("G05 the decoder limitations are a separate list",
+            derived["decoder_limitations"].len, 3)
+  t.checkEq("G05 the union is inherited plus decoder",
+            derived["remaining_limitations"].len,
+            derived["inherited_limitations"].len +
+              derived["decoder_limitations"].len)
+  var inheritedNamesDecoder = false
+  for limitation in derived["inherited_limitations"]:
+    if limitation.getStr.contains("informational-exceptions reading"):
+      inheritedNamesDecoder = true
+  t.check("G05 no decoder limitation is attributed to history",
+          not inheritedNamesDecoder)
+  t.checkEq("G05 the input receipt is not modified",
+            syntheticReceipt["limitations"].len, 1)
+  t.check("G05 a receipt without preserved self-test bytes carries no counts",
+          not derived["correction"].hasKey("self_test_established_corrected"))
+
 proc runSuite*(): int =
   ## Run every acquisition and decoding witness of the correction.
   var t = newTestSuite("scsi_diagnostic_correction")
   acquireWitnesses(t)
   decodingWitnesses(t)
+  observationWitnesses(t)
+  accountingWitnesses(t)
+  largeResponseWitnesses(t)
   t.finish()
+
+
 
 when isMainModule:
   quit runSuite()
-
-
-
-

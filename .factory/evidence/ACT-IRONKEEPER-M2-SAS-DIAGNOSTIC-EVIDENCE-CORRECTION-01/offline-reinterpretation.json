@@ -15,7 +15,7 @@
   },
   "decoder": {
     "identity": "irk-scsi-diagnostic-offline-v1",
-    "interpretation_timestamp": "2026-12-14T16:20:00Z",
+    "interpretation_timestamp": "2026-12-14T16:55:00Z",
     "origin": "offline_reinterpretation"
   },
   "execution_disposition": "completed",
@@ -634,6 +634,17 @@
     "self_test_established_corrected": 1,
     "self_test_unused_slots_corrected": 19
   },
+  "inherited_limitations": [
+    "the protocol-specific port page is preserved as an inventory of parameter codes and bytes; per-PHY counters are observed through sysfs and are never decoded from those bytes",
+    "this decoder does not read the informational exceptions log page, so no informational-exception observation is claimed by this document",
+    "the background-scan event history remains incomplete: the original acquisition captured 1024 of 49172 declared bytes, so 48148 bytes were never retrieved and no offline reading can supply them; the preserved events are a partial history, not the whole device history and not a pending-defect count",
+    "the pending-defect measurement remains unavailable and unsupported: the device rejected the subpage field, and an unavailable count is never zero"
+  ],
+  "decoder_limitations": [
+    "the informational-exceptions reading is an observation of that page at that instant; a 0x00/0x00 pair means no informational exception was reported then, and it is not a media-health pass",
+    "this reinterpretation establishes no surface coverage, no storage admission and no media verdict",
+    "the original terminal receipt is unmodified; this document is a separate offline reading of its captured bytes"
+  ],
   "remaining_limitations": [
     "the protocol-specific port page is preserved as an inventory of parameter codes and bytes; per-PHY counters are observed through sysfs and are never decoded from those bytes",
     "this decoder does not read the informational exceptions log page, so no informational-exception observation is claimed by this document",

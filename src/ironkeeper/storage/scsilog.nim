@@ -32,8 +32,21 @@ import std/strutils
 const
   LogHeaderLength* = 4
     ## The header of every log page response.
-  MaxLogParameters* = 512
+  MaxLogParameters* = 16384
     ## The implementation bound on the number of parameters of one page.
+    ##
+    ## It is derived from the largest response the diagnostic vocabulary may
+    ## admit: 65,536 bytes including the four-byte header. A parameter carries
+    ## a four-byte header of its own, so at most (65,536 - 4) div 4 = 16,383
+    ## parameters fit. The bound is the next power of two above that, so it is
+    ## explicit, finite and cannot be reached by any admissible response - a
+    ## page that claims more is refused rather than parsed.
+    ##
+    ## It was 512, which is smaller than a realistic roster: a background-scan
+    ## page of the declared 49,172 bytes carries a status parameter and 2,048
+    ## twenty-byte events, and a 512-parameter bound would have stopped the
+    ## parse inside the ordinary roster and called a complete response
+    ## incomplete.
   SubpageSupportedValue* = 0xff
     ## The subpage code a device may echo for a page without a subpage, and
     ## the subpage code that requests the supported-subpage form.

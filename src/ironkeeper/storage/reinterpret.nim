@@ -355,38 +355,55 @@ proc reinterpretReceipt*(receipt: JsonNode,
   # row per established test and counts the empty slots separately.
   var correction = newJObject()
   correction["self_test_rows_originally_reported"] = newJInt(recordedTests(receipt))
-  correction["self_test_established_corrected"] =
-    newJInt(corrected["self_test"]["established"].getInt)
-  correction["self_test_unused_slots_corrected"] =
-    newJInt(corrected["self_test"]["unused_slots"].getInt)
+  # The corrected counts are stated only when the corrected reading established
+  # them. A receipt that preserved no self-test response bytes carries no
+  # counts, and a missing count stays absent rather than becoming a zero.
+  if corrected["self_test"].hasKey("established"):
+    correction["self_test_established_corrected"] =
+      newJInt(corrected["self_test"]["established"].getInt)
+    correction["self_test_unused_slots_corrected"] =
+      newJInt(corrected["self_test"]["unused_slots"].getInt)
   result["correction"] = correction
 
   # The background-scan history stays incomplete, and this document says so
   # with the arithmetic that makes it unavoidable.
-  var limitations = newJArray()
+  # The two kinds of limitation are stated separately, because they answer
+  # different questions. An **inherited** limitation is a fact of the
+  # historical operation that no offline reading can undo: the acquisition
+  # retrieved a prefix, and the device rejected a subpage field. A **decoder**
+  # limitation is what this reading itself does not claim: it reads one page at
+  # one instant, it establishes no surface coverage, and it does not replace the
+  # original receipt. Joining them into one list would let a reader attribute a
+  # historical restriction to the current decoder, so they are published as two
+  # named lists and `remaining_limitations` keeps the union for readers of the
+  # predecessor document.
+  var inherited = newJArray()
   if receipt.hasKey("limitations"):
     for limitation in receipt["limitations"]:
-      limitations.add limitation
-  limitations.add newJString("the background-scan event history remains " &
+      inherited.add limitation
+  inherited.add newJString("the background-scan event history remains " &
     "incomplete: the original acquisition captured " & $scan.captured &
     " of " & $scan.declaredTotal & " declared bytes, so " &
     $scan.unretrieved & " bytes were never retrieved and no offline reading " &
     "can supply them; the preserved events are a partial history, not the " &
     "whole device history and not a pending-defect count")
-  limitations.add newJString("the pending-defect measurement remains " &
+  inherited.add newJString("the pending-defect measurement remains " &
     "unavailable and unsupported: the device rejected the subpage field, and " &
     "an unavailable count is never zero")
-  limitations.add newJString("the informational-exceptions reading is an " &
+  var decoderLimits = newJArray()
+  decoderLimits.add newJString("the informational-exceptions reading is an " &
     "observation of that page at that instant; a 0x00/0x00 pair means no " &
     "informational exception was reported then, and it is not a media-health " &
     "pass")
-  limitations.add newJString("this reinterpretation establishes no surface " &
+  decoderLimits.add newJString("this reinterpretation establishes no surface " &
     "coverage, no storage admission and no media verdict")
-  limitations.add newJString("the original terminal receipt is unmodified; " &
+  decoderLimits.add newJString("the original terminal receipt is unmodified; " &
     "this document is a separate offline reading of its captured bytes")
+  result["inherited_limitations"] = inherited
+  result["decoder_limitations"] = decoderLimits
+  var limitations = newJArray()
+  for limitation in inherited:
+    limitations.add limitation
+  for limitation in decoderLimits:
+    limitations.add limitation
   result["remaining_limitations"] = limitations
-
-
-
-
-

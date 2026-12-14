@@ -57,10 +57,18 @@ surface must show these beside the measurement, never instead of it.
 | `unsupported_questions` | questions whose response established non-support |
 | `unattempted_questions` | questions no command was ever issued for |
 | `transport_commands` | **actual** commands issued, counted per command |
-| `acquisition_expansions` | questions that spent the one permitted expansion |
+| `acquisition_expansions` | expansions that were **issued** through the guarded transport |
+| `refused_expansions` | expansions the guarded boundary **refused** before any command was issued |
 
 A header probe and its expansion answer **one** question with two commands, so
-`transport_commands` may exceed `attempted_questions`.
+`transport_commands` may exceed `attempted_questions`. An expansion that was
+refused reached no device and is counted only as `refused_expansions`; the two
+counters are disjoint, and their sum is the number of times the boundary was
+consulted. The two responses an expansion produces are both charged to the
+retention budget before the second command is built, and the parser's parameter
+bound is explicit and finite (`MaxLogParameters`, derived from the 65,536-byte
+maximum admissible response), so a large page is retained whole or refused in
+named terms, never silently truncated.
 `command_evidence` carries one row per actual command: `id` (`cmd-N` for the
 planned command, `cmd-N.2` for its expansion), `question`, `attempt`, `cdb`,
 `timestamp`, `outcome`, `raw_hex` and the response digests.
@@ -79,7 +87,14 @@ measurement is `unavailable` with a reason, never `0`.
   join; `asc`, `ascq`, `temperature`, `temperature_unit`,
   `no_exception_reported`, `reported_exception`, and `parameters` preserved
   verbatim. `0x00/0x00` means "no informational exception was reported by
-  that observation at that instant" and is **not** a media-health pass.
+  that observation at that instant" and is **not** a media-health pass. An
+  observation is emitted only for a field the response actually delivered: an
+  unattempted page, a guard refusal, a device rejection, a transport failure or
+  a missing parameter zero leaves `asc`/`ascq` **absent** (`unavailable`), a
+  malformed or truncated parameter leaves them `invalid`, and a temperature of
+  `0x00` is the standard "not reported" sentinel, so it is `unavailable` with a
+  reason and never an observed 0 °C. A valid measured temperature is emitted as
+  measured, including a legitimate 0 °C on a page that reported it.
 * `temperature` — the `0x0D` page's current temperature. The
   `scsi.informational_exceptions_temperature` observation is a **second,
   separate source** with its own instant; the two are compared, never merged.

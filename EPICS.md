@@ -2634,3 +2634,60 @@ bytes offline.
   (`w0-…` through `w5-…` probes and reversal records,
   `offline-reinterpretation.json`, and the staged artifact manifest).
 
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C1 — evidence correction fix-forward (2026-12-14)
+
+A bounded fix-forward of four review findings on the `1a27e149` correction. The
+predecessor F01–F04 corrections were preserved; the subject is ENTRY_HEAD
+`2209ae4c…`.
+
+* **W1 — realistic large response (RED → GREEN).** The incumbent parser's
+  parameter bound was `512`, which could not represent a protocol-correct
+  `0x15/0x00` page carrying 2,048 event parameters. `MaxLogParameters` is now
+  `16384`, explicit and finite, derived from the 65,536-byte maximum admissible
+  response (at most 16,383 parameters). A 49,172-byte page (12-byte status
+  parameter + 2,048 × 20-byte events) traverses `parseLogPage`,
+  `decodeBackgroundScan`, acquisition (1,024-byte prefix + one 49,172-byte
+  expansion), guarded composition and `toJson` with every event conserved and
+  the whole response retained (`rawLength` 49,172, `rawHex` 98,344 chars).
+  Fixture transport gained an explicit `allocation_limited` flag so a
+  variable-length device is represented honestly, and the operational harness
+  gained `large_response()`/`large_scan_page()`.
+* **W2 — observation truthfulness (RED → GREEN).** Informational-exceptions
+  observations now require the answer to be `answered`/`truncated` **and** the
+  field to be present: an unattempted page, guard refusal, device rejection,
+  transport failure or missing parameter zero yields `unavailable`, a
+  malformed/truncated parameter yields `invalid`, and a temperature of `0x00`
+  is treated as the standard "not reported" sentinel. No unavailable evidence
+  is ever published as an observed `0` or an observed empty string. Duplicate
+  self-test identity detection moved **before** classification so unused/unused,
+  unused/established and established/unused repetitions all resolve
+  deterministically: both occurrences become `stsDuplicate`, the earlier one is
+  demoted (an established slot is withdrawn and the unused count decremented),
+  the roster is reported incomplete and the detail names the repetition.
+* **W3 — accounting and reinterpretation (RED → GREEN).** Expansion
+  affordability is `evidenceBudget - retainedPrefix`, so both responses of a
+  question are charged. `assessment.acquisition_expansions` counts only issued
+  expansions and the new `refused_expansions` counts refusals
+  (reason `refused_by_authority`). `questionsAsked` is the authoritative
+  logical-question count and completion requires every planned question to be
+  attempted with none unattempted. The offline reinterpretation separates
+  `inherited_limitations` (the receipt's own historical limits) from
+  `decoder_limitations` (what the current decoder still cannot do), keeps their
+  union in `remaining_limitations`, and states corrected counts **only** when
+  the corrected reading established them.
+* **W4 — qualification and delivery.** Three committed EOF whitespace errors
+  were removed. Focused production-path witnesses were run (this ACT adds
+  `L01–L07`, `E01–E10`, `F01–F03`, `G01–G05`; the correction suite holds 296
+  checks), each finding was reversed to prove non-vacuity and the reversal was
+  restored byte-exact with digests verified. The derived
+  `offline-reinterpretation.json` was regenerated with the corrected decoder;
+  the original receipt digest `61cbc4a2…` is unchanged. The historical
+  `INCOMPLETE` media verdict, the unsupported pending-defect semantics (`count`
+  empty, `count_observed` false) and the explicitly incomplete 41-event history
+  are conserved. No physical command, no device wake, no deployment and no
+  profile activation was performed.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C1/`
+  (`w1-large-response.txt`, `w2-observations.txt`, `w3-accounting.txt`,
+  `w4-qualification.txt`).
+
