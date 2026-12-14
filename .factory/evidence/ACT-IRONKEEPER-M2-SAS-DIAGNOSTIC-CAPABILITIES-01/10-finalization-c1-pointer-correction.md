@@ -442,3 +442,36 @@ admission was performed.
 Terminal disposition: `SAS_DIAGNOSTIC_READY_FOR_PHYSICAL_COMMISSIONING` at
 `da0d60a`, with the `darwin` durability-suite failure and the unreachable
 laboratory host recorded as environment failures.
+
+### 10.5 Reproducibility of the digest, and the second staged artefact
+
+The recording commit adds no compiled source: `git diff --stat da0d60a -- src tests`
+is empty, and the extracted `src` trees of `da0d60a` and of the record tree are
+byte-identical (`diff -r` reports no difference). Building the record tree
+therefore builds the same program, but **not** the same bytes, because the
+build root is embedded in the artefact. Measured:
+
+| build | extraction directory | SHA-256 | size |
+| --- | --- | --- | --- |
+| `da0d60a` | `/tmp/irk-subject-da0d60a` | `0e614e46e398167b0b34492990e698e46b2af9bc95a9ad5bed8a7a49ed184da6` | 2 485 560 |
+| record tree | `/tmp/irk-subject-a26f78c` | `2273057118a20d1d71a711d429f58fa958afd74c8701de5bd9c3dd0987feb26e` | 2 485 576 |
+| record tree, rebuilt in the same directory with a fresh nimcache | `/tmp/irk-subject-a26f78c` | `2273057118a20d1d71a711d429f58fa958afd74c8701de5bd9c3dd0987feb26e` | 2 485 576 |
+
+The third build reproduces the second exactly, so the build is deterministic
+given a fixed directory and the difference between the first two is the
+extraction path, not a source change. A digest therefore binds the build root
+as well as the source, and is recorded with both.
+
+Both artefacts are staged, each with a `STAMP` recording the subject, digest,
+variant, platform, size, the absence of test seams, the recipe and
+`deployed=no` / `deployment_authorised=no`:
+
+| staging path | digest | supersession |
+| --- | --- | --- |
+| `out/staging/finalization-c1-da0d60a/ironkeeper` | `0e614e46...` | supersedes `finalization-c1-87fefa1` |
+| `out/staging/finalization-c1-a26f78c/ironkeeper` | `2273057118a20d1d...` | supersedes `finalization-c1-87fefa1` |
+
+Neither artefact is deployed and neither authorises a physical operation. The
+focused diagnostic and aggregate results in 10.3 and 10.2 were taken from the
+`da0d60a` tree; the record tree runs the protocol suite identically
+(`ok scsi_protocol_witnesses (313 checks)` from `/tmp/irk-subject-a26f78c`).
