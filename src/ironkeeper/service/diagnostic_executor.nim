@@ -19,6 +19,8 @@
 
 import std/[json, os, strutils]
 
+import ironkeeper/json/boundedread
+
 import ironkeeper/storage/types
 import ironkeeper/storage/diagreport
 import ironkeeper/storage/scsicapability
@@ -105,6 +107,8 @@ proc settleExecution*(execution: var DiagnosticExecution,
 when defined(ironkeeperTestSeams):
   import std/posix
 
+  from ironkeeper/storage/fsauth import OCloseOnExec, ONoFollow
+
   const
     FixtureTransportEnv = "IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT"
     FixtureJournalEnv = "IRONKEEPER_TEST_DIAGNOSTIC_JOURNAL"
@@ -164,6 +168,56 @@ when defined(ironkeeperTestSeams):
     ## cannot satisfy the test by being written as a prefix.
     candidate == canonicalRoot or candidate.startsWith(canonicalRoot & "/")
 
+  var seamFixtureBackings: seq[tuple[fixture: string, backing: string]] = @[]
+    ## The fixture-to-backing-file observations the witness environment
+    ## supplied. It is empty in a production build and in every build that has
+    ## not installed one, so the production observation is the kernel's own
+    ## (`/sys/block/<fixture>/loop/backing_file`).
+    ##
+    ## The seam substitutes **where the observation comes from**, never what it
+    ## means: the reconciliation of the document's claim against it stays on the
+    ## production path below.
+
+  proc installSeamFixtureBacking*(fixture, backing: string) =
+    ## Record the backing file of one fixture loop device for a witness.
+    seamFixtureBackings.add (fixture: fixture, backing: backing)
+
+  proc clearSeamFixtureBackings*() =
+    ## Forget every installed fixture backing observation.
+    seamFixtureBackings = @[]
+
+  proc fixtureBackingFile(fixture: string):
+      tuple[ok: bool, reason: string, backing: string] =
+    ## The backing file of the **selected** fixture, as observed.
+    ##
+    ## The identity a synthetic-mode worker was given
+    ## (`IRONKEEPER_FIXTURE_AUTHORITY`) names a loop device, and the incumbent
+    ## mechanism for its backing file is the kernel's own publication at
+    ## `/sys/block/<name>/loop/backing_file` - the same observation
+    ## `inventory.fixtureBackedLoop` makes. A fixture identity that is not a
+    ## plain device name, and a fixture whose backing file cannot be read, are
+    ## both refusals: a backing claim that cannot be reconciled with the
+    ## fixture it names is not reconciled.
+    result = (ok: false, reason: "", backing: "")
+    if fixture.len == 0 or fixture.contains('/') or fixture.contains(".."):
+      result.reason = "the selected fixture identity is not a loop device name"
+      return
+    for entry in seamFixtureBackings:
+      if entry.fixture == fixture:
+        result = (ok: true, reason: "", backing: entry.backing)
+        return
+    try:
+      let backing = readFile("/sys/block/" & fixture &
+                             "/loop/backing_file").strip
+      if backing.len == 0:
+        result.reason = "the selected fixture " & fixture &
+          " publishes no backing file"
+        return
+      result = (ok: true, reason: "", backing: backing)
+    except CatchableError, OSError:
+      result.reason = "the backing file of the selected fixture " & fixture &
+        " could not be observed"
+
   proc fixtureBytes(text: string, decoded: var seq[byte]): bool =
     ## Decode one fixture response literal.
     ##
@@ -206,12 +260,93 @@ when defined(ironkeeperTestSeams):
     directory.len > 0 and dirExists(directory) and
       posix.access(directory.cstring, W_OK) == 0
 
-  proc journalContained(journal, canonicalRoot: string): bool =
-    ## Whether a journal path lies inside the trusted state root. The journal
-    ## file may not exist yet, so its **directory** is what is canonicalised;
-    ## this still rejects a symlink escape or a `..` written into the path.
+  proc journalRefusal(journal, canonicalRoot: string): string =
+    ## Why `journal` may not be written, or "" when it may.
+    ##
+    ## Two observations are made, and both are needed:
+    ##
+    ##   * the **directory** the journal lives in must resolve inside the trusted
+    ##     state root - the only check a journal that does not exist yet can be
+    ##     checked against;
+    ##   * the journal's own **final component** is inspected with `lstat`. A
+    ##     symlink is refused even when it points inside the root, because the
+    ##     journal of an invocation is the file it named, and resolving the last
+    ##     component is exactly how a journal escapes a root whose directory
+    ##     canonicalises cleanly. Anything that is not a regular file is refused
+    ##     for the same reason.
     let directory = canonicalFixturePath(parentDir(journal))
-    directory.len > 0 and withinStateRoot(directory, canonicalRoot)
+    if directory.len == 0 or not withinStateRoot(directory, canonicalRoot):
+      return "the fixture journal is outside the worker state root"
+    var information: Stat
+    if posix.lstat(journal.cstring, information) == 0:
+      if S_ISLNK(information.st_mode):
+        return "the fixture journal is a symbolic link, and the journal of an " &
+          "invocation is the file it named"
+      if not S_ISREG(information.st_mode):
+        return "the fixture journal is not a regular file"
+      let canonicalJournal = canonicalFixturePath(journal)
+      if canonicalJournal.len == 0 or
+         not withinStateRoot(canonicalJournal, canonicalRoot):
+        return "the fixture journal is outside the worker state root"
+    if not writablePath(journal):
+      return "the fixture journal is not writable"
+    ""
+
+  proc appendJournalLine(journal, line: string): string =
+    ## Append one line to the journal, returning "" on success.
+    ##
+    ## The descriptor is opened `O_NOFOLLOW`, so a symlink planted in the last
+    ## component **after** the construction-time check cannot redirect the write,
+    ## and the opened descriptor is verified with `fstat` before a byte is
+    ## written: the file written to is the file that was verified, whatever the
+    ## pathname means by then.
+    let raw = posix.open(journal.cstring,
+      O_WRONLY or O_APPEND or O_CREAT or ONoFollow() or OCloseOnExec(),
+      Mode(0o600))
+    if raw < 0:
+      return "the fixture journal could not be opened: " &
+        osErrorMsg(osLastError())
+    var information: Stat
+    if posix.fstat(raw, information) != 0 or not S_ISREG(information.st_mode):
+      discard posix.close(raw)
+      return "the fixture journal is not a regular file"
+    let payload = line & "\n"
+    var written = 0
+    while written < payload.len:
+      let chunk = posix.write(raw, unsafeAddr payload[written],
+                              payload.len - written)
+      if chunk <= 0:
+        discard posix.close(raw)
+        return "the fixture journal could not be written"
+      written += chunk
+    discard posix.close(raw)
+    ""
+
+  proc readFixtureDocument(path: string): tuple[ok: bool, text: string,
+                                                reason: string] =
+    ## Read the fixture document through the bounded, descriptor-verified reader.
+    ##
+    ## The bound is applied to the **bytes actually read**, not to a size
+    ## observed before the open: a document that grows between the observation
+    ## and the read is still bounded, and a FIFO or a device is refused by the
+    ## identity of the opened descriptor rather than by its reported size.
+    let opened = boundedread.openDocument(path)
+    if not opened.ok:
+      if opened.failure == boundedread.ofNotRegularFile:
+        return (ok: false, text: "", reason: "the fixture transport document " &
+          "is not a regular file")
+      return (ok: false, text: "", reason: "the fixture transport document " &
+        "could not be opened: " & opened.message)
+    let read = boundedread.readDocument(opened.descriptor,
+                                        MaxFixtureDocumentBytes)
+    boundedread.closeDocument(opened.descriptor)
+    if not read.ok:
+      if read.failure == boundedread.rfTooLarge:
+        return (ok: false, text: "", reason: "the fixture transport document " &
+          "exceeds the maximum size of " & $MaxFixtureDocumentBytes & " bytes")
+      return (ok: false, text: "", reason: "the fixture transport document " &
+        "could not be read: " & read.message)
+    (ok: true, text: read.text, reason: "")
 
   proc fixtureTransport(context: GuardContext,
                         path: string): DiagnosticTransport =
@@ -249,18 +384,12 @@ when defined(ironkeeperTestSeams):
     if not withinStateRoot(canonicalDocument, canonicalRoot):
       return fixtureRefusal("the fixture transport is outside the worker " &
         "state root")
-    var documentSize = 0
-    try:
-      documentSize = int(getFileSize(canonicalDocument))
-    except CatchableError as failure:
-      return fixtureRefusal("the fixture transport could not be measured: " &
-        failure.msg)
-    if documentSize <= 0 or documentSize > MaxFixtureDocumentBytes:
-      return fixtureRefusal("the fixture transport document is outside the " &
-        "transport bound")
+    let read = readFixtureDocument(canonicalDocument)
+    if not read.ok:
+      return fixtureRefusal(read.reason)
     var document: JsonNode
     try:
-      document = parseFile(canonicalDocument)
+      document = parseJson(read.text)
     except CatchableError as failure:
       return fixtureRefusal("the fixture transport could not be read: " &
         failure.msg)
@@ -278,7 +407,13 @@ when defined(ironkeeperTestSeams):
     if subject.len == 0 or registration.len == 0:
       return fixtureRefusal("the fixture transport document is incomplete")
     # An invocation-owned loop/backing-file identity, when the document names
-    # one, must resolve inside the same trusted state root.
+    # one, must be the backing file it claims to be: it must resolve inside the
+    # same trusted state root, it must be a **regular file** as decided by the
+    # identity of the opened descriptor, and - the reconciliation this branch
+    # exists for - it must be the backing file of the **selected fixture**, as
+    # the kernel publishes it. A binding that names a directory, a device,
+    # another file of this invocation, or another invocation's file is not this
+    # fixture's backing.
     if document.hasKey("backing"):
       let backingNode = document["backing"]
       if backingNode.kind != JString or backingNode.getStr.len == 0:
@@ -288,15 +423,44 @@ when defined(ironkeeperTestSeams):
          not withinStateRoot(canonicalBacking, canonicalRoot):
         return fixtureRefusal("the fixture transport backing binding is " &
           "outside the worker state root")
+      if context.subject != subject or context.registration != registration:
+        return fixtureRefusal("the fixture transport backing binding does not " &
+          "correspond to the operation subject " & context.subject &
+          " registration " & context.registration)
+      # The **selected fixture** is the identity the worker was given. Without
+      # it, a backing claim has nothing to be reconciled against, so it is
+      # refused rather than accepted on its own word.
+      let fixture = getEnv(FixtureAuthorityEnv)
+      if fixture.len == 0:
+        return fixtureRefusal("the fixture transport backing binding names no " &
+          "selected fixture")
+      let actual = fixtureBackingFile(fixture)
+      if not actual.ok:
+        return fixtureRefusal("the fixture transport backing binding cannot be " &
+          "reconciled with the selected fixture " & fixture & ": " &
+          actual.reason)
+      let canonicalActual = canonicalFixturePath(actual.backing)
+      if canonicalActual.len == 0 or
+         not withinStateRoot(canonicalActual, canonicalRoot):
+        return fixtureRefusal("the fixture transport backing binding is " &
+          "outside the worker state root")
+      if canonicalBacking != canonicalActual:
+        return fixtureRefusal("the fixture transport backing binding " &
+          canonicalBacking & " is not the backing file of the selected " &
+          "fixture " & fixture)
+      let binding = boundedread.openDocument(canonicalActual)
+      if not binding.ok:
+        return fixtureRefusal("the fixture transport backing binding is not a " &
+          "regular fixture backing file")
+      boundedread.closeDocument(binding.descriptor)
+
     let journal = getEnv(FixtureJournalEnv)
     if journal.len == 0:
       return fixtureRefusal("the synthetic fixture transport has no command " &
         "journal")
-    if not journalContained(journal, canonicalRoot):
-      return fixtureRefusal("the fixture journal is outside the worker state " &
-        "root")
-    if not writablePath(journal):
-      return fixtureRefusal("the fixture journal is not writable")
+    let journalProblem = journalRefusal(journal, canonicalRoot)
+    if journalProblem.len > 0:
+      return fixtureRefusal(journalProblem)
     var delayMs = 0
     let delayText = getEnv(FixtureDelayEnv)
     if delayText.len > 0:
@@ -314,19 +478,14 @@ when defined(ironkeeperTestSeams):
         return refusedResponse(built, "the fixture transport is not " &
           "authorised for subject " & context.subject & " registration " &
           context.registration)
-      try:
-        var handle = open(journal, fmAppend)
-        try:
-          handle.writeLine(commandText)
-        finally:
-          handle.close()
-      except CatchableError as failure:
+      let journalFailure = appendJournalLine(journal, commandText)
+      if journalFailure.len > 0:
         # Journal publication is part of the witness, not a courtesy: a command
         # that was issued but not journaled cannot be counted, so the transport
         # fails the command. Reporting the command as answered while its own
         # record of issue was lost would make the roster comparison meaningless.
         return refusedResponse(built,
-          "the fixture journal could not be published: " & failure.msg)
+          "the fixture journal could not be published: " & journalFailure)
       let key = commandText.toUpperAscii
       if not responses.hasKey(key):
         return refusedResponse(built, "the fixture transport has no response " &

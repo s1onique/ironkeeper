@@ -93,6 +93,7 @@ when defined(ironkeeperTestSeams):
   # it changes no behaviour and is compiled out of a production binary.
   from ironkeeper/storage/ownership/collection import pendingPasses
 from ironkeeper/storage/safety.devicehandle import GeometryExpectation
+from ironkeeper/storage/safety.admissionlock import StateRootEnv
 from ironkeeper/storage/safety.devicehandle import DeviceHandle, DeviceHandleIdentity,
   isOpen, verifyHandle, verifyRegistration
 from ironkeeper/storage/safety/blkidapi import BlkidBoundaryCompiled,
@@ -106,17 +107,52 @@ from ironkeeper/storage/ownership.reconcile import covComplete, covPartial,
 import ironkeeper/storage/ownership.metadataprobe as metadataprobe
 import ironkeeper/storage/ownership/qualificationrecord as qualificationrecord
 from ironkeeper/storage/ownership/producerwitness import ProducerWitnessEvidence
+import ironkeeper/storage/ownership/mediumobservation as mediumobservation
 
-func evidenceFor(detector, expected: string, recognised: seq[string],
+var witnessMediums: Table[string, string]
+  ## One **existing** medium per detector, created on first use.
+  ##
+  ## A producer witness is an observation of a medium, and the creation rule
+  ## refuses an observation of a medium that is not there. A witness therefore
+  ## names a file it actually created, and the path is stable for the run so that
+  ## the digest a record stores can be recomputed from the same observation.
+  ## Provenance - that the medium was produced by the real producer of the
+  ## format - is not established by the file, and no such claim is made.
+
+proc mediumFor(detector: string): string =
+  ## The witness medium of one detector, created on first use.
+  if detector in witnessMediums:
+    return witnessMediums[detector]
+  let root = uniqueTempDir("irk-witness-medium")
+  createDir(root)
+  let path = root / ("medium-" & detector)
+  system.writeFile(path, "")
+  witnessMediums[detector] = path
+  path
+
+proc evidenceFor(detector, expected: string, recognised: seq[string],
                  config: BlkidConfiguration): ProducerWitnessEvidence =
   ## One producer-witness **observation** for a witness: the medium the library
-  ## was asked to recognise, the format the operator expected, the formats it
-  ## actually recognised, and the runtime configuration. A witness that claims a
-  ## qualification now names an observation, not a digest string.
-  ProducerWitnessEvidence(detector: detector, medium: "/dev/fixture-" & detector,
-    expected: expected, recognised: recognised,
-    libraryVersion: config.libraryVersion, libraryDate: config.libraryDate,
-    superblockFlags: config.superblockFlags, partitionFlags: config.partitionFlags)
+  ## was asked to recognise, the format the operator expected, the formats the
+  ## witness means to exercise, and the runtime configuration.
+  ##
+  ## The evidence is produced through the production creation rule. The
+  ## **established observation** is supplied by the test-only constructor, which
+  ## is compiled out of the production artefact: a production build can obtain
+  ## an observation only by asking the library (`observeOpenedMedium`). The
+  ## values the creation rule consumes - recognised formats, library version and
+  ## date, probing flags - are read from that observation by the production
+  ## module, never passed to it by this helper.
+  let established = mediumobservation.observeMediumForTest(mediumFor(detector),
+    recognised, config.libraryVersion, config.libraryDate,
+    config.superblockFlags, config.partitionFlags)
+  doAssert established.ok, "the witness medium must be observable: " &
+    established.reason
+  let observed = producerwitness.observeMedium(detector, mediumFor(detector),
+    expected, established.observation)
+  doAssert observed.ok, "the witness media must form an observation: " &
+    observed.reason
+  observed.evidence
 
 proc writeFixture(path: string, content: string) =
   ## Write a fixture file.
@@ -2634,6 +2670,17 @@ proc runSuite*(): int =
   let qualificationConfig = BlkidConfiguration(available: true,
     superblockFlags: 31, partitionFlags: 1, libraryVersion: "2.39.0",
     libraryDate: "28-May-2024")
+  # The authority is the record of the deployment's **trusted state root**, so
+  # the witness points the production state root at the root it owns. That is the
+  # path a fresh process takes; there is no in-process way to install a record
+  # that was not loaded from that root or derived from an observation.
+  let previousStateRoot = getEnv(StateRootEnv)
+  putEnv(StateRootEnv, qualificationRoot)
+  defer:
+    if previousStateRoot.len > 0:
+      putEnv(StateRootEnv, previousStateRoot)
+    else:
+      delEnv(StateRootEnv)
   metadataprobe.resetQualificationAuthorityForTest()
   t.check("no detector is qualified before any record exists",
           not metadataprobe.qualifiedByNativeWitness("swap",
@@ -2662,12 +2709,11 @@ proc runSuite*(): int =
             producerwitness.producerEvidenceDigest(
               evidenceFor("swap", "swap", @["swap"], qualificationConfig)))
   # A **fresh process**: the process-local authority is forgotten and the
-  # deployment's record is loaded from the state root.
+  # deployment's record is loaded from the trusted state root it names.
   metadataprobe.resetQualificationAuthorityForTest()
   let reloadedRecord = qualificationrecord.loadQualificationRecord(
     qualificationRoot)
   t.check("the persisted qualification record parses", reloadedRecord.ok)
-  metadataprobe.installQualificationRecord(reloadedRecord.record)
   t.check("a fresh process keeps the qualified detector qualified",
           metadataprobe.qualifiedByNativeWitness("swap", qualificationConfig))
   # Inheritance is refused across an unsupported version and across another
@@ -2687,9 +2733,19 @@ proc runSuite*(): int =
   t.check("no ZFS qualification exists before its producer witness ran",
           not metadataprobe.qualifiedByNativeWitness("zfs_member",
                                                      qualificationConfig))
-  let zfsUnrecognised = metadataprobe.recordNativeDetectorWitness(
-    evidenceFor("zfs_member", "zfs_member", @["ext4"], qualificationConfig),
-    qualificationRoot)
+  # The **creation** rule refuses an observation whose established formats did
+  # not include the expected one; the first genuine observation - the library
+  # **actually** recognising `zfs_member` - is the bootstrap. The observation
+  # itself comes from the established-observation constructor, so the witness
+  # cannot state what the library recognised independently of what it observed.
+  let zfsObservation = mediumobservation.observeMediumForTest(
+    mediumFor("zfs_member"), @["ext4"], qualificationConfig.libraryVersion,
+    qualificationConfig.libraryDate, qualificationConfig.superblockFlags,
+    qualificationConfig.partitionFlags)
+  t.check("an established observation of a witness medium is produced",
+          zfsObservation.ok)
+  let zfsUnrecognised = producerwitness.observeMedium("zfs_member",
+    mediumFor("zfs_member"), "zfs_member", zfsObservation.observation)
   t.check("a ZFS claim whose expected format was not recognised is refused",
           not zfsUnrecognised.ok)
   t.check("the unrecognised-expected refusal names the format and detector",
@@ -2706,11 +2762,16 @@ proc runSuite*(): int =
   t.check("the qualified ZFS detector answers for its configuration",
           metadataprobe.qualifiedByNativeWitness("zfs_member",
                                                  qualificationConfig))
-  # An **evidence-less claim** is refused: an observation that names no format
-  # the library recognised is not a witness, so it cannot qualify anything.
-  let noEvidence = metadataprobe.recordNativeDetectorWitness(
-    evidenceFor("ext4", "ext4", @[], qualificationConfig),
-    qualificationRoot)
+  # An **evidence-less claim** is refused: an observation that recognised no
+  # format is not a witness, so it cannot qualify anything.
+  let emptyObservation = mediumobservation.observeMediumForTest(mediumFor("ext4"),
+    newSeq[string](), qualificationConfig.libraryVersion,
+    qualificationConfig.libraryDate, qualificationConfig.superblockFlags,
+    qualificationConfig.partitionFlags)
+  t.check("an established observation that recognised nothing is produced",
+          emptyObservation.ok)
+  let noEvidence = producerwitness.observeMedium("ext4", mediumFor("ext4"),
+    "ext4", emptyObservation.observation)
   t.check("an evidence-less claim is refused", not noEvidence.ok)
   t.check("the evidence-less refusal names the missing recognised formats",
           noEvidence.reason.contains("recognised"))
@@ -2739,45 +2800,209 @@ proc runSuite*(): int =
   # An **unbacked claim** cannot promote a detector through the trusted
   # qualification interface. `DetectorQualification` and `QualificationRecord`
   # have public fields, so a caller can assemble a record by hand - but
-  # `evidenceDigest` is a read-only accessor over a private field, so an entry
-  # can only carry a digest that one of the two record-owning rules put there:
-  # `withQualification` (derived from an observation) or `parseRecord` (from a
-  # document this module wrote). A caller-supplied digest therefore cannot
-  # exist at all, and a hand-built entry names no evidence, which the
-  # installation boundary refuses.
-  var forged = qualificationrecord.emptyQualificationRecord()
-  forged.qualifications = @[qualificationrecord.DetectorQualification(
-    detector: "zfs_member",
-    libraryVersion: qualificationConfig.libraryVersion,
-    libraryDate: qualificationConfig.libraryDate,
-    superblockFlags: qualificationConfig.superblockFlags,
-    partitionFlags: qualificationConfig.partitionFlags,
-    basis: qualificationrecord.qbProducerWitness)]
-  t.check("a hand-built entry carries no digest a caller could supply",
-          forged.qualifications[0].evidenceDigest.len == 0)
-  t.check("the installation boundary refuses an unbacked entry",
-          qualificationrecord.admissionRefusal(forged)
-            .contains("names no evidence"))
+  # A **qualified entry cannot be constructed, retargeted or installed by a
+  # caller.** These are compile-time witnesses, because the defect this closes
+  # was that the types were ordinary objects with public fields and the record
+  # could be installed from memory: a caller could compose an entry with a digest
+  # it chose, or retarget an established entry while keeping the digest that was
+  # derived from a different observation.
+  #
+  # The witnesses below own a fresh trusted state root, because the preceding
+  # witnesses deliberately left a corrupt document in the other one: the creation
+  # and identity rules are facts about the writer, not about the residue of an
+  # earlier refusal.
+  let authorityRoot = uniqueTempDir("irk-qualification-authority")
+  putEnv(StateRootEnv, authorityRoot)
   metadataprobe.resetQualificationAuthorityForTest()
-  metadataprobe.installQualificationRecord(forged)
-  t.check("an unbacked claim does not promote a detector",
+  template entryConstruction(): untyped =
+    discard qualificationrecord.DetectorQualification(
+      detectorValue: "zfs_member")
+  t.check("a qualification entry cannot be constructed by a caller",
+          not compiles(entryConstruction()))
+  template witnessConstruction(): untyped =
+    discard ProducerWitnessEvidence(detectorValue: "zfs_member",
+      mediumValue: "/dev/null")
+  t.check("a producer witness cannot be constructed by a caller",
+          not compiles(witnessConstruction()))
+  template retargetEstablished(): untyped =
+    var record = qualificationrecord.loadQualificationRecord(
+      authorityRoot).record
+    var entries = record.qualifications
+    entries[0].detector = "linux_raid_member"
+  t.check("an established qualification cannot be retargeted",
+          not compiles(retargetEstablished()))
+  template inventDigest(): untyped =
+    discard qualificationrecord.DetectorQualification(
+      evidenceDigestValue: "sha256:" & repeat('a', 64))
+  t.check("a digest cannot be named on an entry by a caller",
+          not compiles(inventDigest()))
+  template installFromMemory(): untyped =
+    let loaded = qualificationrecord.loadQualificationRecord(authorityRoot)
+    metadataprobe.installQualificationRecord(loaded.record)
+  t.check("a record cannot be installed from memory",
+          not compiles(installFromMemory()))
+  # The creation rule refuses an observation of a medium that **is not there**,
+  # so a qualification cannot rest on a name. The established observation of a
+  # real witness medium is presented as if it described an absent path: the
+  # binding rule refuses it and names the medium.
+  let anyObservation = mediumobservation.observeMediumForTest(mediumFor("ext4"),
+    @["ext4"], qualificationConfig.libraryVersion,
+    qualificationConfig.libraryDate, qualificationConfig.superblockFlags,
+    qualificationConfig.partitionFlags)
+  t.check("the witness medium forms an established observation",
+          anyObservation.ok)
+  let absentMedium = producerwitness.observeMedium("ext4",
+    "/dev/irk-absent-medium", "ext4", anyObservation.observation)
+  t.check("an observation of a medium that does not exist is refused",
+          not absentMedium.ok)
+  t.check("the absent-medium refusal names the medium",
+          absentMedium.reason.contains("/dev/irk-absent-medium"))
+  # ## F01 — the creation authority of an established qualification
+  #
+  # An observation is the **library's** answer, not a caller's description. The
+  # witnesses below exercise that at the boundary where a qualification comes
+  # into existence.
+  #
+  # F01.1/F01.3 — a caller cannot state what the library recognised or the
+  # configuration it ran under: `observeMedium` takes neither. A production
+  # build obtains the observation from `observeOpenedMedium`, which asks the
+  # library. These are compile-time witnesses because the parameters are gone.
+  template inventRecognisedFormats(): untyped =
+    discard producerwitness.observeMedium("ext4", "/dev/null", "ext4",
+      @["ext4"], "2.39.0", "28-May-2024", 31, 1)
+  t.check("a caller cannot name the recognised formats of an observation",
+          not compiles(inventRecognisedFormats()))
+  template inventConfigurationArguments(): untyped =
+    discard producerwitness.observeMedium("ext4", "/dev/null", "ext4",
+      @["ext4"], "2.39.0", "28-May-2024", 31, 1)
+  t.check("a caller cannot name the configuration of an observation",
+          not compiles(inventConfigurationArguments()))
+  # F01.3 — the observation a real acquisition produces carries the **library's**
+  # configuration, and not one a caller chose.
+  var libraryConfiguration = BlkidConfiguration()
+  qualifiedConfiguration(libraryConfiguration)
+  var acquisitionFd = posix.open(mediumFor("ext4").cstring, O_RDONLY)
+  t.check("the witness medium opens for acquisition", acquisitionFd >= 0)
+  let acquired = mediumobservation.observeOpenedMedium(acquisitionFd)
+  discard posix.close(acquisitionFd)
+  if acquired.ok:
+    t.check("the established observation carries the library's own version",
+            mediumobservation.libraryVersion(acquired.observation) ==
+              libraryConfiguration.libraryVersion)
+    t.check("the established observation carries the library's own date",
+            mediumobservation.libraryDate(acquired.observation) ==
+              libraryConfiguration.libraryDate)
+    t.check("the established observation carries the library's own flags",
+            mediumobservation.superblockFlags(acquired.observation) ==
+              libraryConfiguration.superblockFlags and
+            mediumobservation.partitionFlags(acquired.observation) ==
+              libraryConfiguration.partitionFlags)
+  else:
+    t.check("without the backend the acquisition refuses and names the backend",
+            acquired.reason.contains("backend is not available"))
+  # F01.1 — an **existing empty regular file** cannot qualify a detector. The
+  # acquisition is the real one: the file is opened read-only and the qualified
+  # probe runs over its descriptor.
+  let emptyMedium = uniqueTempDir("irk-empty-medium") / "empty.img"
+  createDir(emptyMedium.parentDir())
+  writeFile(emptyMedium, "")
+  var emptyFd = posix.open(emptyMedium.cstring, O_RDONLY)
+  t.check("the empty regular file opens for acquisition", emptyFd >= 0)
+  let emptyAcquired = mediumobservation.observeOpenedMedium(emptyFd)
+  discard posix.close(emptyFd)
+  if emptyAcquired.ok:
+    t.check("an empty regular file recognised no format",
+            mediumobservation.recognised(emptyAcquired.observation).len == 0)
+    let emptyEvidence = producerwitness.observeMedium("linux_raid_member",
+      emptyMedium, "linux_raid_member", emptyAcquired.observation)
+    t.check("an empty regular file cannot qualify a detector",
+            not emptyEvidence.ok)
+    t.check("the empty-file refusal names the recognised formats",
+            emptyEvidence.reason.contains("recognised"))
+  else:
+    t.check("the acquisition of an empty regular file established no observation",
+            emptyAcquired.reason.len > 0)
+  t.check("no qualification came from the empty regular file",
+          not metadataprobe.qualifiedByNativeWitness("linux_raid_member",
+                                                     qualificationConfig))
+  # F01.2 — an established observation of **one existing medium** cannot be
+  # recorded as an observation of **another existing medium**. Both media are
+  # present, so this is not the absent-medium case: it is the identity binding
+  # that stops an observation being moved to a medium the library never read.
+  let otherObservation = mediumobservation.observeMediumForTest(
+    mediumFor("LVM2_member"), @["ext4"], qualificationConfig.libraryVersion,
+    qualificationConfig.libraryDate, qualificationConfig.superblockFlags,
+    qualificationConfig.partitionFlags)
+  t.check("another witness medium forms an established observation",
+          otherObservation.ok)
+  let rebound = producerwitness.observeMedium("ext4", mediumFor("ext4"),
+    "ext4", otherObservation.observation)
+  t.check("an observation of one existing medium cannot describe another",
+          not rebound.ok)
+  t.check("the rebound refusal names the medium",
+          rebound.reason.contains("not the object the library probe read"))
+  # F01.4 — the established seven-entry reconciled record remains readable and
+  # conserved. The record is repository custody (it is the record the
+  # qualification campaign produced); reading it here proves the document rule
+  # still understands it, and the render comparison proves the witness changed
+  # nothing.
+  let reconciledRecordPath = currentSourcePath().parentDir().parentDir()
+    .parentDir() / ".factory/evidence" /
+    "ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01" / "f1-final" /
+    "exported-qualification" / "reconciled-candidate-residual-detectors.record"
+  let reconciledBytes = readFile(reconciledRecordPath)
+  let reconciled = qualificationrecord.parseRecord(reconciledBytes)
+  t.check("the established reconciled record parses", reconciled.ok)
+  t.check("the established record carries its seven reconciliations",
+          reconciled.ok and reconciled.record.qualifications.len == 7)
+  t.check("the established record is conserved byte for byte",
+          reconciled.ok and
+            qualificationrecord.renderRecord(reconciled.record) ==
+              reconciledBytes)
+  # The writer refuses an observation whose **detector** is not the format the
+  # library actually recognised, so `zfs_member` cannot be recorded from an
+  # `ext4` observation even when the operator's expectation agrees with what was
+  # recognised.
+  let mismatched = metadataprobe.recordNativeDetectorWitness(
+    evidenceFor("zfs_member", "ext4", @["ext4"], qualificationConfig),
+    authorityRoot)
+  t.check("a detector that is not the recognised format is refused",
+          not mismatched.ok)
+  t.check("the detector-identity refusal names the recognised formats and the " &
+          "detector",
+          mismatched.reason.contains("recognised ext4") and
+            mismatched.reason.contains("zfs_member"))
+  t.check("a detector whose format was not recognised is not qualified",
           not metadataprobe.qualifiedByNativeWitness("zfs_member",
                                                      qualificationConfig))
-  t.check("the installation refusal is reported rather than silently empty",
-          metadataprobe.qualificationAuthorityReason().contains("no evidence"))
-  # The same refusal applies to a record whose *document* carries a digest of
-  # the wrong shape: the installation boundary applies the same rule the
-  # document rule applies, so a value that came from a file cannot lower it.
-  var invented = qualificationrecord.emptyQualificationRecord()
-  invented.qualifications = @[qualificationrecord.DetectorQualification(
-    detector: "LVM2_member",
-    libraryVersion: qualificationConfig.libraryVersion,
-    libraryDate: qualificationConfig.libraryDate,
-    superblockFlags: qualificationConfig.superblockFlags,
-    partitionFlags: qualificationConfig.partitionFlags,
-    basis: qualificationrecord.qbProducerWitness)]
-  t.check("an invented entry without evidence is refused as well",
-          qualificationrecord.admissionRefusal(invented).len > 0)
+  # The same observation with the detector the library recognised **is** the
+  # witness, so the identity rule refuses a mismatch without refusing the
+  # format.
+  let matched = metadataprobe.recordNativeDetectorWitness(
+    evidenceFor("ext4", "ext4", @["ext4"], qualificationConfig),
+    authorityRoot)
+  t.check("the recognised format is still a witness for its own detector",
+          matched.ok)
+  t.check("the qualified detector answers for its configuration",
+          metadataprobe.qualifiedByNativeWitness("ext4", qualificationConfig))
+  # A **syntactically valid but unsupported digest** is an integrity identifier,
+  # not an observation. The document rule still reads it - loading a previously
+  # established record remains supported - but it is not a creation path: the
+  # only way a value becomes this process's authority is the trusted state root
+  # or the native acquisition writer.
+  let fabricatedDocument = "ironkeeper-qualification-record\t1\n" &
+    "qualification\tzfs_member\t" & qualificationConfig.libraryVersion & "\t" &
+    qualificationConfig.libraryDate & "\t" &
+    $qualificationConfig.superblockFlags & "\t" &
+    $qualificationConfig.partitionFlags & "\t0\tsha256:" & repeat('a', 64) & "\n"
+  t.check("a syntactically valid standalone digest parses as a document",
+          qualificationrecord.parseRecord(fabricatedDocument).ok)
+  t.check("the fabricated digest is not the digest of any observation",
+          qualificationrecord.parseRecord(fabricatedDocument)
+            .record.qualifications[0].evidenceDigest !=
+            producerwitness.producerEvidenceDigest(
+              evidenceFor("zfs_member", "zfs_member", @["zfs_member"],
+                          qualificationConfig)))
   # The **creation** rule's output is admitted: a record grown from a genuine
   # observation passes the installation boundary unchanged, so the boundary
   # rejects claims without rejecting real qualifications.

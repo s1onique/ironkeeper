@@ -23,21 +23,24 @@ from ironkeeper/service/checkpoint import Checkpoint, publishCheckpoint,
   readCheckpoint, checkpointDocument, parseCheckpoint, conservesIdentity,
   coverageConsistent, adoptRecoveredCheckpoint, CheckpointBinding
 from ironkeeper/service/jobs import JobRecord, JobState, JobPaths, pathsOf,
-  publishRecord, readRecord, readTerminal, publishTerminalOnce
+  publishRecord, readRecord, readTerminal, publishTerminalOnce, jsUnresolved
 from ironkeeper/service/pinning import pinExecutable, verifyPinned, digestOfFile,
   pinnedExecutablePath, PinRecordFileName
-from ironkeeper/service/submission import SubmissionRecord, ssPending,
-  ssSubmitted, ssUnresolved, normalizedRequest, requestIdentityOf,
-  publishSubmissionOnce, readSubmission, updateSubmission, requestOwner,
-  claimRequest, requestIndexPath
+from ironkeeper/service/submission import SubmissionRecord, SubmissionState,
+  ssPending, ssSubmitted, ssUnresolved, ssRejected, normalizedRequest,
+  requestIdentityOf, publishSubmissionOnce, readSubmission, updateSubmission,
+  requestOwner, claimRequest, requestIndexPath, submissionPath
 from ironkeeper/service/worker import runWorker, publishDisposition,
   establishCustody, CustodyFileName, DurableAttempt, newDurableAttempt,
   publishDurableCheckpoint, sealDurableCheckpoint, sealObservedCheckpoint
 from ironkeeper/service/units import classifySubmission, usUnknown, usRejected,
-  bootIdentity
+  bootIdentity, UnitState, installSeamUnitObservation, clearSeamUnitObservations
 from ironkeeper/service/operations import reconcileRecord, claimIsOrphaned,
-  reclaimOrphanedClaim
-from ironkeeper/service/state import ServiceConfig, ServiceState, initState
+  reclaimOrphanedClaim, classifyRequestClaim, RequestClaimState,
+  ReclaimableClaimStates, recoverJobs
+from ironkeeper/service/state import ServiceConfig, ServiceState, initState,
+  attachJobs, sourceCommitIdentity, sourceQualifiedIdentity,
+  validSourceCommitIdentity, statusDocument
 from ironkeeper/storage/types import ExecOutcome, eoSucceeded, eoNonZeroExit,
   eoTimedOut, eoLaunchFailed
 from ironkeeper/storage/attestation/surface import SurfaceProgress
@@ -89,74 +92,363 @@ proc witnessRequestIdentity(t: TestSuite) =
   t.check("the refused claim did not replace the first",
           fileExists(requestIndexPath(work, identity)))
 
-proc witnessOrphanedClaimReclaim(t: TestSuite) =
-  ## F12: the request-claim crash boundary.
+const TestUnit = "ironkeeper-job-20260101T000000Z-0001.service"
+
+proc evidenceOf(work, jobId: string, outcome: SubmissionState,
+                acknowledged: bool): bool =
+  ## The durable evidence one submission publishes, in the order `startJob`
+  ## publishes it: the job record, the submission intent and the observed
+  ## outcome of the submission.
   ##
-  ## `startJob` claims the request identity **before** it publishes the job
-  ## record, and submits the worker **after** the record. A control plane that
-  ## dies between the claim and the record therefore leaves a claim naming a job
-  ## that never published a record - and, because the record precedes the
-  ## worker, no worker was ever started for it. That orphaned claim must be
-  ## reclaimed so the valid request is not refused as "already submitted"
-  ## forever (the request identity is fixed, so an identical retry can never
-  ## mint a different identity). A claim whose job **did** publish a record is an
-  ## established submission and is never reclaimed, so its worker is never
-  ## duplicated. The decision lives in the production helper `claimIsOrphaned`,
-  ## which this witness exercises over the real claim/record primitives.
-  let work = newStateDirectory("irk-durable-orphaned-claim")
-  defer: removeDir(work)
+  ## `outcome == ssPending` leaves the intent exactly as an interrupted
+  ## control plane leaves it: published, and never updated with what systemd
+  ## answered.
+  var record = JobRecord(jobId: jobId, state: JobState.jsAccepted)
+  record.createdAt = "2026-12-14T00:00:00Z"
+  record.updatedAt = record.createdAt
+  record.workerUnit = TestUnit
+  if acknowledged:
+    record.workerInvocationId = "0123456789abcdef"
+    record.workerPid = 4242
+  if not publishRecord(work, record):
+    return false
+  let paths = pathsOf(work, jobId)
+  var submission = SubmissionRecord(jobId: jobId,
+    requestIdentity: requestIdentityOf(newRequest()), request: newRequest(),
+    unit: TestUnit, state: ssPending, createdAt: record.createdAt,
+    updatedAt: record.createdAt)
+  if not publishSubmissionOnce(paths.root, submission).ok:
+    return false
+  if outcome == ssPending:
+    return true
+  submission.state = outcome
+  submission.updatedAt = "2026-12-14T00:01:00Z"
+  updateSubmission(paths.root, submission).ok
+
+proc witnessOrphanedClaimReclaim(t: TestSuite) =
+  ## W3: the request-claim recovery boundary.
+  ##
+  ## `startJob` publishes the claim, then the job record, then the submission
+  ## intent, and only then asks systemd. A control plane that dies at any of
+  ## those boundaries leaves a durable state that says exactly how far it got,
+  ## and **which of those states conclusively excludes a launched worker is a
+  ## property of the persistence contract, not of the absence of a file**:
+  ##
+  ##   1. claim, no record          - the record precedes the submission;
+  ##   2. record, no intent         - the intent precedes `systemd-run`;
+  ##   3. refused submission, no acknowledged worker - the manager answered.
+  ##
+  ## Every other state is preserved, because the supervisor may still own a
+  ## worker of it. The witness exercises the evidence of each boundary over the
+  ## production actions (`claimRequest`, `publishRecord`,
+  ## `publishSubmissionOnce`, `updateSubmission`, `classifyRequestClaim`,
+  ## `reclaimOrphanedClaim`) and the production restart reconciliation
+  ## (`attachJobs` + `recoverJobs`), and never over a reimplementation of them.
   let identity = requestIdentityOf(newRequest())
   let jobId = TestJobId
-  # ---- the crash-before-publication boundary: a claim, but no record --------
+
+  # ---- 1. interrupted after the claim, before the job record ---------------
+  let unpublished = newStateDirectory("irk-durable-claim-unpublished")
+  defer: removeDir(unpublished)
   t.check("the request claim is published before the job record",
-          claimRequest(work, identity, jobId, "8:144").ok)
-  let owner = requestOwner(work, identity)
+          claimRequest(unpublished, identity, jobId, "8:144").ok)
+  let owner = requestOwner(unpublished, identity)
   t.check("the crash-window claim names the reserved job", owner.ok)
   if owner.ok:
     t.checkEq("the crash-window claim names the reserved job", owner.jobId, jobId)
-  t.check("no job record exists for the orphaned claim",
-          not fileExists(pathsOf(work, jobId).record))
-  t.check("a claim whose job published no record is orphaned (reclaimable)",
-          claimIsOrphaned(work, identity, jobId))
-  # The reclaim `startJob` performs is `reclaimOrphanedClaim`, after which the
-  # identical request is claimable again instead of being refused forever.
+  t.check("no job record exists for the interrupted claim",
+          not fileExists(pathsOf(unpublished, jobId).record))
+  t.check("a claim without a record is classified as unpublished",
+          classifyRequestClaim(unpublished, identity, jobId).state ==
+            rcsUnpublished)
+  t.check("a claim without a record is reclaimable",
+          claimIsOrphaned(unpublished, identity, jobId))
   t.check("the orphaned claim is reclaimed by the production action",
-          reclaimOrphanedClaim(work, identity, jobId))
+          reclaimOrphanedClaim(unpublished, identity, jobId))
   t.check("the reclaimed request can be re-claimed",
-          claimRequest(work, identity, jobId, "8:144").ok)
-  t.check("the reclaimed request names the same job", requestOwner(work,
-            identity).ok)
+          claimRequest(unpublished, identity, jobId, "8:144").ok)
 
-  # ---- a claim whose job DID publish a record is an established submission ---
-  let established = newStateDirectory("irk-durable-established-claim")
-  defer: removeDir(established)
-  let establishedIdentity = requestIdentityOf(newRequest())
-  t.check("the established request claim is published",
-          claimRequest(established, establishedIdentity, jobId, "8:144").ok)
-  t.check("the established job record is published",
-          publishRecord(established, JobRecord(jobId: jobId,
+  # ---- 2. partial artifact publication: record, no submission intent -------
+  let unsubmitted = newStateDirectory("irk-durable-claim-unsubmitted")
+  defer: removeDir(unsubmitted)
+  t.check("the claim of the partial publication is published",
+          claimRequest(unsubmitted, identity, jobId, "8:144").ok)
+  t.check("the record of the partial publication is published",
+          publishRecord(unsubmitted, JobRecord(jobId: jobId,
             state: JobState.jsAccepted)))
-  t.check("a claim whose job published a record is NOT orphaned",
-          not claimIsOrphaned(established, establishedIdentity, jobId))
-  t.check("the established submission still refuses an identical duplicate",
-          not claimRequest(established, establishedIdentity, jobId, "8:144").ok)
+  t.check("the partial publication published no submission intent",
+          not fileExists(submissionPath(pathsOf(unsubmitted, jobId).root)))
+  t.check("a job without a submission intent is classified as unsubmitted",
+          classifyRequestClaim(unsubmitted, identity, jobId).state ==
+            rcsUnsubmitted)
+  t.check("a job without a submission intent is reclaimable",
+          claimIsOrphaned(unsubmitted, identity, jobId))
+  t.check("the request of the partial publication can be retried",
+          reclaimOrphanedClaim(unsubmitted, identity, jobId) and
+            claimRequest(unsubmitted, identity, jobId, "8:144").ok)
 
-  # ---- an unresolved submission (record present, worker unacknowledged) -----
-  # A record exists, so the submission was established and its worker must never
-  # be duplicated by a replay - the claim is not orphaned even though no worker
-  # acknowledged.
-  let unresolved = newStateDirectory("irk-durable-unresolved-claim")
+  # ---- 3. retry after a conclusively refused pre-worker submission ---------
+  let refused = newStateDirectory("irk-durable-claim-refused")
+  defer: removeDir(refused)
+  t.check("the claim of the refused submission is published",
+          claimRequest(refused, identity, jobId, "8:144").ok)
+  t.check("the refused submission published its evidence",
+          evidenceOf(refused, jobId, ssRejected, false))
+  # The manager's side of a refusal is whether the unit exists. The witness
+  # supplies that observation through the seam; the classification of it is the
+  # production rule.
+  installSeamUnitObservation(TestUnit, UnitState(found: false), true, "")
+  t.check("a conclusively refused submission is classified as refused",
+          classifyRequestClaim(refused, identity, jobId).state == rcsRefused)
+  t.check("a conclusively refused submission does not burn the authorisation",
+          claimIsOrphaned(refused, identity, jobId))
+  t.check("the refused submission's claim is reclaimed",
+          reclaimOrphanedClaim(refused, identity, jobId))
+  t.check("the authorisation the manager refused can be submitted again",
+          claimRequest(refused, identity, jobId, "8:144").ok)
+
+  # ---- 3b. a non-zero client exit is not a negative acknowledgement --------
+  #
+  # `classifySubmission` reaches `usRejected` for a **completed** client run
+  # with a non-zero status. That is the client's error code: a reply lost after
+  # the manager accepted the start job looks identical from the client's side.
+  # So the unit is observed, and a unit that exists preserves the claim.
+  let contradictory = newStateDirectory("irk-durable-claim-unit-exists")
+  defer: removeDir(contradictory)
+  t.check("the contradictory claim is published",
+          claimRequest(contradictory, identity, jobId, "8:144").ok)
+  t.check("the contradictory submission published its evidence",
+          evidenceOf(contradictory, jobId, ssRejected, false))
+  installSeamUnitObservation(TestUnit,
+    UnitState(found: true, loadState: "loaded", activeState: "active",
+              subState: "running", invocationId: "0123456789abcdef",
+              mainPid: 4242), true, "")
+  let unitExists = classifyRequestClaim(contradictory, identity, jobId)
+  t.check("a refused client whose unit exists is unresolved",
+          unitExists.state == rcsUnresolved)
+  t.check("the contradictory refusal names the surviving unit",
+          unitExists.reason.contains("exists"))
+  t.check("a worker that may exist preserves the claim",
+          not reclaimOrphanedClaim(contradictory, identity, jobId) and
+            fileExists(requestIndexPath(contradictory, identity)))
+
+  # ---- 3c. an unobservable unit preserves the claim -----------------------
+  let unobservedUnit = newStateDirectory("irk-durable-claim-unit-unknown")
+  defer: removeDir(unobservedUnit)
+  t.check("the unobservable-unit claim is published",
+          claimRequest(unobservedUnit, identity, jobId, "8:144").ok)
+  t.check("the unobservable-unit submission published its evidence",
+          evidenceOf(unobservedUnit, jobId, ssRejected, false))
+  installSeamUnitObservation(TestUnit, UnitState(),
+    false, "the state of the unit could not be observed")
+  let unitUnknown = classifyRequestClaim(unobservedUnit, identity, jobId)
+  t.check("a refused client whose unit cannot be observed is unresolved",
+          unitUnknown.state == rcsUnresolved)
+  t.check("the unobservable-unit refusal names the observation failure",
+          unitUnknown.reason.contains("cannot be observed"))
+  t.check("an unobservable unit preserves the claim",
+          not claimIsOrphaned(unobservedUnit, identity, jobId))
+
+  # ---- 3d. an acknowledged worker identity dominates a refusal -------------
+  let acknowledgedRefusal = newStateDirectory("irk-durable-claim-ack-refused")
+  defer: removeDir(acknowledgedRefusal)
+  t.check("the acknowledged-refusal claim is published",
+          claimRequest(acknowledgedRefusal, identity, jobId, "8:144").ok)
+  t.check("the acknowledged-refusal evidence is published",
+          evidenceOf(acknowledgedRefusal, jobId, ssRejected, true))
+  clearSeamUnitObservations()
+  t.check("a refusal with an acknowledged worker is unresolved",
+          classifyRequestClaim(acknowledgedRefusal, identity, jobId).state ==
+            rcsUnresolved)
+  t.check("an acknowledged worker dominates a refusal",
+          not claimIsOrphaned(acknowledgedRefusal, identity, jobId))
+
+  # ---- 3e. an unobservable record is not an absent record ------------------
+  #
+  # The record is observed with a typed filesystem observation: only `ENOENT`
+  # is absence. A record path that is a symlink loop cannot be observed at all,
+  # and one that holds a directory is not a document this service published.
+  # Neither is evidence that the record was never written.
+  proc checkRecordObject(t: TestSuite, label: string,
+                         prepare: proc (path: string)) =
+    let root = newStateDirectory("irk-durable-claim-record-object")
+    defer: removeDir(root)
+    t.check("the claim of the record-object case is published",
+            claimRequest(root, identity, jobId, "8:144").ok)
+    let recordPath = pathsOf(root, jobId).record
+    createDir(parentDir(recordPath))
+    prepare(recordPath)
+    let classified = classifyRequestClaim(root, identity, jobId)
+    t.check(label & " is unresolved rather than absent",
+            classified.state == rcsUnresolved)
+    t.check(label & " preserves the claim",
+            not claimIsOrphaned(root, identity, jobId) and
+              not reclaimOrphanedClaim(root, identity, jobId) and
+              fileExists(requestIndexPath(root, identity)))
+
+  checkRecordObject(t, "a record path that cannot be observed",
+    proc (path: string) =
+      # A link to its own name is a cycle: `stat` fails with `ELOOP`, which is
+      # not `ENOENT`, so the record is unobservable rather than absent.
+      discard posix.symlink(extractFilename(path).cstring, path.cstring))
+  checkRecordObject(t, "a record path that holds an unexpected object",
+    proc (path: string) =
+      createDir(path))
+
+  # ---- 3f. an unobservable submission intent is not an absent intent ------
+  proc checkIntentObject(t: TestSuite, label: string,
+                         prepare: proc (path: string)) =
+    let root = newStateDirectory("irk-durable-claim-intent-object")
+    defer: removeDir(root)
+    t.check("the claim of the intent-object case is published",
+            claimRequest(root, identity, jobId, "8:144").ok)
+    t.check("the record of the intent-object case is published",
+            publishRecord(root, JobRecord(jobId: jobId,
+              state: JobState.jsAccepted)))
+    let intentPath = submissionPath(pathsOf(root, jobId).root)
+    createDir(parentDir(intentPath))
+    prepare(intentPath)
+    let classified = classifyRequestClaim(root, identity, jobId)
+    t.check(label & " is unresolved rather than absent",
+            classified.state == rcsUnresolved)
+    t.check(label & " preserves the claim",
+            not claimIsOrphaned(root, identity, jobId) and
+              not reclaimOrphanedClaim(root, identity, jobId) and
+              fileExists(requestIndexPath(root, identity)))
+
+  checkIntentObject(t, "a submission intent that cannot be observed",
+    proc (path: string) =
+      # A self-referential link is unobservable (`ELOOP`), not absent.
+      discard posix.symlink(extractFilename(path).cstring, path.cstring))
+  checkIntentObject(t, "a submission intent that holds an unexpected object",
+    proc (path: string) =
+      createDir(path))
+
+  # ---- 3g. an acknowledged worker identity outlives a missing intent ------
+  #
+  # The intent is published before systemd is asked, so a worker cannot exist
+  # without one. A record that **names a worker** while the intent is missing is
+  # therefore contradictory supervision evidence, and the missing successor does
+  # not override the worker the record acknowledges.
+  let acknowledgedNoIntent =
+    newStateDirectory("irk-durable-claim-ack-no-intent")
+  defer: removeDir(acknowledgedNoIntent)
+  t.check("the acknowledged-no-intent claim is published",
+          claimRequest(acknowledgedNoIntent, identity, jobId, "8:144").ok)
+  var acknowledgedRecord = JobRecord(jobId: jobId, state: JobState.jsAccepted)
+  acknowledgedRecord.createdAt = "2026-12-14T00:00:00Z"
+  acknowledgedRecord.updatedAt = acknowledgedRecord.createdAt
+  acknowledgedRecord.workerUnit = TestUnit
+  acknowledgedRecord.workerInvocationId = "0123456789abcdef"
+  acknowledgedRecord.workerPid = 4242
+  t.check("the acknowledged record is published without an intent",
+          publishRecord(acknowledgedNoIntent, acknowledgedRecord) and
+            not fileExists(submissionPath(pathsOf(acknowledgedNoIntent,
+                                                  jobId).root)))
+  let acknowledgedNoIntentState = classifyRequestClaim(acknowledgedNoIntent,
+                                                        identity, jobId)
+  t.check("an acknowledged worker with no intent is unresolved",
+          acknowledgedNoIntentState.state == rcsUnresolved)
+  t.check("the acknowledged-worker refusal names the contradiction",
+          acknowledgedNoIntentState.reason.contains("acknowledged worker"))
+  t.check("an acknowledged worker with no intent preserves the claim",
+          not reclaimOrphanedClaim(acknowledgedNoIntent, identity, jobId) and
+            fileExists(requestIndexPath(acknowledgedNoIntent, identity)))
+
+  # ---- 4. an unresolved submission is preserved, never reclaimed ----------
+  #
+  # The intent was published and its outcome was never observed: the client may
+  # have been running when the control plane died, so a worker may exist. The
+  # claim is evidence of an in-progress publisher and is preserved.
+  let pending = newStateDirectory("irk-durable-claim-pending")
+  defer: removeDir(pending)
+  t.check("the pending claim is published",
+          claimRequest(pending, identity, jobId, "8:144").ok)
+  t.check("the pending submission published its intent",
+          evidenceOf(pending, jobId, ssPending, false))
+  t.check("a submission with no observed outcome is unresolved",
+          classifyRequestClaim(pending, identity, jobId).state == rcsUnresolved)
+  t.check("a pending submission is not reclaimable",
+          not claimIsOrphaned(pending, identity, jobId))
+  t.check("a pending submission preserves its claim",
+          not reclaimOrphanedClaim(pending, identity, jobId) and
+            fileExists(requestIndexPath(pending, identity)))
+  t.check("a pending submission still refuses the identical duplicate",
+          not claimRequest(pending, identity, jobId, "8:144").ok)
+
+  # ---- 4b. an explicitly unresolved submission, and the restart boundary ----
+  let unresolved = newStateDirectory("irk-durable-claim-unresolved")
   defer: removeDir(unresolved)
-  let unresolvedIdentity = requestIdentityOf(newRequest())
-  t.check("the unresolved request claim is published",
-          claimRequest(unresolved, unresolvedIdentity, jobId, "8:144").ok)
-  t.check("the unresolved job record is published (no worker acknowledged)",
-          publishRecord(unresolved, JobRecord(jobId: jobId,
-            state: JobState.jsAccepted)))
-  t.check("an unresolved submission is established, never orphaned",
-          not claimIsOrphaned(unresolved, unresolvedIdentity, jobId))
-  t.check("an unresolved submission is never replayed by a duplicate",
-          not claimRequest(unresolved, unresolvedIdentity, jobId, "8:144").ok)
+  t.check("the unresolved claim is published",
+          claimRequest(unresolved, identity, jobId, "8:144").ok)
+  t.check("the unresolved submission published its outcome",
+          evidenceOf(unresolved, jobId, ssUnresolved, false))
+  t.check("an unresolved submission is preserved",
+          classifyRequestClaim(unresolved, identity, jobId).state ==
+            rcsUnresolved and not claimIsOrphaned(unresolved, identity, jobId))
+  var restarted = initState(ServiceConfig(stateDirectory: unresolved))
+  attachJobs(restarted)
+  t.check("the restart discovers the interrupted job", restarted.jobs.len == 1)
+  recoverJobs(restarted)
+  t.check("the restart leaves the interrupted job unresolved rather than " &
+          "absent", restarted.jobs.len == 1 and
+            restarted.jobs[0].state == jsUnresolved)
+  t.check("the restart did not take the claim of the unresolved submission",
+          fileExists(requestIndexPath(unresolved, identity)))
+  t.check("the unresolved submission is still never replayed",
+          not claimRequest(unresolved, identity, jobId, "8:144").ok)
+
+  # ---- 4c. an acknowledged submission is owned, never reclaimed ------------
+  let submitted = newStateDirectory("irk-durable-claim-submitted")
+  defer: removeDir(submitted)
+  t.check("the submitted claim is published",
+          claimRequest(submitted, identity, jobId, "8:144").ok)
+  t.check("the acknowledged submission published its evidence",
+          evidenceOf(submitted, jobId, ssSubmitted, true))
+  t.check("an acknowledged submission is owned",
+          classifyRequestClaim(submitted, identity, jobId).state == rcsOwned)
+  t.check("an acknowledged submission is never reclaimed",
+          not reclaimOrphanedClaim(submitted, identity, jobId) and
+            fileExists(requestIndexPath(submitted, identity)))
+
+  # ---- 5. a claim another publisher replaced is never taken away -----------
+  #
+  # The reclaim is decided about one job and acts on one path. A claim that
+  # names a different job by the time the action runs belongs to that
+  # publisher, so it is left exactly as it is.
+  let replaced = newStateDirectory("irk-durable-claim-replaced")
+  defer: removeDir(replaced)
+  let otherJob = "job-20260101T000000Z-0002"
+  let replacement = "job-20260101T000000Z-0003"
+  t.check("the replacing publisher's claim is published",
+          claimRequest(replaced, identity, replacement, "8:144").ok)
+  t.check("a reclaim decided about another job removes nothing",
+          not reclaimOrphanedClaim(replaced, identity, otherJob))
+  let stillOwned = requestOwner(replaced, identity)
+  t.check("the claim still names the publisher that replaced it",
+          stillOwned.ok and stillOwned.jobId == replacement)
+  t.check("the replacement's claim was not taken away",
+          fileExists(requestIndexPath(replaced, identity)))
+
+  # ---- ENOENT is not an unreadable or unresolved claim --------------------
+  let absent = newStateDirectory("irk-durable-claim-absent")
+  defer: removeDir(absent)
+  t.check("an unclaimed request has no index entry",
+          not fileExists(requestIndexPath(absent, identity)))
+  t.check("an absent claim names no owner", not requestOwner(absent, identity).ok)
+  let garbage = "this is not a claim document"
+  createDir(parentDir(requestIndexPath(absent, identity)))
+  writeFile(requestIndexPath(absent, identity), garbage)
+  t.check("an unreadable claim still exists as an entry",
+          fileExists(requestIndexPath(absent, identity)))
+  let unreadable = requestOwner(absent, identity)
+  t.check("an unreadable claim yields no owner", not unreadable.ok)
+  t.check("the unreadable claim states why it is unresolved",
+          unreadable.reason.len > 0)
+  t.check("an unreadable claim is not re-claimed over",
+          not claimRequest(absent, identity, jobId, "8:144").ok)
+  t.checkEq("the unreadable claim was left exactly as it was",
+            readFile(requestIndexPath(absent, identity)), garbage)
 
 proc submissionFor(jobDirectory, work: string): SubmissionRecord =
   SubmissionRecord(jobId: TestJobId,
@@ -723,6 +1015,68 @@ proc witnessJobRecordRoundtrip(t: TestSuite) =
     t.checkEq("the roundtrip conserves the state",
               $readBack.record.state, $JobState.jsAccepted)
 
+proc witnessEmbeddedSourceSubject(t: TestSuite) =
+  ## W4/F04: the embedded source subject and its qualification.
+  ##
+  ## The subject is a **build input** compiled into the executable
+  ## (`CompiledSourceCommit`), never a runtime guess, and it is conserved
+  ## through the surfaces that state it: the service state, the status document
+  ## and the durable job record the worker is bound to.
+  ##
+  ## The witness compares the value against the **expected subject** - the one
+  ## the caller says this binary was built from (`IRK_EXPECT_SOURCE_COMMIT`) -
+  ## and not merely against the empty string. A binary that names a commit the
+  ## caller did not expect fails here, which is the comparison a qualified
+  ## identity needs.
+  let identity = sourceCommitIdentity()
+  let expected = getEnv("IRK_EXPECT_SOURCE_COMMIT")
+  if expected.len > 0:
+    t.check("the executable names exactly the expected source subject",
+            identity == expected)
+    t.check("a binary built for an expected subject is qualified",
+            sourceQualifiedIdentity())
+  else:
+    # A binary nobody labelled is not a qualified artefact, and saying so is
+    # the correct answer rather than an assumed commit.
+    t.check("an unlabelled build names no commit", identity == "unknown")
+    t.check("an unlabelled build is not qualified", not sourceQualifiedIdentity())
+  t.check("the source subject is either absent or a full commit identity",
+          identity == "unknown" or validSourceCommitIdentity(identity))
+  # The shape rule, in both directions: the exact subject is accepted and every
+  # near-miss a build could produce is refused.
+  t.check("a full lowercase commit is a valid identity",
+          validSourceCommitIdentity("e7ccfc70a32e0321bc214f666e3ddd48bd408b20"))
+  t.check("an abbreviated commit is not a valid identity",
+          not validSourceCommitIdentity("e7ccfc7"))
+  t.check("an upper-case commit is not a valid identity",
+          not validSourceCommitIdentity("E7CCFC70A32E0321BC214F666E3DDD48BD408B20"))
+  t.check("the literal unknown is not a valid identity",
+          not validSourceCommitIdentity("unknown"))
+  t.check("an empty value is not a valid identity",
+          not validSourceCommitIdentity(""))
+  t.check("a commit with trailing text is not a valid identity",
+          not validSourceCommitIdentity(
+            "e7ccfc70a32e0321bc214f666e3ddd48bd408b20-dirty"))
+  let work = newStateDirectory("irk-durable-source-subject")
+  defer: removeDir(work)
+  var state = initState(ServiceConfig(stateDirectory: work))
+  t.checkEq("the service state carries the embedded subject",
+            state.sourceCommit, identity)
+  let status = statusDocument(state)
+  t.checkEq("the status document publishes the embedded subject",
+            status["source"]["commit"].getStr, identity)
+  let paths = pathsOf(work, TestJobId)
+  createDir(paths.root)
+  var record = JobRecord(jobId: TestJobId, state: JobState.jsAccepted)
+  record.sourceCommit = state.sourceCommit
+  t.check("the job record that binds the subject is published",
+          publishRecord(work, record))
+  let stored = readRecord(work, TestJobId)
+  t.check("the published record is readable", stored.ok)
+  if stored.ok:
+    t.checkEq("the job the worker is bound to carries the embedded subject",
+              stored.record.sourceCommit, identity)
+
 proc witnessAmbiguousSubmission(t: TestSuite) =
   ## A submission client that reached no conclusion is unresolved, not rejected.
   ##
@@ -1068,6 +1422,7 @@ proc runSuite*(): int =
   witnessRecoveryThroughReconciliation(t)
   witnessPinRetryCompletesPublication(t)
   witnessJobRecordRoundtrip(t)
+  witnessEmbeddedSourceSubject(t)
   witnessAmbiguousSubmission(t)
   witnessWorkerBinding(t)
   witnessForeignCustody(t)

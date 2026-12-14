@@ -76,6 +76,153 @@ fi
 
 mkdir -p build
 
+# ## The embedded source subject
+#
+# `ironkeeperSourceCommit` is the **incumbent** build-time injection
+# (`service/state.nim:CompiledSourceCommit`, `strdefine`): the executable states
+# the committed implementation subject it was built from and no second version
+# authority is introduced. What was missing was not the mechanism but its use:
+# the authoritative build never supplied the definition, so every artefact of
+# this tree reported `unknown` and an operator had to trust an external manifest
+# instead of the executable.
+#
+# The value is taken from `IRK_SOURCE_COMMIT` when the caller states it - the
+# only case in which an uncommitted tree can be labelled deliberately - and
+# otherwise from the repository itself. A build that cannot establish an
+# identity at all refuses to produce an application artefact: a shipped
+# programme that says it does not know what it implements is exactly the state
+# this injection exists to prevent.
+SOURCE_COMMIT=${IRK_SOURCE_COMMIT:-}
+GIT_HEAD=""
+if git -C "$ROOT" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
+  GIT_HEAD=$(git -C "$ROOT" rev-parse HEAD)
+fi
+# ## The identity contract
+#
+# An identity is the **full** forty-character commit and nothing else. An
+# abbreviation, an upper-case form, `unknown` and a value with trailing text are
+# all refused: a qualified artefact names the exact subject it implements, and
+# the shape is what makes "the same commit" a comparable statement.
+if [ -n "$SOURCE_COMMIT" ]; then
+  case "$SOURCE_COMMIT" in
+    *[!0-9a-f]*)
+      echo "IRK_SOURCE_COMMIT=$SOURCE_COMMIT is not a full lowercase commit" >&2
+      echo "identity: the application artefacts are not built." >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#SOURCE_COMMIT}" -ne 40 ]; then
+    echo "IRK_SOURCE_COMMIT=$SOURCE_COMMIT is not a full commit identity" >&2
+    echo "(40 lowercase hexadecimal characters are required)." >&2
+    exit 1
+  fi
+fi
+# An explicit override must agree with the checkout it is building: a tree whose
+# Git metadata says one commit and whose label says another is not that commit.
+if [ -n "$SOURCE_COMMIT" ] && [ -n "$GIT_HEAD" ] && [ "$SOURCE_COMMIT" != "$GIT_HEAD" ]; then
+  echo "IRK_SOURCE_COMMIT=$SOURCE_COMMIT does not agree with the checkout at" >&2
+  echo "$GIT_HEAD: the application artefacts are not built." >&2
+  exit 1
+fi
+if [ -z "$SOURCE_COMMIT" ] && [ -n "$GIT_HEAD" ]; then
+  SOURCE_COMMIT=$GIT_HEAD
+fi
+# ## Archive builds
+#
+# A `git archive` tree carries no `.git`, so the identity is bound to a
+# **provenance file** that Git itself substitutes at archive time from the
+# `export-subst` attribute (`$Format:%H$`). The stated identity must equal the
+# one the provenance file carries; a tree that cannot show its provenance has no
+# identity that can be verified against it.
+SOURCE_PROVENANCE=${IRK_SOURCE_PROVENANCE:-$ROOT/.git-archive-commit}
+PROVENANCE_COMMIT=""
+if [ -f "$SOURCE_PROVENANCE" ]; then
+  PROVENANCE_COMMIT=$(tr -d '[:space:]' < "$SOURCE_PROVENANCE")
+fi
+# A provenance value is only provenance if it is an identity Git could have
+# substituted. An unsubstituted placeholder (`$Format:%H$`) means the tree was
+# never exported, and a malformed value cannot bind anything, so neither is
+# accepted as provenance.
+if [ -n "$PROVENANCE_COMMIT" ]; then
+  case "$PROVENANCE_COMMIT" in
+    *[!0-9a-f]*)
+      echo "==> $SOURCE_PROVENANCE does not carry a substituted commit" >&2
+      echo "    identity (found '$PROVENANCE_COMMIT'), so it is not treated as" >&2
+      echo "    archive provenance." >&2
+      PROVENANCE_COMMIT=""
+      ;;
+  esac
+  if [ -n "$PROVENANCE_COMMIT" ] && [ "${#PROVENANCE_COMMIT}" -ne 40 ]; then
+    echo "==> $SOURCE_PROVENANCE carries '$PROVENANCE_COMMIT', which is not a" >&2
+    echo "    full commit identity, so it is not treated as archive provenance." >&2
+    PROVENANCE_COMMIT=""
+  fi
+fi
+if [ -z "$GIT_HEAD" ] && [ -n "$PROVENANCE_COMMIT" ]; then
+  if [ -n "$SOURCE_COMMIT" ] && [ "$SOURCE_COMMIT" != "$PROVENANCE_COMMIT" ]; then
+    echo "IRK_SOURCE_COMMIT=$SOURCE_COMMIT does not agree with the archive" >&2
+    echo "provenance $PROVENANCE_COMMIT: the application artefacts are not built." >&2
+    exit 1
+  fi
+  SOURCE_COMMIT=$PROVENANCE_COMMIT
+fi
+# ## Clean, dirty and qualification
+#
+# A dirty tree is a legitimate **development** build and stays usable; it is not
+# the subject its identity names, so it is not qualified. A build that requests
+# qualification (`IRK_QUALIFIED_BUILD=1`) from a dirty tree is refused rather
+# than mislabelled.
+SOURCE_DIRTY=0
+if [ -n "$GIT_HEAD" ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null || true)" ]; then
+  SOURCE_DIRTY=1
+fi
+if [ "$SOURCE_DIRTY" = "1" ] && [ "${IRK_QUALIFIED_BUILD:-0}" = "1" ]; then
+  echo "IRK_QUALIFIED_BUILD=1 was requested from a worktree with uncommitted" >&2
+  echo "changes: a qualified artefact is built from a clean tree at the" >&2
+  echo "recorded commit, so the application artefacts are not built." >&2
+  exit 1
+fi
+SOURCE_FLAGS=""
+SOURCE_QUALIFIED_FLAGS=""
+if [ -n "$SOURCE_COMMIT" ]; then
+  # Only a clean tree **and** a verified provenance path may call itself
+  # qualified: `GIT_HEAD` at the stated commit, or an archive provenance file
+  # that agrees with it.
+  QUALIFIED=0
+  if [ -n "$GIT_HEAD" ] && [ "$GIT_HEAD" = "$SOURCE_COMMIT" ] && [ "$SOURCE_DIRTY" = "0" ]; then
+    QUALIFIED=1
+  fi
+  if [ -z "$GIT_HEAD" ] && [ -n "$PROVENANCE_COMMIT" ] && [ "$PROVENANCE_COMMIT" = "$SOURCE_COMMIT" ] && [ "$SOURCE_DIRTY" = "0" ]; then
+    QUALIFIED=1
+  fi
+  # A qualified build that cannot verify its provenance is refused: the label
+  # would be a claim, and a claim is not a subject.
+  if [ "$QUALIFIED" = "0" ] && [ "${IRK_QUALIFIED_BUILD:-0}" = "1" ]; then
+    echo "IRK_QUALIFIED_BUILD=1 was requested, but the source identity" >&2
+    echo "$SOURCE_COMMIT cannot be verified against this tree (no matching" >&2
+    echo "checkout and no agreeing archive provenance): the application" >&2
+    echo "artefacts are not built." >&2
+    exit 1
+  fi
+  SOURCE_FLAGS="--define:ironkeeperSourceCommit:$SOURCE_COMMIT"
+  if [ "$QUALIFIED" = "1" ]; then
+    SOURCE_QUALIFIED_FLAGS="--define:ironkeeperSourceQualified"
+  fi
+  echo "==> embedded source subject: $SOURCE_COMMIT (qualified=$QUALIFIED, dirty=$SOURCE_DIRTY)"
+  if [ "$SOURCE_DIRTY" = "1" ]; then
+    echo "==> note: the worktree carries uncommitted changes, so this build's" >&2
+    echo "    bytes are not the subject $SOURCE_COMMIT implements. It must not be" >&2
+    echo "    accepted as a qualified artefact; the qualified build is made from a" >&2
+    echo "    clean tree at the recorded commit." >&2
+  fi
+else
+  echo "==> no source identity is available (no IRK_SOURCE_COMMIT, no git" >&2
+  echo "    repository, no archive provenance): the application artefacts are" >&2
+  echo "    not built, because an executable that cannot state its subject is not" >&2
+  echo "    qualified." >&2
+fi
+
+
 build_one() {
   echo "==> building $1 -> $2"
   # shellcheck disable=SC2086
@@ -125,9 +272,14 @@ build_one() {
 # The two binaries are never interchangeable: each one reports its own
 # variant through `ironkeeper version --json`, and the evidence manifest
 # records it.
-build_one src/ironkeeper.nim build/ironkeeper "-d:release --opt:speed $BLKID_FLAGS"
+if [ -z "$SOURCE_FLAGS" ]; then
+  echo "==> refusing to build the application artefacts without a source identity." >&2
+  exit 1
+fi
+build_one src/ironkeeper.nim build/ironkeeper \
+  "-d:release --opt:speed $BLKID_FLAGS $SOURCE_FLAGS"
 build_one src/ironkeeper.nim build/ironkeeper-testing \
-  "-d:release --opt:speed -d:ironkeeperTesting -d:ironkeeperTestSeams $BLKID_FLAGS"
+  "-d:release --opt:speed -d:ironkeeperTesting -d:ironkeeperTestSeams $BLKID_FLAGS $SOURCE_FLAGS"
 # The unit tests exercise the **fault-injection controls** of the
 # bounded execution boundary. Those controls exist only in a
 # test-enabled compilation unit, so the unit tests are compiled with

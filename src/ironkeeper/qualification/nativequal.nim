@@ -52,6 +52,7 @@ import std/posix
 
 import ironkeeper/storage/safety.blkidapi as blkid
 import ironkeeper/storage/ownership.metadataprobe as metadataprobe
+import ironkeeper/storage/ownership.mediumobservation as mediumobservation
 from ironkeeper/storage/ownership.producerwitness import ProducerWitnessEvidence,
   producerEvidenceDigest
 from ironkeeper/storage.fsauth import OCloseOnExec, ONoFollow
@@ -101,27 +102,20 @@ proc opensReadOnly(path: string): tuple[ok: bool, fd: cint, reason: string] =
   result.ok = true
   result.fd = fd
 
-proc recognisedFormats(probe: blkid.BlkidProbeOutcome): seq[string] =
-  ## The format names the library recognised on the probed medium.
-  ##
-  ## The names are the library's own: they are the `TYPE` tag of each
-  ## candidate the probe produced. A library that recognised nothing
-  ## publishes nothing.
-  result = @[]
-  for record in probe.records:
-    for value in record.values:
-      if value.name == "TYPE" and value.text.len > 0:
-        if value.text notin result:
-          result.add value.text
-
 proc qualifyDetector*(witness: QualificationWitness,
                       stateRoot: string): tuple[ok: bool, reason: string,
                                                 digest: string] =
   ## Qualify one detector against one producer-created medium.
   ##
   ## The medium is opened read-only, the qualified libblkid probe runs over
-  ## the descriptor, and the qualification is recorded only when the library
-  ## recognised the **expected** format of that medium.
+  ## the descriptor through `mediumobservation.observeOpenedMedium`, and the
+  ## qualification is recorded only when the library recognised the **expected**
+  ## format of that medium.
+  ##
+  ## The recognised formats and the effective library configuration are
+  ## **established by the probe** and consumed by the evidence creation rule.
+  ## This procedure names only the subject (`detector`), the medium and the
+  ## expected format; it cannot state what the library recognised.
   ##
   ## The digest published with the result is the digest of the evidence the
   ## qualification rests on: the recognised formats of the medium and the
@@ -136,26 +130,13 @@ proc qualifyDetector*(witness: QualificationWitness,
     result.reason = opened.reason
     return
 
-  var configuration = blkid.BlkidConfiguration()
-  blkid.qualifiedConfiguration(configuration)
-  if not configuration.available:
-    discard posix.close(opened.fd)
-    result.reason = "the residual-signature backend is not available in this " &
-      "build, so no detector can be qualified"
-    return
-
-  let probe = blkid.probeDescriptor(opened.fd)
+  let observed = mediumobservation.observeOpenedMedium(opened.fd)
   discard posix.close(opened.fd)
-
-  if not probe.performed:
-    result.reason = "the bounded probe did not reach the medium " & witness.path
-    return
-  if probe.outcome == blkid.bkUnresolved:
-    result.reason = "the bounded probe did not finish within its execution " &
-      "bound, so it established nothing about the medium"
+  if not observed.ok:
+    result.reason = observed.reason
     return
 
-  let recognised = recognisedFormats(probe)
+  let recognised = mediumobservation.recognised(observed.observation)
   if recognised.len == 0:
     result.reason = "the qualified detector set recognised no format on " &
       witness.path & ", so the medium is not a witness for any detector"
@@ -170,15 +151,18 @@ proc qualifyDetector*(witness: QualificationWitness,
   # The **observation** the qualification rests on: the formats the library
   # actually recognised on the medium, the format the operator expected, the
   # medium itself, and the runtime configuration it was recognised with. The
-  # digest is derived from this observation by `producerEvidenceDigest` and is
-  # never a literal composed here, so the recorded digest is a function of the
-  # evidence and not of a string this module invented.
-  let evidence = ProducerWitnessEvidence(detector: witness.detector,
-    medium: witness.path, expected: witness.expected, recognised: recognised,
-    libraryVersion: configuration.libraryVersion,
-    libraryDate: configuration.libraryDate,
-    superblockFlags: configuration.superblockFlags,
-    partitionFlags: configuration.partitionFlags)
+  # evidence value is produced by `producerwitness.observeMedium`, the one
+  # creation rule of a witness: it takes the established observation - never a
+  # caller's list of formats or configuration - binds it to the medium named
+  # here, and applies the structural witness rule. The digest is then derived
+  # from that evidence by `producerEvidenceDigest` and is never a literal
+  # composed here.
+  let evidenced = producerwitness.observeMedium(witness.detector, witness.path,
+    witness.expected, observed.observation)
+  if not evidenced.ok:
+    result.reason = evidenced.reason
+    return
+  let evidence = evidenced.evidence
 
   let recorded = metadataprobe.recordNativeDetectorWitness(evidence, stateRoot)
   if not recorded.ok:

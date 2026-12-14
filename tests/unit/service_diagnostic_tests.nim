@@ -11,8 +11,11 @@
 
 import std/strutils
 import std/os
+import std/posix
 
 import testkit
+
+import ironkeeper/json/boundedread as boundedread
 
 from ironkeeper/service/disposition import classifyReceipt,
   DiagnosticOperationName
@@ -42,7 +45,8 @@ from ironkeeper/storage/scsitransport import ScsiResponse, sooCommandRefused,
 from ironkeeper/service/diagnostic_io import guardedTransport
 from ironkeeper/service/diagnostic_executor import runDiagnosticOperation,
   settleExecution, DiagnosticExecution, selectDeviceTransportForWitness,
-  nativeTransportEntriesObserved, resetNativeTransportEntriesObserved
+  nativeTransportEntriesObserved, resetNativeTransportEntriesObserved,
+  installSeamFixtureBacking, clearSeamFixtureBackings
 from ironkeeper/service/diagnostic_receipt import diagnosticReceipt,
   diagnosticRefusalReceipt, DiagnosticReceiptIdentity
 from ironkeeper/service/jobs import JobRecord, pathsOf, publishRecord,
@@ -1410,21 +1414,235 @@ proc transportContainmentWitnesses(): int =
                   unwritable.detail, "journal is not writable")
 
   # --- no successful response when evidence publication fails at command time.
-  # The journal path is itself a directory, so the construction-time writability
-  # check passes but the per-command append fails: the command is refused rather
-  # than reported as answered with an unrecorded issue.
-  let journalDirectory = root / "journal-is-a-directory"
-  removeDir(journalDirectory)
-  createDir(journalDirectory)
-  setFixture(docPath, journalDirectory, "", "loop8")
+  # The journal is a valid regular file when the transport is **constructed**, and
+  # it is replaced by a directory after that validation. The construction-time
+  # checks therefore pass and the per-command append is what fails, so the command
+  # is refused rather than reported as answered with an unrecorded issue.
+  let journalSwapped = root / "journal-swapped.log"
+  removeDir(journalSwapped)
+  removeFile(journalSwapped)
+  writeFile(journalSwapped, "")
+  setFixture(docPath, journalSwapped, "", "loop8")
   writeDoc(docPath, "7:8", "18", "00000000")
-  let publishFailed = observe()
+  resetNativeTransportEntriesObserved()
+  let swappedTransport = selectDeviceTransportForWitness(context, -1)
+  removeFile(journalSwapped)
+  createDir(journalSwapped)
+  let publishFailed = swappedTransport(first, commandText)
   t.checkEq("a command whose journal cannot be published is refused",
             publishFailed.outcome, sooCommandRefused)
   t.checkEq("the publication failure reached no native transport",
             nativeTransportEntriesObserved(), 0)
   t.checkContains("the refusal says the journal could not be published",
                   publishFailed.detail, "could not be published")
+  removeDir(journalSwapped)
+
+  # --- W2: the **final component** of the journal path must not be a symlink.
+  # A check that canonicalises only the journal's directory admits a journal
+  # whose last component is a link: the containment test passes, and the write
+  # then lands wherever the link points. Both an external and an in-root target
+  # are refused, because the journal the invocation owns is the file it named.
+  let outsideJournal = outsideRoot / "escaped-journal.log"
+  removeFile(outsideJournal)
+  writeFile(outsideJournal, "")
+  let journalLink = root / "journal-link.log"
+  removeFile(journalLink)
+  createSymlink(outsideJournal, journalLink)
+  setFixture(docPath, journalLink, "", "loop8")
+  writeDoc(docPath, "7:8", "18", "00000000")
+  let journalEscape = observe()
+  t.checkEq("a journal symlinked out of the state root is refused",
+            journalEscape.outcome, sooCommandRefused)
+  t.checkEq("the journal escape reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the journal escape is refused at construction as a symlink",
+                  journalEscape.detail, "symbolic link")
+  t.check("the journal escape wrote nothing outside the state root",
+          readFile(outsideJournal).strip.len == 0)
+  let innerJournal = root / "journal-target.log"
+  removeFile(innerJournal)
+  writeFile(innerJournal, "")
+  let innerLink = root / "journal-inner-link.log"
+  removeFile(innerLink)
+  createSymlink(innerJournal, innerLink)
+  setFixture(docPath, innerLink, "", "loop8")
+  writeDoc(docPath, "7:8", "18", "00000000")
+  let innerEscape = observe()
+  t.checkEq("a journal whose final component is a symlink is refused",
+            innerEscape.outcome, sooCommandRefused)
+  t.checkEq("the in-root journal symlink reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the in-root journal symlink is refused at construction",
+                  innerEscape.detail, "symbolic link")
+  t.check("the in-root journal symlink was not written through",
+          readFile(innerJournal).strip.len == 0)
+
+  # --- W2: the **actual bytes read** are bounded, not a preceding observation
+  # of the file's size. The observer replaces the document with an oversized one
+  # between the moment the path is named and the moment the descriptor is
+  # opened, which is exactly the window a size pre-check cannot cover.
+  setFixture(docPath, journal, "", "loop8")
+  writeDoc(docPath, "7:8", "18", "00000000")
+  let oversizedPath = docPath
+  boundedread.setOpenObserver(proc (opened: string) =
+    if opened == oversizedPath:
+      var responses = newJObject()
+      responses[commandText] = %"00000000"
+      let document = %*{"subject": "7:8", "registration": "18",
+                        "padding": repeat("x", 1024 * 1024 + 1024)}
+      document["responses"] = responses
+      writeFile(opened, $document))
+  let grownDocument = observe()
+  boundedread.setOpenObserver(nil)
+  t.checkEq("a document that grows past the bound before the read is refused",
+            grownDocument.outcome, sooCommandRefused)
+  t.checkEq("the oversized actual document reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the oversized-document refusal names the size bound",
+                  grownDocument.detail, "maximum size")
+  writeDoc(docPath, "7:8", "18", "00000000")
+
+  # --- W2: an unsafe fixture object is refused by **descriptor identity**. A
+  # FIFO has no size, so a size observation alone would answer zero and let the
+  # parse block; the opened descriptor is what the transport must verify.
+  let fifoPath = root / "fixture.fifo"
+  removeFile(fifoPath)
+  discard posix.mkfifo(fifoPath.cstring, Mode(0o600))
+  setFixture(fifoPath, journal, "", "loop8")
+  let notRegular = observe()
+  t.checkEq("a nonregular fixture document is refused", notRegular.outcome,
+            sooCommandRefused)
+  t.checkEq("the nonregular document reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the nonregular refusal names the object", notRegular.detail,
+                  "regular file")
+  removeFile(fifoPath)
+
+  # --- W2/F02: a supplied backing binding must be the backing file of the
+  # **selected fixture**, not merely a regular file inside the invocation root.
+  # The fixture's own backing file is the observation the kernel publishes for
+  # that loop device; the witness environment supplies the same observation
+  # through the seam, and the reconciliation stays on the production path.
+  let fixtureBacking = root / "backing.img"
+  writeFile(fixtureBacking, "invocation-owned fixture bytes\n")
+  let otherBacking = root / "other-backing.img"
+  writeFile(otherBacking, "a different regular file of this invocation\n")
+  installSeamFixtureBacking("loop8", fixtureBacking)
+  proc writeBackingDoc(target, backing: string) =
+    var responses = newJObject()
+    responses[commandText] = %"00000000"
+    let document = %*{"subject": "7:8", "registration": "18",
+                      "backing": backing}
+    document["responses"] = responses
+    writeFile(target, $document)
+
+  # A different **regular file** inside the invocation root is refused: it
+  # exists, it is a regular file, it is contained in the state root, and it is
+  # still not this fixture's backing.
+  setFixture(docPath, journal, "", "loop8")
+  writeBackingDoc(docPath, otherBacking)
+  let wrongRegularFile = observe()
+  t.checkEq("a different regular file is refused as the fixture backing",
+            wrongRegularFile.outcome, sooCommandRefused)
+  t.checkEq("the wrong regular file reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the wrong-regular-file refusal names the selected fixture",
+                  wrongRegularFile.detail,
+                  "is not the backing file of the selected fixture loop8")
+
+  # A binding that names a directory is not a backing file, even when the
+  # fixture's own observed backing is that directory: the regularity check is
+  # the rule that fires.
+  let backingDirectory = root / "backing-directory"
+  removeDir(backingDirectory)
+  createDir(backingDirectory)
+  installSeamFixtureBacking("loop9", backingDirectory)
+  setFixture(docPath, journal, "", "loop9")
+  writeBackingDoc(docPath, backingDirectory)
+  let badBinding = observe()
+  t.checkEq("a backing binding that names a directory is refused",
+            badBinding.outcome, sooCommandRefused)
+  t.checkEq("the wrong backing binding reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the wrong-backing refusal names the binding", badBinding.detail,
+                  "not a regular fixture backing file")
+  removeDir(backingDirectory)
+
+  # A backing claim with no selected fixture has nothing to be reconciled
+  # against, so it is refused instead of being accepted on its own word.
+  setFixture(docPath, journal, "", "")
+  writeBackingDoc(docPath, fixtureBacking)
+  let noFixture = observe()
+  t.checkEq("a backing binding with no selected fixture is refused",
+            noFixture.outcome, sooCommandRefused)
+  t.checkEq("the fixture-less backing reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the fixture-less refusal names the selected fixture",
+                  noFixture.detail, "names no selected fixture")
+
+  # A selected fixture whose backing file cannot be observed cannot confirm the
+  # claim, so the claim is refused rather than believed.
+  setFixture(docPath, journal, "", "irk-absent-fixture")
+  writeBackingDoc(docPath, fixtureBacking)
+  let unobservableFixture = observe()
+  t.checkEq("an unobservable fixture backing refuses the binding",
+            unobservableFixture.outcome, sooCommandRefused)
+  t.checkEq("the unobservable fixture reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  t.checkContains("the unobservable-fixture refusal names the reconciliation",
+                  unobservableFixture.detail, "cannot be reconciled")
+
+  # The fixture's own backing file is a valid binding.
+  setFixture(docPath, journal, "", "loop8")
+  writeBackingDoc(docPath, fixtureBacking)
+  let goodBinding = observe()
+  t.checkEq("the selected fixture's own backing binding answers",
+            goodBinding.outcome, sooCompleted)
+  t.checkEq("the valid backing binding reached no native transport",
+            nativeTransportEntriesObserved(), 0)
+  writeDoc(docPath, "7:8", "18", "00000000")
+
+  # --- F02: the parent-directory substitution boundary.
+  #
+  # The document is opened by path after it was canonicalised, so a
+  # substitution of one of its **parent directories** between the two would
+  # carry the open outside the root. The invocation-root ownership contract
+  # excludes that substitution, and the exclusion is observed here rather than
+  # assumed:
+  #
+  #   * the document's own parent - the state root - is a directory owned by
+  #     the invoking principal with no group or other write permission, so no
+  #     other principal can add to, remove from or replace anything inside it;
+  #   * the root's **entry** in its parent is protected either because that
+  #     parent is not writable by other principals at all, or because it
+  #     carries the sticky bit, in which case only the owner of the entry may
+  #     remove or rename it - and the entry is the invocation's own.
+  #
+  # So every component of the document's path is either owned by the
+  # invocation or protected from replacement by another principal, and a
+  # substituted tree is not reachable. This is an observation of the contract
+  # in this environment, not an assumption about it: a layout that did not
+  # satisfy it fails the witness.
+  var rootInfo: Stat
+  var parentInfo: Stat
+  t.check("the invocation root is observable",
+          posix.lstat(root.cstring, rootInfo) == 0)
+  t.check("the invocation root is a directory", S_ISDIR(rootInfo.st_mode))
+  t.check("the invocation root is owned by the invoking principal",
+          uint64(rootInfo.st_uid) == uint64(posix.getuid()))
+  t.check("no other principal can write the invocation root",
+          (uint32(rootInfo.st_mode) and uint32(S_IWGRP or S_IWOTH)) == 0)
+  let parent = parentDir(root)
+  t.check("the invocation root's parent is observable",
+          posix.lstat(parent.cstring, parentInfo) == 0)
+  t.check("the invocation root's parent is a directory",
+          S_ISDIR(parentInfo.st_mode))
+  let parentMode = uint32(parentInfo.st_mode)
+  let parentWritableByOthers = (parentMode and uint32(S_IWGRP or S_IWOTH)) != 0
+  let parentSticky = (parentMode and uint32(S_ISVTX)) != 0
+  t.check("another principal cannot replace the invocation root's entry",
+          not parentWritableByOthers or parentSticky)
+  clearSeamFixtureBackings()
 
   # --- non-vacuity control: with synthetic mode off the probe fires.
   # This proves the probe observes native entry rather than always reading zero,

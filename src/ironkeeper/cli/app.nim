@@ -37,6 +37,7 @@ import ironkeeper/cli/mediaqual as mediaqualmod
 import ironkeeper/storage/identity as identitymod
 import ironkeeper/service/daemon as servicemod
 import ironkeeper/service/worker as workermod
+from ironkeeper/service/state import sourceCommitIdentity, sourceQualifiedIdentity
 
 const
   SupportedSchemaVersion* = 1
@@ -285,6 +286,16 @@ proc cmdVersion(ctx: var CliContext, args: argmod.ParsedArgs) =
     # The build variant is reported, so that a test-enabled binary can
     # never be mistaken for a production one.
     v["build_variant"] = newJString(BuildVariant)
+    # The committed implementation subject this executable was built from. It is
+    # a **build input** compiled in by the authoritative build
+    # (`tools/build.sh`), not a runtime observation, and a build that was given
+    # none says `unknown` instead of guessing a commit.
+    v["source_commit"] = newJString(sourceCommitIdentity())
+    # Whether the bytes are the subject `source_commit` names. A clean build at
+    # the exact commit is qualified; an uncommitted change, a mutation applied
+    # for a witness, and a build with no identity are usable artefacts that are
+    # **not** qualified, and they say so themselves.
+    v["source_qualified"] = newJBool(sourceQualifiedIdentity())
     ctx.emitJson(v)
   else:
     ctx.writeOut(Version)

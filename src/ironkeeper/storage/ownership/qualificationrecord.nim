@@ -34,6 +34,7 @@
 
 import std/[os, strutils]
 
+import ironkeeper/storage/ownership/producerwitness as producerwitness
 from ironkeeper/storage/ownership/producerwitness import ProducerWitnessEvidence,
   producerEvidenceDigest, wellFormedEvidenceDigest, evidenceRefusal
 
@@ -65,17 +66,26 @@ type
 
   DetectorQualification* = object
     ## One detector qualified for one library configuration.
-    detector*: string
+    ##
+    ## Every field is **private**, and the module owns the two rules that can
+    ## produce a value: `withQualification` (created from an observation) and
+    ## `parseRecord` (read back from a document this module wrote). A caller
+    ## reads the fields through the accessors below and cannot write them, so an
+    ## **established** qualification cannot be retargeted: changing the detector
+    ## or the library configuration of an entry while keeping its evidence
+    ## digest would claim that the retained evidence supports a different
+    ## detector, which is exactly the mutation this boundary forbids.
+    detectorValue: string
       ## The detector name, as the library publishes it.
-    libraryVersion*: string
+    libraryVersionValue: string
       ## The runtime library version the qualification was established with.
-    libraryDate*: string
+    libraryDateValue: string
       ## The runtime library date the qualification was established with.
-    superblockFlags*: int
+    superblockFlagsValue: int
       ## The effective superblock probing flags of that configuration.
-    partitionFlags*: int
+    partitionFlagsValue: int
       ## The effective partition probing flags of that configuration.
-    basis*: QualificationBasis
+    basisValue: QualificationBasis
     evidenceDigestValue: string
       ## The digest of the producer-created witness evidence this
       ## qualification rests on.
@@ -93,11 +103,44 @@ type
     ## The whole record. A value of this type is immutable: the procedures
     ## below return new values rather than changing one in place.
     version*: int
-    qualifications*: seq[DetectorQualification]
+    qualificationsValue: seq[DetectorQualification]
+
+func detector*(entry: DetectorQualification): string =
+  ## The detector name, as the library publishes it.
+  entry.detectorValue
+
+func libraryVersion*(entry: DetectorQualification): string =
+  ## The runtime library version the qualification was established with.
+  entry.libraryVersionValue
+
+func libraryDate*(entry: DetectorQualification): string =
+  ## The runtime library date the qualification was established with.
+  entry.libraryDateValue
+
+func superblockFlags*(entry: DetectorQualification): int =
+  ## The effective superblock probing flags of that configuration.
+  entry.superblockFlagsValue
+
+func partitionFlags*(entry: DetectorQualification): int =
+  ## The effective partition probing flags of that configuration.
+  entry.partitionFlagsValue
+
+func basis*(entry: DetectorQualification): QualificationBasis =
+  ## Why the detector is qualified.
+  entry.basisValue
+
+func qualifications*(record: QualificationRecord): seq[DetectorQualification] =
+  ## The qualifications the record carries.
+  ##
+  ## Read-only: the sequence is returned as a value, so a caller cannot append
+  ## to, remove from or replace an entry of a record it was handed. The record
+  ## is immutable and that is the property this accessor preserves.
+  record.qualificationsValue
 
 proc emptyQualificationRecord*(): QualificationRecord =
   ## The record of a process that has qualified nothing yet.
-  QualificationRecord(version: QualificationRecordVersion, qualifications: @[])
+  QualificationRecord(version: QualificationRecordVersion,
+                      qualificationsValue: @[])
 
 func evidenceDigest*(entry: DetectorQualification): string =
   ## The digest of the producer-created witness evidence this entry rests on.
@@ -193,12 +236,13 @@ proc withQualification*(record: QualificationRecord,
     result.reason = "the witness evidence does not render to a well-formed " &
       "digest, so it cannot be the evidence a qualification rests on"
     return
-  let entry = DetectorQualification(detector: evidence.detector,
-    libraryVersion: evidence.libraryVersion,
-    libraryDate: evidence.libraryDate,
-    superblockFlags: evidence.superblockFlags,
-    partitionFlags: evidence.partitionFlags,
-    basis: qbProducerWitness, evidenceDigestValue: digest)
+  let entry = DetectorQualification(
+    detectorValue: producerwitness.detector(evidence),
+    libraryVersionValue: producerwitness.libraryVersion(evidence),
+    libraryDateValue: producerwitness.libraryDate(evidence),
+    superblockFlagsValue: producerwitness.superblockFlags(evidence),
+    partitionFlagsValue: producerwitness.partitionFlags(evidence),
+    basisValue: qbProducerWitness, evidenceDigestValue: digest)
   # A restricted detector (`UnqualifiedUntilNativeEvidence`) is qualified by
   # its **first genuine producer witness** and by nothing else. The first entry
   # cannot be required to find itself already in the record - the only writer of
@@ -222,7 +266,7 @@ proc withQualification*(record: QualificationRecord,
       return
   var updated = record
   updated.version = QualificationRecordVersion
-  updated.qualifications = record.qualifications & @[entry]
+  updated.qualificationsValue = record.qualificationsValue & @[entry]
   result = (ok: true, record: updated, reason: "")
 
 proc renderRecord*(record: QualificationRecord): string =
@@ -285,10 +329,11 @@ proc parseRecord*(text: string): tuple[ok: bool, record: QualificationRecord,
        basis > ord(high(QualificationBasis)):
       result.reason = "a qualification names an unknown basis"
       return
-    let entry = DetectorQualification(detector: fields[1],
-      libraryVersion: fields[2], libraryDate: fields[3],
-      superblockFlags: parseInt(fields[4]), partitionFlags: parseInt(fields[5]),
-      basis: QualificationBasis(basis), evidenceDigestValue: fields[7])
+    let entry = DetectorQualification(detectorValue: fields[1],
+      libraryVersionValue: fields[2], libraryDateValue: fields[3],
+      superblockFlagsValue: parseInt(fields[4]),
+      partitionFlagsValue: parseInt(fields[5]),
+      basisValue: QualificationBasis(basis), evidenceDigestValue: fields[7])
     # ## The parse is not an **admission**
     #
     # Every entry of a record is read back through `withQualification`, which
@@ -337,7 +382,7 @@ proc parseRecord*(text: string): tuple[ok: bool, record: QualificationRecord,
       return
     var updated = record
     updated.version = QualificationRecordVersion
-    updated.qualifications = record.qualifications & @[entry]
+    updated.qualificationsValue = record.qualificationsValue & @[entry]
     record = updated
   result = (ok: true, record: record, reason: "")
 

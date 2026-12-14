@@ -418,6 +418,34 @@ proc parseUnitState*(text: string): UnitState =
   result.found = result.loadState.len > 0 and result.loadState != "not-found" and
     result.loadState != "masked"
 
+when defined(ironkeeperTestSeams):
+  var seamUnitObservations: seq[tuple[unit: string, state: UnitState,
+                                      ok: bool, reason: string]] = @[]
+    ## Unit observations a witness supplied for its own fixture job identities.
+    ## It substitutes **where** the observation of a unit comes from, never what
+    ## it means: the classification of the resulting state stays on the
+    ## production path. A production build contains no such registry, so
+    ## `readUnitState` always asks systemd there.
+
+  proc installSeamUnitObservation*(unit: string, state: UnitState, ok: bool,
+                                   reason: string) =
+    ## Record what systemd would report about one unit for a witness.
+    ##
+    ## A later installation for the same unit **replaces** the earlier one: a
+    ## witness that reconfigures the manager's answer for a unit is describing
+    ## one observation at a time, not accumulating contradictory ones.
+    var replaced = false
+    for entry in seamUnitObservations.mitems:
+      if entry.unit == unit:
+        entry = (unit: unit, state: state, ok: ok, reason: reason)
+        replaced = true
+    if not replaced:
+      seamUnitObservations.add (unit: unit, state: state, ok: ok, reason: reason)
+
+  proc clearSeamUnitObservations*() =
+    ## Forget every installed unit observation.
+    seamUnitObservations = @[]
+
 proc readUnitState*(unit: string):
                     tuple[ok: bool, state: UnitState, reason: string] =
   ## What systemd reports about one unit.
@@ -425,6 +453,10 @@ proc readUnitState*(unit: string):
   ## A unit systemd says it does not know is reported as **absent**, which is
   ## a fact. A `systemctl` that failed for any other reason is reported as a
   ## failure, which is not the same thing and is never rendered as absence.
+  when defined(ironkeeperTestSeams):
+    for entry in seamUnitObservations:
+      if entry.unit == unit:
+        return (entry.ok, entry.state, entry.reason)
   if not unit.startsWith(UnitPrefix) or not unit.endsWith(UnitSuffix) or
      unit.len > MaxUnitNameLength:
     return (false, UnitState(), "the unit identity " & unit &

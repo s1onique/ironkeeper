@@ -33,6 +33,7 @@
 import std/strutils
 
 import ironkeeper/util/sha256
+import ironkeeper/storage/ownership/mediumobservation as mediumobservation
 
 const
   EvidenceDigestPrefix* = "sha256:"
@@ -45,22 +46,63 @@ const
 type
   ProducerWitnessEvidence* = object
     ## The observation a residual-detector qualification rests on.
-    detector*: string
+    ##
+    ## The fields are **private on purpose**. An evidence value can be obtained
+    ## only through `observeMedium`, which is the one creation rule: it checks
+    ## that the medium it was handed actually exists before it describes an
+    ## observation of it, and it applies the structural witness rule to what it
+    ## produced. A caller can therefore read an observation anywhere, but it
+    ## cannot compose one - a struct literal, a copy with one field replaced and
+    ## a hand-written digest are each unable to name a medium that was never
+    ## there.
+    detectorValue: string
       ## The detector the qualification is recorded against.
-    medium*: string
+    mediumValue: string
       ## The producer-created medium the observation was made on.
-    expected*: string
+    expectedValue: string
       ## The format the operator expected the library to recognise.
-    recognised*: seq[string]
+    recognisedValue: seq[string]
       ## The formats the library **actually** recognised on the medium.
-    libraryVersion*: string
+    libraryVersionValue: string
       ## The runtime library version the observation was made with.
-    libraryDate*: string
+    libraryDateValue: string
       ## The runtime library date the observation was made with.
-    superblockFlags*: int
+    superblockFlagsValue: int
       ## The effective superblock probing flags of that observation.
-    partitionFlags*: int
+    partitionFlagsValue: int
       ## The effective partition probing flags of that observation.
+
+func detector*(evidence: ProducerWitnessEvidence): string =
+  ## The detector the qualification is recorded against.
+  evidence.detectorValue
+
+func medium*(evidence: ProducerWitnessEvidence): string =
+  ## The producer-created medium the observation was made on.
+  evidence.mediumValue
+
+func expected*(evidence: ProducerWitnessEvidence): string =
+  ## The format the operator expected the library to recognise.
+  evidence.expectedValue
+
+func recognised*(evidence: ProducerWitnessEvidence): seq[string] =
+  ## The formats the library actually recognised on the medium.
+  evidence.recognisedValue
+
+func libraryVersion*(evidence: ProducerWitnessEvidence): string =
+  ## The runtime library version the observation was made with.
+  evidence.libraryVersionValue
+
+func libraryDate*(evidence: ProducerWitnessEvidence): string =
+  ## The runtime library date the observation was made with.
+  evidence.libraryDateValue
+
+func superblockFlags*(evidence: ProducerWitnessEvidence): int =
+  ## The effective superblock probing flags of the observation.
+  evidence.superblockFlagsValue
+
+func partitionFlags*(evidence: ProducerWitnessEvidence): int =
+  ## The effective partition probing flags of the observation.
+  evidence.partitionFlagsValue
 
 func renderEvidence*(evidence: ProducerWitnessEvidence): string =
   ## The canonical bytes the evidence digest is computed over.
@@ -132,3 +174,61 @@ proc evidenceRefusal*(evidence: ProducerWitnessEvidence): string =
     return "a producer witness must name the library configuration it was " &
       "observed with"
   ""
+
+proc observeMedium*(detector, medium, expected: string,
+                    established: mediumobservation.MediumObservation):
+                      tuple[ok: bool, reason: string,
+                            evidence: ProducerWitnessEvidence] =
+  ## Describe one observation of one medium, or refuse to.
+  ##
+  ## This is the **only** constructor of a `ProducerWitnessEvidence`, and it is
+  ## therefore the only way a qualification can come into existence. It takes
+  ## the medium the witness names, the format the operator expected, and the
+  ## observation the **trusted native acquisition path** established with the
+  ## library. It takes **no recognised formats and no library configuration
+  ## from the caller**: those are the library's answers and are read from the
+  ## observation, so an existing medium can no longer be paired with an invented
+  ## list of formats or an invented configuration.
+  ##
+  ## Two rules are applied here:
+  ##
+  ##   * the named medium must be the object the probe read
+  ##     (`mediumobservation.coversMedium`), so an observation of one medium
+  ##     cannot be recorded as an observation of another;
+  ##   * the structural witness rule (`evidenceRefusal`) is applied, so an
+  ##     observation that recognised no format, or that did not recognise the
+  ##     expected one, is refused at creation rather than later.
+  ##
+  ## The module owns no effect any more: the medium is opened and probed by the
+  ## native acquisition path that produced the observation, and the identity
+  ## check is `coversMedium`'s single `stat`. This procedure is the judge of an
+  ## observation, not the observer of a medium.
+  ##
+  ## It does not, and cannot, prove that the medium was produced by the real
+  ## producer of the format - the project has no provenance signature and
+  ## invents none. It refuses an observation that is not the library's, which is
+  ## what a fabricated witness was.
+  result = (ok: false, reason: "", evidence: ProducerWitnessEvidence())
+  if medium.len == 0:
+    result.reason = "a producer witness must name the medium it observed"
+    return
+  let covered = mediumobservation.coversMedium(established, medium)
+  if not covered.ok:
+    result.reason = covered.reason
+    return
+  let observedFormats = mediumobservation.recognised(established)
+  var formats = newSeq[string](observedFormats.len)
+  for index, format in observedFormats:
+    formats[index] = format
+  let observation = ProducerWitnessEvidence(detectorValue: detector,
+    mediumValue: medium, expectedValue: expected, recognisedValue: formats,
+    libraryVersionValue: mediumobservation.libraryVersion(established),
+    libraryDateValue: mediumobservation.libraryDate(established),
+    superblockFlagsValue: mediumobservation.superblockFlags(established),
+    partitionFlagsValue: mediumobservation.partitionFlags(established))
+  let refusal = evidenceRefusal(observation)
+  if refusal.len > 0:
+    result.reason = refusal
+    return
+  result = (ok: true, reason: "", evidence: observation)
+

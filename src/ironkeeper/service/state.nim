@@ -100,6 +100,31 @@ when defined(ironkeeperSourceCommit):
 else:
   const CompiledSourceCommit = "unknown"
 
+const SourceCommitHexLength* = 40
+  ## The length of a full Git object identity. An abbreviation is not the
+  ## subject a commit implements: two different trees can share a prefix, and
+  ## the qualified artefact must name the exact commit.
+
+proc validSourceCommitIdentity*(value: string): bool =
+  ## Whether a value is a **full** implementation identity: forty lowercase
+  ## hexadecimal characters and nothing else.
+  ##
+  ## This is the shape the build refuses to produce an artefact for, and the
+  ## shape the service refuses to call qualified. `unknown`, an abbreviation, an
+  ## upper-case identity and a value with trailing text are all refused: they
+  ## cannot be compared with the commit a checkout is at.
+  if value.len != SourceCommitHexLength:
+    return false
+  for character in value:
+    if character notin {'0' .. '9', 'a' .. 'f'}:
+      return false
+  true
+
+when defined(ironkeeperSourceQualified):
+  const CompiledSourceQualified = true
+else:
+  const CompiledSourceQualified = false
+
 proc sourceCommitIdentity*(): string =
   ## The source commit the executable was built from.
   ##
@@ -110,6 +135,18 @@ proc sourceCommitIdentity*(): string =
     CompiledSourceCommit
   else:
     "unknown"
+
+proc sourceQualifiedIdentity*(): bool =
+  ## Whether this executable was built from a **clean tree at the exact commit**
+  ## it names.
+  ##
+  ## `false` is not a defect: a developer build and a mutation-test build are
+  ## legitimate artefacts and must remain usable. It does mean the bytes are not
+  ## the subject the identity names - an uncommitted change, a mutation applied
+  ## for a witness, or no identity at all - so the artefact is not a qualified
+  ## production artefact, and the delivery account says so from the executable
+  ## rather than from a manifest beside it.
+  CompiledSourceQualified and validSourceCommitIdentity(sourceCommitIdentity())
 
 proc executableIdentity*(): tuple[path: string, digest: string,
                                   failure: string] =

@@ -28,6 +28,8 @@
 import std/[os, strutils, posix]
 
 import ironkeeper/storage/safety/blkidapi as blkid
+import ironkeeper/storage/safety/admissionlock as admissionlock
+from ironkeeper/storage/safety/admissionlock import StateRootEnv
 import ironkeeper/storage/ownership/metadataprobe as metadataprobe
 import ironkeeper/storage/ownership/qualificationrecord as qualificationrecord
 import ironkeeper/storage/ownership/providers as providers
@@ -166,8 +168,16 @@ proc main(): int =
 
   echo "== A01: an empty authority must name the qualification, " &
        "never the library capability =="
-  metadataprobe.installQualificationRecord(
-    qualificationrecord.emptyQualificationRecord())
+  # The authority of a **fresh process** is the record of the trusted state
+  # root. An empty root is therefore an empty authority, and that is the path
+  # taken here: no record is installed from memory, because that interface does
+  # not exist any more.
+  let emptyRoot = stateRoot / "empty-authority"
+  createDir(emptyRoot)
+  putEnv(StateRootEnv, emptyRoot)
+  metadataprobe.resetQualificationAuthorityForTest()
+  check(metadataprobe.qualificationAuthority().qualifications.len == 0,
+        "a fresh process with no record has qualified nothing")
   var contributionEmpty = ProbeContribution()
   metadataprobe.addProbeEvidence(contributionEmpty, "lab-fixture", blankProbe,
                                  configuration, "2026-12-14T00:00:00Z", "0")
@@ -225,7 +235,18 @@ proc main(): int =
 
   echo "== A04: the same blank medium under the qualified record =="
   if loaded.ok:
-    metadataprobe.installQualificationRecord(loaded.record)
+    # The record the qualification wrote is the authority of a **fresh process**
+    # pointed at the same trusted state root. It is loaded from the root, never
+    # installed from a value this harness holds.
+    putEnv(StateRootEnv, stateRoot)
+    metadataprobe.resetQualificationAuthorityForTest()
+    check(metadataprobe.qualificationAuthorityReason().len == 0,
+          "the deployment record loads from the trusted state root without a " &
+          "refusal")
+    check(metadataprobe.qualificationAuthority().qualifications.len ==
+          loaded.record.qualifications.len,
+          "the loaded authority is the persisted record and not a value " &
+          "installed in memory")
   let qualifiedBlank = probePath(blank)
   echo "blank: ", describe(qualifiedBlank)
   var contributionQualified = ProbeContribution()

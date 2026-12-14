@@ -13,10 +13,12 @@
 
 import std/[json, os, strutils, times]
 
-from ironkeeper/service/atomic import publishAtomic, readBounded, utcNow, textField
+from ironkeeper/service/atomic import publishAtomic, readBounded, utcNow, textField,
+  observeFile, fokAbsent, fokPresent, fokUnobservable
 from ironkeeper/service/jobs import JobRecord, JobState, JobPaths,
-  pathsOf, publishRecord, readTerminal, publishTerminalOnce, isTerminal,
-  isActive, newJobId, stateName, parseState, readProgress
+  pathsOf, publishRecord, readRecord, readTerminal, publishTerminalOnce,
+  isTerminal, isActive, newJobId, stateName, parseState, readProgress,
+  JobRecordLimitBytes
 from ironkeeper/service/inventory import DeviceObservation, findDevice
 from ironkeeper/service/state import ServiceState, findJob
 from ironkeeper/service/workers import WorkerHandle, processAlive,
@@ -28,7 +30,7 @@ from ironkeeper/service/worker import FixtureAuthorityEnv
 from ironkeeper/service/submission import SubmissionRecord, ssPending,
   ssSubmitted, ssRejected, ssUnresolved, normalizedRequest, requestIdentityOf,
   requestOwner, claimRequest, requestIndexPath, publishSubmissionOnce,
-  updateSubmission
+  updateSubmission, readSubmission, submissionPath, SubmissionLimitBytes
 from ironkeeper/service/pinning import pinExecutable, digestOfFile
 from ironkeeper/service/disposition import classifyReceipt, mediaVerdictOf
 from ironkeeper/service/checkpoint import readCheckpoint, conservesIdentity,
@@ -374,42 +376,198 @@ proc prepareJob*(state: var ServiceState, operatorIdentity, deviceSelector,
   PrepareOutcome(ok: true, jobId: jobId,
                  plan: planDocument(record, checks.scope))
 
+type
+  RequestClaimState* = enum
+    rcsAbsent = "absent"
+      ## The request identity was never claimed: the request index holds no
+      ## entry for it. This is the only state in which the identity may be
+      ## claimed, and it is established by `ENOENT`, not by a failed read.
+    rcsOwned = "owned"
+      ## An established submission owns the identity, or a submission whose
+      ## worker may have been launched owns it. It is never reclaimed.
+    rcsUnpublished = "unpublished"
+      ## The claim names a job that published **no record at all**: the
+      ## control plane died between the claim and the record. The record is
+      ## published before the submission, so no worker was ever started.
+    rcsUnsubmitted = "unsubmitted"
+      ## The claim names a job that published its record but **no submission
+      ## intent**. The intent is published before systemd is asked, so no
+      ## submission was attempted and no worker was ever started.
+    rcsRefused = "refused"
+      ## The claim names a job whose submission was **conclusively refused**
+      ## by the manager, and the job carries no acknowledged worker identity.
+      ## The manager answered, no unit was created and no worker started.
+    rcsUnresolved = "unresolved"
+      ## The durable evidence cannot be read, or it does not settle whether a
+      ## worker could have started. The claim is preserved: an unreadable
+      ## record is not an absent record.
+
+const ReclaimableClaimStates* = {rcsUnpublished, rcsUnsubmitted, rcsRefused}
+  ## The claim states whose durable evidence **excludes** a launched worker.
+  ## Every other state is preserved, because a claim that might still belong to
+  ## an in-progress publisher is never taken away from it.
+
+const ClaimDocumentLimitBytes = 64 * 1024
+  ## The largest claim-index entry this module will read to observe it. The
+  ## observation only needs the object's kind and, when it is a regular file,
+  ## its bytes; an entry larger than this is reported as unobservable rather
+  ## than truncated into a smaller document.
+
+proc classifyRequestClaim*(stateDirectory, requestIdentity,
+                           ownedJobId: string):
+                           tuple[state: RequestClaimState, reason: string] =
+  ## Classify one request claim from the durable evidence it names.
+  ##
+  ## The discriminator is the **persistence and supervision contract**, not the
+  ## mere absence of a file: the claim precedes the record, the record precedes
+  ## the submission intent and the intent precedes `systemd-run`. Each of those
+  ## facts is what makes a missing successor conclusive, and only the states in
+  ## `ReclaimableClaimStates` follow from it:
+  ##
+  ##   * no record  => the control plane died before publishing one, and the
+  ##                   record is published before anything is submitted, so no
+  ##                   worker exists;
+  ##   * record but no submission intent => the intent is published **before**
+  ##                   systemd is asked, so nothing was submitted;
+  ##   * a refused submission with no acknowledged worker identity => the
+  ##                   manager answered non-zero, which is its own statement
+  ##                   that the unit was not created (`classifySubmission`
+  ##                   reaches `usRejected` only for a *completed* client run).
+  ##
+  ## Everything else is **preserved**: a record that cannot be read, a
+  ## submission intent whose outcome is still pending (the client may have been
+  ## running when the control plane died), an unresolved outcome, and an
+  ## acknowledged submission all leave open that a worker exists.
+  if requestIdentity.len == 0 or ownedJobId.len == 0:
+    return (rcsUnresolved, "the claim names no request identity and job, so " &
+      "it does not establish anything about a worker")
+  let paths = pathsOf(stateDirectory, ownedJobId)
+  # The **typed observation** of the record, not `fileExists`:
+  #   * only `ENOENT` is absence, and only absence is a statement that the
+  #     record was never published;
+  #   * an object that exists but is not a regular file, an unreadable
+  #     directory component and an I/O error are all unobservable, and an
+  #     unobservable record is not an absent one.
+  let recordObservation = observeFile(paths.record, JobRecordLimitBytes)
+  case recordObservation.kind
+  of fokAbsent:
+    return (rcsUnpublished, "the job " & ownedJobId & " published no record, " &
+      "and the record is published before anything is submitted, so no worker " &
+      "of this request was ever started")
+  of fokUnobservable:
+    return (rcsUnresolved, "the record of the job " & ownedJobId &
+      " cannot be observed: " & recordObservation.reason & "; an unobservable " &
+      "record is not an absent record, so no worker is excluded")
+  of fokPresent:
+    discard
+  let record = readRecord(stateDirectory, ownedJobId)
+  if not record.ok:
+    return (rcsUnresolved, "the job " & ownedJobId & " published a record " &
+      "that cannot now be read: " & record.reason & "; an unreadable record " &
+      "is not an absent record")
+  let acknowledged = record.record.workerInvocationId.len > 0 or
+    record.record.workerPid > 0
+  # The submission intent, observed the same way. An acknowledged worker
+  # identity takes precedence over a missing successor document: a record that
+  # names a worker while the intent is absent is contradictory supervision
+  # evidence, and contradictory evidence preserves the claim.
+  let intentObservation = observeFile(submissionPath(paths.root),
+                                      SubmissionLimitBytes)
+  case intentObservation.kind
+  of fokAbsent:
+    if acknowledged:
+      return (rcsUnresolved, "the job " & ownedJobId & " carried no submission " &
+        "intent but carries an acknowledged worker identity, so the " &
+        "supervision evidence is contradictory and the claim is preserved")
+    # The intent precedes `systemd-run`, so its confirmed absence is conclusive.
+    return (rcsUnsubmitted, "the job " & ownedJobId & " published no " &
+      "submission intent, and the intent is published before systemd is asked, " &
+      "so nothing was submitted")
+  of fokUnobservable:
+    return (rcsUnresolved, "the submission intent of the job " & ownedJobId &
+      " cannot be observed: " & intentObservation.reason & "; the outcome of " &
+      "the submission is therefore not established")
+  of fokPresent:
+    discard
+  let submission = readSubmission(paths.root)
+  if not submission.ok:
+    return (rcsUnresolved, "the submission intent of the job " & ownedJobId &
+      " cannot be read: " & submission.reason & "; the outcome of the " &
+      "submission is therefore not established")
+  case submission.record.state
+  of ssRejected:
+    if acknowledged:
+      return (rcsUnresolved, "the submission of the job " & ownedJobId &
+        " was refused but the job carries a worker identity, so the " &
+        "supervision evidence is contradictory and the claim is preserved")
+    # ## A completed non-zero client run is not a negative acknowledgement
+    #
+    # `classifySubmission` reaches `usRejected` for a **completed** client run
+    # with a non-zero status. That is the client's error code, and it is not by
+    # itself a statement by the manager that no unit was created: a reply lost
+    # after the manager accepted the start job looks identical from the client
+    # side. The manager's own statement is whether the **unit exists**, so the
+    # unit is observed before the refusal is treated as conclusive.
+    let unitObservation = readUnitState(unitName(ownedJobId))
+    if not unitObservation.ok:
+      return (rcsUnresolved, "the submission of the job " & ownedJobId &
+        " was refused by the client and the unit " & unitName(ownedJobId) &
+        " cannot be observed: " & unitObservation.reason & ", so a worker " &
+        "cannot be excluded and the claim is preserved")
+    if unitObservation.state.found:
+      return (rcsUnresolved, "the submission of the job " & ownedJobId &
+        " was refused by the client but the unit " & unitName(ownedJobId) &
+        " exists, so a worker of this request may have been created and the " &
+        "claim is preserved")
+    (rcsRefused, "the manager refused the submission of the job " & ownedJobId &
+      ", no worker identity was ever acknowledged, and the unit " &
+      unitName(ownedJobId) & " does not exist, so no worker of this request " &
+      "was started")
+  of ssPending, ssUnresolved:
+    (rcsUnresolved, "the submission of the job " & ownedJobId & " states " &
+      $submission.record.state & ", so a worker may have been launched and " &
+      "the claim is preserved")
+  of ssSubmitted:
+    (rcsOwned, "the job " & ownedJobId & " carries an acknowledged submission")
+
 proc claimIsOrphaned*(stateDirectory, requestIdentity,
                       ownedJobId: string): bool =
-  ## Whether a request claim names a job that published **no** durable record.
+  ## Whether a request claim may be reclaimed: its durable evidence
+  ## **excludes** a launched worker.
   ##
-  ## The claim is taken before the job record is published, and the worker is
-  ## submitted only after the record. A control plane that died between the
-  ## claim and the record therefore leaves a claim naming a job whose record was
-  ## never written - and, because the record precedes the submission, a job with
-  ## no record is a submission for which **no worker was ever started**.
-  ##
-  ## The discriminator is the **existence** of the record file, not its
-  ## readability: a record that exists - even one that cannot now be read - is
-  ## the durable evidence that the submission was established, so its claim is
-  ## never orphaned and its worker is never duplicated. Only a claim whose job
-  ## has no record at all is the crash-before-publication case; it is an
-  ## orphaned claim and must be reclaimed, or the valid request would be refused
-  ## as "already submitted" forever (the request identity is fixed by the
-  ## authorisation and the subject, so an identical retry can never mint a
-  ## different identity).
-  result = ownedJobId.len > 0 and requestIdentity.len > 0 and
-    not fileExists(pathsOf(stateDirectory, ownedJobId).record)
+  ## This is the decision `reclaimOrphanedClaim` acts on, and it is the
+  ## classification of `classifyRequestClaim` rather than a guess about the
+  ## absence of a file: an unreadable record, a pending submission and an
+  ## unresolved submission are all preserved.
+  result = classifyRequestClaim(stateDirectory, requestIdentity,
+                                ownedJobId).state in ReclaimableClaimStates
 
 proc reclaimOrphanedClaim*(stateDirectory, requestIdentity,
                            ownedJobId: string): bool =
-  ## Reclaim a claim that is orphaned, and report whether it was.
+  ## Reclaim a claim whose evidence excludes a launched worker, and report
+  ## whether it was reclaimed.
   ##
-  ## This is the single action `startJob` performs for a request owner whose job
-  ## published no record: the orphaned claim is removed so the caller can re-take
-  ## the identical request instead of refusing it forever as "already
-  ## submitted". A claim whose job **did** publish a record is an established
-  ## submission; it is not touched, and `false` is returned so the caller refuses
-  ## the duplicate and never duplicates the worker.
-  if claimIsOrphaned(stateDirectory, requestIdentity, ownedJobId):
-    removeFile(requestIndexPath(stateDirectory, requestIdentity))
-    return true
-  false
+  ## A claim is removed only when **all** of the following hold: its durable
+  ## evidence excludes a worker (`claimIsOrphaned`), the entry still names the
+  ## job this decision was made about - so a claim that another publisher
+  ## replaced between the observation and this action is never taken away - and
+  ## the removal itself succeeded. A call that cannot establish any of them
+  ## returns `false` and removes nothing, so the caller refuses the duplicate
+  ## instead of starting a second worker for one request identity.
+  if not claimIsOrphaned(stateDirectory, requestIdentity, ownedJobId):
+    return false
+  let owner = requestOwner(stateDirectory, requestIdentity)
+  if not owner.ok or owner.jobId != ownedJobId:
+    return false
+  let path = requestIndexPath(stateDirectory, requestIdentity)
+  try:
+    removeFile(path)
+  except CatchableError, OSError:
+    return false
+  # The removal is confirmed by the **typed observation**, so "the entry is
+  # gone" means `ENOENT` and nothing else. An entry that cannot be observed
+  # after the removal attempt is not evidence that it was removed.
+  observeFile(path, ClaimDocumentLimitBytes).kind == fokAbsent
 
 proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
                operationName, profile, authorityReference: string,
@@ -451,18 +609,52 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
   if owner.ok:
     # ---- an orphaned claim is not an established submission ------------------
     #
-    # A claim whose job never published a durable record is the crash-before-
-    # publication case: the record precedes the worker submission, so no worker
-    # was ever started and the claim must be reclaimed rather than refusing the
-    # valid request forever. A claim whose job **has** a record (even one that
-    # cannot now be read) is an established submission and is never reclaimed,
-    # so a worker is never duplicated. `reclaimOrphanedClaim` is the one place
-    # this action is performed; the focused witness exercises it directly.
-    if not reclaimOrphanedClaim(state.config.stateDirectory, requestIdentity,
-                                owner.jobId):
+    # The claim is classified from the durable evidence it names, not from the
+    # question "is a file missing": the claim precedes the record, the record
+    # precedes the submission intent and the intent precedes `systemd-run`, so
+    # an absent successor is conclusive and an unreadable or unsettled one is
+    # not. Only the states whose evidence **excludes** a launched worker are
+    # reclaimed, so an authorisation whose submission the manager refused can
+    # be retried, while an unresolved one is never taken from a worker that may
+    # still hold it. `reclaimOrphanedClaim` is the one place the removal is
+    # performed, and it re-verifies the claim still names this job.
+    let claim = classifyRequestClaim(state.config.stateDirectory,
+                                     requestIdentity, owner.jobId)
+    if claim.state != rcsUnresolved and
+       claim.state notin ReclaimableClaimStates:
       return (false, owner.jobId, "the request was already submitted as the " &
         "job " & owner.jobId & "; a request identity launches one worker",
         newJNull())
+    if claim.state == rcsUnresolved:
+      return (false, owner.jobId, "the claim of the request identity " &
+        requestIdentity & " cannot be settled: " & claim.reason & "; it is " &
+        "preserved and no worker is submitted", newJNull())
+    if not reclaimOrphanedClaim(state.config.stateDirectory, requestIdentity,
+                                owner.jobId):
+      return (false, owner.jobId, "the claim of the request identity " &
+        requestIdentity & " names the job " & owner.jobId & ", which its " &
+        "durable evidence excludes a worker for, but the claim could not be " &
+        "reclaimed: " & claim.reason & "; no worker is submitted",
+        newJNull())
+  else:
+    # ---- ENOENT is not the same thing as a claim that cannot be read ---------
+    #
+    # The owner is consulted first, and a failed read is *not* an absent claim.
+    # The index entry is observed as a typed filesystem state: only a confirmed
+    # absence permits the identity to be claimed, and an entry that exists but
+    # is a directory, cannot be read, or cannot be observed at all is
+    # unresolved evidence. It is neither reclaimed nor re-claimed over; the
+    # request is refused and the entry is left exactly as it is for an operator
+    # to read.
+    let entry = observeFile(requestIndexPath(state.config.stateDirectory,
+                                             requestIdentity),
+                            ClaimDocumentLimitBytes)
+    if entry.kind != fokAbsent:
+      return (false, "", "the claim of the request identity " & requestIdentity &
+        " cannot be established as absent (" & owner.reason &
+        (if entry.reason.len > 0: "; " & entry.reason else: "") & "), so the " &
+        "identity is unresolved: it is neither reclaimed nor re-claimed and " &
+        "no worker is submitted", newJNull())
   let text = readAuthority(authorityDirectory() / DefaultAuthorityReference)
   if not text.ok:
     return (false, "", text.reason, newJNull())

@@ -11,3 +11,12 @@
 .factory/evidence/**/*.txt -whitespace
 
 # Hand-authored Markdown and source keep strict whitespace checking.
+
+# ## Archive provenance
+#
+# `git archive` carries no `.git`, so the tree states the commit it was exported
+# from through Git's own substitution: the placeholder in `.git-archive-commit`
+# is replaced by the archived commit's identity at archive time. A build from an
+# archive binds its stated identity to this verified provenance (see
+# `tools/build.sh`, "Archive builds").
+.git-archive-commit export-subst

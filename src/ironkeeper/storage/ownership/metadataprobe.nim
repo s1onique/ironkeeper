@@ -54,6 +54,7 @@ from ironkeeper/storage/ownership.qualificationrecord import
   loadQualificationRecord, saveQualificationRecord, withQualification,
   qualificationFor, UnqualifiedUntilNativeEvidence
 from ironkeeper/storage/ownership.producerwitness import ProducerWitnessEvidence
+import ironkeeper/storage/ownership.producerwitness as producerwitness
 import ironkeeper/storage/ownership.qualificationrecord as qualificationrecord
 # The one residual-signature backend of this project: a thin boundary over
 # libblkid's low-level probe, bound to the descriptor this probe already
@@ -275,23 +276,23 @@ proc qualificationAuthorityReason*(): string =
   resolveQualificationAuthority()
   qualificationAuthorityRefusal
 
-proc installQualificationRecord*(record: QualificationRecord) =
+proc installQualificationRecord(record: QualificationRecord) =
   ## Install a record as this process's authority.
   ##
-  ## This is the **only** way the authority changes: a record provided by
-  ## `loadQualificationRecord` (a fresh process reading the deployment's
-  ## evidence) or by a native qualification that has just persisted one. There
-  ## is no mutation of an already-installed record.
+  ## This is **not** part of the public interface any more, and that is the
+  ## correction: while it was exported, an ordinary caller could compose a record
+  ## in memory - a struct it built, or a document it parsed - and make it the
+  ## authority the probe consults, promoting a detector with a digest that was
+  ## never derived from an observation. The authority now changes in exactly two
+  ## places, both of which own their evidence:
   ##
-  ## The record is **admitted** before it is installed. `DetectorQualification`
-  ## and `QualificationRecord` are plain objects with public fields, so a caller
-  ## can construct one by hand and would otherwise be able to promote a detector
-  ## by naming a digest it composed and setting the basis to `qbProducerWitness`.
-  ## That is a claim, not a producer witness, and this module is the boundary at
-  ## which a claim would become the authority the probe consults. An
-  ## unadmitted record therefore does not become the authority: the authority
-  ## falls back to "nothing qualified" and the reason is reported, so the
-  ## obligation stays open rather than being granted by an unbacked claim.
+  ##   * `resolveQualificationAuthority`, reading the deployment's record from
+  ##     its **trusted state root** - loading a previously established record;
+  ##   * `recordNativeDetectorWitness`, immediately after it persisted an entry
+  ##     derived from an observation the native acquisition path produced.
+  ##
+  ## The structural admission rule is still applied, because the record being
+  ## installed may have come from a file.
   let refusal = qualificationrecord.admissionRefusal(record)
   if refusal.len > 0:
     installedQualificationRecord = emptyQualificationRecord()
@@ -332,6 +333,37 @@ proc qualifiedByNativeWitness*(detector: string,
                    configuration.libraryVersion, configuration.libraryDate,
                    configuration.superblockFlags, configuration.partitionFlags)
 
+proc detectorRecognisedAs*(detector: string, recognised: openArray[string]): bool =
+  ## Whether the detector a qualification names is the format the library
+  ## **actually** recognised, or an alias the **library** publishes for one.
+  ##
+  ## A qualification says *this detector recognises what it is supposed to
+  ## recognise*. An observation in which the library recognised `ext4` while the
+  ## operator's expectation - and the recorded detector - was `zfs_member` is
+  ## therefore not a witness for `zfs_member`: the recorded identity would not
+  ## correspond to the format that was recognised, and the record would claim a
+  ## ZFS qualification established on an ext4 medium.
+  ##
+  ## The alias list is a **property of the library** (`blkid.detectorAliases`),
+  ## never a list written down here: the LVM physical-volume format is published
+  ## by some versions as `LVM2_member` and as `LVM1`, and a hard-coded list would
+  ## answer about the detector names of one library version. A detector that the
+  ## library neither publishes for a recognised format nor carries as a
+  ## recognised format itself is not an alias of anything.
+  if detector.len == 0:
+    return false
+  for format in recognised:
+    if format == detector:
+      return true
+  for format in recognised:
+    if detector in blkid.detectorAliases(format):
+      return true
+  for alias in blkid.detectorAliases(detector):
+    for format in recognised:
+      if format == alias:
+        return true
+  false
+
 proc recordNativeDetectorWitness*(evidence: ProducerWitnessEvidence,
                                   stateRoot: string):
                                     tuple[ok: bool, reason: string] =
@@ -350,9 +382,23 @@ proc recordNativeDetectorWitness*(evidence: ProducerWitnessEvidence,
   ## recognise the expected format, or that names no library configuration is
   ## refused by the admission rule.
   ##
+  ## The **detector identity** is checked here as well, because it is the one
+  ## rule that needs the library's own vocabulary: the detector the entry would
+  ## be recorded against must be the format the library recognised, or an alias
+  ## the library publishes for it. Applying the rule at the writer means a
+  ## record can never carry a qualification whose detector was not what the
+  ## observation saw.
+  ##
   ## The record is loaded from the trusted state root first, so a qualification
   ## is added to the deployment's existing record and not to whatever this
   ## process happened to install.
+  if not detectorRecognisedAs(producerwitness.detector(evidence),
+                              producerwitness.recognised(evidence)):
+    return (ok: false, reason: "the library recognised " &
+      producerwitness.recognised(evidence).join(", ") &
+      " on the medium and not the detector " &
+      producerwitness.detector(evidence) & " (nor an alias the library " &
+      "publishes for it), so the medium is not a witness for that detector")
   let loaded = loadQualificationRecord(stateRoot)
   if not loaded.ok:
     return (ok: false, reason: loaded.reason)

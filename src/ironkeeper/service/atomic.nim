@@ -101,6 +101,67 @@ proc readJsonDocument*(path: string, limit: int):
       " was rejected by the strict reader: " & parsed.error.message)
   (true, parsed.node, "")
 
+type
+  FileObservationKind* = enum
+    ## What one observation of a path established.
+    fokAbsent
+      ## `stat` reported `ENOENT`: the path **does not exist**. This is the
+      ## only kind that may support a conclusion about an artefact that was
+      ## never published.
+    fokPresent
+      ## The path exists, is a regular file, and its bytes were read.
+    fokUnobservable
+      ## The path could not be observed, or it exists but is not a regular
+      ## file, or its bytes could not be read. This is **not** absence: a
+      ## permission denied, an I/O error, a directory in the place of a
+      ## document and an over-long document all land here.
+
+  FileObservation* = object
+    ## The typed result of observing one path.
+    ##
+    ## The distinction this type carries is the whole point of it: `fileExists`
+    ## answers a boolean, and a boolean cannot separate "the document was never
+    ## published" from "the document cannot be seen" or from "the object at that
+    ## path is not a document". A decision that may consume an operator's
+    ## authorisation needs the distinction, so it is made here once.
+    kind*: FileObservationKind
+    text*: string
+      ## The bytes that were read. Valid only for `fokPresent`.
+    reason*: string
+      ## Why the observation is what it is, when it is not `fokPresent`.
+
+proc observeFile*(path: string, limit: int): FileObservation =
+  ## Observe one path as absence, evidence, or an unobservable object.
+  ##
+  ## The absence decision is taken from the `errno` of `stat` itself, so it
+  ## requires `ENOENT` and nothing else. Every other failure - `EACCES`,
+  ## `ENOTDIR`, `ELOOP`, an I/O error - is `fokUnobservable`, and so is an
+  ## object that exists but is not a regular file. The bytes of a present
+  ## document are then read under the same bound `readBounded` applies.
+  result = FileObservation(kind: fokUnobservable, text: "", reason: "")
+  if path.len == 0:
+    result.reason = "no path was named, so nothing was observed"
+    return
+  var information: Stat
+  if posix.stat(path.cstring, information) != 0:
+    let failure = osLastError()
+    if failure == OSErrorCode(ENOENT):
+      result.kind = fokAbsent
+      result.reason = "the path " & path & " does not exist"
+      return
+    result.reason = "the path " & path & " could not be observed: " &
+      osErrorMsg(failure)
+    return
+  if not S_ISREG(information.st_mode):
+    result.reason = "the path " & path & " is not a regular file, so it is not " &
+      "an artefact this service published"
+    return
+  let read = readBounded(path, limit)
+  if not read.ok:
+    result.reason = read.reason
+    return
+  result = FileObservation(kind: fokPresent, text: read.text, reason: "")
+
 proc utcNow*(): string =
   ## The current instant as an RFC 3339 UTC timestamp.
   getTime().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")
