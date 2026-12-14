@@ -187,69 +187,39 @@ proc witnessOrphanedClaimReclaim(t: TestSuite) =
           reclaimOrphanedClaim(unsubmitted, identity, jobId) and
             claimRequest(unsubmitted, identity, jobId, "8:144").ok)
 
-  # ---- 3. retry after a conclusively refused pre-worker submission ---------
-  let refused = newStateDirectory("irk-durable-claim-refused")
-  defer: removeDir(refused)
-  t.check("the claim of the refused submission is published",
-          claimRequest(refused, identity, jobId, "8:144").ok)
-  t.check("the refused submission published its evidence",
-          evidenceOf(refused, jobId, ssRejected, false))
-  # The manager's side of a refusal is whether the unit exists. The witness
-  # supplies that observation through the seam; the classification of it is the
-  # production rule.
-  installSeamUnitObservation(TestUnit, UnitState(found: false), true, "")
-  t.check("a conclusively refused submission is classified as refused",
-          classifyRequestClaim(refused, identity, jobId).state == rcsRefused)
-  t.check("a conclusively refused submission does not burn the authorisation",
-          claimIsOrphaned(refused, identity, jobId))
-  t.check("the refused submission's claim is reclaimed",
-          reclaimOrphanedClaim(refused, identity, jobId))
-  t.check("the authorisation the manager refused can be submitted again",
-          claimRequest(refused, identity, jobId, "8:144").ok)
-
-  # ---- 3b. a non-zero client exit is not a negative acknowledgement --------
+  # ---- 3. a rejected submission is preserved, never reclaimed --------------
   #
   # `classifySubmission` reaches `usRejected` for a **completed** client run
   # with a non-zero status. That is the client's error code: a reply lost after
   # the manager accepted the start job looks identical from the client's side.
-  # So the unit is observed, and a unit that exists preserves the claim.
-  let contradictory = newStateDirectory("irk-durable-claim-unit-exists")
-  defer: removeDir(contradictory)
-  t.check("the contradictory claim is published",
-          claimRequest(contradictory, identity, jobId, "8:144").ok)
-  t.check("the contradictory submission published its evidence",
-          evidenceOf(contradictory, jobId, ssRejected, false))
-  installSeamUnitObservation(TestUnit,
-    UnitState(found: true, loadState: "loaded", activeState: "active",
-              subState: "running", invocationId: "0123456789abcdef",
-              mainPid: 4242), true, "")
-  let unitExists = classifyRequestClaim(contradictory, identity, jobId)
-  t.check("a refused client whose unit exists is unresolved",
-          unitExists.state == rcsUnresolved)
-  t.check("the contradictory refusal names the surviving unit",
-          unitExists.reason.contains("exists"))
-  t.check("a worker that may exist preserves the claim",
-          not reclaimOrphanedClaim(contradictory, identity, jobId) and
-            fileExists(requestIndexPath(contradictory, identity)))
+  # The manager's side does not settle it either, because a completed transient
+  # unit is garbage-collected, so a unit that does not exist **now** is not a
+  # unit that never existed. Neither fact is positive evidence that no worker
+  # launched, so the claim is preserved for explicit operator reconciliation.
+  let refused = newStateDirectory("irk-durable-claim-refused")
+  defer: removeDir(refused)
+  t.check("the claim of the rejected submission is published",
+          claimRequest(refused, identity, jobId, "8:144").ok)
+  t.check("the rejected submission published its evidence",
+          evidenceOf(refused, jobId, ssRejected, false))
+  # The manager currently reports that it knows no such unit. The witness
+  # supplies that observation through the seam; the classification of it is the
+  # production rule, and the absence it reports is deliberately not treated as
+  # positive evidence that the unit was never created.
+  installSeamUnitObservation(TestUnit, UnitState(found: false), true, "")
+  let rejected = classifyRequestClaim(refused, identity, jobId)
+  t.check("a rejected submission with an absent transient unit is unresolved",
+          rejected.state == rcsUnresolved)
+  t.check("the rejected submission requires operator reconciliation",
+          rejected.reason.contains("operator reconciliation"))
+  t.check("a rejected submission is not reclaimable",
+          not claimIsOrphaned(refused, identity, jobId) and
+            not reclaimOrphanedClaim(refused, identity, jobId) and
+            fileExists(requestIndexPath(refused, identity)))
+  t.check("a rejected submission still refuses the identical duplicate",
+          not claimRequest(refused, identity, jobId, "8:144").ok)
 
-  # ---- 3c. an unobservable unit preserves the claim -----------------------
-  let unobservedUnit = newStateDirectory("irk-durable-claim-unit-unknown")
-  defer: removeDir(unobservedUnit)
-  t.check("the unobservable-unit claim is published",
-          claimRequest(unobservedUnit, identity, jobId, "8:144").ok)
-  t.check("the unobservable-unit submission published its evidence",
-          evidenceOf(unobservedUnit, jobId, ssRejected, false))
-  installSeamUnitObservation(TestUnit, UnitState(),
-    false, "the state of the unit could not be observed")
-  let unitUnknown = classifyRequestClaim(unobservedUnit, identity, jobId)
-  t.check("a refused client whose unit cannot be observed is unresolved",
-          unitUnknown.state == rcsUnresolved)
-  t.check("the unobservable-unit refusal names the observation failure",
-          unitUnknown.reason.contains("cannot be observed"))
-  t.check("an unobservable unit preserves the claim",
-          not claimIsOrphaned(unobservedUnit, identity, jobId))
-
-  # ---- 3d. an acknowledged worker identity dominates a refusal -------------
+  # ---- 3b. an acknowledged worker identity dominates a rejection -----------
   let acknowledgedRefusal = newStateDirectory("irk-durable-claim-ack-refused")
   defer: removeDir(acknowledgedRefusal)
   t.check("the acknowledged-refusal claim is published",
@@ -354,6 +324,103 @@ proc witnessOrphanedClaimReclaim(t: TestSuite) =
   t.check("an acknowledged worker with no intent preserves the claim",
           not reclaimOrphanedClaim(acknowledgedNoIntent, identity, jobId) and
             fileExists(requestIndexPath(acknowledgedNoIntent, identity)))
+
+  # ---- 3h. surviving submission evidence outranks a missing record ---------
+  #
+  # The record precedes the intent, but a record can also be lost after the
+  # intent was published, and the intent is a statement that the job got
+  # **further** than its missing record says. A missing predecessor is only
+  # conclusive while nothing that outranks it survives, so the claim is
+  # preserved rather than reclaimed and re-submitted.
+  let recordGone = newStateDirectory("irk-durable-claim-record-gone")
+  defer: removeDir(recordGone)
+  t.check("the missing-record claim is published",
+          claimRequest(recordGone, identity, jobId, "8:144").ok)
+  t.check("the missing-record case published a record and a submission",
+          evidenceOf(recordGone, jobId, ssSubmitted, false))
+  removeFile(pathsOf(recordGone, jobId).record)
+  t.check("the record of the missing-record case is gone",
+          not fileExists(pathsOf(recordGone, jobId).record) and
+            fileExists(submissionPath(pathsOf(recordGone, jobId).root)))
+  let recordMissing = classifyRequestClaim(recordGone, identity, jobId)
+  t.check("a surviving submission intent preserves a missing-record claim",
+          recordMissing.state == rcsUnresolved)
+  t.check("the surviving submission intent is named",
+          recordMissing.reason.contains("submission intent"))
+  t.check("a missing record with surviving submission evidence is never " &
+          "reclaimed", not claimIsOrphaned(recordGone, identity, jobId) and
+            not reclaimOrphanedClaim(recordGone, identity, jobId) and
+            fileExists(requestIndexPath(recordGone, identity)))
+
+  # ---- 3i. surviving worker evidence outranks a missing intent -------------
+  #
+  # A worker publishes its own identity when the submission is acknowledged and
+  # its custody identity before it enters admission - both **after** the intent,
+  # which is published before systemd is asked. Either one surviving therefore
+  # contradicts a missing intent, and the claim is preserved. The artefacts are
+  # published through the same exclusive primitive their producers use; what the
+  # classification reads is their presence, and that is what is under witness.
+  proc checkWorkerSurvivor(t: TestSuite, label, name: string) =
+    let root = newStateDirectory("irk-durable-claim-worker-survivor")
+    defer: removeDir(root)
+    t.check("the claim of " & label & " is published",
+            claimRequest(root, identity, jobId, "8:144").ok)
+    var record = JobRecord(jobId: jobId, state: JobState.jsAccepted)
+    record.createdAt = "2026-12-14T00:00:00Z"
+    record.updatedAt = record.createdAt
+    record.workerUnit = TestUnit
+    t.check("the record of " & label & " is published without an intent",
+            publishRecord(root, record) and
+              not fileExists(submissionPath(pathsOf(root, jobId).root)))
+    t.check(label & " is published",
+            publishExclusive(pathsOf(root, jobId).root / name,
+                             "{\"schema_version\": 1}\n").ok)
+    let classified = classifyRequestClaim(root, identity, jobId)
+    t.check("a missing intent with " & label & " is unresolved",
+            classified.state == rcsUnresolved)
+    t.check("a missing intent with " & label & " preserves the claim",
+            not claimIsOrphaned(root, identity, jobId) and
+              not reclaimOrphanedClaim(root, identity, jobId) and
+              fileExists(requestIndexPath(root, identity)))
+
+  checkWorkerSurvivor(t, "a surviving custody identity", CustodyFileName)
+  checkWorkerSurvivor(t, "a surviving worker identity", "worker.json")
+
+  # ---- 3j. a completed worker's terminal receipt outranks a missing intent --
+  #
+  # A worker that reached a disposition published its receipt after admission,
+  # so a record that is terminal while the intent is missing is contradictory
+  # supervision evidence rather than an orphaned claim: the receipt proves the
+  # worker ran, and the claim is preserved.
+  let completedNoIntent =
+    newStateDirectory("irk-durable-claim-terminal-no-intent")
+  defer: removeDir(completedNoIntent)
+  t.check("the completed-no-intent claim is published",
+          claimRequest(completedNoIntent, identity, jobId, "8:144").ok)
+  var completedRecord = JobRecord(jobId: jobId, state: JobState.jsCompleted)
+  completedRecord.createdAt = "2026-12-14T00:00:00Z"
+  completedRecord.updatedAt = completedRecord.createdAt
+  completedRecord.terminalAt = completedRecord.createdAt
+  completedRecord.workerUnit = TestUnit
+  t.check("the completed record is published without an intent",
+          publishRecord(completedNoIntent, completedRecord) and
+            not fileExists(submissionPath(pathsOf(completedNoIntent,
+                                                  jobId).root)))
+  var receipt = newJObject()
+  receipt["schema_version"] = newJInt(1)
+  receipt["job_id"] = newJString(jobId)
+  receipt["service_disposition"] = newJString("succeeded")
+  t.check("the terminal receipt of the completed worker is published once",
+          publishTerminalOnce(completedNoIntent, jobId, receipt).ok)
+  let completedState = classifyRequestClaim(completedNoIntent, identity, jobId)
+  t.check("a surviving terminal receipt preserves a missing-intent claim",
+          completedState.state == rcsUnresolved)
+  t.check("the surviving terminal receipt is named",
+          completedState.reason.contains("terminal receipt"))
+  t.check("a completed worker with surviving terminal evidence is never " &
+          "reclaimed", not claimIsOrphaned(completedNoIntent, identity, jobId) and
+            not reclaimOrphanedClaim(completedNoIntent, identity, jobId) and
+            fileExists(requestIndexPath(completedNoIntent, identity)))
 
   # ---- 4. an unresolved submission is preserved, never reclaimed ----------
   #

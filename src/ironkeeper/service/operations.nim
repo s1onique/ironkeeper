@@ -18,7 +18,7 @@ from ironkeeper/service/atomic import publishAtomic, readBounded, utcNow, textFi
 from ironkeeper/service/jobs import JobRecord, JobState, JobPaths,
   pathsOf, publishRecord, readRecord, readTerminal, publishTerminalOnce,
   isTerminal, isActive, newJobId, stateName, parseState, readProgress,
-  JobRecordLimitBytes
+  JobRecordLimitBytes, TerminalReceiptLimitBytes
 from ironkeeper/service/inventory import DeviceObservation, findDevice
 from ironkeeper/service/state import ServiceState, findJob
 from ironkeeper/service/workers import WorkerHandle, processAlive,
@@ -26,7 +26,7 @@ from ironkeeper/service/workers import WorkerHandle, processAlive,
 from ironkeeper/service/units import UnitSpec, SubmissionKind, submitWorker,
   stopUnit, readUnitState, unitName, bootIdentity, usSubmitted, usRejected,
   usUnknown, JobsSlice
-from ironkeeper/service/worker import FixtureAuthorityEnv
+from ironkeeper/service/worker import FixtureAuthorityEnv, CustodyFileName
 from ironkeeper/service/submission import SubmissionRecord, ssPending,
   ssSubmitted, ssRejected, ssUnresolved, normalizedRequest, requestIdentityOf,
   requestOwner, claimRequest, requestIndexPath, publishSubmissionOnce,
@@ -393,25 +393,71 @@ type
       ## The claim names a job that published its record but **no submission
       ## intent**. The intent is published before systemd is asked, so no
       ## submission was attempted and no worker was ever started.
-    rcsRefused = "refused"
-      ## The claim names a job whose submission was **conclusively refused**
-      ## by the manager, and the job carries no acknowledged worker identity.
-      ## The manager answered, no unit was created and no worker started.
     rcsUnresolved = "unresolved"
       ## The durable evidence cannot be read, or it does not settle whether a
       ## worker could have started. The claim is preserved: an unreadable
-      ## record is not an absent record.
+      ## record is not an absent record. A rejected submission lands here too:
+      ## a completed client run with a non-zero status followed by a unit that
+      ## does not exist **now** does not establish that the unit never
+      ## existed, because a completed transient unit may be garbage-collected.
 
-const ReclaimableClaimStates* = {rcsUnpublished, rcsUnsubmitted, rcsRefused}
+const ReclaimableClaimStates* = {rcsUnpublished, rcsUnsubmitted}
   ## The claim states whose durable evidence **excludes** a launched worker.
   ## Every other state is preserved, because a claim that might still belong to
   ## an in-progress publisher is never taken away from it.
+  ##
+  ## A submission the client reported as rejected is deliberately **not** in
+  ## this set. `classifySubmission` reaches `usRejected` for a completed client
+  ## run with a non-zero status, and that is the client's error code: a reply
+  ## lost after the manager accepted the start job looks identical from the
+  ## client side, and the unit the manager did create can be garbage-collected
+  ## before anyone observes it. Neither the exit status nor the present absence
+  ## of the unit is positive evidence that a worker was never launched, so the
+  ## claim is preserved and an operator reconciles it explicitly.
 
 const ClaimDocumentLimitBytes = 64 * 1024
   ## The largest claim-index entry this module will read to observe it. The
   ## observation only needs the object's kind and, when it is a regular file,
   ## its bytes; an entry larger than this is reported as unobservable rather
   ## than truncated into a smaller document.
+
+proc survivingSuccessorEvidence(paths: JobPaths, includeSubmission: bool):
+                                 tuple[found: bool, reason: string] =
+  ## Whether durable evidence that **outranks** the document under observation
+  ## survives that document.
+  ##
+  ## The record is published before the submission intent, the intent before
+  ## `systemd-run`, and a worker then publishes its own custody identity and a
+  ## terminal receipt. Each of those artefacts is written only by a job that
+  ## got **further** than the missing document says it did, so any one of them
+  ## surviving is positive evidence that the missing predecessor is missing
+  ## rather than never written - and a missing predecessor is only conclusive
+  ## while nothing that outranks it survives.
+  ##
+  ## An artefact that exists but cannot be observed counts as surviving too: an
+  ## unobservable successor is not an absent one, and the claim must fail
+  ## closed rather than be reclaimed on the strength of a failed read.
+  var candidates: seq[tuple[label, path: string, limit: int]] = @[]
+  if includeSubmission:
+    candidates.add(("the submission intent", paths.submission,
+                    SubmissionLimitBytes))
+  candidates.add(("the worker identity", paths.workerIdentity,
+                  JobRecordLimitBytes))
+  candidates.add(("the worker custody identity", paths.root / CustodyFileName,
+                  JobRecordLimitBytes))
+  candidates.add(("the terminal receipt", paths.terminal,
+                  TerminalReceiptLimitBytes))
+  for candidate in candidates:
+    let observation = observeFile(candidate.path, candidate.limit)
+    case observation.kind
+    of fokAbsent:
+      discard
+    of fokPresent:
+      return (true, candidate.label & " of the job survives")
+    of fokUnobservable:
+      return (true, candidate.label & " of the job cannot be observed: " &
+              observation.reason)
+  (false, "")
 
 proc classifyRequestClaim*(stateDirectory, requestIdentity,
                            ownedJobId: string):
@@ -420,24 +466,31 @@ proc classifyRequestClaim*(stateDirectory, requestIdentity,
   ##
   ## The discriminator is the **persistence and supervision contract**, not the
   ## mere absence of a file: the claim precedes the record, the record precedes
-  ## the submission intent and the intent precedes `systemd-run`. Each of those
-  ## facts is what makes a missing successor conclusive, and only the states in
-  ## `ReclaimableClaimStates` follow from it:
+  ## the submission intent and the intent precedes `systemd-run`. A missing
+  ## successor is conclusive only when **nothing that outranks it survives**,
+  ## and only the states in `ReclaimableClaimStates` follow from it:
   ##
-  ##   * no record  => the control plane died before publishing one, and the
-  ##                   record is published before anything is submitted, so no
-  ##                   worker exists;
+  ##   * no record => the control plane died before publishing one, and the
+  ##                  record is published before anything is submitted, so no
+  ##                  worker exists - unless a submission intent, a worker
+  ##                  identity, a custody document or a terminal receipt
+  ##                  survives, which a job that published no record cannot
+  ##                  have produced if it never ran;
   ##   * record but no submission intent => the intent is published **before**
-  ##                   systemd is asked, so nothing was submitted;
-  ##   * a refused submission with no acknowledged worker identity => the
-  ##                   manager answered non-zero, which is its own statement
-  ##                   that the unit was not created (`classifySubmission`
-  ##                   reaches `usRejected` only for a *completed* client run).
+  ##                  systemd is asked, so nothing was submitted - unless the
+  ##                  worker identity, the custody document or the terminal
+  ##                  receipt survives, or the record itself acknowledges a
+  ##                  worker.
   ##
   ## Everything else is **preserved**: a record that cannot be read, a
   ## submission intent whose outcome is still pending (the client may have been
-  ## running when the control plane died), an unresolved outcome, and an
-  ## acknowledged submission all leave open that a worker exists.
+  ## running when the control plane died), an unresolved outcome, an
+  ## acknowledged submission, and a rejected submission. A rejection is not
+  ## conclusive - `classifySubmission` reaches `usRejected` for a completed
+  ## client run with a non-zero status, which is the client's error code, and a
+  ## completed transient unit may be garbage-collected before anyone observes
+  ## it, so its present absence is not positive evidence that no worker
+  ## launched.
   if requestIdentity.len == 0 or ownedJobId.len == 0:
     return (rcsUnresolved, "the claim names no request identity and job, so " &
       "it does not establish anything about a worker")
@@ -451,9 +504,21 @@ proc classifyRequestClaim*(stateDirectory, requestIdentity,
   let recordObservation = observeFile(paths.record, JobRecordLimitBytes)
   case recordObservation.kind
   of fokAbsent:
+    # A missing record is conclusive only while nothing that outranks it
+    # survives: a job that never published a record cannot have published a
+    # submission intent, a worker identity, a custody document or a terminal
+    # receipt. Any of them surviving means the job **did** get further than its
+    # missing record says, and the claim is preserved.
+    let survivor = survivingSuccessorEvidence(paths, true)
+    if survivor.found:
+      return (rcsUnresolved, "the job " & ownedJobId & " published no record, " &
+        "but " & survivor.reason & ", so the durable evidence contradicts the " &
+        "missing record and a worker of this request may have run; the claim is " &
+        "preserved for explicit operator reconciliation")
     return (rcsUnpublished, "the job " & ownedJobId & " published no record, " &
-      "and the record is published before anything is submitted, so no worker " &
-      "of this request was ever started")
+      "no submission intent, no worker identity, no custody identity and no " &
+      "terminal receipt, and the record is published before anything is " &
+      "submitted, so no worker of this request was ever started")
   of fokUnobservable:
     return (rcsUnresolved, "the record of the job " & ownedJobId &
       " cannot be observed: " & recordObservation.reason & "; an unobservable " &
@@ -479,9 +544,18 @@ proc classifyRequestClaim*(stateDirectory, requestIdentity,
       return (rcsUnresolved, "the job " & ownedJobId & " carried no submission " &
         "intent but carries an acknowledged worker identity, so the " &
         "supervision evidence is contradictory and the claim is preserved")
-    # The intent precedes `systemd-run`, so its confirmed absence is conclusive.
+    # The intent precedes `systemd-run`, so its confirmed absence is conclusive
+    # only while no artefact that outranks it survives. A worker publishes its
+    # custody identity and its terminal receipt after the intent, so either one
+    # surviving contradicts the missing intent and preserves the claim.
+    let survivor = survivingSuccessorEvidence(paths, false)
+    if survivor.found:
+      return (rcsUnresolved, "the job " & ownedJobId & " published no " &
+        "submission intent, but " & survivor.reason & ", so a worker of this " &
+        "request may have been started and the claim is preserved")
     return (rcsUnsubmitted, "the job " & ownedJobId & " published no " &
-      "submission intent, and the intent is published before systemd is asked, " &
+      "submission intent, no worker identity, no custody identity and no " &
+      "terminal receipt, and the intent is published before systemd is asked, " &
       "so nothing was submitted")
   of fokUnobservable:
     return (rcsUnresolved, "the submission intent of the job " & ownedJobId &
@@ -500,29 +574,30 @@ proc classifyRequestClaim*(stateDirectory, requestIdentity,
       return (rcsUnresolved, "the submission of the job " & ownedJobId &
         " was refused but the job carries a worker identity, so the " &
         "supervision evidence is contradictory and the claim is preserved")
-    # ## A completed non-zero client run is not a negative acknowledgement
+    # ## A completed non-zero client run is not positive evidence of no launch
     #
     # `classifySubmission` reaches `usRejected` for a **completed** client run
-    # with a non-zero status. That is the client's error code, and it is not by
-    # itself a statement by the manager that no unit was created: a reply lost
-    # after the manager accepted the start job looks identical from the client
-    # side. The manager's own statement is whether the **unit exists**, so the
-    # unit is observed before the refusal is treated as conclusive.
-    let unitObservation = readUnitState(unitName(ownedJobId))
-    if not unitObservation.ok:
-      return (rcsUnresolved, "the submission of the job " & ownedJobId &
-        " was refused by the client and the unit " & unitName(ownedJobId) &
-        " cannot be observed: " & unitObservation.reason & ", so a worker " &
-        "cannot be excluded and the claim is preserved")
-    if unitObservation.state.found:
-      return (rcsUnresolved, "the submission of the job " & ownedJobId &
-        " was refused by the client but the unit " & unitName(ownedJobId) &
-        " exists, so a worker of this request may have been created and the " &
-        "claim is preserved")
-    (rcsRefused, "the manager refused the submission of the job " & ownedJobId &
-      ", no worker identity was ever acknowledged, and the unit " &
-      unitName(ownedJobId) & " does not exist, so no worker of this request " &
-      "was started")
+    # with a non-zero status. That is the client's error code, and it is not a
+    # statement by the manager that no unit was created: a reply lost after the
+    # manager accepted the start job looks identical from the client side.
+    #
+    # Observing the unit does not settle it either. A unit that does not exist
+    # **now** is not a unit that never existed: the worker of a rejected
+    # submission may have run to completion, and systemd garbage-collects a
+    # completed transient unit. So the present absence of the unit is not
+    # positive evidence that the worker was never launched, and this supervisor
+    # has no other durable fact that establishes it - the submission record
+    # stores the observed state, not whether the client reached the manager.
+    # The claim is therefore preserved and an operator reconciles it
+    # explicitly; reclaiming here would let one request identity launch a
+    # second worker over a first one that may still be running.
+    (rcsUnresolved, "the submission of the job " & ownedJobId & " was refused " &
+      "by the client, but a completed client run with a non-zero status is the " &
+      "client's own error code and not the manager's statement that no unit " &
+      "was created: the unit " & unitName(ownedJobId) & " may have been created " &
+      "and garbage-collected after it completed, so the absence of the unit " &
+      "now is not positive evidence that no worker was launched; the claim is " &
+      "preserved for explicit operator reconciliation")
   of ssPending, ssUnresolved:
     (rcsUnresolved, "the submission of the job " & ownedJobId & " states " &
       $submission.record.state & ", so a worker may have been launched and " &
@@ -537,8 +612,10 @@ proc claimIsOrphaned*(stateDirectory, requestIdentity,
   ##
   ## This is the decision `reclaimOrphanedClaim` acts on, and it is the
   ## classification of `classifyRequestClaim` rather than a guess about the
-  ## absence of a file: an unreadable record, a pending submission and an
-  ## unresolved submission are all preserved.
+  ## absence of a file: an unreadable record, a pending submission, an
+  ## unresolved submission and a rejected submission are all preserved, and so
+  ## is a claim whose record or intent is missing while a submission intent, a
+  ## worker identity, a custody identity or a terminal receipt survives.
   result = classifyRequestClaim(stateDirectory, requestIdentity,
                                 ownedJobId).state in ReclaimableClaimStates
 
@@ -612,12 +689,17 @@ proc startJob*(state: var ServiceState, operatorIdentity, deviceSelector,
     # The claim is classified from the durable evidence it names, not from the
     # question "is a file missing": the claim precedes the record, the record
     # precedes the submission intent and the intent precedes `systemd-run`, so
-    # an absent successor is conclusive and an unreadable or unsettled one is
-    # not. Only the states whose evidence **excludes** a launched worker are
-    # reclaimed, so an authorisation whose submission the manager refused can
-    # be retried, while an unresolved one is never taken from a worker that may
-    # still hold it. `reclaimOrphanedClaim` is the one place the removal is
-    # performed, and it re-verifies the claim still names this job.
+    # an absent successor is conclusive only while nothing that outranks it
+    # survives, and an unreadable or unsettled successor is never conclusive.
+    # A submission the client reported as rejected is **not** conclusive
+    # either: a completed non-zero client run is the client's error code, and a
+    # completed transient unit may be garbage-collected, so its present absence
+    # does not establish that no worker launched. Only the states whose
+    # evidence **excludes** a launched worker are reclaimed, and an unresolved
+    # claim is never taken from a worker that may still hold it: it is left for
+    # explicit operator reconciliation. `reclaimOrphanedClaim` is the one place
+    # the removal is performed, and it re-verifies the claim still names this
+    # job.
     let claim = classifyRequestClaim(state.config.stateDirectory,
                                      requestIdentity, owner.jobId)
     if claim.state != rcsUnresolved and
