@@ -1123,9 +1123,118 @@ storage device.
   the single bounded read-only diagnostic operation on
   `naa.5000c50059ad07db` (10 minutes, explicit wake decision) may be
   requested. Nothing of the executor, the receipt or the report exposure
-  remains to be landed - all three are qualified and staged, and the
-  replacement executable is not deployed.
+  remains to be landed - all three are qualified and staged. At that closure
+  the replacement executable was not yet deployed; it is deployed at
+  `da0d60a` by the physical-commissioning run recorded immediately below.
 
+
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01-PHYSICAL — physical commissioning attempt (REFUSED)
+
+* **Status:** closed negative at the physical boundary. The corrected production
+  executable is **deployed and natively qualified**; the single authorised
+  diagnostic operation was **refused by the deployed service** before a job,
+  a descriptor or a device command existed. No diagnostic evidence was
+  produced, and none is reported as observed, zero or unsupported.
+* **Native Linux qualification (obtained by this run itself):** built from the
+  exact committed subject `da0d60a` as `git archive` (archive sha256
+  `5b6ab540…4e3f`) on `root@192.168.50.201` (Debian 13 trixie, Linux
+  7.0.2-6-pve, x86_64, Nim 2.2.4) with the established recipe — `--mm:orc`,
+  `-d:release --opt:speed`, `-d:ironkeeperBlkid`, `-D_GNU_SOURCE`,
+  `-pthread`, `-lblkid`, and `-d:ironkeeperSourceCommit=da0d60a…` — at
+  compiler exit 0. Read back from the artefact, not from the flags: ELF
+  64-bit LSB pie x86-64, BuildID `7872aea6…`, sha256
+  `107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303`,
+  3 682 856 bytes, resolving `/lib/x86_64-linux-gnu/libblkid.so.1`
+  (library 2.41.5), zero libblkid metadata-writing interfaces, zero
+  test-seam identifiers, `build_variant production`, and the commit stamp
+  `@da0d60ae…` embedded in the image. The **protocol suite reports exactly
+  313 checks PASS** (`ok scsi_protocol_witnesses (313 checks, 5 ms)`), and
+  the **native aggregate unit suite reports 41 suites `ok`, 0 failures**,
+  exit 0 — including `storage-blkid-native` (35 checks, backend linked) and
+  `service-durability` (193 checks), which fails only on darwin for want of
+  systemd unit observation. Exactly one Linux production executable was
+  staged; the two Darwin artefacts remain non-candidates.
+* **Deployment:** preflight found no active physical operation
+  (`active_job_count 0`; three terminal jobs), no running worker unit, the
+  historic registry, staging and pinned-executable trees conserved, the
+  incumbent maintenance authority set and the residual-detector
+  qualification record (`06f55ea2…`) conserved, and the incumbent preserved
+  at `/usr/local/lib/ironkeeper/custody/ironkeeper-aca024b4`
+  (`aca024b4…`). The qualified artefact was installed by atomic rename after
+  its digest was asserted equal to the qualified one, and only
+  `ironkeeper.service` was restarted. Live identity: `commit da0d60ae…`,
+  digest `107a3dad…`, inventory complete with 15 devices, socket
+  `srw-------` root:root, HTTP `200` on `/`, `/index.html`,
+  `/api/v1/status`, `/api/v1/jobs` and `/api/v1/jobs/<id>`.
+* **Authorisation and authority:** the operator authorised exactly one bounded
+  read-only `sas_diagnostics` on `naa.5000c50059ad07db` /
+  `6XS362L10000B2399EB6` / `IBM-ESXS ST9900805SS`, 10 minutes,
+  `ALLOW_WAKE: true`. Identity was reconciled immediately before the
+  authority was materialised: `8:144`, WWN `naa.5000c50059ad07db`, SCSI
+  serial `6XS362L10000B2399EB6`, vendor and model as authorised,
+  1 758 174 768 sectors = 900 185 481 216 bytes, diskseq `18`, and no
+  holder, mount, swap, device-mapper, ZFS or PVE membership and no `blkid`
+  signature. The authority document (schema 2,
+  `operations ["sas_diagnostics"]`, `policy_version irk-ownership-policy-1`,
+  `kernel-exclusive-claim`, a 10-minute window, digest `836885a4…`) was
+  materialised with the incumbent preserved, and was then **settled** by
+  restoring the incumbent byte-for-byte (`868c96cb…`, mode 0600).
+* **The refusal (the actual result):** exactly **one** `attestation.start` was
+  submitted through `/run/ironkeeper/control.sock` at
+  `2026-12-14T01:06:38Z` for `sas_diagnostics` and was answered
+  `code 1002`, `"the submission was refused"`,
+  `"the operation sas_diagnostics is not implemented by this service; the
+  surface read and the media qualification are the operations it
+  supervises"`. The cause is a **concrete blocking defect of the deployed
+  subject**: `service/operations.nim:resolveOperation` has no branch for
+  `opSasDiagnostics` and refuses it before any authority is read, so the
+  `opSasDiagnostics` entry in `service/executor.nim`'s
+  `executableOperations` is unreachable; the RPC vocabulary carries no
+  diagnostic method and the CLI carries no diagnostic command. The advisory
+  CLI `device preflight` cannot express the operation either:
+  `schemas/v1/preflight.schema.json` does not enumerate `sas_diagnostics`, so
+  it answers `value not found in enum` about its own document. No blind
+  resubmission was made, no external diagnostic CLI substitute was used, and
+  no surface read, self-test, background-scan activation, counter reset,
+  parameter save, firmware operation or storage admission was issued.
+* **Evidence completeness:** there is no job id, no worker identity and no
+  receipt for the diagnostic, so there are no issued, answered, refused or
+  unattempted command counts, no supported log pages or subpages, no
+  pending-defect capability or count, no background-scan status or events,
+  no power-on hours, no lifetime start/stop or load/unload counts, no
+  self-test history, no read/write/verify error counters, no grown defects,
+  no non-medium errors, no temperature, no SAS transport observation, no raw
+  response bytes and no sense evidence. No rejected command exists, so there
+  is no raw sense response to retain. Each of these is reported as
+  **absent**, never as zero.
+* **Conserved:** the original surface-read campaign
+  `job-20261213T153619Z-0001` and its verdict are untouched — the socket
+  receipt (`attestation.report`, 166 336 bytes,
+  sha256 `3197421651ab…`) still reads `verdict INCOMPLETE`,
+  `stage TERMINAL`, `service_disposition completed`,
+  `policy_version irk-media-qualification-policy-1`, coverage `10000` basis
+  points of 900 185 481 216 bytes with 858 484 direct-I/O transfers, and its
+  reason is `mandatory_observation_missing`:
+  `scsi.pending_defect_count was not observed at both points of the scan` —
+  precisely the observation this diagnostic was meant to supply. Custody is
+  settled (three terminal jobs, no active job, no worker unit, no new job
+  directory) and the provider table
+  (`/var/lib/ironkeeper/qualification/residual-detectors.record`,
+  `06f55ea2…`) is unchanged.
+* **Next step:** admit `sas_diagnostics` in the service submission path
+  (`resolveOperation`, and the preflight document enum) in a new
+  implementation ACT with its own witnesses, so that the already-qualified
+  executor, receipt and report exposure become reachable; then repeat this
+  commissioning under a fresh operator decision. The physical operation was
+  **not** performed and must never be described as performed.
+* **Evidence:** the exported bundle under
+  `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01/` —
+  `submission-request.json`, `submission-response.json`,
+  `maintenance-scope.sasdiag.json`, `maintenance-scope.incumbent.json`,
+  `residual-detectors.record.observed`,
+  `receipt-job-20261213T153619Z-0001.json`, `receipt-summary.json`,
+  `job-list.json`, `system-status.json`, `http_api_v1_*.json`,
+  `protocol.log`, `aggregate.log`, `STAMP`, `MANIFEST.sha256`.
 
 ### ACT-IRONKEEPER-M2-SERVICE-AND-VISUAL-ATTESTATION-01 — persistent service and visual attestation
 

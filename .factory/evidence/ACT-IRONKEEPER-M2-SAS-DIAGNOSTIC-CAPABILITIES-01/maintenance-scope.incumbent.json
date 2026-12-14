@@ -1,0 +1,15 @@
+{
+  "schema_version": "2",
+  "subject_key": "8:144",
+  "registration": "18",
+  "operations": [
+    "media_qualification"
+  ],
+  "policy_version": "irk-media-qualification-policy-1",
+  "issued_at": "2026-12-13T15:36:03Z",
+  "starts_at": "2026-12-13T15:36:03Z",
+  "expires_at": "2026-12-13T23:36:03Z",
+  "exclusion_mechanism": "kernel-exclusive-claim",
+  "operator": "operator-first-physical-sas-commissioning",
+  "reason": "operator-authorized eight-hour read-only media qualification of naa.5000c50059ad07db (IBM-ESXS ST9900805SS, serial 6XS362L10000B2399EB6) at device 8:144 registration 18; ADR-0018 approved"
+}

@@ -1,0 +1,12 @@
+{
+ "jsonrpc": "2.0",
+ "id": 1,
+ "method": "attestation.start",
+ "params": {
+  "device": "naa.5000c50059ad07db",
+  "operation": "sas_diagnostics",
+  "profile": "sas-used-v1",
+  "authorization": "maintenance-scope.json",
+  "allow_wake": true
+ }
+}

@@ -1,0 +1,18 @@
+subject=da0d60ae29f0cf48dfc1a2c75fbc16b9c6fd48f4
+subject_title=Correct the bit-pointer numbering and the descriptor-chain extent check
+entry_head=37efe0ef9e8dd6490d04bd0ab16cd35a651fe02f
+digest_sha256=107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303
+build_id=7872aea6f4e37f50eec90470da737ece417263f2
+variant=production (ironkeeper version --json: 0.1.0-dev; build_variant production)
+platform=linux amd64, ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=7872aea6f4e37f50eec90470da737ece417263f2, for GNU/Linux 3.2.0, not stripped
+size_bytes=3682856
+test_seams=0 (strings: ironkeeperTestSeams|IRONKEEPER_TEST_TOOL_DIR)
+blkid_backend=compiled and linked: /lib/x86_64-linux-gnu/libblkid.so.1
+source_stamp=compiled with -d:ironkeeperSourceCommit=da0d60ae29f0cf48dfc1a2c75fbc16b9c6fd48f4 (embedded string @da0d60ae...) 
+qualification_protocol=ok scsi_protocol_witnesses (313 checks)
+qualification_aggregate=41 suites ok, 0 failures, AGG_EXIT=0 (native Linux amd64)
+recipe=git archive da0d60a | tar -x -C /root/irk-build-da0d60a; nim c --mm:orc --hints:off --path:<tree>/src --path:<tree>/.deps/jschema --passC:-I<tree>/src --nimcache:<tree>/nc/prod -d:release --opt:speed -d:ironkeeperBlkid --define:ironkeeperBlkid --passC:-D_GNU_SOURCE --passC:-pthread --passL:-pthread --passL:-lblkid -d:ironkeeperSourceCommit=<sha> -o:build/ironkeeper src/ironkeeper.nim
+staged_from=build/ironkeeper of /root/irk-build-da0d60a (copied, not rebuilt)
+deployed=no
+deployment_authorised=yes-conditional (operator, conditional on native qualification and preflight)
+supersedes=finalization-c1-a26f78c (a26f78c3ac7df39cd2cc314891047e15b61dbde4)

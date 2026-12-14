@@ -1,0 +1,975 @@
+{
+ "receipt_schema_version": 1,
+ "campaign_id": "job-20261213T153619Z-0001",
+ "service_job_id": "job-20261213T153619Z-0001",
+ "verdict": "INCOMPLETE",
+ "stage": "TERMINAL",
+ "policy_version": "irk-media-qualification-policy-1",
+ "profile": "sas-used-v1",
+ "service_disposition": "completed",
+ "device": {
+  "subject": "8:144",
+  "registration": "18",
+  "kernel_name": "sdj",
+  "serial": "6XS362L10000B2399EB6",
+  "wwn": "naa.5000c50059ad07db",
+  "capacity_bytes": "900185481216",
+  "logical_sector_size_bytes": "512",
+  "physical_sector_size_bytes": "512"
+ },
+ "executed_binary": {
+  "sha256": "d9a5fd83cd23c7e7e099f4481849b2728d4a511e0f88c061d9e3e373974ee948",
+  "path": "/var/lib/ironkeeper/executables/d9a5fd83cd23c7e7e099f4481849b2728d4a511e0f88c061d9e3e373974ee948/ironkeeper"
+ },
+ "authority": {
+  "maintenance": "operator-first-physical-sas-commissioning / 8:144 / 2026-12-13T23:36:03Z",
+  "admission_decision": "eligible",
+  "provider_outcomes": [
+   {
+    "provider": "block_graph",
+    "outcome": "complete",
+    "reason": ""
+   },
+   {
+    "provider": "block_dependencies",
+    "outcome": "complete",
+    "reason": ""
+   },
+   {
+    "provider": "mount_namespaces",
+    "outcome": "complete",
+    "reason": ""
+   },
+   {
+    "provider": "swap",
+    "outcome": "complete",
+    "reason": ""
+   },
+   {
+    "provider": "lvm_active",
+    "outcome": "complete",
+    "reason": "every consumer of the subject was enumerated and none carries a device-mapper uuid with the LVM- prefix"
+   },
+   {
+    "provider": "md_active",
+    "outcome": "complete",
+    "reason": "every consumer of the subject was enumerated and none exposes an md/level attribute"
+   },
+   {
+    "provider": "multipath",
+    "outcome": "complete",
+    "reason": "every consumer of the subject was enumerated and none carries a device-mapper uuid with the mpath- prefix"
+   },
+   {
+    "provider": "zfs_active_membership",
+    "outcome": "complete",
+    "reason": ""
+   },
+   {
+    "provider": "zfs_residual_label",
+    "outcome": "complete",
+    "reason": "libblkid 2.41.5 recognised no zfs_member on the probed object; this is an absence inside the qualified detector set of that library version and establishes no absence of residual ownership outside it"
+   },
+   {
+    "provider": "lvm_residual",
+    "outcome": "complete",
+    "reason": "libblkid 2.41.5 recognised no LVM2_member on the probed object; this is an absence inside the qualified detector set of that library version and establishes no absence of residual ownership outside it"
+   },
+   {
+    "provider": "md_residual",
+    "outcome": "complete",
+    "reason": "libblkid 2.41.5 recognised no linux_raid_member on the probed object; this is an absence inside the qualified detector set of that library version and establishes no absence of residual ownership outside it"
+   },
+   {
+    "provider": "raw_consumers",
+    "outcome": "complete",
+    "reason": "the raw-consumer observation found no consumer of the subject in the inventory it read; the enumeration is a point-in-time view and this establishes no absence of a consumer that was not observed"
+   },
+   {
+    "provider": "residual_signature",
+    "outcome": "complete",
+    "reason": "nothing was recognised by the qualified detector set of this library version; this establishes nothing about data, proprietary metadata or residual ownership outside that set"
+   }
+  ]
+ },
+ "instants": {
+  "baseline_collected_at": "2026-12-13T15:36:20Z",
+  "final_collected_at": "2026-12-13T17:36:27Z"
+ },
+ "coverage": {
+  "capacity_bytes": 900185481216,
+  "bytes_read": 900185481216,
+  "bytes_requested": 900185481216,
+  "complete": true,
+  "coverage_basis_points": 10000,
+  "transfers": 858484,
+  "direct_io": true
+ },
+ "reasons": [
+  {
+   "code": "mandatory_observation_missing",
+   "detail": "scsi.pending_defect_count was not observed at both points of the scan"
+  }
+ ],
+ "storage_admission": "not_granted",
+ "thermal": {
+  "approved_limit_celsius": "60",
+  "approved_limit_provenance": "scsi.temperature_trip (the device's own trip temperature, 65 celsius) less the five-degree margin of the sas-used-v1 profile",
+  "observations": [
+   {
+    "bytes_read": 0,
+    "elapsed_ms": 0,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "29"
+   },
+   {
+    "bytes_read": 1048576,
+    "elapsed_ms": 18,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "29"
+   },
+   {
+    "bytes_read": 9580838912,
+    "elapsed_ms": 60022,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 19182649344,
+    "elapsed_ms": 120023,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 28769779712,
+    "elapsed_ms": 180027,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 38383124480,
+    "elapsed_ms": 240031,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 47969206272,
+    "elapsed_ms": 300037,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 57067700224,
+    "elapsed_ms": 360041,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 66451406848,
+    "elapsed_ms": 420043,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 75815190528,
+    "elapsed_ms": 480044,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 85189459968,
+    "elapsed_ms": 540049,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 94571069440,
+    "elapsed_ms": 600053,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 103843627008,
+    "elapsed_ms": 660056,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 113100455936,
+    "elapsed_ms": 720058,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 122384547840,
+    "elapsed_ms": 780063,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 131613065216,
+    "elapsed_ms": 840065,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 140730433536,
+    "elapsed_ms": 900066,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 149869821952,
+    "elapsed_ms": 960067,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 159007113216,
+    "elapsed_ms": 1020071,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 168128675840,
+    "elapsed_ms": 1080071,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 177165303808,
+    "elapsed_ms": 1140074,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 186184105984,
+    "elapsed_ms": 1200075,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 195205005312,
+    "elapsed_ms": 1260076,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 204229050368,
+    "elapsed_ms": 1320078,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 213253095424,
+    "elapsed_ms": 1380083,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 222124048384,
+    "elapsed_ms": 1440088,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 231004438528,
+    "elapsed_ms": 1500094,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 239860711424,
+    "elapsed_ms": 1560099,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 248726421504,
+    "elapsed_ms": 1620106,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 257517682688,
+    "elapsed_ms": 1680107,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 266272243712,
+    "elapsed_ms": 1740109,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 275019464704,
+    "elapsed_ms": 1800112,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 283777171456,
+    "elapsed_ms": 1860114,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 292474060800,
+    "elapsed_ms": 1920115,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 301032538112,
+    "elapsed_ms": 1980120,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 309598355456,
+    "elapsed_ms": 2040125,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 318170464256,
+    "elapsed_ms": 2100130,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 326442680320,
+    "elapsed_ms": 2160135,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 334894202880,
+    "elapsed_ms": 2220139,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 343329996800,
+    "elapsed_ms": 2280144,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 351766839296,
+    "elapsed_ms": 2340150,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 360221507584,
+    "elapsed_ms": 2400154,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 368549298176,
+    "elapsed_ms": 2460160,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 376841437184,
+    "elapsed_ms": 2520164,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 385138819072,
+    "elapsed_ms": 2580171,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 393372237824,
+    "elapsed_ms": 2640174,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 401532256256,
+    "elapsed_ms": 2700179,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 409709051904,
+    "elapsed_ms": 2760184,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 417877458944,
+    "elapsed_ms": 2820188,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 425945202688,
+    "elapsed_ms": 2880193,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 433987780608,
+    "elapsed_ms": 2940196,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 442049232896,
+    "elapsed_ms": 3000203,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 450085519360,
+    "elapsed_ms": 3060203,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 458012753920,
+    "elapsed_ms": 3120204,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 465924259840,
+    "elapsed_ms": 3180206,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 473833668608,
+    "elapsed_ms": 3240213,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 481738883072,
+    "elapsed_ms": 3300220,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 489563357184,
+    "elapsed_ms": 3360222,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 497344839680,
+    "elapsed_ms": 3420228,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 505141002240,
+    "elapsed_ms": 3480230,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 512786169856,
+    "elapsed_ms": 3540233,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 520417705984,
+    "elapsed_ms": 3600236,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 528053436416,
+    "elapsed_ms": 3660239,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 535690215424,
+    "elapsed_ms": 3720240,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 543165513728,
+    "elapsed_ms": 3780243,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 550638714880,
+    "elapsed_ms": 3840250,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 558104576000,
+    "elapsed_ms": 3900256,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 565273690112,
+    "elapsed_ms": 3960263,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 572657762304,
+    "elapsed_ms": 4020268,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 579992551424,
+    "elapsed_ms": 4080270,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 587242405888,
+    "elapsed_ms": 4140271,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 594482823168,
+    "elapsed_ms": 4200276,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 601720094720,
+    "elapsed_ms": 4260277,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 608890257408,
+    "elapsed_ms": 4320278,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 616023719936,
+    "elapsed_ms": 4380283,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 623175008256,
+    "elapsed_ms": 4440292,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 630262333440,
+    "elapsed_ms": 4500293,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 637216489472,
+    "elapsed_ms": 4560296,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 644184276992,
+    "elapsed_ms": 4620297,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 651145773056,
+    "elapsed_ms": 4680302,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 657999265792,
+    "elapsed_ms": 4740304,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 664808718336,
+    "elapsed_ms": 4800306,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 671600345088,
+    "elapsed_ms": 4860306,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "31"
+   },
+   {
+    "bytes_read": 678356320256,
+    "elapsed_ms": 4920309,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 684992757760,
+    "elapsed_ms": 4980314,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 691610320896,
+    "elapsed_ms": 5040321,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 698255147008,
+    "elapsed_ms": 5100329,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 704834961408,
+    "elapsed_ms": 5160336,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 711363395584,
+    "elapsed_ms": 5220339,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 717900218368,
+    "elapsed_ms": 5280340,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 724294434816,
+    "elapsed_ms": 5340340,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 730617348096,
+    "elapsed_ms": 5400340,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 736929775616,
+    "elapsed_ms": 5460341,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 743221231616,
+    "elapsed_ms": 5520343,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 749424607232,
+    "elapsed_ms": 5580347,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 755645808640,
+    "elapsed_ms": 5640348,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 761861767168,
+    "elapsed_ms": 5700355,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 767782027264,
+    "elapsed_ms": 5760359,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 773848039424,
+    "elapsed_ms": 5820366,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 779923488768,
+    "elapsed_ms": 5880367,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 785903517696,
+    "elapsed_ms": 5940372,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 791809097728,
+    "elapsed_ms": 6000375,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 797718872064,
+    "elapsed_ms": 6060384,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 803569926144,
+    "elapsed_ms": 6120392,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 809307734016,
+    "elapsed_ms": 6180399,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 815051833344,
+    "elapsed_ms": 6240405,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 820770766848,
+    "elapsed_ms": 6300409,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 826356531200,
+    "elapsed_ms": 6360416,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 831931809792,
+    "elapsed_ms": 6420421,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 837518622720,
+    "elapsed_ms": 6480430,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 842976460800,
+    "elapsed_ms": 6540433,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 848457367552,
+    "elapsed_ms": 6600437,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 853891088384,
+    "elapsed_ms": 6660442,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 859208417280,
+    "elapsed_ms": 6720449,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 864519454720,
+    "elapsed_ms": 6780459,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 869793792000,
+    "elapsed_ms": 6840462,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 874986340352,
+    "elapsed_ms": 6900472,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 880180985856,
+    "elapsed_ms": 6960473,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 885296988160,
+    "elapsed_ms": 7020474,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 890332250112,
+    "elapsed_ms": 7080485,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 895389532160,
+    "elapsed_ms": 7140485,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   },
+   {
+    "bytes_read": 900185481216,
+    "elapsed_ms": 7198956,
+    "status": "observed",
+    "within_limit": true,
+    "value_celsius": "30"
+   }
+  ]
+ }
+}

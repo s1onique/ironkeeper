@@ -1,0 +1,35 @@
+{
+ "jsonrpc": "2.0",
+ "id": 1,
+ "result": {
+  "schema_version": 1,
+  "status": "running",
+  "role": "service",
+  "observed_at": "2026-12-14T01:06:43Z",
+  "started_at": "2026-12-14T01:05:07Z",
+  "uptime_seconds": 96,
+  "source": {
+   "version": "0.1.0-dev",
+   "commit": "da0d60ae29f0cf48dfc1a2c75fbc16b9c6fd48f4",
+   "build_variant": "production"
+  },
+  "executable": {
+   "path": "/usr/local/bin/ironkeeper",
+   "digest": "107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303",
+   "failure": ""
+  },
+  "paths": {
+   "state_directory": "/var/lib/ironkeeper",
+   "control_socket": "/run/ironkeeper/control.sock",
+   "config": "/etc/ironkeeper/ironkeeper.json",
+   "dashboard": "127.0.0.1:9187"
+  },
+  "inventory_complete": true,
+  "inventory_observed_at": "2026-12-14T01:06:07Z",
+  "inventory_failure": "",
+  "device_count": 15,
+  "job_count": 3,
+  "active_job_count": 0,
+  "findings": []
+ }
+}

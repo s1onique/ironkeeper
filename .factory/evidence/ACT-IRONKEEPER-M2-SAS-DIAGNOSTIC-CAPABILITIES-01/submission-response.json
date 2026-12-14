@@ -1,0 +1,12 @@
+{
+ "sent_at": "2026-12-14T01:06:38Z",
+ "response": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+   "code": 1002,
+   "message": "the submission was refused",
+   "data": "the operation sas_diagnostics is not implemented by this service; the surface read and the media qualification are the operations it supervises"
+  }
+ }
+}
