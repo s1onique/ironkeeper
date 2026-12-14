@@ -286,6 +286,7 @@ build_unit() {
   phase_active || return 0
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
     -d:ironkeeperTestSeams --path:"$SOURCE_TREE/src" \
+    --passC:-I"$SOURCE_TREE/src" \
     --path:"$SOURCE_TREE/tests/unit" "${DEPS_ARG[@]}" \
     -o:"$WORK/unit_tests" "$SOURCE_TREE/tests/unit/all_unit_tests.nim" \
     > "$WORK/build.log" 2>&1
@@ -604,7 +605,7 @@ build_integration() {
   # primary worktree's `build/` is untouched by every mutated build.
   mkdir -p "$SOURCE_TREE/build"
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
-    --path:"$SOURCE_TREE/src" \
+    --path:"$SOURCE_TREE/src" --passC:-I"$SOURCE_TREE/src" \
     "${DEPS_ARG[@]}" -o:"$SOURCE_TREE/build/ironkeeper" \
     "$SOURCE_TREE/src/ironkeeper.nim" \
     > "$WORK/build.log" 2>&1 || return 1
@@ -620,11 +621,12 @@ build_integration() {
   # the seam-isolation phase below mutates.
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE_TESTING" \
     -d:ironkeeperTesting -d:ironkeeperTestSeams --path:"$SOURCE_TREE/src" \
+    --passC:-I"$SOURCE_TREE/src" \
     "${DEPS_ARG[@]}" \
     -o:"$SOURCE_TREE/build/ironkeeper-testing" "$SOURCE_TREE/src/ironkeeper.nim" \
     >> "$WORK/build.log" 2>&1 || return 1
   $NIM c --mm:orc --hints:off --nimcache:"$NIMCACHE" \
-    --path:"$SOURCE_TREE/src" \
+    --path:"$SOURCE_TREE/src" --passC:-I"$SOURCE_TREE/src" \
     --path:"$SOURCE_TREE/tests/unit" --path:"$SOURCE_TREE/tests/contract" \
     --path:"$SOURCE_TREE/tests/integration" \
     "${DEPS_ARG[@]}" -o:"$WORK/integration_tests" \
