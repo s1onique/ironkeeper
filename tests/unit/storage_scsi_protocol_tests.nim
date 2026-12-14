@@ -36,7 +36,8 @@ from ironkeeper/storage/diagreport import runDiagnosticComposition,
 from ironkeeper/service/diagnostic_plan import planQuestions
 from ironkeeper/storage/scsicapability import decodeSupportedPages, advertises,
   PageIdentity, candidatePages, doObserved, doTruncated, doMalformed,
-  doUnavailable
+  doUnavailable, fieldPointerOf, classifyProbe, CapabilityRecord,
+  CapabilitySupport, csUnknown, csObservedUnsupported
 from ironkeeper/storage/scsilog import parseLogPage
 from ironkeeper/storage/scsidefects import decodePendingDefects,
   decodeBackgroundScan
@@ -609,10 +610,11 @@ proc rejectedPageFieldResponse(cdbByte = 2): ScsiResponse =
   ## This is what a device that does not implement a page actually answers.
   ## The additional sense code alone would say only that *some* field of the
   ## command was refused, which establishes nothing about the page, so the
-  ## fixture states the pointer a real device supplies.
+  ## fixture states the pointer a real device supplies: SKSV set, C/D set (a
+  ## command field), BPV set, and a bit pointer that names page-code bit 4.
   let sense = interpretSense(bytesOf("700005000000000a" & "00000000" &
-                                     "24" & "00" & "00" & "80" &
-                                     int(cdbByte).toHex(2) & "00"))
+                                     "24" & "00" & "00" & "cb" & "00" &
+                                     int(cdbByte).toHex(2)))
   ScsiResponse(outcome: sooDeviceRejected, ioctlOk: true, scsiStatus: 0x02,
                hostStatus: HostStatusOk, driverStatus: DriverStatusOk,
                residual: 0, requestedLength: 1024, availableLength: -1,
@@ -803,11 +805,266 @@ proc authorityWitnesses(t: TestSuite) =
   t.check("an allocation below a page header is refused",
           validateCdb(golden, 10, 2, 10000).len > 0)
 
+proc rejectedWith(senseHex: string): ScsiResponse =
+  ## A device rejection whose CHECK CONDITION carries the golden sense bytes.
+  ##
+  ## The sense is decoded by the production reader, exactly as an ioctl
+  ## result would be, so that the pointer decoder under test sees the same
+  ## `SenseData` a device would produce.
+  ScsiResponse(outcome: sooDeviceRejected, ioctlOk: true, scsiStatus: 0x02,
+               hostStatus: HostStatusOk, driverStatus: DriverStatusOk,
+               residual: 0, requestedLength: 1024, availableLength: -1,
+               sense: interpretSense(bytesOf(senseHex)))
+
+proc verdict(text: string): tuple[support: CapabilitySupport, field: string,
+                                  evidence: string] =
+  ## What the production classifier concludes from one golden sense.
+  ##
+  ## The page is the temperature page of the diagnostic vocabulary, so the
+  ## question is exactly the one the product asks: does this rejection say
+  ## that *this page* is unsupported?
+  var record = CapabilityRecord(page: PageIdentity(pageCode: 0x0d,
+                                                   subpageCode: 0x00),
+                                support: csUnknown)
+  classifyProbe(rejectedWith(text), record.page, record)
+  (record.support, record.fieldRejected, record.evidence)
+
+proc fixedSense(flags, pointer: string): string =
+  ## A fixed-format ILLEGAL REQUEST / INVALID FIELD IN CDB sense with the
+  ## given sense-key-specific flags byte and two field pointer bytes.
+  ##
+  ## The layout is the one recorded in the protocol oracle: eight header
+  ## bytes with an additional sense length of ten (0x0a), four command
+  ## specific bytes, ASC 0x24, ASCQ 0x00, FRU 0x00, then the three
+  ## sense-key-specific bytes. Every caller writes the flags and the pointer
+  ## out by hand from the layout.
+  "700005000000000a" & "00000000" & "24" & "00" & "00" & flags & pointer
+
+proc descriptorSense(additionalLength, descriptor: string): string =
+  ## A descriptor-format sense with the given header additional length and
+  ## descriptor bytes.
+  ##
+  ## The header is response code 0x72, sense key ILLEGAL REQUEST, ASC 0x24,
+  ## ASCQ 0x00, three reserved bytes and the additional sense length in byte
+  ## seven. The sense-key-specific descriptor is eight bytes long: type
+  ## 0x02, additional length 0x06, two reserved bytes, the flags byte, the
+  ## two field pointer bytes and one reserved byte.
+  "72052400000000" & additionalLength & descriptor
+
+proc senseFieldPointerWitnesses(t: TestSuite) =
+  ## W1/W2: the sense-key-specific field pointer is read from the layout the
+  ## references record, and the capability classifier draws only the
+  ## inference the evidence supports.
+  ##
+  ## Every golden buffer is written out by hand from the recorded layout -
+  ## fixed format: SKSV, C/D, BPV and the bit pointer in byte 15 and the
+  ## pointer in bytes 16-17; descriptor format: descriptor type 0x02,
+  ## additional length 6, flags in descriptor-relative byte 4 and the
+  ## pointer in offsets 5-6. None of them is produced by the decoder under
+  ## test, and the expectations below are the values the layouts define.
+  ##
+  ## The witnesses are deliberately symmetric: for every pointer that does
+  ## establish a page-code or subpage rejection there is a neighbour that
+  ## looks like one and establishes nothing, so a decoder that reads the
+  ## wrong byte, the wrong bit or the wrong length fails here rather than in
+  ## the field.
+
+  # (1) A command-field pointer at CDB byte 2 with no bit pointer names a
+  # byte that carries both the page control and the page code.
+  let byteTwo = fieldPointerOf(interpretSense(bytesOf(fixedSense("c0", "0002"))))
+  t.check("a command pointer at CDB byte 2 is read", byteTwo.present)
+  t.checkEq("the pointer is the sixteen-bit big-endian value 2",
+            byteTwo.fieldPointer, 2)
+  t.checkEq("a command pointer names CDB byte 2", byteTwo.cdbByte, 2)
+  t.check("a command pointer is not a parameter-data pointer",
+          byteTwo.commandField)
+  t.check("the sense carries no bit pointer", not byteTwo.bitPointerValid)
+  t.checkEq("an absent bit pointer is not bit zero", byteTwo.cdbBit, -1)
+  let ambiguousByteTwo = verdict(fixedSense("c0", "0002"))
+  t.checkEq("a byte-2 pointer without a bit pointer is indeterminate",
+            ambiguousByteTwo.support, csUnknown)
+  t.checkEq("an indeterminate byte-2 rejection names no field",
+            ambiguousByteTwo.field, "")
+
+  # (2) A parameter-data pointer of 512 is not CDB byte 2.
+  let parameterData = fieldPointerOf(
+    interpretSense(bytesOf(fixedSense("80", "0200"))))
+  t.checkEq("the high pointer byte is the high byte",
+            parameterData.fieldPointer, 512)
+  t.check("a pointer with C/D clear addresses the parameter data",
+          not parameterData.commandField)
+  t.checkEq("a parameter-data pointer names no CDB byte",
+            parameterData.cdbByte, -1)
+  t.checkEq("a parameter-data pointer establishes no page support",
+            verdict(fixedSense("80", "0200")).support, csUnknown)
+
+  # (3) CDB byte 3 is the subpage code.
+  let subpage = verdict(fixedSense("c0", "0003"))
+  t.checkEq("a command pointer at CDB byte 3 is page-specific evidence",
+            subpage.support, csObservedUnsupported)
+  t.checkEq("CDB byte 3 is the subpage code", subpage.field, "subpage code")
+  t.checkEq("the subpage pointer is read from both pointer bytes",
+            fieldPointerOf(interpretSense(
+              bytesOf(fixedSense("c0", "0003")))).cdbByte, 3)
+
+  # (4) A pointer with a nonzero high byte is 512, not 2.
+  let widePointer = fieldPointerOf(
+    interpretSense(bytesOf(fixedSense("c0", "0200"))))
+  t.checkEq("a command pointer with a nonzero high byte is 512",
+            widePointer.fieldPointer, 512)
+  t.checkEq("the named CDB byte is 512 and not byte 2", widePointer.cdbByte,
+            512)
+  t.checkEq("a command pointer beyond the subpage field establishes nothing",
+            verdict(fixedSense("c0", "0200")).support, csUnknown)
+
+  # (5) SKSV clear: the field is reserved and carries no pointer, even
+  # though it contains bytes a decoder could mistake for a page field.
+  let notValid = fieldPointerOf(interpretSense(bytesOf(fixedSense("40", "0002"))))
+  t.check("an SKSV-clear field carries no pointer", not notValid.present)
+  t.checkEq("an SKSV-clear field carries no field pointer",
+            notValid.fieldPointer, -1)
+  t.checkEq("an SKSV-clear field names no CDB byte", notValid.cdbByte, -1)
+  t.checkEq("an SKSV-clear byte-2 field establishes nothing",
+            verdict(fixedSense("40", "0002")).support, csUnknown)
+
+  # (6) The field must fit both the response and its declared length.
+  let truncated = interpretSense(bytesOf(fixedSense("c0", "00")))
+  t.checkEq("the truncated response carries seventeen bytes",
+            truncated.raw.len, 17)
+  t.check("a field the response truncates is refused",
+          fieldPointerOf(truncated).refusal.len > 0)
+  t.check("a field the response truncates carries no pointer",
+          not fieldPointerOf(truncated).present)
+  let outsideDeclared = "7000050000000006" & "00000000" & "24" & "00" & "00" &
+    "c0" & "0002"
+  let undershort = interpretSense(bytesOf(outsideDeclared))
+  t.checkEq("the short sense still carries INVALID FIELD IN CDB",
+            undershort.asc, 0x24)
+  t.checkEq("the short sense declares six additional bytes",
+            undershort.additionalSenseLength, 6)
+  t.check("a field outside the declared length is refused",
+          fieldPointerOf(undershort).refusal.len > 0)
+  t.checkEq("a field outside the declared length establishes nothing",
+            verdict(outsideDeclared).support, csUnknown)
+
+  # (7) A byte-2 pointer whose bit pointer names page-code bit 4.
+  let pageCodeBit = fieldPointerOf(
+    interpretSense(bytesOf(fixedSense("cb", "0002"))))
+  t.check("the bit pointer is marked valid", pageCodeBit.bitPointerValid)
+  t.checkEq("the bit pointer is preserved as the sense encoded it",
+            pageCodeBit.bitPointer, 3)
+  t.checkEq("the bit pointer counts from the most significant bit",
+            pageCodeBit.cdbBit, 4)
+  let pageCode = verdict(fixedSense("cb", "0002"))
+  t.checkEq("a bit pointer into bits 0-5 is page-code evidence",
+            pageCode.support, csObservedUnsupported)
+  t.checkEq("a page-code rejection names the page code field", pageCode.field,
+            "page code")
+
+  # (8) A byte-2 pointer whose bit pointer names page-control bit 7.
+  let pageControlBit = fieldPointerOf(
+    interpretSense(bytesOf(fixedSense("c8", "0002"))))
+  t.checkEq("the bit pointer names the most significant bit",
+            pageControlBit.cdbBit, 7)
+  t.checkEq("a bit pointer into bits 6-7 is not a page-code rejection",
+            verdict(fixedSense("c8", "0002")).support, csUnknown)
+  t.checkEq("the boundary bit 6 is page control",
+            verdict(fixedSense("c9", "0002")).support, csUnknown)
+  t.checkEq("the boundary bit 5 is page code",
+            verdict(fixedSense("ca", "0002")).support, csObservedUnsupported)
+
+  # (9) The descriptor-format sense-key-specific descriptor, type 0x02.
+  let descriptorSubpage = "02060000c0000300"
+  let described = fieldPointerOf(
+    interpretSense(bytesOf(descriptorSense("08", descriptorSubpage))))
+  t.check("a type 0x02 descriptor carries a pointer", described.present)
+  t.checkEq("the descriptor pointer is read from offsets 5-6",
+            described.fieldPointer, 3)
+  t.checkEq("a descriptor command pointer names CDB byte 3",
+            described.cdbByte, 3)
+  let describedVerdict = verdict(descriptorSense("08", descriptorSubpage))
+  t.checkEq("a descriptor rejection of CDB byte 3 is page-specific evidence",
+            describedVerdict.support, csObservedUnsupported)
+  t.checkEq("the descriptor rejection names the subpage code",
+            describedVerdict.field, "subpage code")
+
+  # (10) The information descriptor, type 0x00, never carries a field
+  # pointer - even when the bytes a shared guess would read happen to name
+  # CDB byte 2.
+  let information = descriptorSense("0c", "000a80000000020000000000")
+  let informationPointer = fieldPointerOf(interpretSense(bytesOf(information)))
+  t.check("a type 0x00 descriptor is not a field pointer",
+          not informationPointer.present)
+  t.checkEq("a type 0x00 descriptor names no CDB byte",
+            informationPointer.cdbByte, -1)
+  t.checkEq("an information descriptor establishes no page support",
+            verdict(information).support, csUnknown)
+
+  # (11) A descriptor with invalid SKSV or a data pointer, and one whose
+  # declared additional length is not 6.
+  let sksvClear = descriptorSense("08", "0206000040000300")
+  t.check("an SKSV-clear descriptor carries no pointer",
+          not fieldPointerOf(interpretSense(bytesOf(sksvClear))).present)
+  t.checkEq("an SKSV-clear descriptor establishes nothing",
+            verdict(sksvClear).support, csUnknown)
+  let descriptorData = fieldPointerOf(interpretSense(
+    bytesOf(descriptorSense("08", "0206000080000300"))))
+  t.check("a descriptor data pointer is read", descriptorData.present)
+  t.check("a descriptor data pointer addresses the parameter data",
+          not descriptorData.commandField)
+  t.checkEq("a descriptor data pointer names no CDB byte",
+            descriptorData.cdbByte, -1)
+  let shortDescriptor = descriptorSense("06", "02040000c00003")
+  t.check("a descriptor of the wrong additional length is refused",
+          fieldPointerOf(
+            interpretSense(bytesOf(shortDescriptor))).refusal.len > 0)
+  t.checkEq("a malformed descriptor establishes nothing",
+            verdict(shortDescriptor).support, csUnknown)
+
+  # (12) A descriptor that runs past the declared sense envelope.
+  let beyondEnvelope = descriptorSense("06", "02060000c0000300")
+  t.check("the response is longer than the length it declares",
+          bytesOf(beyondEnvelope).len > 8 + 6)
+  t.check("a descriptor beyond the declared sense data is refused",
+          fieldPointerOf(
+            interpretSense(bytesOf(beyondEnvelope))).refusal.len > 0)
+  t.checkEq("a descriptor beyond the declared envelope establishes nothing",
+            verdict(beyondEnvelope).support, csUnknown)
+
+  # (13) 24/00 without a valid pointer is indeterminate, in both layouts.
+  t.checkEq("a fixed 24/00 without SKSV establishes nothing",
+            verdict(fixedSense("00", "0000")).support, csUnknown)
+  t.checkEq("a descriptor 24/00 without a descriptor establishes nothing",
+            verdict(descriptorSense("00", "")).support, csUnknown)
+
+  # (14) A deferred sense describes an earlier command, not this one.
+  let deferredText = "710005000000000a" & "00000000" & "24" & "00" & "00" &
+    "c0" & "0002"
+  let deferred = interpretSense(bytesOf(deferredText))
+  t.check("the response is a deferred sense", deferred.deferred)
+  t.check("a deferred sense still carries its pointer",
+          fieldPointerOf(deferred).present)
+  t.checkEq("a deferred page-code pointer establishes nothing",
+            verdict(deferredText).support, csUnknown)
+
+  # (15) A non-standard ASCQ is not INVALID FIELD IN CDB.
+  let nonStandard = "700005000000000a" & "00000000" & "24" & "02" & "00" &
+    "cb" & "0002"
+  t.checkEq("the response carries a 0x24 code",
+            interpretSense(bytesOf(nonStandard)).asc, 0x24)
+  t.checkEq("the response qualifies it with 0x02",
+            interpretSense(bytesOf(nonStandard)).ascq, 0x02)
+  t.checkEq("a non-standard 24/xx code establishes nothing",
+            verdict(nonStandard).support, csUnknown)
+  t.checkEq("a non-standard 24/xx code names no rejected field",
+            verdict(nonStandard).field, "")
+
 proc runSuite*(): int =
   ## Run every golden-byte and decoder witness of the protocol boundary.
   var t = newTestSuite("scsi_protocol_witnesses")
   cdbWitnesses(t)
   senseWitnesses(t)
+  senseFieldPointerWitnesses(t)
   transferWitnesses(t)
   authorityWitnesses(t)
   advertisementWitnesses(t)

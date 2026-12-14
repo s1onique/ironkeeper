@@ -235,6 +235,55 @@ a 32-bit unsigned value (`0xffffffff` = 4294967295, never −1), and an
 eight-byte total keeps all eight bytes (`0x0000000100000000` = 4294967296,
 never a truncation to `0x00000001`).
 
+## R7 — Sense-key-specific field pointer (ILLEGAL REQUEST / `24h/00h`)
+
+Derived from Linux `drivers/scsi/scsi_common.c`
+`scsi_set_sense_field_pointer()` at revision
+`e1a93c1918306748a44cba93fdb3acc0cbfc2c68`, cross-checked against sg3_utils
+`lib/sg_lib.c` (`sg_get_sense_progress_fld()`, `decode_sks()`) and the T10
+ASC/ASCQ assignments (`ASC-NUM.TXT`, as of 2024-11-28).
+
+Fixed format (`0x70` current, `0x71` deferred):
+
+| Byte | Field |
+| --- | --- |
+| 0 | Response code (`0x70`/`0x71`) |
+| 2 | Sense key (ILLEGAL REQUEST `0x05`) |
+| 7 | Additional sense length: the bytes that follow byte 7 |
+| 12-13 | ASC / ASCQ (`24` / `00`) |
+| 15 | SKSV (bit 7), C/D (bit 6), reserved (5-4), BPV (bit 3), bit pointer (bits 2-0) |
+| 16-17 | Field pointer, unsigned, big-endian |
+
+Descriptor format (`0x72` current, `0x73` deferred):
+
+| Byte | Field |
+| --- | --- |
+| 0-3 | Response code, sense key, ASC, ASCQ |
+| 7 | Additional sense length: the descriptor bytes that follow byte 7 |
+| 8+ | Sense data descriptors |
+| descriptor + 0 | Descriptor type: `0x02` sense key specific (`0x00` is **information**) |
+| descriptor + 1 | Additional length `0x06` |
+| descriptor + 4 | SKSV (bit 7), C/D (bit 6), reserved (5-4), BPV (bit 3), bit pointer (bits 2-0) |
+| descriptor + 5-6 | Field pointer, unsigned, big-endian |
+| descriptor + 7 | Reserved |
+
+Consequences the witnesses pin down:
+
+* the pointer is **two** bytes, big-endian, in both layouts - a decoder that
+  reads one byte turns `02 00` (512) into `02`;
+* C/D set means the pointer addresses the **CDB**, C/D clear means the
+  parameter data, so a parameter-data pointer is not a CDB field at all;
+* BPV set means the three low bits are the bit pointer, and the pointer counts
+  from the most significant bit, so bit position = `7 - bitPointer`;
+* the field must be inside both the response and the additional sense length
+  the response declares (`if (len < 18) buf[7] = 18` in the reference);
+* the descriptor-format pointer lives in the type `0x02` descriptor, never in
+  the information descriptor, and its additional length is exactly `0x06`.
+
+LOG SENSE (10) byte 2 carries the page control (bits 7-6) and the page code
+(bits 5-0); byte 3 carries the subpage code. A byte-2 pointer is therefore
+page-code evidence only when a valid bit pointer resolves into bits 0-5.
+
 ## Witness status before repair
 
 The witnesses were written **before** the affected code was repaired and were

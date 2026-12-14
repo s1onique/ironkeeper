@@ -1,0 +1,230 @@
+# FINALIZATION-C1 — sense-key-specific field pointer correction
+
+ACT: ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01 — FINALIZATION-C1
+
+Disposition under correction: `SAS_DIAGNOSTIC_NARROW_PROTOCOL_CORRECTION_REQUIRED`
+
+Entry head: `7d79f3a767e89b256ef6a93b64ccb05ff8d1d76a`
+Predecessor implementation: `d12dcd448f465f0735c867bf2ebf332568f24f94`
+
+Scope: `fieldPointerOf()` and the page-field branch of `classifyProbe()` in
+`src/ironkeeper/storage/scsicapability.nim`, plus the golden fixtures that
+depended on the rejected interpretation. Lifecycle, registry, executor,
+dashboard, ownership, scheduling and durable-worker architecture were not
+reopened. No SCSI command, retry policy or physical probe was added. No
+device was opened, no service was invoked, no historical evidence was
+modified.
+
+## 1. Independent reference bases
+
+Fetched and read for this correction (never from Ironkeeper's own builders):
+
+| Reference | Identity | Used for |
+| --- | --- | --- |
+| Linux `drivers/scsi/scsi_common.c` | `e1a93c1918306748a44cba93fdb3acc0cbfc2c68` | `scsi_set_sense_field_pointer()`: the exact fixed-format and descriptor-format layouts, flags, pointer width and endianness, descriptor type numbering |
+| sg3_utils `lib/sg_lib.c` | `refs/heads/master` (read 2026-12-14) | `sg_get_sense_progress_fld()` and `decode_sks()`: descriptor type `0x02` with additional length `0x6`, flags at descriptor-relative byte 4, `sg_get_unaligned_be16(descp + 5)`, C/D meaning, `sb_len >= 18` and `sbp[15] & 0x80` for fixed format |
+| T10 ASC/ASCQ assignments | `ASC-NUM.TXT`, as of 2024-11-28 | `24h/00h INVALID FIELD IN CDB`; `24h/01h CDB DECRYPTION ERROR`, `24h/08h INVALID XCDB`, `24h/09h INVALID FAST FORMAT` are distinct assignments |
+
+Transcribed from `scsi_set_sense_field_pointer()`:
+
+```c
+/* fixed format, response code 0x70/0x71 */
+buf[15] = 0x80;                      /* SKSV */
+if (cd) buf[15] |= 0x40;             /* C/D */
+if (bp < 0x8) buf[15] |= 0x8 | bp;   /* BPV | bit pointer */
+put_unaligned_be16(fp, &buf[16]);
+if (len < 18) buf[7] = 18;           /* the field must be declared */
+
+/* descriptor format, response code 0x72/0x73 */
+ucp = scsi_sense_desc_find(buf, len + 8, 2);   /* type 2, not 0 */
+ucp[0] = 2; ucp[1] = 6;
+ucp[4] = 0x80; if (cd) ucp[4] |= 0x40;
+if (bp < 0x8) ucp[4] |= 0x8 | bp;
+put_unaligned_be16(fp, &ucp[5]);
+```
+
+and from `sg_lib.c`:
+
+```c
+/* decode_sks(), sense key ILLEGAL REQUEST */
+if (add_d_len < 6) { /* too short */ }
+"Error in %s: byte %d", (descp[4] & 0x40) ? "Command" : "Data parameters",
+                        sg_get_unaligned_be16(descp + 5);
+if (descp[4] & 0x08) " bit %d", descp[4] & 0x07;
+```
+
+The bit pointer counts from the most significant bit of the addressed byte
+(the SPC sense-key-specific convention), so the bit position a pointer names
+is `7 - bitPointer`. The decoder records both the encoded value and the
+resolved bit, so a reader can check that mapping instead of trusting it.
+
+
+## 2. Correction matrix
+
+| # | Predecessor behaviour | Wire format | Corrected behaviour |
+| --- | --- | --- | --- |
+| F1 | read the pointer as the single byte at offset 16 | `put_unaligned_be16(fp, &buf[16])` | the pointer is one unsigned **big-endian 16-bit** value from bytes 16-17 |
+| F2 | accepted the field whenever `raw.len >= 17` | `if (len < 18) buf[7] = 18` | the field must be complete in the response **and** in the additional sense length the response declares |
+| F3 | ignored C/D | bit 6 of byte 15 | C/D selects the address space; only a command-field pointer can name a CDB byte, and `cdbByte` is `-1` for a parameter-data pointer |
+| F4 | ignored BPV and the bit pointer | bit 3 and bits 2:0 of byte 15 | BPV and the bit pointer are preserved; BPV clear means *no* bit pointer, not bit 0 |
+| F5 | byte 2 alone established "page code" | byte 2 carries PC (7:6) and PAGE CODE (5:0) | only a valid bit pointer into bits 0-5 is page-code evidence; bits 6-7 are page control; no pointer at all leaves the byte ambiguous |
+| D1 | looked for descriptor type `0x00` | type `0x02` is sense-key-specific, `0x00` is information | only type `0x02` can carry a field pointer |
+| D2 | read the pointer from descriptor-relative byte 6 | offsets 5-6, flags at 4 | flags from descriptor-relative byte 4, pointer from offsets 5-6 big-endian |
+| D3 | accepted any additional length `>= 6` | the additional length is `0x06` | any other length is refused |
+| D4 | walked descriptors over the raw bytes | descriptors live inside the declared additional sense length | the walk is bounded by header byte 7 and by the bytes present; a descriptor past the envelope is refused |
+| D5 | the first match won | one descriptor of each type | a second sense-key-specific descriptor is ambiguous and refused |
+| C1 | any ASC `0x24` qualified | `24h/00h` is INVALID FIELD IN CDB | only a current ILLEGAL REQUEST `24/00` is eligible; `24/01`, `24/08`, `24/09` and an unobserved ASCQ are refused |
+| C2 | a deferred sense could reach the pointer | response codes `0x71`/`0x73` are deferred | a deferred sense establishes nothing about this command |
+
+`fieldPointerOf()` also carries a `refusal` string, so pointer-shaped
+evidence the format does not permit stays distinguishable from an absent
+pointer. Both leave the capability indeterminate, but the record says which
+of the two happened.
+
+## 3. Golden witness matrix
+
+The witnesses live in `tests/unit/storage_scsi_protocol_tests.nim`, procedure
+`senseFieldPointerWitnesses`, and call the production `fieldPointerOf()`, the
+production `interpretSense()` and the production `classifyProbe()`. Every
+buffer is a hand-written hex literal derived from the layouts above.
+
+| # | Required witness | Golden sense bytes | Expectation |
+| --- | --- | --- | --- |
+| 1 | fixed `C0 00 02`: command byte 2, no bit pointer, page-control ambiguity preserved | `700005000000000a 00000000 24 00 00 c0 0002` | pointer 2, command field, no bit pointer, `cdbBit -1`, classifier `csUnknown`, no field named |
+| 2 | fixed `80 02 00`: parameter-data pointer 512, not CDB byte 2 | `700005000000000a 00000000 24 00 00 80 0200` | pointer 512, `commandField false`, `cdbByte -1`, classifier `csUnknown` |
+| 3 | fixed `C0 00 03`: command byte 3 | `700005000000000a 00000000 24 00 00 c0 0003` | pointer 3, `cdbByte 3`, classifier `csObservedUnsupported`, field `subpage code` |
+| 4 | fixed pointer with a nonzero high byte | `700005000000000a 00000000 24 00 00 c0 0200` | pointer **512**, `cdbByte 512`, classifier `csUnknown` |
+| 5 | fixed SKSV clear | `700005000000000a 00000000 24 00 00 40 0002` | no pointer, `fieldPointer -1`, classifier `csUnknown` |
+| 6 | fixed truncated field and insufficient declared length | `…000a … c0 00` (17 bytes) and `7000050000000006 … c0 0002` | both refused (`refusal` non-empty), classifier `csUnknown` |
+| 7 | fixed byte-2 pointer, BPV, page-code bit 4 | `700005000000000a 00000000 24 00 00 cb 0002` | `bitPointer 3`, `cdbBit 4`, classifier `csObservedUnsupported`, field `page code` |
+| 8 | fixed byte-2 pointer, BPV, page-control bit 7 | `700005000000000a 00000000 24 00 00 c8 0002` | `cdbBit 7`, classifier `csUnknown`; boundary `c9` (bit 6) unknown, `ca` (bit 5) unsupported |
+| 9 | descriptor `02 06 00 00 C0 00 03 00` | `7205240000000008 02060000c0000300` | pointer 3, `cdbByte 3`, classifier `csObservedUnsupported`, field `subpage code` |
+| 10 | descriptor type `0x00` cannot establish a field pointer | `720524000000000c 000a80000000020000000000` | no pointer, `cdbByte -1`, classifier `csUnknown` (the predecessor read byte 2 here) |
+| 11 | descriptor with invalid SKSV, a data pointer, or the wrong additional length | `…08 0206000040000300`; `…08 0206000080000300`; `…06 02040000c00003` | SKSV clear: no pointer; data pointer: `commandField false`, `cdbByte -1`; wrong length: refused |
+| 12 | descriptor beyond the declared sense envelope | `7205240000000006 02060000c0000300` (16 bytes, declares 14) | refused, classifier `csUnknown` |
+| 13 | generic `24/00` without a valid pointer | `…00 0000` and `7205240000000000` | classifier `csUnknown` in both layouts |
+| 14 | deferred sense cannot establish a current-command rejection | `710005000000000a 00000000 24 00 00 c0 0002` | `deferred` true, pointer readable, classifier `csUnknown` |
+| 15 | non-standard ASCQ is not `24/00` evidence | `700005000000000a 00000000 24 02 00 cb 0002` | classifier `csUnknown`, no field named |
+
+## 4. Non-vacuity against the predecessor interpretation
+
+The two layout decoders and the ASCQ gate were temporarily reversed to the
+predecessor's interpretation - fixed: the single byte at offset 16 and no
+length check; descriptor: type `0x00` with the pointer at descriptor-relative
+byte 6; the ASCQ gate removed - the protocol suite was rebuilt and run, and
+the implementation was then restored from a saved copy and re-run with the
+same command.
+
+Reversed implementation:
+
+```
+FAIL scsi_protocol_witnesses (26 of 273 checks failed)
+  - T: the pointer is the sixteen-bit big-endian value 2: expected 2 but got 0
+  - T: a command pointer names CDB byte 2: expected 2 but got 0
+  - T: the high pointer byte is the high byte: expected 512 but got 2
+  - T: a command pointer at CDB byte 3 is page-specific evidence: expected csObservedUnsupported but got csUnknown
+  - T: the subpage pointer is read from both pointer bytes: expected 3 but got 0
+  - T: a command pointer with a nonzero high byte is 512: expected 512 but got 2
+  - T: the named CDB byte is 512 and not byte 2: expected 512 but got 2
+  - T: expected a field the response truncates is refused
+  - T: expected a field outside the declared length is refused
+  - T: a bit pointer into bits 0-5 is page-code evidence: expected csObservedUnsupported but got csUnknown
+  … 26 failures in total
+NONVAC_EXIT=1
+```
+
+Restored implementation, same command:
+
+```
+ok   scsi_protocol_witnesses (273 checks, 3 ms)
+RESTORED_PROTOCOL_EXIT=0
+```
+
+The witnesses therefore fail without the correction and pass with it. Witness
+10 shows the converse direction: the reversed descriptor rule finds a "field
+pointer" inside the information descriptor and the corrected rule does not.
+
+## 5. Affected golden fixtures
+
+Two fixtures encoded the rejected interpretation and were corrected with the
+decoder:
+
+| Fixture | Was | Why it was wrong | Now |
+| --- | --- | --- | --- |
+| `rejectedPageFieldResponse()` (`storage_scsi_protocol_tests.nim`) | flags `80`, pointer `nn 00` | C/D clear (parameter data), and the CDB offset written into the pointer's **high** byte, so the field pointer was 512 | flags `cb` (SKSV, C/D, BPV, bit pointer 3 = page-code bit 4), pointer `00 nn` |
+| `pageRejectedAt()` (`service_diagnostic_tests.nim`) | flags `80`, pointer `nn 00`, one caller on ASCQ `0x02` | the same two errors, plus a non-standard `24/02` qualifier treated as `24/00` | flags `cb`, pointer `00 nn`, both callers on ASCQ `0x00` |
+
+The `24/24` call site was a witness of "a pointer at another CDB byte"; it now
+carries the standard `24/00` qualifier, so it measures the pointer byte rather
+than the ASCQ rule, which witness 15 measures on its own.
+
+## 6. Execution results
+
+Workstation (`darwin`, arm64, Nim 2.2.4), production flag set
+`--mm:orc --hints:off --path:src --path:tests/unit --path:.deps/jschema
+--passC:-I$PWD/src`:
+
+```
+ok   scsi_protocol_witnesses (273 checks, 3 ms)              PROTOCOL_EXIT=0
+ok   service-diagnostic/plan (7 checks, 0 ms)
+ok   service-diagnostic/guard (16 checks, 0 ms)
+ok   service-diagnostic/boundary (11 checks, 0 ms)
+ok   service-diagnostic/executor (7 checks, 0 ms)
+ok   service-diagnostic/composition (29 checks, 4 ms)
+ok   service-diagnostic/lifecycle (37 checks, 9 ms)
+ok   service-diagnostic/capability (16 checks, 5 ms)
+ok   service-diagnostic/receipt (18 checks, 36 ms)
+skip service-diagnostic/dispatch (worker custody requires /proc)
+                                                             DIAG_EXIT=0
+```
+
+Laboratory host (`root@192.168.50.201`, Linux 7.0.2-6-pve, x86_64, native - no
+emulation), same flags:
+
+```
+ok   scsi_protocol_witnesses (273 checks, 4 ms)        PROTOCOL_LINUX_EXIT=0
+```
+
+The diagnostic suite on that host reports the same results as the workstation
+for every suite except `service-diagnostic/dispatch`, which **fails there for
+an environment reason**: those witnesses dispatch a real worker, and the
+worker refuses with
+
+```
+service-worker: the job … names no supervising unit, so this process cannot
+prove it is the worker the service submitted
+```
+
+An ad-hoc `ssh` root shell is not the supervising unit. To separate that
+environment failure from a product failure, the identical suite was compiled
+and run from a pristine `git archive HEAD` export (ENTRY_HEAD `7d79f3a`,
+without this correction) on the same host:
+
+```
+ok   service-diagnostic/plan (7 checks, 0 ms)
+ok   service-diagnostic/guard (16 checks, 0 ms)
+ok   service-diagnostic/boundary (11 checks, 0 ms)
+ok   service-diagnostic/executor (7 checks, 0 ms)
+ok   service-diagnostic/composition (29 checks, 5 ms)
+ok   service-diagnostic/lifecycle (37 checks, 13 ms)
+ok   service-diagnostic/capability (16 checks, 7 ms)
+ok   service-diagnostic/receipt (18 checks, 871 ms)
+FAIL service-diagnostic/dispatch (16 of 19 checks failed)
+PRISTINE_DIAG_EXIT=1
+```
+
+The same 16 dispatch checks fail at ENTRY_HEAD, so the failure belongs to the
+execution environment and not to this correction. It is recorded as an
+environment failure; the requirement it serves was not weakened, and the
+authoritative native aggregate run is taken from the committed subject in W3.
+
+## 7. Oracle document
+
+`.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-CAPABILITIES-01/02-protocol-oracle.md`
+gains section `R7`, which records the two sense-key-specific layouts, their
+flags, their pointer width and endianness and their descriptor type numbering,
+with the reference revisions the witness bytes were derived from. The witness
+bytes in the protocol suite are derived from `R6`, not from the decoder.
+
+
+

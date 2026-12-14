@@ -369,60 +369,226 @@ proc senseText*(sense: SenseData): string =
 
 type
   FieldPointer* = object
-    ## The CDB field a sense response names as invalid.
+    ## The sense-key-specific field pointer a sense response carries.
     ##
     ## ILLEGAL REQUEST / INVALID FIELD IN CDB names **a field of the
-    ## command**, and the sense also says which field: in fixed-format sense
-    ## the field pointer is the sense-key-specific field, and in
-    ## descriptor-format sense it is the sense-key-specific descriptor. A
-    ## response that carries no pointer names no field, and a response whose
-    ## pointer names a field other than the page or the subpage is not a
-    ## statement about this page.
+    ## command**, and the sense also says which one: in fixed-format sense
+    ## the pointer is the sense-key-specific field, in descriptor-format
+    ## sense it is the sense-key-specific descriptor (type `0x02`). Both
+    ## layouts carry the same three things - a command/data bit, an optional
+    ## bit pointer and a sixteen-bit big-endian field pointer - and every one
+    ## of them is preserved here, because the inference the caller draws
+    ## depends on all three. A response that carries no valid pointer names
+    ## no field, and a response whose pointer names parameter data, or a CDB
+    ## byte other than the page or the subpage, is not a statement about
+    ## this page.
     present*: bool
-      ## True when the response carried a valid field pointer.
+      ## True when a complete, well-formed pointer carrying SKSV was read.
+    fieldPointer*: int
+      ## The unsigned sixteen-bit pointer exactly as the sense encoded it,
+      ## big-endian, or `-1` when none was read.
+    commandField*: bool
+      ## The C/D bit: true when the pointer addresses the command (CDB),
+      ## false when it addresses the parameter data.
     cdbByte*: int
-      ## The zero-based CDB byte offset the pointer names, or `-1`.
+      ## The zero-based CDB byte offset the pointer names. It is the pointer
+      ## itself only when C/D names the command, and `-1` otherwise, so a
+      ## parameter-data pointer can never be mistaken for a CDB field.
+    bitPointerValid*: bool
+      ## True when BPV was set and the bit pointer is therefore defined.
+    bitPointer*: int
+      ## The bit pointer as the sense encoded it, or `-1` when BPV is clear.
+    cdbBit*: int
+      ## The bit position the bit pointer names inside `cdbByte`, counted
+      ## from the least significant bit, or `-1` when there is no bit
+      ## pointer. The pointer counts from the most significant bit, so the
+      ## least significant bit is numbered seven.
+    refusal*: string
+      ## Why pointer-shaped evidence was refused, or `""` when nothing was
+      ## refused. A refusal is evidence that the response carried something
+      ## the wire format does not permit, and it is never read as an absent
+      ## pointer.
 
 const
   ## The CDB byte offsets of the two fields that address a log page. A
-  ## LOG SENSE carries the page code in byte 2 and the subpage code in byte
-  ## 3, so a field pointer at either of them is a statement about the page
-  ## the command addressed.
+  ## LOG SENSE carries the page control and the page code in byte 2 and the
+  ## subpage code in byte 3, so a field pointer at either of them is a
+  ## statement about the page the command addressed.
   LogSensePageField* = 2
   LogSenseSubpageField* = 3
 
+  ## The sense-key-specific flags. Fixed format carries them in sense byte
+  ## 15 and descriptor format in the descriptor-relative byte 4; the two
+  ## layouts agree bit for bit, which is why one set of constants serves
+  ## both decoders.
+  SksvBit = 0x80
+    ## Sense-key-specific valid: without it the remaining bits of the field
+    ## are reserved and carry no pointer.
+  CommandDataBit = 0x40
+    ## C/D: set when the pointer addresses the command (CDB), clear when it
+    ## addresses the parameter data.
+  BitPointerValidBit = 0x08
+    ## BPV: set when the bit pointer is defined.
+  BitPointerMask = 0x07
+    ## The three-bit pointer to the bit in error, counted from the most
+    ## significant bit of the addressed byte.
+
+  FixedSenseFieldOffset = 15
+    ## The first byte of the fixed-format sense-key-specific field.
+  FixedSenseFieldBytes = 3
+    ## SKSV, C/D, BPV and the bit pointer, then the two pointer bytes.
+  FixedSenseHeaderLength = 8
+    ## The fixed-format header: the additional sense length in its byte 7
+    ## counts the bytes that follow it.
+  DescriptorSenseHeaderLength = 8
+    ## The descriptor-format header: its additional sense length is byte 7.
+  SenseKeySpecificDescriptorType = 0x02
+    ## The sense-key-specific descriptor. Type `0x00` is the **information**
+    ## descriptor and never carries a field pointer.
+  SenseKeySpecificDescriptorLength = 0x06
+    ## The additional length a sense-key-specific descriptor declares; with
+    ## its two header bytes the descriptor is eight bytes long.
+  DescriptorFlagsOffset = 4
+    ## SKSV, C/D, BPV and the bit pointer, descriptor-relative.
+  DescriptorPointerOffset = 5
+    ## The two big-endian field pointer bytes, descriptor-relative.
+
+proc refusePointer(result: var FieldPointer, reason: string) =
+  ## Record pointer-shaped evidence the wire format does not permit.
+  result.present = false
+  result.fieldPointer = -1
+  result.cdbByte = -1
+  result.bitPointer = -1
+  result.cdbBit = -1
+  result.refusal = reason
+
+proc decodeSenseField(flags: byte, pointer: int): FieldPointer =
+  ## The three fields both layouts carry, decoded once.
+  ##
+  ## A bit pointer whose validity bit is clear is not a zero bit pointer:
+  ## the bits mean nothing at all, and reading a stale value as an offset
+  ## would invent a precision the device did not state.
+  result.present = true
+  result.fieldPointer = pointer
+  result.commandField = (flags and CommandDataBit) != 0
+  result.cdbByte = if result.commandField: pointer else: -1
+  result.bitPointerValid = (flags and BitPointerValidBit) != 0
+  result.bitPointer = if result.bitPointerValid:
+                        int(flags and BitPointerMask)
+                      else:
+                        -1
+  result.cdbBit = if result.bitPointerValid: 7 - result.bitPointer else: -1
+
+proc fixedFieldPointer(sense: SenseData, result: var FieldPointer) =
+  ## The fixed-format sense-key-specific field, or why it is unusable.
+  ##
+  ## The field is bytes 15 to 17, so the pointer is complete only when both
+  ## the response and the additional sense length it declares carry at least
+  ## eighteen bytes. A response that sets SKSV and stops short is refused
+  ## rather than read for the half of the pointer it happens to contain, and
+  ## the two pointer bytes are read as one unsigned big-endian value instead
+  ## of as a single byte.
+  if sense.raw.len <= FixedSenseFieldOffset:
+    return
+  let flags = sense.raw[FixedSenseFieldOffset]
+  if (flags and SksvBit) == 0:
+    # SKSV clear: the whole field is reserved and carries no pointer.
+    return
+  let declared = FixedSenseHeaderLength + sense.additionalSenseLength
+  if sense.raw.len < FixedSenseFieldOffset + FixedSenseFieldBytes or
+     sense.additionalSenseLength < 0 or
+     declared < FixedSenseFieldOffset + FixedSenseFieldBytes:
+    refusePointer(result, "the sense-key-specific field is not fully " &
+      "contained in the response and in the additional sense length it " &
+      "declares")
+    return
+  if (flags and BitPointerValidBit) == 0 and (flags and BitPointerMask) != 0:
+    refusePointer(result, "the sense declares a bit pointer without setting " &
+      "its valid bit")
+    return
+  result = decodeSenseField(flags, be16(sense.raw, FixedSenseFieldOffset + 1))
+
+proc descriptorFieldPointer(sense: SenseData, result: var FieldPointer) =
+  ## The descriptor-format sense-key-specific descriptor, or why it is
+  ## unusable.
+  ##
+  ## The descriptors are walked only inside the envelope the header declares
+  ## - its byte 7 additional sense length, bounded by the bytes actually
+  ## present - so a descriptor that runs past the declared sense data is
+  ## refused instead of being read out of padding or out of a neighbouring
+  ## descriptor. Two sense-key-specific descriptors are ambiguous and are
+  ## refused, and so is one that declares any additional length other than
+  ## six. The flags and the pointer come from descriptor-relative bytes 4
+  ## and 5-6; byte 6 of the descriptor is neither, and reading a pointer
+  ## from it is the mistake type `0x02` exists to prevent.
+  if sense.raw.len < DescriptorSenseHeaderLength:
+    return
+  let declared = int(sense.raw[DescriptorSenseHeaderLength - 1])
+  let envelope = min(sense.raw.len, DescriptorSenseHeaderLength + declared)
+  var found = -1
+  var offset = DescriptorSenseHeaderLength
+  while offset + 2 <= envelope:
+    let descriptorType = int(sense.raw[offset])
+    let descriptorLength = int(sense.raw[offset + 1])
+    if descriptorType == SenseKeySpecificDescriptorType:
+      if found >= 0:
+        refusePointer(result, "the response carries more than one " &
+          "sense-key-specific descriptor")
+        return
+      if descriptorLength != SenseKeySpecificDescriptorLength:
+        refusePointer(result, "the sense-key-specific descriptor declares an " &
+          "additional length of " & $descriptorLength & " instead of 6")
+        return
+      if offset + 2 + descriptorLength > envelope:
+        refusePointer(result, "the sense-key-specific descriptor is not " &
+          "contained in the additional sense length the response declares")
+        return
+      found = offset
+    offset += 2 + descriptorLength
+  if found < 0:
+    return
+  let flags = sense.raw[found + DescriptorFlagsOffset]
+  if (flags and SksvBit) == 0:
+    return
+  if (flags and BitPointerValidBit) == 0 and (flags and BitPointerMask) != 0:
+    refusePointer(result, "the sense declares a bit pointer without setting " &
+      "its valid bit")
+    return
+  result = decodeSenseField(flags, be16(sense.raw,
+                                        found + DescriptorPointerOffset))
+
 proc fieldPointerOf*(sense: SenseData): FieldPointer =
-  ## The field pointer a sense response carries, if it carries one.
+  ## The sense-key-specific field pointer a sense response carries.
   ##
   ## Only a current sense describes this command; a deferred response is
-  ## read by the caller before this procedure is consulted. Both sense
-  ## formats are read, because a device may answer in either and the pointer
-  ## is the difference between "this page field is invalid" and "something
-  ## in this command was invalid".
+  ## read by the caller before this procedure is consulted, and only
+  ## ILLEGAL REQUEST / INVALID FIELD IN CDB (24/00) is eligible to carry a
+  ## pointer at all. Both sense layouts are decoded, because a device may
+  ## answer in either, and each is decoded as its own specification defines
+  ## it rather than as one shared guess:
+  ##
+  ##   * fixed format reads SKSV, C/D, BPV and the bit pointer from byte 15
+  ##     and the field pointer from bytes 16-17;
+  ##   * descriptor format reads the same flags from descriptor-relative
+  ##     byte 4 of the type `0x02` descriptor and the field pointer from its
+  ##     offsets 5-6.
+  ##
+  ## The caller learns three things it must keep apart: whether a pointer
+  ## was read, which address space and offset it names, and whether the
+  ## response carried pointer-shaped bytes that were refused. A refusal is
+  ## never the same answer as an absent pointer.
   result.present = false
+  result.fieldPointer = -1
   result.cdbByte = -1
+  result.bitPointerValid = false
+  result.bitPointer = -1
+  result.cdbBit = -1
+  result.refusal = ""
   case sense.format
   of sfFixed:
-    # Fixed format: byte 15 carries the sense-key-specific valid bit and the
-    # field pointer is the byte at offset 16. Without the valid bit there is
-    # no pointer, and a zero-filled byte is not one either.
-    if sense.raw.len >= 17 and (sense.raw[15] and 0x80) != 0:
-      result.present = true
-      result.cdbByte = int(sense.raw[16])
+    fixedFieldPointer(sense, result)
   of sfDescriptor:
-    # Descriptor format: the descriptors follow the eight-byte header, and
-    # the sense-key-specific descriptor (type 0x00) carries the field
-    # pointer at its seventh byte.
-    var offset = 8
-    while offset + 2 <= sense.raw.len:
-      let descriptorType = sense.raw[offset]
-      let descriptorLength = int(sense.raw[offset + 1])
-      if descriptorType == 0x00 and descriptorLength >= 6 and
-         offset + 2 + 6 <= sense.raw.len:
-        result.present = true
-        result.cdbByte = int(sense.raw[offset + 6])
-        return
-      offset += 2 + descriptorLength
+    descriptorFieldPointer(sense, result)
   else:
     discard
 
@@ -494,36 +660,72 @@ proc classifyProbe*(response: ScsiResponse, page: PageIdentity,
         "itself (" & senseText(sense) & "); no page support is established " &
         "by it"
     elif senseClass == sclInvalidField and sense.asc == 0x24:
-      # ILLEGAL REQUEST / INVALID FIELD IN CDB. The additional sense code
-      # alone says only that *some* field of the command was refused; it is a
-      # statement about the command, not about the page. The field pointer -
-      # which is available sense-key-specific evidence when the device
-      # supplies it - names the field, and only a pointer at the page code
-      # (CDB byte 2) or the subpage code (CDB byte 3) is a page-specific
-      # rejection. A response with no pointer, or a pointer at another field,
-      # leaves the page capability indeterminate: the command was refused and
-      # this operation cannot say why.
-      let pointer = fieldPointerOf(sense)
-      if pointer.present and
-         pointer.cdbByte in {LogSensePageField, LogSenseSubpageField}:
-        record.support = csObservedUnsupported
-        record.fieldRejected = (if pointer.cdbByte == LogSensePageField:
-                                  "page code"
-                                else: "subpage code")
-        record.evidence = "the device rejected the " & record.fieldRejected &
-          " field of this request, which is CDB byte " & $pointer.cdbByte &
-          " (" & senseText(sense) & ")"
-      elif pointer.present:
+      # ILLEGAL REQUEST / INVALID FIELD IN CDB. Only the standard 24/00
+      # assignment is eligible: 24/01, 24/08 and 24/09 are different
+      # conditions that merely share the additional sense code, and none of
+      # them is a statement about a CDB field. The additional sense code
+      # alone says only that *some* field of the command was refused; the
+      # sense-key-specific field pointer is what names the field, and the
+      # pointer is read - never guessed - in either sense layout.
+      if sense.ascq != 0x00:
         record.support = csUnknown
-        record.evidence = "the device rejected CDB byte " & $pointer.cdbByte &
-          ", which is neither the page nor the subpage field of this " &
-          "request (" & senseText(sense) & "); no page support is " &
-          "established by it"
+        record.evidence = "the device refused a field of the command with a " &
+          "0x24 additional sense code not qualified by 0x00, which is not " &
+          "INVALID FIELD IN CDB and names no field of the CDB (" &
+          senseText(sense) & ")"
       else:
-        record.support = csUnknown
-        record.evidence = "the device rejected a field of the command " &
-          "without naming it, and an invalid field in the CDB is not " &
-          "evidence that the page is unsupported (" & senseText(sense) & ")"
+        let pointer = fieldPointerOf(sense)
+        if pointer.refusal.len > 0:
+          record.support = csUnknown
+          record.evidence = "the device named an invalid field, and the " &
+            "pointer evidence it supplied is unusable: " & pointer.refusal &
+            " (" & senseText(sense) & ")"
+        elif not pointer.present:
+          record.support = csUnknown
+          record.evidence = "the device rejected a field of the command " &
+            "without a valid field pointer, and an invalid field in the CDB " &
+            "is not evidence that the page is unsupported (" &
+            senseText(sense) & ")"
+        elif not pointer.commandField:
+          record.support = csUnknown
+          record.evidence = "the device named byte " & $pointer.fieldPointer &
+            " of the parameter data, which is not a field of the CDB (" &
+            senseText(sense) & "); no page support is established by it"
+        elif pointer.cdbByte == LogSenseSubpageField:
+          # CDB byte 3 is the subpage code and nothing else.
+          record.support = csObservedUnsupported
+          record.fieldRejected = "subpage code"
+          record.evidence = "the device rejected the subpage code field of " &
+            "this request, which is CDB byte " & $pointer.cdbByte & " (" &
+            senseText(sense) & ")"
+        elif pointer.cdbByte == LogSensePageField and pointer.cdbBit >= 0 and
+             pointer.cdbBit <= 5:
+          # CDB byte 2 carries the page control in bits 7-6 and the page
+          # code in bits 5-0, so only a pointer into the low six bits names
+          # the page code.
+          record.support = csObservedUnsupported
+          record.fieldRejected = "page code"
+          record.evidence = "the device rejected bit " & $pointer.cdbBit &
+            " of CDB byte 2, which lies in the page code field (" &
+            senseText(sense) & ")"
+        elif pointer.cdbByte == LogSensePageField and pointer.cdbBit >= 6:
+          record.support = csUnknown
+          record.evidence = "the device rejected bit " & $pointer.cdbBit &
+            " of CDB byte 2, which is part of the page control field rather " &
+            "than the page code (" & senseText(sense) & "); no page support " &
+            "is established by it"
+        elif pointer.cdbByte == LogSensePageField:
+          record.support = csUnknown
+          record.evidence = "the device named CDB byte 2 without a bit " &
+            "pointer; the byte carries both the page control field and the " &
+            "page code, so the rejection does not say which of them it " &
+            "refused (" & senseText(sense) & ")"
+        else:
+          record.support = csUnknown
+          record.evidence = "the device rejected CDB byte " &
+            $pointer.fieldPointer & ", which is neither the page nor the " &
+            "subpage field of this request (" & senseText(sense) & "); no " &
+            "page support is established by it"
     elif senseClass == sclInvalidField:
       # ILLEGAL REQUEST / INVALID FIELD IN PARAMETER LIST, and the other
       # field codes: the request carried something the device would not

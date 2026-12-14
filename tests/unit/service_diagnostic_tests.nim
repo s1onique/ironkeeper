@@ -869,16 +869,18 @@ proc pageRejectedAt(asc, ascq, cdbByte: int): ScsiResponse =
   ## A device rejection whose current fixed-format sense carries an explicit
   ## field pointer at the named CDB byte.
   ##
-  ## Byte 15 sets the sense-key-specific valid bit and byte 16 names the CDB
-  ## byte the device refused. The pointer is the difference between "the page
-  ## field of this command is invalid" and "some field of this command is
-  ## invalid", and the witnesses below measure exactly that.
+  ## Byte 15 carries the sense-key-specific flags - SKSV, C/D (a command
+  ## field), BPV and a bit pointer that names page-code bit 4 - and bytes
+  ## 16-17 carry the CDB byte the device refused, big-endian. The pointer is
+  ## the difference between "the page field of this command is invalid" and
+  ## "some field of this command is invalid", and the witnesses below
+  ## measure exactly that.
   ScsiResponse(outcome: sooDeviceRejected, ioctlOk: true, scsiStatus: 0x02,
                hostStatus: HostStatusOk, driverStatus: DriverStatusOk,
                residual: 0, requestedLength: 1024, availableLength: -1,
                sense: interpretSense(bytesOf("700005000000000a" & "00000000" &
-                 int(asc).toHex(2) & int(ascq).toHex(2) & "00" & "80" &
-                 int(cdbByte).toHex(2) & "00")))
+                 int(asc).toHex(2) & int(ascq).toHex(2) & "00" & "cb" & "00" &
+                 int(cdbByte).toHex(2))))
 
 proc evidenceIdIn(field: string): string =
   ## The `cmd-N` identity an observation's source field names, or `""`.
@@ -914,7 +916,7 @@ proc capabilityWitnesses(): int =
   let pageField = proc (built: BuiltCommand, commandText: string): ScsiResponse
       {.closure, gcsafe.} =
     if commandText.toUpperAscii == "LOG SENSE 0X0D/0X00":
-      pageRejectedAt(0x24, 0x02, 0x02)
+      pageRejectedAt(0x24, 0x00, 0x02)
     else:
       bodyResponse(pageBodyWithoutTemperature(commandText), built.transferLength)
   let specific = runDiagnosticComposition(pageField, DeviceRecord(), plan,
@@ -966,7 +968,7 @@ proc capabilityWitnesses(): int =
   let elsewhere = proc (built: BuiltCommand, commandText: string): ScsiResponse
       {.closure, gcsafe.} =
     if commandText.toUpperAscii == "LOG SENSE 0X0D/0X00":
-      pageRejectedAt(0x24, 0x24, 0x07)
+      pageRejectedAt(0x24, 0x00, 0x07)
     else:
       bodyResponse(pageBodyWithoutTemperature(commandText), built.transferLength)
   t.checkEq("a pointer at another CDB byte does not establish an unsupported " &
