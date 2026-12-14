@@ -1947,6 +1947,22 @@ let
         "production",
         "testing"
       ]
+    },
+    "source_commit": {
+      "description": "The committed implementation subject this executable was compiled from. It is a build input, not a runtime observation: a build that was given no identity states `unknown` rather than guessing a commit.",
+      "type": "string",
+      "oneOf": [
+        {
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        {
+          "const": "unknown"
+        }
+      ]
+    },
+    "source_qualified": {
+      "description": "Whether these bytes are the subject `source_commit` names. True only for a clean build at that commit, or an archive build whose verified provenance is that commit; a development build of a modified tree stays usable and states false.",
+      "type": "boolean"
     }
   }
 }
