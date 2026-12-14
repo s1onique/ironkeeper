@@ -65,6 +65,19 @@ make_source_tree() {
   cp -R "$ROOT/tests" "$SOURCE_TREE/tests"
   cp -R "$ROOT/tools" "$SOURCE_TREE/tools"
   cp -R "$ROOT/schemas" "$SOURCE_TREE/schemas"
+  # The suites also read **repository custody**: the reconciled detector record
+  # the qualification campaign produced lives under `.factory/evidence`, and a
+  # suite resolves it from the source path it was compiled from - which, here,
+  # is the disposable copy. Without the custody the copy is not a copy of the
+  # tree the suites are written against: the record read raises an unhandled
+  # IOError, the phase dies instead of being measured, and the failure says
+  # nothing about the mutation. The evidence is read-only input to the suites,
+  # so copying it cannot weaken a mutation: the mutation targets stay under
+  # `$SOURCE_TREE/src`.
+  if [ -d "$ROOT/.factory/evidence" ]; then
+    mkdir -p "$SOURCE_TREE/.factory"
+    cp -R "$ROOT/.factory/evidence" "$SOURCE_TREE/.factory/evidence"
+  fi
 }
 
 # The primary tree must be unchanged by this gate, and the gate says so by
