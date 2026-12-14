@@ -130,3 +130,106 @@ substitution supplies the provenance.
   linked library identity and the detector record applicability are established
   separately in the delivery account.
 
+## 3.4 The qualified artefact at the committed subject
+
+The subject committed for this correction is
+
+```
+commit eeda6f624337d8785aa30aced188c6cfd2caf096
+tree   a950aced42e8c4a160bf148ad1cd2cab87c66cf8
+```
+
+and it was exported with `git archive`, which substitutes the placeholder
+itself, so the archive's provenance is Git's own statement rather than mine:
+
+```
+$ git archive --format=tar --output=… eeda6f62…
+$ tar -xOf … .git-archive-commit
+eeda6f624337d8785aa30aced188c6cfd2caf096
+```
+
+Built from that archive on the isolated host with `IRK_QUALIFIED_BUILD=1`:
+
+```
+==> embedded source subject: eeda6f624337d8785aa30aced188c6cfd2caf096 (qualified=1, dirty=0)
+==> build complete
+```
+
+### Observation 1 — `version --json`
+
+```json
+{
+  "name": "ironkeeper",
+  "version": "0.1.0-dev",
+  "schema_versions": [1],
+  "contract": "https://json-schema.org/draft/2020-12/schema",
+  "build_variant": "production",
+  "source_commit": "eeda6f624337d8785aa30aced188c6cfd2caf096",
+  "source_qualified": true
+}
+```
+
+The test-enabled sibling states the same commit, `"build_variant": "testing"`.
+The executable's SHA-256 is
+`8bbf1aa5d05c2e054b4ad43de2bbc049c4180fd3b2140bd8afbcfb254b6dcc26`.
+
+### Observation 2 — isolated service status
+
+The same executable was started as an isolated service (own state directory,
+own control socket, loopback dashboard, port 18099, stopped with `SIGTERM`
+after one status read). Nothing production-side was touched:
+
+```json
+{
+ "status": "running",
+ "role": "service",
+ "source": {
+  "version": "0.1.0-dev",
+  "commit": "eeda6f624337d8785aa30aced188c6cfd2caf096",
+  "build_variant": "production"
+ },
+ "paths": {
+  "state_directory": "/tmp/irk-f04-status/state",
+  "control_socket": "/tmp/irk-f04-status/control.sock",
+  "config": "/tmp/irk-f04-status/config.json",
+  "dashboard": "127.0.0.1:18099"
+ }
+}
+```
+
+and its own journal line, which also names the digest of the executable it is:
+
+```
+ironkeeper: source eeda6f624337d8785aa30aced188c6cfd2caf096 (0.1.0-dev, production), executable 8bbf1aa5d05c2e054b4ad43de2bbc049c4180fd3b2140bd8afbcfb254b6dcc26
+ironkeeper: 15 physical device(s) observed; no operation is started by the service
+ironkeeper: stopped
+```
+
+### Observations 3 and 4 — worker identity, receipt and custody
+
+**Boundary, stated rather than papered over.** A worker is created only by the
+service's `systemd-run` submission, and this ACT does not authorise submitting a
+worker unit on the host: the same boundary is recorded in F03's account
+(`f03-claim-recovery-authority.md` §“what was not performed”). The worker's
+identity, the receipt it publishes and the custody records around it were
+therefore exercised at this subject through the **production code paths** — the
+`service-worker` entry point, `runWorker`, `publishDisposition`, the receipt
+writer and the custody boundary — under the authoritative unit suite:
+
+```
+ok   service-diagnostic/receipt (18 checks)
+ok   service-diagnostic/dispatch (19 checks)
+ok   service-diagnostic-submission (27 checks)
+ok   service-units (56 checks)
+ok   service-durability (288 checks)
+```
+
+Those suites bind the job record's `sourceCommit` to the embedded subject, write
+the terminal receipt through `diagnosticReceipt`, and hold custody through
+`establishCustody` — but the binary those suites run is compiled without the
+identity definition, so they witness the **wiring**, not the value. The value is
+witnessed by observations 1 and 2 above and by the expected-subject witness of
+§3.1. A live isolated worker was **not** run, and this evidence does not claim
+that it was; establishing observations 3 and 4 against a live worker requires
+an authorised worker submission, which is outside this ACT's authority.
+
