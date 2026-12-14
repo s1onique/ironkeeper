@@ -2707,3 +2707,79 @@ predecessor F01–F04 corrections were preserved; the subject is ENTRY_HEAD
   (`w1-large-response.txt`, `w2-observations.txt`, `w3-accounting.txt`,
   `w4-qualification.txt`).
 
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C2 — informational exceptions, evidence-derived interpretation and same-job restart (2026-12-14)
+
+A bounded fix-forward of findings F01–F09 on the C1 correction. The subject is
+entry head `bdc78196…`; the implementation commit is `0f6244f7…` (parents
+`530e248f…` and `066e94b2…`). The protocol oracle was taken from published
+documentation and an independent implementation, never from Ironkeeper's own
+decoder or tests: Seagate SCSI Commands Reference Manual Rev. J (100293068)
+§5.2.12, Table 312, pp. 337–338, and smartmontools `scsicmds.cpp`
+`scsiCheckIE()`.
+
+* **W1 — protocol correctness (F01, F02).** `0x00` in the temperature field is a
+  *saturated observation* (at or below 0 °C), not "not reported"; `0xFF` is the
+  unavailable sentinel and never an ordinary temperature; an absent field stays
+  unavailable. The distinction is carried by an explicit bounded observation
+  (`temperatureAtOrBelowZero` rendered `≤ 0 °C` by
+  `informationalExceptionsTemperatureText`) plus the raw encoding
+  (`temperatureRawEncoding`) and the source command, so no exact negative value
+  is invented and no plausibility filter silently discards an unusual but valid
+  encoding. "No exception reported" is now keyed on **ASC alone**
+  (`noExceptionReported = asc == 0`); an ASCQ accompanying a zero ASC is
+  preserved raw with its meaning explicitly unestablished
+  (`ascqMeaningEstablished=false`). The historical physical response
+  `af00000c0000030800001d4443000000` still reads ASC `0x00`, ASCQ `0x00`, no
+  exception, 29 °C. The defective test expectations were corrected with the
+  decoder, not beside it.
+* **W2 — evidence-derived reinterpretation (F03).** `reinterpretReceipt()`
+  separates `inherited_limitations` (only what the receipt itself evidences,
+  through `acquisitionLimitation`/`backgroundScanLimitation`/
+  `pendingDefectLimitation`) from `decoder_limitations` (what the current
+  offline interpreter still cannot establish). An empty receipt acquires no
+  device-specific assertion. Pending defects keep the input-evidence distinction
+  (absent / unattempted / guard refusal / transport failure / conclusive
+  rejection / inconclusive rejection / measurement / malformed) and the
+  original device's unsupported capability remains unsupported with an absent
+  count — never zero. Background-scan completeness describes the acquired page's
+  event roster, not the device's lifetime.
+* **W3 — same-job large-response restart (F04, F06, F07, F09).** The operational
+  witness is parameterised by the actual job and its evidence identity (job,
+  attempt, request, worker unit and InvocationID, executable pin, receipt path
+  and digest, journal position, registry and invocation roster) instead of
+  `POSITIVE_JOB`. The 49,172-byte response (2,048 events, 98,344 expanded hex
+  characters, 13 logical questions, 14 transport commands, 1 expansion) is
+  carried across a control-plane restart in one chain: submission → real systemd
+  worker → guarded fixture transport → both acquisition responses → durable
+  receipt → exact receipt over RPC → complete report over HTTP → restart →
+  disposition, bytes, digest, event roster and order, and both raw literals
+  conserved → identical request refused without replay → journal, registry and
+  invocation roster unchanged. Event timestamps are accumulated power-on
+  **minutes** (1..2048, bounded by the status parameter's accumulated operating
+  time), not hours, and are never described as observations of the physical SAS
+  device. The witness client's RPC reader is bounded (8 MiB, 180 s monotonic
+  deadline), validates the complete JSON-RPC response and releases the socket on
+  success and on exception. Campaign result: **113 checks, 0 failures**.
+* **W4 — qualification and delivery (F05, F08).** Rebuilt with the repository
+  pin (Nim 2.4.2, `tools/install_nim_toolchain.sh`, invocation-local, global
+  compiler untouched), not the 2.2.4 used for the C1 artefact. Authoritative
+  gates at `0f6244f7…`: `gate: PASS build-test` (exit 0), `gate: PASS
+  schema-drift` (12 schemas, no drift), and `gate: PASS independent-check`
+  (exit 0) using the recovered isolated `check-jsonschema 0.31.2`. Exactly one
+  successor executable is staged at
+  `/root/ironkeeper-staging/0f6244f71ca0baccc77a521fdc91203159629038/ironkeeper`,
+  sha256 `df06f9cc…`, 3,784,896 bytes, `build_variant=production`,
+  `qualified=1 dirty=0`, libblkid linked and no libblkid writing interface, no
+  test seams; the corrected offline reinterpretation stands beside it
+  (`2b11d52f…`). `0e1393a9…` is retained and marked superseded. The dashboard
+  contract now documents saturated-zero and unavailable temperature encodings,
+  raw versus interpreted ASCQ, diagnostic versus execution completeness,
+  acquisition versus lifetime completeness, and historical versus current
+  limitations. F08's inaccurate commit description is corrected in a new
+  authored account rather than by editing the captured logs.
+* **Evidence:**
+  `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C2/`
+  (`w0-oracle-and-reconciliation.txt`, `offline-reinterpretation.json`,
+  `w3-operational-campaign.log`, `w4-qualification.txt`,
+  `w4-evidence-account.txt`).
+

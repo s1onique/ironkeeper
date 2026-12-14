@@ -1,0 +1,138 @@
+ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C2
+W4 - Toolchain reconciliation, native qualification and exact delivery
+================================================================================
+
+Subject: 0f6244f71ca0baccc77a521fdc91203159629038
+  (archived tree /root/irk-c2/irk-c2b; provenance file .git-archive-commit
+  carries the same commit, which tools/build.sh embeds through
+  --define:ironkeeperSourceCommit and --define:ironkeeperSourceQualified)
+Entry head:     bdc781966c8385162acdded5b876bc54c38e07a2
+Predecessor:    0e1393a92b1c8177c956f31ce49fabc64b7e5670 (SUPERSEDED, retained)
+
+1. Toolchain reconciliation (F05)
+---------------------------------
+The repository's authoritative requirement is the pinned version in
+tools/install_nim_toolchain.sh:
+
+    NIM_VERSION="${NIM_VERSION:-2.4.2}"     # line 39, default pin
+
+so the C1 artefact, built with Nim 2.2.4, did not satisfy the pin. This ACT
+rebuilt with 2.4.2 through the already-exercised invocation-local installation
+mechanism (tools/install_nim_toolchain.sh path, reused, no new mechanism):
+
+    compiler path   : /root/irk-c2/nim/nim/nim-2.4.2/bin/nim
+    compiler version: "Nim Compiler Version 2.4.2 [Linux: amd64]"
+    compiler sha256 : c03003752b4dba5bae4b9a6f8807dbf8961a92650815093cef6c1ab72966b006
+    architecture    : x86_64 native (not emulated)
+    memory manager  : ORC                (tools/build.sh COMMON "--mm:orc")
+    dependency      : jschema  /opt/nimdeps/jschema/src/jschema.nim
+                      sha256 97823ff49a7451ceb58e568aca816e0e0f217bd2eeeece16cad8a8641dc65f70
+    build flags     : production binary
+                      "-d:release --opt:speed --define:ironkeeperBlkid
+                       --passC:-D_GNU_SOURCE --passC:-pthread --passL:-pthread
+                       --passL:-lblkid
+                       --define:ironkeeperSourceCommit:0f6244f71ca0...
+                       --define:ironkeeperSourceQualified"
+                      testing binary additionally carries -d:ironkeeperTesting
+                      and -d:ironkeeperTestSeams (not the production variant)
+    libblkid        : libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1
+
+The hypervisor's global compiler was not replaced and no global package was
+installed.
+
+2. Authoritative gates (C18, C19)
+---------------------------------
+The three gates were chained against the single archived subject and run under
+bash (an earlier attempt under sh silently failed; the failure was recorded, not
+retried blindly). Exactly one copy of the authoritative gate was executed.
+
+  tools/gate_build_test.sh   -> GATE_EXIT=0        "gate: PASS build-test"
+     gate: ok typecheck-main / typecheck-unit / typecheck-contract /
+              typecheck-integration / build / test-unit / test-contract /
+              test-integration (includes storage-profiles 101 checks, 1591 ms) /
+              test-isolation (4 concurrent unit runs, 2 concurrent integration
+              runs succeeded)
+     gate: info test-isolation: the unit runs left 4 discovery trees
+
+  tools/gate_schema_drift.sh -> DRIFT_EXIT=0       "gate: PASS schema-drift"
+     embed_schemas: OK (12 schemas, no drift)
+
+  tools/gate_independent_check.sh with
+  IRK_VALIDATOR=/tmp/w5tools/check-jsonschema -> INDEPENDENT_EXIT=0
+                                                 "gate: PASS independent-check"
+     The validator is the recovered isolated shim over /tmp/w5tools/pylibs,
+     check_jsonschema 0.31.2 — the version the predecessor physical
+     commissioning established. It is independent of Ironkeeper's own
+     validator: 12 metaschema validations plus example-config, generate and
+     crosscheck checks for config/report/schemaindex/validation/truncated/error,
+     each "ok -- validation done", ending "gate: PASS independent-check".
+
+3. Production artefact and staging (C20)
+----------------------------------------
+A defect was found by execution and corrected rather than hidden: the gate
+rebuilds build/ironkeeper WITHOUT IRK_BLKID, so the first staging copy linked
+only libm/libc. The production artefact was rebuilt with IRK_BLKID=1 after the
+gate completed and staging was redone.
+
+  staged path : /root/ironkeeper-staging/0f6244f71ca0baccc77a521fdc91203159629038/ironkeeper
+  sha256      : df06f9ccb1c980d3ea27ea65bcf691f81465c976420dedbd6022b1a8d498249b
+  size        : 3784896 bytes (ELF 64-bit LSB pie, x86-64, dynamically linked)
+  build log   : "==> embedded source subject: 0f6244f71ca0... (qualified=1, dirty=0)"
+                "==> build/ironkeeper links libblkid.so.1 /lib/x86_64-linux-gnu/
+                     libblkid.so.1 and references no libblkid writing interface"
+  linkage     : ldd resolves libblkid.so.1 -> /lib/x86_64-linux-gnu/libblkid.so.1
+  identity    : the full commit string occurs once in the artefact; the
+                build_variant and source_qualified members are present
+  seams       : IRONKEEPER_TEST_DIAGNOSTIC_TRANSPORT / ironkeeperTestSeams /
+                IRONKEEPER_FIXTURE_AUTHORITY occur 0 times
+  metadata    : no blkid probe-assign/reset/encode/verify/wipe string present in
+                the artefact (0 occurrences), matching the build assertion
+
+Exactly one successor artefact is staged. The predecessor
+/root/ironkeeper-staging/0e1393a/ is retained unmodified (ironkeeper
+fa0b0f69..., offline-reinterpretation.json) and now carries SUPERSEDED.txt
+naming the successor, its digest, size and reason. /root/ironkeeper-staging/
+1a27e14/ is likewise retained.
+
+4. Corrected offline reinterpretation staged beside the executable (C10)
+-----------------------------------------------------------------------
+tools/reinterpret_receipt.nim was rebuilt with the pinned Linux compiler and run
+over the untouched historical receipt (a copy of
+/var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/terminal.json, sha256
+61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f — identical to
+the deployed original):
+
+  staged document : .../0f6244f71ca0.../offline-reinterpretation.json
+                    sha256 2b11d52f88c907ecbcbdbba9c4c70100971ce6887d445b597baa8a0973374e4c
+  origin          : offline_reinterpretation, offline=true
+  decoder         : irk-scsi-diagnostic-offline-v1
+  device job      : job-20261214T122710Z-0001, receipt digest conserved
+  background scan : 41 events, captured 1024 of 49172 declared, unretrieved
+                    48148, events_complete=false
+  pending defects : count "" (absent, never zero), count_observed=false,
+                    outcome=device_rejected (conclusive unsupported)
+  info-exceptions : ASC 0x00, ASCQ 0x00, temperature 29, no_exception=true
+  limitations     : inherited_limitations=4, decoder_limitations=4
+
+The repository evidence copy .factory/evidence/.../offline-reinterpretation.json
+was replaced by this Linux-built document (was the macOS-built copy bcff5849...,
+now 2b11d52f...), superseding it as required.
+
+5. Production conservation (C22, C23, C24)
+------------------------------------------
+  deployed executable : /usr/local/bin/ironkeeper
+                        sha256 750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1
+                        (unchanged; ironkeeper.service is-active: active)
+  registry            : 4 jobs — job-20260101T000000Z-9001, -9002,
+                        job-20261213T153619Z-0001, job-20261214T122710Z-0001
+                        (no reinterpretation was registered as a job)
+  historical receipts : job-20261214T122710Z-0001 terminal.json
+                        sha256 61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+                        job-20261213T153619Z-0001 terminal.json
+                        sha256 09a383002d8bbe065682d30dc50ea845093190fc45382a251d780d643255f36a
+                        (both byte-identical to entry)
+
+Nothing was deployed, no service was restarted, no physical diagnostic command
+was issued and no physical disk was read or woken by this ACT. The only writes
+outside the build tree were creating the staging directory and running the
+offline interpreter over a copy of an immutable receipt.

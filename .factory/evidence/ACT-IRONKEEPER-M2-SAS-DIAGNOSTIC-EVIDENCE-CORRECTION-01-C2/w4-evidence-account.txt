@@ -1,0 +1,80 @@
+ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C2
+Evidence account — correction of the post-implementation commit description (F08)
+================================================================================
+
+F08 observed that the C1 evidence account described the post-implementation
+commits inaccurately. This account replaces that description for this ACT. The
+captured historical logs and the C1 account are NOT edited to agree with it; this
+is a new authored record, and it is derived from `git show --stat` at the
+delivered subject rather than from memory.
+
+Delivered range: bdc781966c8385162acdded5b876bc54c38e07a2 .. HEAD
+
+Production source changes — exactly one commit
+----------------------------------------------
+066e94b252d7fdc97856ceb23dbfc274fa7c516d
+  "fix(diagnostics): read informational exceptions and offline limits from the
+   protocol"
+    src/ironkeeper/storage/scsiinfoexc.nim   +145 lines changed
+    src/ironkeeper/storage/reinterpret.nim   +162 lines changed
+  Rationale: the decoder (F01/F02) and evidence-derived limitations (F03).
+
+Operational witness-client changes — two commits, and they are NOT production
+code
+------------------------------------------------------------------------------
+530e248f0b3e2362d6967238f623180e71ef49ad
+  "test(diagnostics): derive the correction witnesses from the oracle and carry
+   the large response across a restart"
+    tests/operational/w2_witness.py                              284 lines
+    tests/unit/storage_scsi_diagnostic_correction_tests.nim      399 lines
+  Rationale: W1 witnesses T01-T07 / X01-X07, W2 witnesses U01-U08, and the W3
+  same-job large-response restart chain plus the bounded RPC reader (F06) and
+  the accumulated-power-on-minute chronology (F07, F09).
+
+0f6244f71ca0baccc77a521fdc91203159629038
+  "test(operational): conserve the job the identity names, not the whole
+   registry snapshot"
+    tests/operational/w2_witness.py                               18 lines
+  Rationale: a defect in the new witness itself, found by executing it: the
+  conservation step compared the entire registry snapshot and would have failed
+  for a reason unrelated to the job under test. It now requires that the
+  identity still describes *this* job.
+
+Evidence-only changes
+---------------------
+.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C2/
+  w0-oracle-and-reconciliation.txt   external oracle, reproduced F01-F03
+  offline-reinterpretation.json      Linux-pinned regeneration (2b11d52f...)
+  w3-operational-campaign.log        the 113-check campaign transcript
+  w4-qualification.txt               toolchain, gates, staging, conservation
+  w4-evidence-account.txt            this file
+These files assert nothing about production behaviour by themselves; they record
+what was observed. The historical receipts they refer to are immutable and were
+not touched.
+
+Epic-board documentation
+------------------------
+EPICS.md — a new C2 section only; no earlier section was rewritten.
+
+Dashboard contract documentation
+--------------------------------
+docs/architecture/diagnostic-report-contract.md — saturated zero-temperature
+encoding, unavailable temperature encoding, raw versus interpreted ASCQ,
+diagnostic completeness versus execution completion, acquisition completeness
+versus lifetime-history completeness, and historical versus current
+interpretation limitations. No implementation accompanies it.
+
+Not changed by this ACT
+-----------------------
+No production schema, no service registry format, no ownership policy, no worker
+supervision, no deployment and no physical diagnostic path. The staged executable
+differs from the deployed incumbent only through 066e94b (the two storage
+modules above).
+
+Self-correction recorded rather than hidden
+-------------------------------------------
+Two witness defects and one staging defect were found by execution during this
+ACT: a missing W2_MD_WITNESS guard, the over-strict registry equality in
+0f6244f, and a first staging copy built without IRK_BLKID (no libblkid linkage),
+which was rebuilt and re-staged. All three are recorded above and in
+w4-qualification.txt.

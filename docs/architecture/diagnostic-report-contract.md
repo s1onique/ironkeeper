@@ -84,17 +84,37 @@ measurement is `unavailable` with a reason, never `0`.
 
 * `informational_exceptions` — the standard page `0x2F/0x00` under its
   canonical name, with `legacy_name: "vendor_page_2f"` so historical reports
-  join; `asc`, `ascq`, `temperature`, `temperature_unit`,
+  join. It carries `asc`, `ascq`, `ascq_meaning_established`, `temperature`,
+  `temperature_unit`, `temperature_raw_encoding`,
+  `temperature_at_or_below_zero`, `temperature_unavailable`,
   `no_exception_reported`, `reported_exception`, and `parameters` preserved
-  verbatim. `0x00/0x00` means "no informational exception was reported by
-  that observation at that instant" and is **not** a media-health pass. An
-  observation is emitted only for a field the response actually delivered: an
-  unattempted page, a guard refusal, a device rejection, a transport failure or
-  a missing parameter zero leaves `asc`/`ascq` **absent** (`unavailable`), a
-  malformed or truncated parameter leaves them `invalid`, and a temperature of
-  `0x00` is the standard "not reported" sentinel, so it is `unavailable` with a
-  reason and never an observed 0 °C. A valid measured temperature is emitted as
-  measured, including a legitimate 0 °C on a page that reported it.
+  verbatim. The field semantics are the standard's own (Seagate SCSI Commands
+  Reference Manual Rev. J, doc 100293068, section 5.2.12, Table 312, page 338),
+  and a surface must render all three of the following distinctions:
+
+  | wire value | meaning | how a surface shows it |
+  |---|---|---|
+  | field absent (`temperature_raw_encoding: -1`) | the parameter length did not carry the field | no value; `unavailable` |
+  | `0x00` | the **saturated** encoding: the temperature is **at or below zero** degrees, not exactly zero | `≤ 0 °C`, a bounded rendering, never a bare `0 °C` |
+  | `0x01`–`0xFE` | an exact observed reading in degrees Celsius | the value with `°C` |
+  | `0xFF` (`temperature_unavailable: true`) | the device could not detect a valid temperature | `unavailable`, never `255 °C` |
+
+  The raw encoded byte travels in `temperature_raw_encoding`, so a reader can
+  always check the encoding behind the interpretation, and
+  `temperature_at_or_below_zero` is the flag a bounded rendering uses. The
+  no-exception decision is keyed on the **ASC alone**: `asc: "0x00"` means no
+  informational exception was reported by that observation, whatever `ascq`
+  contains. `ascq` is always the **raw** wire byte;
+  `ascq_meaning_established` states whether that qualifier actually qualifies a
+  reported condition. A nonzero `ascq` beside a zero `asc` therefore has **no
+  specified meaning**: preserve it verbatim, do not interpret it, and never
+  render it as an exception. "No informational exception was reported" is not a
+  media-health pass.
+
+  An observation is emitted only for a field the response actually delivered:
+  an unattempted page, a guard refusal, a device rejection, a transport failure
+  or a missing parameter zero leaves `asc`/`ascq` absent (`unavailable`), and a
+  malformed or truncated parameter leaves them `invalid`.
 * `temperature` — the `0x0D` page's current temperature. The
   `scsi.informational_exceptions_temperature` observation is a **second,
   separate source** with its own instant; the two are compared, never merged.
@@ -111,9 +131,55 @@ measurement is `unavailable` with a reason, never `0`.
   `device_rejected`, the count is the empty string and the measurement is
   unavailable. Never render it as `0`.
 
+## Completeness of a page is not completeness of a history
+
+`diagnostic_completeness` and `evidence_retention_completeness` describe the
+**operation**: whether the planned questions were answered, and whether the
+bytes that came back were retained. `background_scan.events_complete` describes
+the **acquired page's** event roster. Neither is a statement about the device's
+entire lifetime scan history: a complete roster of the page that was read says
+that this page was read whole, not that the device recorded nothing before it,
+and an acquired prefix never becomes "the device recorded no further events". A
+missing page is `unavailable`, never a log containing zero events. A completed
+execution may therefore carry partial evidence, and a completely retained
+response may still be a prefix the acquisition could not expand.
+
+## Historical and current interpretation are separate
+
+A terminal receipt states what an execution established with the decoders that
+ran at the time. An offline reinterpretation (`origin:
+"offline_reinterpretation"`, `offline: true`) states what the corrected
+decoders now make of the same captured bytes. It publishes two lists a surface
+must keep apart:
+
+| list | what it means |
+|---|---|
+| `inherited_limitations` | facts the **input evidence** establishes: the receipt's own recorded limitations, and the state of each question whose response the acquisition did not obtain, obtained only in part or could not interpret |
+| `decoder_limitations` | what **this reading** does not claim, and which holds for every receipt |
+
+Neither list may be manufactured. A receipt that carries no command evidence
+produces no device-specific statement, a complete acquired roster produces no
+incompleteness claim, and an unobserved question produces "not observed" rather
+than a conclusion about the device. The pending-defect state is distinguished
+the same way: an absent command is *not observed*, an unattempted one *not
+attempted*, a guard refusal *not acquired*, a transport failure *acquisition
+failed, support unknown*, a conclusive subpage rejection *unsupported with
+provenance*, an inconclusive rejection *support indeterminate*, and a
+successful measurement the *actual observed count*. `remaining_limitations` is
+the union of the two lists, kept for readers of the predecessor document.
+
 ## What a surface must not do
 
 Do not present `media_verdict: null` as a pass, do not sum background-scan
 events into a defect count, do not treat `evidence_retention_completeness`
 alone as roster completeness, and do not show a diagnostic operation as
 evidence of surface coverage or storage admission.
+
+Do not render the saturated zero temperature (`0x00`) as an exact `0 °C`, and
+do not render the unavailable temperature encoding (`0xFF`) as `255 °C`; show
+the first as a bound and the second as unavailable. Do not render a raw `ascq`
+beside a zero `asc` as an informational exception, and do not present "no
+informational exception was reported" as a health verdict. Do not present a
+complete roster of the acquired page as the device's whole history, and do not
+present an inherited limitation as a limitation of the current decoder, or the
+reverse.

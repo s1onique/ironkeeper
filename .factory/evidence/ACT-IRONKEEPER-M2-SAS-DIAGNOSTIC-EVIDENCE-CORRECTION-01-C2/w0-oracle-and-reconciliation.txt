@@ -1,0 +1,247 @@
+ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-EVIDENCE-CORRECTION-01-C2
+W0 - Reconciliation and the external protocol oracle
+================================================================================
+
+This record is written before any correction. It fixes (a) the identities the
+work started from, (b) the external protocol oracle the corrections are derived
+from, and (c) the reproduction of findings F01-F03 through the *incumbent*
+production boundaries, so that each correction has a "before" state to compare
+against.
+
+The oracle is taken from published protocol documentation and an independent
+implementation. It is deliberately NOT derived from Ironkeeper's decoder or
+from Ironkeeper's own tests: an oracle read out of the implementation under
+test proves only that the implementation agrees with itself.
+
+--------------------------------------------------------------------------------
+1. Entry identities
+--------------------------------------------------------------------------------
+Branch                              act/ironkeeper-device-ownership-safety-01
+ENTRY_HEAD                          bdc781966c8385162acdded5b876bc54c38e07a2
+Worktree at entry                   clean (git status --porcelain empty)
+Accepted predecessor implementation 0e1393a92b1c8177c956f31ce49fabc64b7e5670
+  0e1393a is an ancestor of bdc78196 (git merge-base --is-ancestor succeeded).
+
+Predecessor staged executable
+  path    /root/ironkeeper-staging/0e1393a/ironkeeper
+  size    3785256 bytes
+  sha256  fa0b0f691d8393597ebbdc475ea516fc4415533ea59243454eef1ec6dc775acf
+  (matches the digest stated in the entry authority)
+
+Deployed incumbent
+  path    /usr/local/bin/ironkeeper
+  sha256  750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1
+  (matches the digest stated in the entry authority)
+  systemd unit ironkeeper.service: active
+  ExecStart=/usr/local/bin/ironkeeper serve --config /etc/ironkeeper/ironkeeper.json
+
+Host 192.168.50.201, uname -m = x86_64
+
+Interpretation: the three artefacts named in the entry authority were observed
+to be what the authority says they are. No deployment, restart or write was
+performed against the deployed incumbent to establish this.
+
+--------------------------------------------------------------------------------
+2. The external protocol oracle
+--------------------------------------------------------------------------------
+
+2.1 Primary normative reference
+  Document   Seagate SCSI Commands Reference Manual
+  Edition    Revision J
+  Doc number 100293068
+  Section    5.2.12 "Informational Exceptions log page (2Fh/00h)"
+  Page       337 (page and parameter-code tables), 338 (parameter data)
+  Table      312 "Informational exceptions general parameter data"
+  Retrieved  https://www.seagate.com/files/staticfiles/support/docs/manual/
+             Interface%20manuals/100293068j.pdf  (4958199 bytes)
+
+The quoted text below is the verbatim text extracted from pages 337-338 of that
+edition. Table 311 establishes the page: byte 0 DS/SPF and PAGE CODE 2Fh, byte 1
+SUBPAGE CODE 00h, bytes 2-3 PAGE LENGTH, then the informational exceptions log
+parameters. Table 310 makes parameter code 0000h "Informational exceptions
+general parameter data" Mandatory and 0001h-FFFFh vendor specific.
+
+Table 312 layout (offsets within the parameter):
+  0-1  PARAMETER CODE (0000h)
+  2    PARAMETER CONTROL BYTE (binary format list log parameter)
+  3    PARAMETER LENGTH (N-3)
+  4    INFORMATIONAL EXCEPTION ADDITIONAL SENSE CODE
+  5    INFORMATIONAL EXCEPTION ADDITIONAL SENSE CODE QUALIFIER
+  6    MOST RECENT TEMPERATURE READING
+  7    VENDOR HDA TEMPERATURE TRIP POINT
+  8    MAXIMUM TEMPERATURE
+  9-11 Vendor specific
+
+Verbatim, PARAMETER LENGTH:
+  "The parameter length shall be at least 04h."
+
+Verbatim, the ASC field:
+  "If the INFORMATIONAL EXCEPTION ADDITIONAL SENSE CODE field contains zero,
+   no informational exception condition is pending and contents of the
+   INFORMATIONAL EXCEPTION ADDITIONAL SENSE CODE QUALIFIER field are
+   unspecified. If the INFORMATIONAL EXCEPTION ADDITIONAL SENSE CODE field
+   contains any value other than zero, an informational exception condition
+   exists that has an additional sense code indicated by INFORMATIONAL
+   EXCEPTION ADDITIONAL SENSE CODE field and an ADDITIONAL SENSE CODE
+   QUALIFIER indicated by the INFORMATIONAL EXCEPTION ADDITIONAL SENSE CODE
+   QUALIFIER field."
+
+Verbatim, the ASCQ field:
+  "The INFORMATIONAL EXCEPTION ADDITIONAL SENSE CODE QUALIFIER field indicates
+   detailed information related to the condition reported in the INFORMATIONAL
+   EXCEPTION ADDITIONAL SENSE CODE field. ... If the device server does not
+   have detailed information related to the reported condition, the
+   INFORMATIONAL EXCEPTION ADDITIONAL SENSE CODE QUALIFIER field shall be set
+   to zero."
+
+Verbatim, the MOST RECENT TEMPERATURE READING field:
+  "The MOST RECENT TEMPERATURE READING field indicates the temperature in
+   degrees Celsius of the SCSI target device at the time the LOG SENSE command
+   is performed. Temperatures equal to or less than zero degrees Celsius shall
+   be indicated by a value of zero. If the device server is unable to detect a
+   valid temperature because of a sensor failure or other condition, the value
+   returned shall be FFh. The temperature should be reported with an accuracy
+   of plus or minus three Celsius degrees while the device is operating at a
+   steady state within the environmental limits specified for the device."
+
+2.2 Independent implementation reference
+  Project  smartmontools
+  File     smartmontools/scsicmds.cpp
+  Function scsiCheckIE()
+  Retrieved https://raw.githubusercontent.com/smartmontools/smartmontools/
+            master/smartmontools/scsicmds.cpp
+
+Verbatim, the function's own statement of the sentinel:
+  "A current temperature of 255 (Celsius) implies that the temperature not
+   available."
+
+Verbatim, the ASC/ASCQ and temperature extraction from the IE log page:
+  "if (tBuf[7] > 1) {
+       sense_info.asc = tBuf[8];
+       sense_info.ascq = tBuf[9];
+       if (! hasTempLogPage) {
+           if (tBuf[7] > 2)
+               *currenttemp = tBuf[10];
+           if (tBuf[7] > 3)        /* IBM extension in SMART (IE) lpage */
+               *triptemp = tBuf[11];
+       }
+   }"
+
+tBuf[7] is the PARAMETER LENGTH field, tBuf[8] is Table 312 byte 4 (ASC),
+tBuf[9] is byte 5 (ASCQ), tBuf[10] is byte 6 (temperature). Two independent
+facts follow, and both matter to this ACT:
+  * ASC and ASCQ are established together from the parameter length (>1). Nothing
+    requires the ASCQ to carry a meaning for the ASC to be read.
+  * The temperature is read as a plain byte with no zero special case; only 0xFF
+    is treated as "not available". A zero is published as an observed reading,
+    not suppressed as absent.
+
+smartmontools falls back to REQUEST SENSE only when the IE page's ASC is zero,
+i.e. it keys the "was an exception reported" decision on the ASC alone. No
+conjunction with the ASCQ appears anywhere in the function.
+
+2.3 The generic semantics versus the manufacturer extension
+Standard fields (generic SPC; Table 312 bytes 0-6): parameter code 0000h,
+control, length, ASC, ASCQ, temperature.
+Manufacturer-specific extension, NOT to be given a generic meaning: byte 7
+VENDOR HDA TEMPERATURE TRIP POINT and byte 8 MAXIMUM TEMPERATURE are Seagate
+fields, and smartmontools labels the trip-point byte "IBM extension in SMART
+(IE) lpage". Bytes 9-11 are vendor specific.
+Ironkeeper therefore interprets only bytes 4, 5 and 6 and preserves the
+remaining parameter bytes verbatim, assigning the extension no generic meaning.
+
+2.4 The interpretation the corrections must satisfy
+temperature byte  field absent  -> unavailable
+                  0x00          -> observed, at or below 0 C (saturated zero)
+                  0x01          -> observed, 1 C
+                  0x1D          -> observed, 29 C
+                  0x21          -> observed, 33 C
+                  0xFE          -> observed encoded value, 254
+                  0xFF          -> unavailable
+ASC present 0x00                 -> no informational exception reported
+ASCQ accompanying ASC 0x00       -> preserve raw value; meaning unspecified
+ASC nonzero                      -> informational exception reported
+ASCQ accompanying nonzero ASC    -> preserve the qualifier when established
+ASC absent                       -> exception status indeterminate
+
+--------------------------------------------------------------------------------
+3. Reproduction of F01-F03 through the incumbent production boundaries
+--------------------------------------------------------------------------------
+Method: an invocation-local probe compiled against the unmodified production
+modules at ENTRY_HEAD (bdc78196):
+  ironkeeper/storage/scsiinfoexc.decodeInformationalExceptions  (the decoder)
+  ironkeeper/storage/reinterpret.reinterpretReceipt             (offline path)
+Nothing was stubbed, and no expected value was taken from the incumbent tests.
+
+3.1 F01 - temperature encoding (incumbent behaviour, verbatim probe output)
+  temperature 0x00 (oracle: observed, at or below 0 C)
+      outcome=observed asc=0 ascq=0 temperature='' noException=true
+  temperature 0x01 (oracle: observed 1 C)
+      outcome=observed asc=0 ascq=0 temperature='1' noException=true
+  temperature 0x1D (oracle: observed 29 C)
+      outcome=observed asc=0 ascq=0 temperature='29' noException=true
+  temperature 0xFE (oracle: observed 254)
+      outcome=observed asc=0 ascq=0 temperature='254' noException=true
+  temperature 0xFF (oracle: unavailable)
+      outcome=observed asc=0 ascq=0 temperature='255' noException=true
+
+The defect is reproduced in both directions: the saturated zero encoding is
+suppressed into "no temperature" although the oracle says it is an observed
+reading of at-or-below zero, and the 0xFF unavailable sentinel is published as
+an ordinary measurement of 255 C although the oracle says it means the device
+server could not detect a valid temperature.
+
+3.2 F02 - ASC/ASCQ conjunction (incumbent behaviour, verbatim probe output)
+  ASC/ASCQ 00/00 (oracle: no exception)
+      outcome=observed asc=0 ascq=0 temperature='29' noException=true
+      reportedException=false
+  ASC/ASCQ 00/17 (oracle: no exception; ASCQ unspecified)
+      outcome=observed asc=0 ascq=23 temperature='29' noException=false
+      reportedException=true
+  ASC/ASCQ 5D/00 (oracle: exception reported)
+      outcome=observed asc=93 ascq=0 temperature='29' noException=false
+      reportedException=true
+  ASC/ASCQ 5D/10 (oracle: exception reported)
+      outcome=observed asc=93 ascq=16 temperature='29' noException=false
+      reportedException=true
+
+The defect is reproduced: 00/17 is a zero ASC, which the oracle says means no
+informational exception condition is pending and whose ASCQ content is
+unspecified, yet the incumbent reports an informational exception. The
+incumbent requires ASC == 0 AND ASCQ == 0, a conjunction the oracle never states.
+
+3.3 F03 - unconditional limitations in the offline reinterpretation
+reinterpretReceipt() was called with the parsed receipt "{}" (an empty object:
+no commands, no evidence, no limitations) and reported:
+  inherited_limitations count=2
+    - the background-scan event history remains incomplete: the original
+      acquisition captured 0 of -1 declared bytes, so 0 bytes were never
+      retrieved and no offline reading can supply them; the preserved events
+      are a partial history, not the whole device history and not a
+      pending-defect count
+    - the pending-defect measurement remains unavailable and unsupported: the
+      device rejected the subpage field, and an unavailable count is never zero
+  decoder_limitations count=3
+  pending_defects.count=''  pending_defects.count_observed=false
+
+The defect is reproduced: an input that establishes nothing acquires two
+device-specific historical assertions, including a claim that the physical
+device rejected a subpage field, and a background-scan claim whose own
+arithmetic (0 of -1) shows there is no acquisition being described.
+
+3.4 The historical physical response, unchanged
+  Response    af00000c0000030800001d4443000000
+  Incumbent   outcome=observed asc=0 ascq=0 temperature='29'
+              noException=true reportedException=false
+  Reading it with the oracle: of the 8 parameter data bytes, byte 4 (ASC) is
+  0x00, byte 5 (ASCQ) is 0x00 and byte 6 (temperature) is 0x1D = 29. The
+  corrected interpretation stays ASC 0x00, raw ASCQ 0x00, no informational
+  exception reported, temperature 29 C.
+
+--------------------------------------------------------------------------------
+4. What this record does not claim
+--------------------------------------------------------------------------------
+* No physical diagnostic command was issued, no disk was read or woken, and no
+  production service was restarted or deployed to produce this record.
+* Nothing here is evidence of physical validation of expanded acquisition.
+* Both historical receipts were read-only inputs; neither was modified.
