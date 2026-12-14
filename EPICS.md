@@ -1311,6 +1311,52 @@ storage device.
   only then request the operator authorization for deployment and one physical
   diagnostic. The physical operation was **not** performed and must never be
   described as performed.
+* **Finalization (this ACT, `…#FINALIZATION`):** the residual gaps were closed
+  and the ACT re-closed with **one** named boundary. The stale `daemon`
+  integration expectation was corrected against the supported
+  `serve --config <path>` contract while all five refusal assertions were kept
+  (reversal: exactly 3 checks fail when the obsolete message returns). Synthetic
+  fixture mode was proved to have no path to native SG_IO on nine negatives and
+  two reversals, each asserting `nativeTransportEntriesObserved() == 0`
+  (reversal to fallback: 36/38 fail). Detector promotion now requires a producer
+  witness — the earliest responsible boundary is record admission, which fails
+  closed (reversal: exactly 2 of 530 checks fail). A refusal publishes a truthful
+  receipt with no `gsAuthorised` masquerading as a guard decision, and the
+  reversal of zero-value report serialisation fails 2 lifecycle checks. The
+  fixture lifecycle registers its loop once, installs its trap before the first
+  mutation and settles on the exception path; the campaign is **77 checks, 0
+  failed** with `invocation_attachments_remaining=0`, and the five request-claim
+  crash cases are pinned (reversal of `claimIsOrphaned`: exactly 3 durability
+  checks fail). The whole finalization ran on the repository's actual pin, Nim
+  **2.4.2** (reconciled from `ci.yml`/`install_nim_toolchain.sh`, installed
+  side-by-side in an invocation-owned path), and the authoritative
+  `tools/gate_build_test.sh` returned **PASS, `GATE_EXIT=0`, including
+  integration and isolation** (4 concurrent unit runs, 2 concurrent integration
+  runs). Exactly one production executable is staged with the reconciled detector
+  record: commit `6c707c1`, sha256
+  `a11c3a50d984d98f5b0cefd1aea378a219f8df77d0007e44b2f9d853d48a5070`,
+  3 697 168 bytes, `build_variant production`, libblkid linked with **no**
+  metadata-writing interface, fixture authority absent (with the test build as
+  the detecting control), at `/root/irk-stage/final-6c707c1/` beside
+  `residual-detectors.record` (`9ca2dbe6…`, 919 bytes). The artifact's
+  provenance is proved by tree identity, not assertion: 596/596 files of the
+  committed tree verify byte-for-byte against the gate's build tree. The
+  superseded `ae495a2` artifact is marked `SUPERSEDED.md`, not deleted.
+  Invocation-owned resources are settled: loops 5/6/7 detached one at a time
+  behind a backing-file guard, five roots and five invocation directories removed
+  by explicit name, with loops 0–4, the predecessor fixture service and all 47
+  transient job units preserved. Production was re-observed unchanged —
+  `107a3dad…`, MainPID 369830, authority digests `868c96cb…`/`57c3e6fe…`, and the
+  installed 539-byte 4-row record **not** replaced — and nothing was deployed.
+  **The boundary that remains:** six incumbent CI gates (`gate_mutation_isolation`,
+  `gate_requalification_decision`, `gate_fault_injection`, `gate_independent_check`,
+  `gate_secret_scan`, `gate_storage_non_vacuity`) could not reach a verdict on the
+  lab host, which has no `git`, `gitleaks` or `check-jsonschema`; they are
+  recorded as environment failures, never as passes, and no gate was weakened.
+  Terminal disposition stays `SAS_DIAGNOSTIC_SUBMISSION_INTEGRATION_INCOMPLETE`
+  with that single boundary named; the next operator action is mechanical — run
+  those gates on a native CI runner against `6c707c1` — and the staged candidate
+  must not be commissioned before they are green.
 * **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01/`
   — `w1-entry-refusal.log`, `w1-repair-witness.log`,
   `w2-reversal-omission-restored.log`, `w2-reversal-correction-restored.log`,
