@@ -1,0 +1,11 @@
+staged: /root/irk-stage/ae495a2/ironkeeper
+commit ae495a245030d2691e2253d2711332b1ed7bbe19
+sha256 a491e1c62ef1d9991c16fffe77a7d383c4775cd66284a99b86a6aeb18940544d
+file ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dyn
+/root/irk-stage/ae495a2/ironkeeper
+staged_listing
+total 1953
+-rwxr-xr-x 1 root root 3691944 Dec 14 05:44 ironkeeper
+-rw-r--r-- 1 root root     221 Dec 14 05:44 MANIFEST.txt
+deployed_sha256 107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303
+staged_sha256 a491e1c62ef1d9991c16fffe77a7d383c4775cd66284a99b86a6aeb18940544d

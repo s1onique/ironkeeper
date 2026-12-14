@@ -1,0 +1,7 @@
+artifact sha256 a491e1c62ef1d9991c16fffe77a7d383c4775cd66284a99b86a6aeb18940544d
+file ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=0b1b1416b254ea29731fa9e6cb8ba24371208ac5, for GNU/Linux 3.2.0, not stripped
+test_seam_marker_occurrences 0
+linkage
+	libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1 (0x00007618f1e03000)
+incumbent_sha256 107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303
+incumbent_mtime 2026-12-14 04:05:07.098637046 +0300

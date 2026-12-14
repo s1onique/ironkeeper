@@ -1321,6 +1321,133 @@ storage device.
 
 
 
+#### Continuation-01 — receipt correction and the operational boundary (2026-12-14)
+
+* **Entry:** `319f69d`; the superseded staged subject remains `79562ff`,
+  marked `operational_qualification=failed` and `deployment_authorised=no`.
+  The deployed incumbent `da0d60a` (sha256 `107a3dad…`) was not replaced.
+* **W1 — receipt crash corrected:** the `SIGSEGV` was reproduced on native
+  Linux through the real `runWorker → runDiagnosticDispatch →
+  diagnosticReceipt → identityOf` chain. The invalid operand was the
+  `operation` field of the closure-hoisted `DiagnosticReceiptIdentity`. A
+  nested `proc refuse` captured `identity`; later creation of the `cancelled`
+  and `clock` closures moved and zeroed that environment before the receipt
+  constructor read it. The correction replaces the nested closure with the
+  top-level `refuseDiagnostic(stateDirectory, jobId, identity, reason)` and
+  passes the identity explicitly at every refusal site. `classifyReceipt`
+  remains the only classifier; no nil suppression or empty success report was
+  added. `tests/unit/service_diagnostic_tests.nim` now covers missing observed
+  identity and missing report; the focused regression is
+  `tests/operational/w1_receipt_crash.sh`. The corrected clean test-seam build
+  published a durable refusal (`worker_rc=3`); the reverted predecessor build
+  (`32c13145…`) died at `identityOf` with `worker_rc=139` and no receipt —
+  non-vacuity is observed. Evidence: `w1-correction.md`,
+  `w1-receipt-crash-reproduction.log`.
+* **W2 — operational fixture witness:** the predecessor logic is under
+  repository custody at `tests/operational/w2_witness.py`. It owns an explicit
+  loop fixture, isolated `/var/lib` state root and Unix socket, bounded
+  execution, real systemd supervision, structured assertions, evidence capture
+  and cleanup. A test-build-only diagnostic transport in
+  `src/ironkeeper/service/diagnostic_executor.nim` is gated by
+  `-d:ironkeeperTestSeams`, checks the exact fixture subject and registration,
+  fails closed on mismatch or missing response, records the issued roster,
+  never calls SG_IO, and is compiled out of production. The control plane
+  forwards its environment only in a test build. The accepted resolver
+  correction `1c2271f` is retained. The guard's exact operation identity was
+  corrected to admit `opSasDiagnostics`; it does not bypass identity,
+  ownership, authority, submission or publication.
+* **What the actual socket witness established:** submission was accepted over
+  the real Unix socket (`job-20261214T015243Z-0001`); the durable job, frozen
+  manifest and submission carried the diagnostic operation and policy
+  `irk-ownership-policy-1`; a real systemd unit
+  `ironkeeper-job-20261214T015243Z-0001.service` ran the pinned executable
+  (`0a2e9c85…`) with an invocation identity; worker custody was established;
+  and a durable terminal receipt was published. The receipt is a **refusal**,
+  not the positive path: `questions_asked=0`, `command_evidence=[]`, and no
+  fixture journal was created. No surface-reader entry and no physical
+  command occurred.
+* **Exact first unestablished boundary (C07):** after admission, the
+  post-acquisition ownership revalidation refused because the residual
+  obligations were unresolved: `zfs_residual_label`, `lvm_residual` and
+  `md_residual` are `unsupported` by the qualified libblkid 2.41.5 detector
+  set. The provider rows, the two admission reasons, and the empty command
+  evidence are preserved in the terminal receipt. The fixture identity
+  authority establishes identity only; it cannot establish residual metadata
+  absence. The guard correctly refuses to treat an unqualified library as
+  evidence of absence. No test-build residual-ownership seam exists, and
+  waiving the obligation for read-only diagnostics is a safety decision that
+  was not taken unilaterally.
+* **W3 — operational qualification established (2026-12-14):** the positive
+  witness ran end to end over the real path — Unix socket submission →
+  resolver → maintenance-authority admission → durable submission → systemd
+  worker unit → worker re-admission → diagnostic executor → fixture
+  transport → durable receipt → RPC → HTTP. The receipt carried 13 command
+  evidence rows for 13 planned questions, `completeness=complete`, the fixture
+  journal matched the roster 13 issued / 13 intended, the terminal state
+  classified `completed`, no surface-reader artefact reached the job, and RPC
+  and HTTP carry the same evidence. The guard consumed **real qualified
+  residual detectors**: the invocation-owned state root was seeded by the
+  incumbent native qualification over the producer-created media, qualifying
+  `zfs_member`, `LVM2_member` and `linux_raid_member` for the exact linked
+  library configuration. No synthetic residual-absence provider was used.
+  Evidence: `w3-operational-qualification.md`, `w3-campaign13.log`
+  (66 checks, 0 failed).
+* **Defects found and corrected:** (1) `operations.authorityPath` resolved a
+  document name under production `AuthorityRoot` while the maintenance
+  boundary observes `authorityDirectory()`, so under the isolated seam the two
+  could never name the same document and no submission was admissible; it now
+  resolves through `authorityDirectory()`, which *is* `AuthorityRoot` in a
+  production build. (2) The worker unit never received
+  `IRONKEEPER_TEST_AUTHORITY_ROOT`, so the control plane judged the
+  invocation's document while the worker observed the production one and
+  refused for a scope mismatch; the test-seam-only forwarding block now
+  forwards it. (3) `prepareSubmission` wrote the job artefacts **before**
+  consulting the request identity, so a refused duplicate left an empty job
+  directory; the identity decision and the exclusive claim now precede every
+  durable artefact and a failed publication releases the claim. The replay
+  witness caught this (`w3-campaign10.log`, 50 checks, 1 failed, `2 -> 3`) and
+  is green after the fix (`w3-campaign13.log`, `2 -> 2`).
+* **Negative matrix and resolver non-vacuity:** each of the eight causal
+  negatives now runs against the matched passing baseline, mutates one
+  prerequisite, and asserts the exact rejecting authority, no durable job and
+  **zero** transport commands (`26 -> 26`). Resolver non-vacuity was
+  demonstrated by experiment: with a temporarily restored resolver omission the
+  witness fails on the closed-vocabulary negative
+  (`w3-campaign12-omitted.log`); the omission was removed and the witness
+  re-ran green.
+* **W4 — committed, built and staged (not deployed):** commit
+  `ae495a245030d2691e2253d2711332b1ed7bbe19` carries the implementation, tests,
+  harness and evidence. Exactly one Linux amd64 production executable was
+  built from that commit via `git archive` and verified: sha256
+  `a491e1c6…`, ELF x86-64, **zero** test-seam markers, links
+  `libblkid.so.1`, and the gate's read-back reports no libblkid writing
+  interface. It is staged at `/root/irk-stage/ae495a2/` with a manifest and
+  **not deployed**: the incumbent `/usr/local/bin/ironkeeper` is still
+  `107a3dad…` and no unit was installed. No physical device was opened and the
+  production maintenance authority `868c96cb…` was unchanged throughout.
+* **Open boundary — the aggregate gate is red for an unrelated, pre-existing
+  reason:** `tools/gate_build_test.sh` passes type-check (all four), build,
+  unit and contract, and fails `test-integration` on **one check of 102**:
+  `tests/integration/cli_tests.nim` expects the removed `daemon` command to say
+  "not implemented", while the CLI says "there is no `daemon` command; the
+  persistent service is `ironkeeper serve --config <path>`" (exit 8,
+  `unsupported_operation`). Attribution: the message came from `7eef549`, the
+  expectation last changed in `669028b`, and `ae495a2` touches neither. It was
+  therefore already red at entry HEAD. It was **not** adjusted to obtain a
+  green verdict; the gate is reported as unmet.
+* **Consequences:** every amendment condition except the aggregate-and-artefact
+  pair is established by execution. `SAS_DIAGNOSTIC_SUBMISSION_INTEGRATION_` is
+  withheld pending an operator decision on the stale integration expectation
+  (refresh it to the current explicit refusal, or waive that check), after
+  which the aggregate can be re-run and the artefact staged as qualified.
+  Physical commissioning is not requested.
+* **Conserved:** the predecessor attempts and the predecessor-owned `/dev/loop4`
+  / `/var/lib/ironkeeper-fixture/campaign.img` were not modified; the superseded
+  `79562ff` staging record was not edited and remains unauthorized.
+* **Evidence:** `w3-operational-qualification.md`, `w3-campaign{,10,11,12-omitted,13}.log`,
+  `w4-qualification.md`, `w4-gate.log`, `w4-gate-integration.log`,
+  `w4-artifact.txt`, `w4-staging.txt`.
+
 ### ACT-IRONKEEPER-M2-SERVICE-AND-VISUAL-ATTESTATION-01 — persistent service and visual attestation
 
 * **Status:** in progress

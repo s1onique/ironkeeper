@@ -1,0 +1,7 @@
+FAIL integration (1 of 102 checks failed)
+  - T: the daemon says it is not implemented: expected to find not implemented in error: there is no `daemon` command; the persistent service is `ironkeeper serve --config <path>`
+error code: unsupported_operation
+
+ok   storage-integration (179 checks, 1749 ms)
+ok   storage-profiles (101 checks, 1605 ms)
+FAIL integration-suites (1 suite(s) failed)
