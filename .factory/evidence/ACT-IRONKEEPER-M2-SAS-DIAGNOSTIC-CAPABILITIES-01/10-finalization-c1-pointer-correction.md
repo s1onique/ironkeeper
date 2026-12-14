@@ -312,3 +312,133 @@ environmental reason recorded in section 6, pass inside the aggregate run,
 which is the environment the product's own gate provides.
 
 Terminal disposition: `SAS_DIAGNOSTIC_READY_FOR_PHYSICAL_COMMISSIONING`.
+
+## 10. FINALIZATION-C1 inline fix-forward
+
+Sections 8 and 9 record the subject `87fefa1`, and that subject is
+**SUPERSEDED**. It resolved the bit pointer as `7 - bitPointer`, which is the
+complement of the numbering the wire format uses, and it validated the extent
+only of the type `0x02` descriptor. The corrected subject is
+`da0d60ae29f0cf48dfc1a2c75fbc16b9c6fd48f4` ("Correct the bit-pointer numbering
+and the descriptor-chain extent check"), committed on ENTRY_HEAD
+`35c6c8fa275ae35873bab9c5bbc9515b730032d8`. Nothing else was reopened: no
+lifecycle, registry, executor, dashboard, ownership or worker module changed,
+no SCSI command or retry policy was added, no device was opened, and no
+historical evidence was modified in place.
+
+### 10.1 What was corrected
+
+| # | Correction | Evidence |
+| --- | --- | --- |
+| F6 | the resolved bit is the encoded bit pointer (`result.bitPointer`), not `7 - bitPointer`; Linux `scsi_debug.c` reports the START field (mask `0x01`) as bit pointer 0 and the power condition field (mask `0xf0`) as bit pointer 7 | witness 7 (`cb` -> bit 3) and witness 8, all eight pointers `c8`-`cf` in **both** sense formats |
+| D6 | every descriptor's extent is validated before the cursor advances, not merely type `0x02`, so a malformed trailing descriptor refuses the chain | witness 16, with its well-formed converse |
+| - | the oracle (`02-protocol-oracle.md`, R7) and section 1 of this document state the direct numbering; the witness tables and the two fixture comments follow the decoder | `02-protocol-oracle.md`, this document |
+| - | the trailing blank lines at the end of this document are removed | the file ends after this section |
+
+Byte 2 of a LOG SENSE CDB carries the page control in bits 7-6 and the page code
+in bits 5-0, so with the direct numbering `c8`-`cd` (bits 0-5) remain page-code
+rejection, `ce`/`cf` (bits 6-7) remain page-control evidence that establishes
+nothing, and `c0` carries no bit pointer and stays ambiguous.
+
+### 10.2 Non-vacuity of the boundary witnesses
+
+Reinstating `7 - result.bitPointer` and narrowing the extent check back to type
+`0x02` in the production file, rebuilding and running the protocol suite:
+
+```
+FAIL scsi_protocol_witnesses (32 of 313 checks failed)
+  - T: fixed c8 resolves to bit 0: expected 0 but got 7
+  - T: fixed cf classifies CDB byte 2 bit 7: expected csUnknown but got csObservedUnsupported
+  - T: descriptor c8 resolves to bit 0: expected 0 but got 7
+  - T: the malformed chain carries no field pointer: expected -1 but got 3
+  - T: a malformed trailing descriptor establishes nothing: expected csUnknown but got csObservedUnsupported
+  ... 32 failures in total
+REVERSED_EXIT=1
+```
+
+The accepted file was then restored (`REVERSED_REMNANTS=0` in the source tree)
+and the same command returned `ok scsi_protocol_witnesses (313 checks)`,
+`RESTORED_PROTOCOL_EXIT=0`. The boundary and trailing-descriptor witnesses
+therefore fail without the correction and pass with it.
+
+
+### 10.3 Native execution results
+
+Workstation (`darwin`, arm64, Nim 2.2.4), from `git archive da0d60a`, project
+flag set:
+
+```
+ok   scsi_protocol_witnesses (313 checks, 3 ms)             PROTOCOL_EXIT=0
+ok   service-diagnostic/plan (7 checks, 0 ms)
+ok   service-diagnostic/guard (16 checks, 0 ms)
+ok   service-diagnostic/boundary (11 checks, 0 ms)
+ok   service-diagnostic/executor (7 checks, 0 ms)
+ok   service-diagnostic/composition (29 checks, 4 ms)
+ok   service-diagnostic/lifecycle (37 checks, 12 ms)
+ok   service-diagnostic/capability (16 checks, 5 ms)
+ok   service-diagnostic/receipt (18 checks, 35 ms)
+skip service-diagnostic/dispatch (worker custody requires /proc)
+                                                            DIAG_EXIT=0
+```
+
+Aggregate unit suite (`all_unit_tests`, `-d:ironkeeperTestSeams`, `--mm:orc`),
+one run: **40 suites pass, `unit-suites` fails on one suite**, `service-durability`
+(6 of 177 checks). That suite is not touched by this correction (it imports no
+storage module) and its failing checks report that the state of a systemd unit
+could not be observed. The identical suite, compiled from a pristine
+`git archive` of ENTRY_HEAD `35c6c8f`, fails the same six checks:
+
+```
+FAIL service-durability (6 of 177 checks failed)
+ENTRY_HEAD_DURABILITY_EXIT=1
+```
+
+so the failure is an **environment failure** (no systemd unit observation on
+`darwin`), not a product failure and not a defect of this correction. The gate
+it serves is reported as unmet on this platform, not weakened. The laboratory
+host `root@192.168.50.201`, which provided the Linux native run for `87fefa1`,
+is unreachable from this execution environment (the `ssh` key cannot be read:
+`Load key ... Operation not permitted`), so no Linux native run and no
+`/var/lib/ironkeeper` staging exist for this subject. That is recorded as an
+environment failure as well; nothing here is reported as a native Linux result.
+
+### 10.4 The exact artefact and staging
+
+Built from `git archive da0d60a` - not from the working tree - with the
+project's own recipe:
+
+```
+git archive da0d60a | tar -x -C /tmp/irk-subject-da0d60a
+NIM="nim --nimcache:/tmp/irk-subject-da0d60a/nimcache" \
+  IRK_DEPS_PATH=$PWD/.deps/jschema sh tools/build.sh
+==> build complete
+BUILD_EXIT=0
+```
+
+| property | value |
+| --- | --- |
+| source identity | `da0d60a`, from `git archive` of that commit |
+| SHA-256 | `0e614e46e398167b0b34492990e698e46b2af9bc95a9ad5bed8a7a49ed184da6` |
+| platform | `darwin` arm64, `Mach-O 64-bit executable arm64` |
+| build variant | `production` (`ironkeeper version --json`: `0.1.0-dev`) |
+| libblkid backend | not compiled (`IRK_BLKID` unset on this host; the provider reports **unavailable**, never a negative signature) |
+| test seams | none (`ironkeeperTestSeams`: 0, `IRONKEEPER_TEST_TOOL_DIR`: 0) |
+| size | 2 485 560 bytes |
+
+Staged at `out/staging/finalization-c1-da0d60a/ironkeeper` (workspace-local,
+because `/var/lib/ironkeeper` is not writable on this platform) with a `STAMP`
+recording the subject, digest, variant, platform, size, the absence of test
+seams, the build recipe, `deployed=no` and `deployment_authorised=no`. The
+staged digest equals the build digest (`0e614e46...`), so the staged file is the
+built file and nothing was rebuilt to stage it.
+
+The subject `87fefa1` is marked **SUPERSEDED**, with `da0d60a` as its
+replacement. Its staged directory
+`/var/lib/ironkeeper/staging/finalization-c1-87fefa1/` is left untouched as
+predecessor evidence (`deployed=no`; the host is unreachable from this
+environment). No deployment, physical command, profile activation or storage
+admission was performed.
+
+Terminal disposition: `SAS_DIAGNOSTIC_READY_FOR_PHYSICAL_COMMISSIONING` at
+`da0d60a`, with the `darwin` durability-suite failure and the unreachable
+laboratory host recorded as environment failures.
