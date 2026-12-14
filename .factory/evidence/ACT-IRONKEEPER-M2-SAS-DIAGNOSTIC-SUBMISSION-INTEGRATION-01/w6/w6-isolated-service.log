@@ -1,0 +1,4 @@
+ironkeeper: listening on unix /root/irk-c1/w6-iso/control.sock and tcp 127.0.0.1:9187
+ironkeeper: source 3a17e47cdb4b5b7234196946ea3ffdeb4e2c10d3 (0.1.0-dev, production), executable 5262563366894c5b3947c6db0fe05e3bdff818b650e2b014d4bf722d585eb8e6
+ironkeeper: 15 physical device(s) observed; no operation is started by the service
+ironkeeper: stopped

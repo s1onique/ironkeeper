@@ -1,0 +1,32 @@
+{
+  "name": "ironkeeper",
+  "version": "0.1.0-dev",
+  "schema_versions": [
+    1
+  ],
+  "contract": "https://json-schema.org/draft/2020-12/schema",
+  "build_variant": "production",
+  "source_commit": "3a17e47cdb4b5b7234196946ea3ffdeb4e2c10d3",
+  "source_qualified": true
+}
+
+blkid_do_probe@BLKID_2.15
+blkid_do_safeprobe@BLKID_2.15
+blkid_free_probe@BLKID_2.15
+blkid_get_library_version@BLKID_1.0
+blkid_known_fstype@BLKID_1.0
+blkid_new_probe@BLKID_2.15
+blkid_probe_enable_partitions@BLKID_2.17
+blkid_probe_enable_superblocks@BLKID_2.17
+blkid_probe_get_value@BLKID_2.15
+blkid_probe_numof_values@BLKID_2.15
+blkid_probe_set_device@BLKID_2.15
+blkid_probe_set_partitions_flags@BLKID_2.17
+blkid_probe_set_superblocks_flags@BLKID_2.17
+blkid_reset_probe@BLKID_2.15
+blkid_superblocks_get_name@BLKID_2.20
+
+	libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1 (0x000078d1aeb7b000)
+/usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0
+116b712c143ac68bb59f6d8e32ed8e05e0772c730a9ba55ec544dd28916af58c  /lib/x86_64-linux-gnu/libblkid.so.1
+blkid from util-linux 2.41.5  (libblkid 2.41.5, 16-Jun-2026)

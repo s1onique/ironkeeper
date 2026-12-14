@@ -1,0 +1,11 @@
+5262563366894c5b3947c6db0fe05e3bdff818b650e2b014d4bf722d585eb8e6  ironkeeper
+9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c  residual-detectors.record
+
+ironkeeper-qualification-record	1
+qualification	linux_raid_member	2.41.5	16-Jun-2026	480	4	0	sha256:3cca5c5159f846e77054401b0618d6fff7f67d6b6d774c4aff3ba39514d3f960
+qualification	LVM2_member	2.41.5	16-Jun-2026	480	4	0	sha256:42dd43729092fa5b17a62fb96825f193e5a9e1a437b421cf63ff6ad53b00960d
+qualification	LVM2_member	2.41.5	16-Jun-2026	480	4	0	sha256:843049f07c5babd46ad3facb527360ca82b111e68f1d17236dc6f1bed033c84d
+qualification	zfs_member	2.41.5	16-Jun-2026	480	4	0	sha256:2990a23dfa0c75ddc672a433d56c073f128b2fd66509d96dbc5cf916b1173f75
+qualification	zfs_member	2.41.5	16-Jun-2026	480	4	0	sha256:f021948941230aaa6cbeff91c90e8c07cd2c179b9fdfb89df70d9fdd9d8a848f
+qualification	LVM2_member	2.41.5	16-Jun-2026	480	4	0	sha256:db57341d116b07fe91bedb18be13f2bd01a98c72ecc22acd6267542602793bdd
+qualification	linux_raid_member	2.41.5	16-Jun-2026	480	4	0	sha256:42e75d99e52cb1aa7263b1511969239e131fc10301a23e231ab19de9f99743f5

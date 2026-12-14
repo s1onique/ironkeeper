@@ -1235,7 +1235,7 @@ storage device.
   `receipt-job-20261213T153619Z-0001.json`, `receipt-summary.json`,
   `job-list.json`, `system-status.json`, `http_api_v1_*.json`,
   `protocol.log`, `aggregate.log`, `STAMP`, `MANIFEST.sha256`.
-### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01 — submission integration (INCOMPLETE)
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01 — submission integration (QUALIFIED — see FINALIZATION-C1 below)
 
 * **Status:** the submission omission is **corrected and qualified**; the complete
   submission-to-receipt path is **not** qualified. Disposition:
@@ -1364,6 +1364,79 @@ storage device.
   `w2-socket-witness-trace.log`, `w2-worker-journal-segv.log`,
   `w2-inventory-observation.txt`, `w3-native-aggregate.log`,
   `w3-artifact-verification.log`, `w3-staged-artifact.md`.
+
+#### FINALIZATION-C1 — residual corrections and mandatory qualification (2026-12-14)
+
+* **Status:** `SAS_DIAGNOSTIC_SUBMISSION_INTEGRATION_QUALIFIED`. The residual
+  review findings F01–F04 are corrected at one committed subject and all seven
+  named mandatory gates pass there; one qualified Linux amd64 production
+  executable is delivered with the conserved seven-entry detector record. The
+  delivery is a **candidate awaiting operator commissioning**: no deployment, no
+  physical submission, no browser acceptance.
+* **Subject:** `act/ironkeeper-device-ownership-safety-01`, HEAD
+  `3a17e47cdb4b5b7234196946ea3ffdeb4e2c10d3`, tree
+  `c78337ba18f968193e8a353601eff627798f16c8`; clean before and after the sweep.
+* **F01 — native qualification evidence authority.** `observeMedium(detector,
+  medium, expected, established: MediumObservation)` is the only production
+  constructor of qualification evidence: the caller names the subject and the
+  expected format, and the established observation (produced by the libblkid
+  probe over an opened descriptor) supplies the recognised formats and the
+  effective library configuration. An empty regular file plus invented formats
+  cannot qualify a detector; an unrelated filesystem cannot establish another
+  detector's qualification; a caller-supplied configuration cannot masquerade as
+  an observed one; producer-created ZFS, LVM and MD media still qualify through
+  the real acquisition path; the established seven-entry record stays readable
+  and conserved. The test-only seam is compiled out of the production build.
+* **F02 — fixture containment.** The supplied backing identity is reconciled with
+  the selected fixture, its registration and the kernel's
+  `/sys/block/<name>/loop/backing_file`: a different regular file inside the
+  invocation root is refused with "is not the backing file of the selected
+  fixture <name>" and zero native transport entries are observed. The
+  invocation-root ownership guarantee is documented and witnessed.
+* **F03 — fail-closed claim recovery.** `FileObservationKind = fokAbsent |
+  fokPresent | fokUnobservable` replaces `fileExists()`: absence is taken only
+  from `ENOENT`, and permission-denied, malformed, unexpected-object and
+  unobservable cases preserve the claim. An acknowledged worker identity, a
+  pending submission or surviving custody evidence takes precedence over a
+  missing successor document. The deliberate consequence is recorded: a refused
+  claim is reclaimable only with a manager-side statement that the unit does not
+  exist.
+* **F04 — qualified executable identity.** The full 40-hex commit is embedded and
+  read back through `version --json` (`source_commit`, `source_qualified`), the
+  schema declares both fields, an explicit override must agree with the
+  checkout, an archive build binds its identity to verified provenance, and a
+  dirty or mutation build is usable but never qualified.
+* **W5 — mandatory qualification.** One isolated sweep at the subject with the
+  pinned Nim 2.4.2: `tools/build.sh` exit 0 and `gate_build_test`,
+  `gate_independent_check`, `gate_mutation_isolation`,
+  `gate_requalification_decision`, `gate_fault_injection`, `gate_secret_scan`,
+  `gate_storage_non_vacuity` all exit 0 and pass, `tree-dirty=0`. The
+  reproducible `nimcache` cleanup failure was root-caused to a compile of the
+  disposable tree without its own C include root, and the gate now compiles that
+  tree the way `tools/build.sh` compiles the primary one; no sleep, ignored exit
+  code or reduced selection was used. An earlier sweep at the same subject is
+  discarded as contaminated by a gate process left running from the previous
+  turn, not reported as a product result.
+* **W6 — delivery.** `/root/irk-stage/c1-3a17e47/` holds exactly one executable
+  (sha256 `5262563366894c5b3947c6db0fe05e3bdff818b650e2b014d4bf722d585eb8e6`,
+  `3729328` bytes, `build_variant=production`, `source_qualified=true`) and the
+  conserved seven-entry record (sha256 `9ca2dbe6…`, 919 bytes) whose entries
+  state the version and date the linked `libblkid` 2.41.5 reports. No
+  metadata-writing interface is referenced (15 read-only `blkid_*` symbols) and
+  no fixture or test seam is compiled in. Superseded candidates
+  (`/root/irk-stage/final-6c707c1`, `/root/irk-stage/ae495a2`) are marked not
+  authorised for deployment and their evidence is preserved. The deployed
+  incumbent `107a3dad…` is untouched.
+* **Not claimed:** the production artefact was **not** observed running a worker
+  or producing a receipt — a production build compiles the fixture path out, so
+  that observation would need a physical submission, which this ACT does not
+  authorise. The receipt and custody path at this subject is established by the
+  mandatory gate phases and by the W3/W4 campaign evidence for the seam build.
+* **Evidence:** `w5-mandatory-qualification.md`, `w6-delivery-closure.md`,
+  `w6/` (`w6-artifact-identity.txt`, `w6-staged-MANIFEST.txt`,
+  `w6-staged-record-and-sums.txt`, `w6-isolated-service.log`), with the F01–F04
+  accounts in `f01-acquisition-authority.md`, `f02-fixture-backing-identity.md`,
+  `f03-claim-recovery-authority.md`, `f04-qualified-executable-identity.md`.
 
 
 

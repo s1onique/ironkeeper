@@ -1,0 +1,29 @@
+ironkeeper deployment candidate -- ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-SUBMISSION-INTEGRATION-01 FINALIZATION-C1
+
+source_commit         = 3a17e47cdb4b5b7234196946ea3ffdeb4e2c10d3 (full commit, embedded and read back)
+source_tree           = c78337ba18f968193e8a353601eff627798f16c8
+branch                = act/ironkeeper-device-ownership-safety-01
+tree_state_at_build   = clean (git status --porcelain = 0 before and after the build)
+
+executable            = ironkeeper
+executable_sha256     = 5262563366894c5b3947c6db0fe05e3bdff818b650e2b014d4bf722d585eb8e6
+executable_size       = 3729328 bytes
+architecture          = ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=18963643ad216c71f3cf640da8402a2cb34f82bc, for GNU/Linux 3.2.0, not stripped
+build_variant         = production (ironkeeper version --json: build_variant=production, source_commit=3a17e47cdb4b5b7234196946ea3ffdeb4e2c10d3, source_qualified=true)
+test_seams            = none: strings occurrences of IRONKEEPER_FIXTURE_AUTHORITY=0, IRONKEEPER_TEST_TOOL_DIR=0, ironkeeperTestSeams=0, fixtureTransport=0, IRONKEEPER_FIXTURE=0
+libblkid_linked       = libblkid.so.1 -> /usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0 (object sha256 116b712c143ac68bb59f6d8e32ed8e05e0772c730a9ba55ec544dd28916af58c); runtime identity "blkid from util-linux 2.41.5 (libblkid 2.41.5, 16-Jun-2026)"
+metadata_writing_iface= none: 15 undefined blkid interfaces (do_probe, do_safeprobe, free_probe, get_library_version, known_fstype, new_probe, probe_enable_partitions, probe_enable_superblocks, probe_get_value, probe_numof_values, probe_set_device, probe_set_partitions_flags, probe_set_superblocks_flags, reset_probe, superblocks_get_name); 0 match blkid_do_wipe|blkid_wipe_all|blkid_probe_set_value|blkid_partlist_add
+compiler              = Nim 2.4.2 [Linux: amd64], sha256 c03003752b4dba5bae4b9a6f8807dbf8961a92650815093cef6c1ab72966b006 at /root/irk-c1/tmp/nim/nim-2.4.2/bin/nim
+build_recipe          = IRK_QUALIFIED_BUILD=1 IRK_BLKID=1 IRK_DEPS_PATH=<repo>/.deps/jschema NIM=<pinned Nim 2.4.2> bash tools/build.sh
+build_log             = /root/irk-c1/w6-build.log (build exit=0; the build itself reads the linkage back: "build/ironkeeper links libblkid.so.1 /lib/x86_64-linux-gnu/libblkid.so.1 and references no libblkid writing interface")
+gates_at_subject      = tools/build.sh + gate_build_test, gate_independent_check, gate_mutation_isolation, gate_requalification_decision, gate_fault_injection, gate_secret_scan, gate_storage_non_vacuity: all exit=0, PASS (log /root/irk-c1/w5-sweep-final2.log, 2026-12-14T12:57:18+03:00 .. 13:35:27+03:00, HEAD/tree re-recorded after the sweep, tree-dirty=0)
+
+sibling_variant       = build/ironkeeper-testing sha256 95796f0d855b4980e48780584d2094f0082ec46db187a8872d9aee6275dc68a0 (same commit, test-enabled; never shipped)
+detector_record       = residual-detectors.record
+detector_record_sha256= 9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c
+detector_record_size  = 919 bytes
+detector_record_note  = the conserved reconciled qualification record, 7 entries, produced through the production reader/renderer; every entry states library_version 2.41.5 and library_date 16-Jun-2026, which are the version and date the linked library reports, and every entry names a detector (zfs_member, LVM2_member, linux_raid_member) that the linked library enumerates and that the native campaign at this subject recognised on producer-created media
+
+incumbent_preserved   = /usr/local/bin/ironkeeper sha256 107a3dadb740850ce7a169769c5a192e5ce4978ecf33e0a8cdecd8e23d332303 (deployed, active, InvocationID a0cceda3084045b7ba5edb2eeb21a9c9) -- not replaced, not restarted
+not_authorised        = deployment. This is a candidate awaiting operator commissioning. No physical device was opened.
+staged_at_utc         = 2026-12-14T10:44:00Z
