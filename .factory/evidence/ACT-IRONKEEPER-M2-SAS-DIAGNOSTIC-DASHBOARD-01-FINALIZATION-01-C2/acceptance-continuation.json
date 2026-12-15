@@ -1,0 +1,580 @@
+{
+  "act": "ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-01",
+  "schema_version": 1,
+  "recorded_at": "2026-12-15",
+  "implementation_commit": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+  "witness_commit": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+  "predecessor_matrix": "acceptance-results.json (AC01-AC46 of the parent ACT, retained unedited)",
+  "statuses_used": [
+    "PASS",
+    "FAIL",
+    "BLOCKED",
+    "NOT_EXECUTED",
+    "RUNNING",
+    "RESULT_UNAVAILABLE",
+    "PENDING_OPERATOR",
+    "NOT_APPLICABLE"
+  ],
+  "conditions": [
+    {
+      "condition_id": "AC01_ENTRY_IDENTITY_RECONCILED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "HEAD 588e9cc and tree f326123 both observed; ancestry of b048b40/0ee6313/0f6244f/146f349 proven; only the untracked evidence directory present."
+    },
+    {
+      "condition_id": "AC02_PREDECESSOR_EVIDENCE_CONSERVED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "23 predecessor files present and unmodified; sha256 manifest recorded; no file recreated, stashed or normalised."
+    },
+    {
+      "condition_id": "AC03_EXISTING_CAMPAIGN_RESULTS_RECONCILED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "campaign DONE_ALL; storage-non-vacuity PASS, requalification PASS, fault-injection PASS, schema-drift PASS, independent-check PASS, secret-scan env-failure then pinned PASS, mutation-isolation FAIL 8/4."
+    },
+    {
+      "condition_id": "AC04_NO_DUPLICATE_GATE_CAMPAIGN",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "no gate, mutation sweep or qualification command was launched by this continuation; the three predecessor worktrees were read only."
+    },
+    {
+      "condition_id": "AC05_MUTATION_FAILURE_IDENTITIES_ESTABLISHED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "five entry failures and four successor failures recorded individually with probe name, expectation, observed diagnostic and exercised boundary."
+    },
+    {
+      "condition_id": "AC06_PINNED_ENVIRONMENT_REUSED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "Nim 2.4.2 linux/amd64, check-jsonschema 0.31.2, gitleaks 8.30.1, IRK_DEPS_PATH=/opt/nimdeps/jschema/src observed; nothing provisioned."
+    },
+    {
+      "condition_id": "AC07_INCUMBENT_STATE_CONSERVED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "production executable 750e2255..., service not restarted (MainPID 1012017), detector record 9ca2dbe6..., both historical receipts byte-identical, maintenance authority unchanged."
+    },
+    {
+      "condition_id": "AC08_REAL_BOUNDED_READ_AUTHORITY_ESTABLISHED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "one open, fstat on the descriptor, limit+1 consumption, digest of accepted bytes, no readFile fallback, no pathname reopen; the eleven required properties are tabulated in 10-bounded-read-and-cache.md."
+    },
+    {
+      "condition_id": "AC09_SINGLE_READ_GROWTH_WITNESS_NON_VACUOUS",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "BR07 grows the object after the descriptor inspection and before the read through a test-build-only seam; reversed implementation fails BR07 twice."
+    },
+    {
+      "condition_id": "AC10_ACCEPTED_BYTES_AND_DIGEST_CONSERVED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "BR13 asserts the digest equals sha256 of the accepted bytes and the byte count equals the digest input."
+    },
+    {
+      "condition_id": "AC11_RECEIPT_CONTAINMENT_CONSERVED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "BR11 and BR12: the descriptor that is verified is the descriptor that is read, exactly one open, symlink semantics unchanged."
+    },
+    {
+      "condition_id": "AC12_CACHE_ACCOUNTING_CONSERVED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "CA01-CA04 and CA15 with derived residentBytes and one removal authority."
+    },
+    {
+      "condition_id": "AC13_REPUBLICATION_DOES_NOT_LEAK_ACCOUNTING",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "CA09 runs 40 publish/remove/republish cycles asserting the conservation after every step; the reversed build fails CA09."
+    },
+    {
+      "condition_id": "AC14_CACHE_EVICTION_CONSERVES_HISTORICAL_EVIDENCE",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "CA10-CA14: entry and byte eviction, recently-used survival, historical selection after eviction, reconstruction by a fresh index."
+    },
+    {
+      "condition_id": "AC15_OBSERVATION_STATES_REMAIN_DISTINCT",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "SB01-SB14 through terminalReceipt, derivedInterpretationDocument and route: absent, unobservable, too_large, invalid, present are distinct in the HTTP message."
+    },
+    {
+      "condition_id": "AC16_DERIVED_BINDING_FAILS_CLOSED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "SB05 and SB10: an oversized or unobservable receipt never establishes a derived binding."
+    },
+    {
+      "condition_id": "AC17_W1_REGRESSION_WITNESSES_GREEN",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "ok service-bounded-evidence (104 checks, 19320 ms), exit 0, plus gate: PASS build-test on the same tree."
+    },
+    {
+      "condition_id": "AC18_UNKNOWN_PARTITION_MODES_REFUSED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC19_HISTOGRAM_METADATA_CONSERVED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC20_GEOMETRY_NOT_SELF_ATTESTED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC21_EVENT_DERIVATION_TRUTHFUL",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC22_ORACLE_NEGATIVE_CONTROLS_NON_VACUOUS",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC23_FRONTEND_NEGATIVE_CACHE_SAFE",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC24_FRONTEND_RECENCY_POLICY_TRUTHFUL",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC25_ASYNCHRONOUS_RESPONSE_ORDERING_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC26_CROSS_DEVICE_RESPONSE_ISOLATION_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC27_DERIVED_REFETCH_BOUNDARY_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC28_OPERATOR_STATE_CONSERVATION_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC29_W2_REGRESSION_WITNESSES_GREEN",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+    },
+    {
+      "condition_id": "AC30_MUTATION_FAILURE_MATRIX_COMPLETE",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+    },
+    {
+      "condition_id": "AC31_FAILED_PROBES_CAUSALLY_CLASSIFIED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+    },
+    {
+      "condition_id": "AC32_EXECUTED_MUTATION_IDENTITY_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+    },
+    {
+      "condition_id": "AC33_REACHABLE_DEFECTS_CORRECTED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+    },
+    {
+      "condition_id": "AC34_FOCUSED_MUTATION_DISCRIMINATORS_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+    },
+    {
+      "condition_id": "AC35_MUTATION_SELECTION_CONSERVED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+    },
+    {
+      "condition_id": "AC36_RESTORATION_AND_PRIMARY_TREE_CONSERVED",
+      "status": "NOT_EXECUTED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+    },
+    {
+      "condition_id": "AC37_FINAL_SUBJECT_COMMITTED",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC38_PRODUCT_AND_TEST_SUBTREES_CLEAN",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC39_REQUIRED_REVERSAL_WITNESSES_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC40_PINNED_NATIVE_TOOLCHAIN_VERIFIED",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC41_BUILD_TEST_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC42_SCHEMA_DRIFT_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC43_INDEPENDENT_CHECK_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC44_SECRET_SCAN_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC45_MUTATION_ISOLATION_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC46_STORAGE_NON_VACUITY_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC47_REQUALIFICATION_DECISION_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC48_FAULT_INJECTION_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC49_ALL_GATE_RESULTS_SUBJECT_BOUND",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC50_NO_UNSETTLED_GATE_MUTATIONS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+    },
+    {
+      "condition_id": "AC51_ONE_EXACT_PRODUCTION_ARTIFACT_STAGED",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC52_NATIVE_LINKAGE_AND_SEAM_EXCLUSION_VERIFIED",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC53_DETECTOR_RECORD_APPLICABILITY_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC54_FINAL_DECODER_INTERPRETATION_BOUND",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC55_ISOLATED_CANDIDATE_ACTUALLY_RUNNING",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC56_RUNNING_ARTIFACT_IDENTITY_ESTABLISHED",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC57_LIVE_HTTP_CAMPAIGN_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC58_LIVE_RPC_CAMPAIGN_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC59_HISTORICAL_EVENT_AND_HISTOGRAM_CONSERVATION_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC60_LARGE_RESPONSE_RETRIEVAL_CONSERVED",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC61_ISOLATED_RESTART_CONSERVATION_PASS",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC62_NO_UNAUTHORIZED_OPERATION_OR_REPLAY",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC63_BROWSER_ACCEPTANCE_PASS_OR_EXPLICIT_PENDING_OPERATOR",
+      "status": "NOT_EXECUTED",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+    },
+    {
+      "condition_id": "AC64_PREDECESSOR_EVIDENCE_CONSERVED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "All 23 predecessor files are present and byte-identical; the continuation added 09, 10 and this matrix without editing historical captures."
+    },
+    {
+      "condition_id": "AC65_ACCEPTANCE_MATRIX_COMPLETE",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "acceptance-continuation.json",
+      "evidence_digest": "",
+      "reason": "All 70 conditions of this ACT are present with status, subject, evidence path, digest and reason; the predecessor AC01-AC46 matrix is retained separately in acceptance-results.json."
+    },
+    {
+      "condition_id": "AC66_EPIC_BOARD_RECONCILED",
+      "status": "PASS",
+      "subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+      "evidence_path": "EPICS.md",
+      "evidence_digest": "",
+      "reason": "EPICS.md records the two implementation commits, F01-F03 corrected, the single gate result actually obtained, and that W2-W5 are not done and no artifact is staged."
+    },
+    {
+      "condition_id": "AC67_EVIDENCE_COMMITTED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "10-bounded-read-and-cache.md",
+      "evidence_digest": "ff22f8dd7b4073c66a645520b5974e8998cefe727a31560be0ddb213fe99ad19",
+      "reason": "The continuation evidence, the acceptance matrix and the EPICS reconciliation are committed as an evidence-only descendant; the implementation and test subtrees are unchanged by that commit."
+    },
+    {
+      "condition_id": "AC68_INVOCATION_RESOURCES_SETTLED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "The reversal tree and its binaries were removed; /root/irk-c2f-wt and /root/irk-c2f-logs are retained deliberately as the qualification worktree and its logs; the predecessor roots were not modified or removed; no background command was left unconsumed."
+    },
+    {
+      "condition_id": "AC69_DEPLOYMENT_AND_ROLLBACK_HANDOFF_READY",
+      "status": "BLOCKED",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "No qualified successor exists, so no executable digest, rollback executable or operator procedure can be handed over. The prerequisite is W4/W5."
+    },
+    {
+      "condition_id": "AC70_PRODUCTION_AND_HISTORICAL_STATE_CONSERVED",
+      "status": "PASS",
+      "subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+      "evidence_path": "09-continuation-reconciliation.md",
+      "evidence_digest": "b908b1555a01c4aac82ab662870b151e90706285f09cc75307869eadd1ac720c",
+      "reason": "Closing observation: executable 750e2255..., service MainPID 1012017 not restarted, detector record 9ca2dbe6..., both receipts byte-identical, maintenance authority 868c96cb..., worker roster unchanged; no physical operation, no replay, no profile activation."
+    }
+  ]
+}

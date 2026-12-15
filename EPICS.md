@@ -2837,3 +2837,72 @@ decoder or tests: Seagate SCSI Commands Reference Manual Rev. J (100293068)
   is not advanced by this ACT.
 * **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/`.
 
+
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-01 — bounded observation, index accounting and observation states (2026-12-15)
+
+* **Scope actually performed.** `W0` (repository and gate reconciliation) and
+  `W1` (F01–F03). `W2`–`W5` were **not** executed and no condition belonging to
+  them is claimed. This entry records what exists, not what was intended.
+* **Implementation commits.**
+  `bf25ed1499c3450dbe73d1a290ee4c2e5846fdee` (tree
+  `14fb1306fe0287e5f8130909595926e75f5d4d9f`) corrects the production modules;
+  `a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a` (tree
+  `e0ff57e07279a0063c35fe60f03a5becf2622c50`) adds the witnesses. Both descend
+  from the entry subject `588e9cc…`.
+* **F01 (bounded read) — corrected.** `atomic.readBounded` checked a size and
+  then read the pathname unbounded, and `observeFile` inspected the path with
+  `stat` before calling it, so growth between the two operations was read whole
+  and a replaced name could substitute another object. Both now use the
+  incumbent descriptor authority: one `open` (non-blocking, close-on-exec),
+  `fstat` on the descriptor, at most `limit + 1` bytes consumed, the declared
+  size reconciled against the bytes accepted, the digest computed from exactly
+  those bytes, `EINTR` retried, no `readFile` fallback and no second open.
+  `FileObservationKind` gained `fokTooLarge`.
+* **F02 (index accounting) — corrected.** The `receiptAbsent` branch dropped an
+  entry without retiring its byte count or its last-use stamp. There is now one
+  removal authority (`forgetReceipt`) for absence, unobservability, invalid JSON,
+  oversize, replacement and eviction, and `residentBytes` is derived from the
+  entries, so occupancy equals the sum of the retained versions by construction.
+  The 64-entry and 64 MiB limits are unchanged.
+* **F03 (observation states) — corrected.** `too_large` was inferred from a
+  reason string and an unobservable receipt was reported as a missing one. The
+  dispositions are now typed: `no_terminal_receipt`, `receipt_empty`,
+  `receipt_unobservable`, `receipt_too_large`, and `absent` / `unobservable` /
+  `too_large` / `malformed` / `refused` / `bound` for a derived interpretation.
+  An unreadable or oversized receipt never establishes a derived binding.
+* **Witnesses.** `tests/unit/service_bounded_evidence_tests.nim`, registered in
+  `tests/unit/all_unit_tests.nim`: BR01–BR15, CA01–CA15 and SB01–SB14 (the same
+  states through `terminalReceipt`, `derivedInterpretationDocument` and the HTTP
+  `route`). BR07 grows the object after the descriptor inspection and before its
+  bytes are consumed, through a seam that exists only under
+  `-d:ironkeeperTestSeams`; it does not observe a larger file twice.
+  Result on the pinned toolchain: `service-bounded-evidence (104 checks)`, exit
+  0, and `gate: PASS build-test` on the same tree. Reverting the corrections
+  fails 12 of those checks (BR05, BR07, CA05–CA11, CA15).
+* **Qualification status — deliberately not claimed.** The eight mandatory gates
+  were **not** run as a subject-bound sweep; `gate_build_test` passed once on the
+  working tree and is not a substitute for `W4`. No production executable was
+  built for release, nothing is staged under `/root/ironkeeper-staging/`, no
+  isolated candidate was served and browser acceptance was not attempted.
+  `mutation_isolation` still fails 8/4 (successor) and 7/5 (entry); this
+  continuation diagnoses but does **not** correct it: the publication probe
+  archives its sandbox from a repository it is not running in, so the four
+  `publication-boundary` failures are recorded before the publication invariant
+  is observed at all.
+* **Production unchanged.** `/usr/local/bin/ironkeeper`
+  `750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1`,
+  `ironkeeper.service` not restarted (`MainPID=1012017`, started 2026-12-14
+  15:26:03 MSK), detector record `9ca2dbe6…`, both historical receipts
+  byte-identical, maintenance authority unchanged, no worker submitted.
+* **Dashboard status.** Source development remains **frozen** for this ACT; no
+  feature was added. `IRONKEEPER_DIAGNOSTIC_DASHBOARD_CORRECTION_INCOMPLETE` is
+  the truthful disposition of the continuation: W2–W5 are outstanding, so the
+  dashboard cannot be described as qualified, staged or commissioning-ready, and
+  `GO_OWNERSHIP_SAFETY` is **not** claimed.
+* **Physical mission unchanged.** No device was opened, no diagnostic was
+  submitted, no profile was activated and no storage was admitted. The seven
+  remaining SAS disks and the capability-aware `sas-used-v2` decision remain
+  outstanding and are not advanced by this ACT.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/09-continuation-reconciliation.md`,
+  `…/10-bounded-read-and-cache.md`, `…/acceptance-continuation.json`.
+
