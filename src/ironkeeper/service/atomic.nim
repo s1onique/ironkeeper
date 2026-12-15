@@ -14,7 +14,7 @@ import std/[os, json, posix, strutils, times]
 
 from ironkeeper/json/strictjson import parseStrict
 from ironkeeper/json/boundedread import openDocument, closeDocument, readDocument,
-  ofCouldNotOpen, ofNotRegularFile, rfTooLarge
+  verifyUnchanged, ObjectIdentity, ofCouldNotOpen, ofNotRegularFile, rfTooLarge
 from ironkeeper/util/sha256 import sha256
 
 const
@@ -102,11 +102,18 @@ proc readBounded*(path: string, limit: int): tuple[ok: bool, text: string, reaso
       $limit & " bytes")
   if not read.ok:
     return (false, "", "the file " & path & " could not be read")
-  # The bytes consumed must be exactly the object the descriptor declared. A
-  # disagreement means the file was mutated while it was being read, so what was
-  # read is not a version of anything and is refused rather than returned.
+  # The bytes consumed must be exactly the object the descriptor declared, and
+  # the object's own metadata must still describe the version that was
+  # inspected. The length comparison detects growth and truncation; the
+  # descriptor-bound metadata comparison detects a rewrite that kept the length
+  # identical, which the length alone cannot see. Either disagreement means what
+  # was read is not a version of anything, so it is refused rather than returned.
   if int64(read.text.len) != opened.size:
     return (false, "", "the file " & path & " changed while it was being read")
+  let consistency = verifyUnchanged(opened.descriptor, opened.identity)
+  if not consistency.unchanged:
+    return (false, "", "the file " & path & " is not a consistent observation: " &
+      consistency.reason)
   (true, read.text, "")
 
 proc readJsonDocument*(path: string, limit: int):
@@ -169,6 +176,14 @@ type
       ## it is computed from those bytes rather than from a second read of the
       ## path: re-reading the name could yield a different object, and then the
       ## digest would describe something nobody observed.
+    identity*: ObjectIdentity
+      ## The descriptor-bound identity of the object whose bytes were accepted.
+      ##
+      ## A consumer that records what it retained must record **this**, not a
+      ## separate look at the pathname. The two are different observations: the
+      ## name can name a different object by the time it is inspected again, and a
+      ## record built from the name would then describe one object's metadata
+      ## beside another object's bytes. Valid only for `fokPresent`.
 
 when defined(ironkeeperTestSeams):
   type PreReadObserver* = proc (path: string) {.closure.}
@@ -187,6 +202,60 @@ when defined(ironkeeperTestSeams):
   proc setPreReadObserver*(observer: PreReadObserver) =
     ## Install the pre-read observer. Pass nil to remove it.
     preReadObserver = observer
+
+proc entryPresentNoFollow*(path: string): bool =
+  ## Whether a directory **entry** exists at `path`, without resolving a symlink.
+  ##
+  ## This answers a different question from `fileExists`, and from an `open`:
+  ## it asks about the *name*, not about what the name resolves to. A dangling
+  ## symlink has an entry and no object, so an `open` of it fails with `ENOENT` on
+  ## the **target** while the entry - which something deliberately created - is
+  ## present. A caller that read that `ENOENT` as "nothing was ever written here"
+  ## would be wrong in exactly that case, so the distinction is made once, here.
+  var info: Stat
+  posix.lstat(path.cstring, info) == 0
+
+proc isSymlinkNoFollow*(path: string): bool =
+  ## Whether `path` is a symbolic link, asking about the name itself.
+  ##
+  ## A following `open` cannot answer this: it resolves the link and reports on the
+  ## target. The distinction matters wherever a name is trusted because of *where*
+  ## it lives, because a link is exactly how a name is made to live somewhere else.
+  var info: Stat
+  if posix.lstat(path.cstring, info) != 0:
+    return false
+  S_ISLNK(info.st_mode)
+
+proc intermediateSymlink*(root, path: string): bool =
+  ## Whether `root` itself, or any component of `path` strictly between `root`
+  ## and its final component, is a symbolic link.
+  ##
+  ## The **final** component is excluded on purpose: a documented final-component
+  ## symlink to a regular file is followed legitimately (BR11, SY05). What is
+  ## excluded is a link in the *path to* the name - the root itself, or a directory
+  ## on the way - because then the name no longer lives where it appears to, and
+  ## the evidence it should hold may be somewhere else entirely.
+  ##
+  ## This is a name-level check rather than a resolved-prefix comparison. A
+  ## resolved comparison would follow the very link it is meant to detect.
+  if root.len == 0 or path.len == 0:
+    return false
+  if isSymlinkNoFollow(root):
+    return true
+  if not path.startsWith(root & "/"):
+    # Not under the root at all: nothing to walk, and the caller decides.
+    return false
+  let relative = path[root.len + 1 .. ^1]
+  let components = relative.split('/')
+  var prefix = root
+  # The last component is the name under inspection, so it is not walked.
+  for index in 0 ..< max(0, components.len - 1):
+    if components[index].len == 0:
+      continue
+    prefix = prefix / components[index]
+    if isSymlinkNoFollow(prefix):
+      return true
+  false
 
 proc observeFile*(path: string, limit: int): FileObservation =
   ## Observe one path as absence, evidence, an oversized object, or an
@@ -247,9 +316,24 @@ proc observeFile*(path: string, limit: int): FileObservation =
       " changed while it was being observed, so the observation is not a " &
       "consistent version of it"
     return
+  # A length agreement is not a version agreement: an object rewritten with the
+  # same length yields the same byte count and different bytes. The descriptor is
+  # re-inspected through the same handle, so the comparison is between two
+  # observations of one object and never between two looks at a pathname. An
+  # object whose *pathname* was replaced while this descriptor stayed open is not
+  # affected: the descriptor still names the version it named, and that version is
+  # unchanged.
+  let consistency = verifyUnchanged(opened.descriptor, opened.identity)
+  if not consistency.unchanged:
+    result.reason = "the path " & path & " is not a consistent observation: " &
+      consistency.reason
+    return
   result = FileObservation(kind: fokPresent, text: read.text, reason: "",
                            acceptedBytes: read.text.len)
   result.digest = sha256(read.text.toOpenArrayByte(0, read.text.len - 1))
+  # The identity is the one the accepted descriptor reconciled, so a consumer that
+  # records what it retained records the object the bytes came from.
+  result.identity = opened.identity
 
 proc utcNow*(): string =
   ## The current instant as an RFC 3339 UTC timestamp.

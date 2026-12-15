@@ -29,6 +29,7 @@ import std/[json, os, strutils, tables, times]
 from ironkeeper/service/jobs import pathsOf
 from ironkeeper/service/atomic import observeFile, fokAbsent, fokPresent,
   fokTooLarge, fokUnobservable
+from ironkeeper/json/boundedread import ObjectIdentity
 from ironkeeper/storage/evidence import sha256Hex
 
 const
@@ -193,8 +194,23 @@ proc receiptPath*(stateDirectory, jobId: string): string =
   ## The path of one job's terminal receipt.
   pathsOf(stateDirectory, jobId).terminal
 
+func identityOfObject(observed: ObjectIdentity): ReceiptIdentity =
+  ## The receipt identity of an object this process actually **read**.
+  ##
+  ## The values come from the descriptor that produced the bytes, not from a
+  ## second look at the pathname. That is the whole point: a cached entry built
+  ## from the name could describe one object's metadata beside another object's
+  ## bytes when a different object is moved onto the former pathname between the
+  ## two observations.
+  ReceiptIdentity(presence: receiptPresent,
+                  size: observed.size,
+                  modifiedSeconds: observed.modifiedNanos div 1_000_000_000,
+                  modifiedNanos: int32(observed.modifiedNanos mod 1_000_000_000),
+                  inode: observed.inode)
+
 proc readBoundedReceipt(path: string, limit: int):
-    tuple[ok, oversized, unobservable, absent: bool, bytes, digest: string] =
+    tuple[ok, oversized, unobservable, absent: bool, bytes, digest: string,
+          identity: ObjectIdentity] =
   ## Read one receipt under the incumbent bounded observation.
   ##
   ## The reader is `atomic.observeFile`, not a second implementation: the path is
@@ -205,13 +221,18 @@ proc readBoundedReceipt(path: string, limit: int):
   ## The four outcomes stay distinct because they are different statements:
   ## the receipt was never published, the receipt could not be observed, the
   ## receipt is larger than the bound, or the receipt's bytes were read.
-  result = (false, false, false, false, "", "")
+  ##
+  ## The **descriptor-bound identity** of the object that yielded the bytes is
+  ## returned with them, so that the caller records the object it read instead of
+  ## a separate look at the name.
+  result = (false, false, false, false, "", "", ObjectIdentity())
   let observed = observeFile(path, limit)
   case observed.kind
   of fokPresent:
     result.ok = true
     result.bytes = observed.text
     result.digest = observed.digest
+    result.identity = observed.identity
   of fokAbsent:
     result.absent = true
   of fokTooLarge:
@@ -308,12 +329,14 @@ proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
         $EvidenceReceiptLimitBytes & "-byte bound while it was read, so it " &
         "was not indexed",
       "the terminal receipt is larger than the bound")
-  # Reconcile what was read against the file it was read from: if the identity
-  # moved or the byte count disagrees with the declared size, the file changed
-  # under us and this read is not a version that may be cached.
+  # Reconcile what was read against the object it was read from. The size is taken
+  # from the **descriptor** that produced the bytes, not from the pathname, so a
+  # replacement that moved the name between the two observations cannot make this
+  # read look consistent when it is not.
+  let accepted = identityOfObject(read.identity)
   let after = receiptIdentity(path)
   if not after.sameIdentity(identity) or
-     int64(read.bytes.len) != identity.size:
+     int64(read.bytes.len) != accepted.size:
     return index.unindexed(jobId,
       "the terminal receipt of " & jobId &
         " changed while it was being read, so it was not indexed this refresh",
@@ -333,7 +356,7 @@ proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
   discard index.forgetReceipt(jobId)
   inc index.clock
   index.touched[jobId] = index.clock
-  index.entries[jobId] = CachedReceipt(identity: identity,
+  index.entries[jobId] = CachedReceipt(identity: accepted,
     digest: read.digest, document: document, bytes: read.bytes.len)
   index.evictToBounds(jobId)
   (true, document, "")

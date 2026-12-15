@@ -294,13 +294,25 @@ function diagCacheGet(key){
     corrected interpretation must be able to replace the one on screen. */
  if(entry.derived&&(Date.now()-entry.at)>diagDerivedTtlMs){
   diagCacheForget(key);return null}
+ /* A successful lookup is a *use*. It moves the key to the most-recently-used end
+    of the eviction order, so eviction removes the least-recently-used entry rather
+    than merely the oldest insertion. The freshness stamp is deliberately NOT
+    touched: a reuse must not extend how long a supersedable interpretation stays
+    valid, or repeated views would keep a stale interpretation alive for ever. */
+ var used=diagCacheOrder.indexOf(key);
+ if(used>=0){diagCacheOrder.splice(used,1);diagCacheOrder.push(key)}
  return entry.doc}
 function diagCachePut(key,doc,derived){
  /* A refused, absent, malformed or unbound answer describes this attempt, not
     the evidence, so it is presented but never retained: caching it would make
-    one failed fetch permanent. */
- if(derived&&(!doc||doc.available===false||doc.state!=="bound")){
-  diagCacheForget(key);return}
+    one failed fetch permanent. The guard applies to BOTH cache classes. An
+    original projection has no expiry, so a transient negative answer retained as
+    an original would never be displaced by the answer that arrives once the
+    evidence exists - the negative would become permanent. An original is
+    therefore cacheable only when it is an available projection, and a derived
+    interpretation additionally has to be a bound one. */
+ if(!doc||doc.available===false){diagCacheForget(key);return}
+ if(derived&&doc.state!=="bound"){diagCacheForget(key);return}
  diagCache[key]={doc:doc,derived:!!derived,at:Date.now()};
  var at=diagCacheOrder.indexOf(key);
  if(at>=0){diagCacheOrder.splice(at,1)}

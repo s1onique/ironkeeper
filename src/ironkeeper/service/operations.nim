@@ -14,7 +14,8 @@
 import std/[json, os, strutils, times]
 
 from ironkeeper/service/atomic import publishAtomic, readBounded, utcNow, textField,
-  observeFile, fokAbsent, fokPresent, fokTooLarge, fokUnobservable
+  observeFile, entryPresentNoFollow, intermediateSymlink, fokAbsent, fokPresent,
+  fokTooLarge, fokUnobservable
 from ironkeeper/service/jobs import JobRecord, JobState, JobPaths,
   pathsOf, publishRecord, readRecord, readTerminal, publishTerminalOnce,
   isTerminal, isActive, newJobId, stateName, parseState, readProgress,
@@ -448,10 +449,27 @@ proc survivingSuccessorEvidence(paths: JobPaths, includeSubmission: bool):
   candidates.add(("the terminal receipt", paths.terminal,
                   TerminalReceiptLimitBytes))
   for candidate in candidates:
+    # A successor reachable only through a symbolic link *between* the state root
+    # and the name does not live where it appears to. Its evidence may be somewhere
+    # else entirely, so the claim fails closed rather than being reclaimed on the
+    # strength of a name that was relocated.
+    if intermediateSymlink(paths.root, candidate.path):
+      return (true, candidate.label & " is reachable only through a symbolic " &
+              "link between the state root and the successor, so the claim is " &
+              "preserved rather than reclaimed")
     let observation = observeFile(candidate.path, candidate.limit)
     case observation.kind
     of fokAbsent:
-      discard
+      # `ENOENT` from a **following** open says the object could not be opened. It
+      # does not say the name is unoccupied: a dangling symlink has an entry and no
+      # object, and something deliberately placed at a successor path is not
+      # evidence that the predecessor was merely never written. Only a name that
+      # carries no entry at all is treated as absent, so an ambiguous successor
+      # fails closed instead of becoming positive proof that the claim is
+      # reclaimable.
+      if entryPresentNoFollow(candidate.path):
+        return (true, candidate.label & " is an entry that no object could be " &
+                "opened through: the claim is preserved rather than reclaimed")
     of fokPresent:
       return (true, candidate.label & " of the job survives")
     of fokTooLarge:

@@ -1286,6 +1286,30 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
   of fokAbsent:
     return (ok: false, reason: "no_terminal_receipt", document: newJNull())
   let receiptBytes = receiptRead.text
+  # ## The binding is to a receipt, not to a non-empty byte string
+  #
+  # Retrieval and validation are different statements, and this is where they must
+  # not be confused. `terminalReceipt` is a **raw forensic** boundary: it hands back
+  # the preserved bytes byte for byte, so that a projection can be checked against
+  # the evidence it summarised. Succeeding there means "the bytes were retrieved".
+  # It does not mean "the bytes are a receipt".
+  #
+  # An applicable interpretation is a stronger claim than a retrieval, so it needs a
+  # stronger basis. Bytes that are not a parseable object cannot establish one:
+  # malformed evidence must never become a diagnostic result merely because it is
+  # non-empty and readable. Without this guard the derived document was bound to a
+  # receipt whose content had never been established, which is precisely the
+  # conflation of raw evidence with validated evidence that this boundary exists to
+  # prevent.
+  var receiptNode: JsonNode
+  try:
+    receiptNode = parseJson(receiptBytes)
+  except JsonParsingError:
+    return (ok: false, reason: "receipt_malformed", document: newJNull())
+  if receiptNode.kind != JObject:
+    # A receipt is a document with members. Structural depth beyond this belongs to
+    # the semantic layer; what is refused here is the absence of a document at all.
+    return (ok: false, reason: "receipt_invalid", document: newJNull())
   let derivedPath = paths.root / DerivedInterpretationFile
   let derivedRead = observeFile(derivedPath, DerivedDocumentLimitBytes)
   if derivedRead.kind != fokPresent:

@@ -16,7 +16,7 @@
 ## **before** its bytes are consumed, through the test-only pre-read seam. That
 ## is the boundary a "check the size, then read the name" reader cannot see.
 
-import std/[json, os, posix, strutils]
+import std/[json, os, posix, strutils, times]
 
 import testkit
 
@@ -25,13 +25,17 @@ from ironkeeper/service/atomic import observeFile, readBounded, readJsonDocument
 from ironkeeper/service/evidenceindex import newEvidenceIndex, beginRefresh,
   receiptDocument, receiptPath, residentBytes, indexReport, EvidenceIndex,
   EvidenceReceiptLimitBytes, IndexedReceiptEntryLimit, IndexedReceiptByteLimit
-from ironkeeper/json/boundedread import setOpenObserver
+from ironkeeper/json/boundedread import setOpenObserver, setMidReadObserver,
+  setInterruptedReads, setFailedReads, interruptedReadsRemaining
 from ironkeeper/service/state import ServiceConfig, initState, attachJobs,
   terminalReceipt, derivedInterpretationDocument
 from ironkeeper/service/http import route
 from ironkeeper/service/jobs import JobRecord, jsCompleted, publishRecord,
   pathsOf, TerminalReceiptLimitBytes
 from ironkeeper/util/sha256 import sha256
+from ironkeeper/service/submission import claimRequest
+from ironkeeper/service/operations import classifyRequestClaim,
+  ReclaimableClaimStates, RequestClaimState
 
 const WorkingLimit = 4096
   ## The bound the observation witnesses use, so that "exactly the limit" and
@@ -241,6 +245,374 @@ proc runObservationWitnesses(t: TestSuite, work: string) =
             observeFile(fifoLink, WorkingLimit).kind, fokUnobservable)
   t.checkEq("BR11 a FIFO itself is unobservable",
             observeFile(fifo, WorkingLimit).kind, fokUnobservable)
+
+
+proc runMutationWitnesses(t: TestSuite, work: string) =
+  ## BR16–BR22: an object mutated *while it was being observed* is not a
+  ## consistent version of anything, and an object whose **pathname** was
+  ## replaced while the descriptor stayed open still is.
+  ##
+  ## ## Why the modification instant, and no sleep
+  ##
+  ## A rewrite that keeps the length identical leaves the byte count in agreement
+  ## with the declared size, so the length reconciliation of BR07 cannot see it.
+  ## The object's modification instant is what moves. To make that discriminator
+  ## deterministic without sleeping, each mutated object has its modification time
+  ## pinned to a **historical** instant (2001-01-01) before it is observed: the
+  ## mutation then advances the instant by decades rather than by whatever the
+  ## filesystem's clock granularity happens to resolve.
+  const HistoricalInstant = 978307200
+
+  # --- BR16: an unchanged regular object remains accepted -------------------
+  # Two independent observations of one untouched object are both consistent, and
+  # reading it does not perturb the metadata that is reconciled - which is why
+  # access time is not part of the comparison.
+  let stable = work / "mutation-stable.json"
+  let stableBytes = "{\"unchanged\": true}"
+  writeFile(stable, stableBytes)
+  let stableFirst = observeFile(stable, WorkingLimit)
+  let stableSecond = observeFile(stable, WorkingLimit)
+  t.checkEq("BR16 an unchanged object is accepted", stableFirst.kind, fokPresent)
+  t.checkEq("BR16 a repeated observation is accepted", stableSecond.kind,
+            fokPresent)
+  t.checkEq("BR16 the two observations are the same version",
+            stableFirst.digest, stableSecond.digest)
+
+  # --- BR17: a same-size rewrite after the descriptor inspection ------------
+  # The object is rewritten with **the same number of bytes** after the
+  # descriptor was opened and inspected. The byte count still matches, so a
+  # length-only reconciliation accepts it; the modification instant does not, so
+  # the corrected observation refuses it.
+  let sameSize = work / "mutation-same-size.json"
+  writeFile(sameSize, "A".repeat(64))
+  setLastModificationTime(sameSize, fromUnix(HistoricalInstant))
+  setPreReadObserver(proc (path: string) =
+    discard path
+    writeFile(sameSize, "B".repeat(64)))
+  let sameSizeObserved = observeFile(sameSize, WorkingLimit)
+  setPreReadObserver(nil)
+  t.checkEq("BR17 a same-size rewrite is not a consistent observation",
+            sameSizeObserved.kind, fokUnobservable)
+  t.checkEq("BR17 the refused observation yields no bytes", sameSizeObserved.text,
+            "")
+  t.checkEq("BR17 the refused observation yields no digest",
+            sameSizeObserved.digest, "")
+
+  # --- BR18: a same-size rewrite during a multi-chunk read ------------------
+  # The document is exactly the limit, so the reader consumes one full chunk,
+  # asks again and meets end-of-file: two iterations. The rewrite lands between
+  # them, after bytes were already accepted.
+  let midRead = work / "mutation-mid-read.json"
+  writeFile(midRead, "C".repeat(WorkingLimit))
+  setLastModificationTime(midRead, fromUnix(HistoricalInstant))
+  setMidReadObserver(proc () =
+    writeFile(midRead, "D".repeat(WorkingLimit)))
+  let midReadObserved = observeFile(midRead, WorkingLimit)
+  setMidReadObserver(nil)
+  t.checkEq("BR18 a same-size rewrite between two chunks is refused",
+            midReadObserved.kind, fokUnobservable)
+  t.checkEq("BR18 the refused mid-read observation yields no bytes",
+            midReadObserved.text, "")
+
+  # --- BR19: an atomic pathname replacement is not a mutation --------------
+  # A different object is renamed over the pathname while the descriptor that was
+  # already opened still names the original. That original is unchanged, so its
+  # observation is **safe and must be accepted**: refusing it because the pathname
+  # now names something else would discard evidence that is intact. This is also
+  # why the metadata-change instant is not reconciled: the unlink performed by the
+  # rename advances it without touching the bytes.
+  let replaced = work / "mutation-replaced.json"
+  let originalBytes = "{\"version\": 1}"
+  writeFile(replaced, originalBytes)
+  setLastModificationTime(replaced, fromUnix(HistoricalInstant))
+  let successor = work / "mutation-successor.json"
+  writeFile(successor, "{\"version\": 2, \"padding\": \"zzzzzzzz\"}")
+  setPreReadObserver(proc (path: string) =
+    discard path
+    moveFile(successor, replaced))
+  let replacedObserved = observeFile(replaced, WorkingLimit)
+  setPreReadObserver(nil)
+  t.checkEq("BR19 a replaced pathname is still a safe observation",
+            replacedObserved.kind, fokPresent)
+  t.checkEq("BR19 the open descriptor still yields the original version",
+            replacedObserved.text, originalBytes)
+  t.checkEq("BR19 the accepted bytes are the original version's bytes",
+            replacedObserved.acceptedBytes, originalBytes.len)
+
+  # --- BR20: truncation and regrowth during the observation -----------------
+  # The object is emptied and then refilled to its former length. The final size
+  # agrees with the declared size, so this is BR17's blind spot in its most
+  # extreme form: the length reconciliation sees nothing at all.
+  let regrown = work / "mutation-regrown.json"
+  let regrownBytes = "E".repeat(96)
+  writeFile(regrown, regrownBytes)
+  setLastModificationTime(regrown, fromUnix(HistoricalInstant))
+  setPreReadObserver(proc (path: string) =
+    discard path
+    writeFile(regrown, "")
+    writeFile(regrown, regrownBytes))
+  let regrownObserved = observeFile(regrown, WorkingLimit)
+  setPreReadObserver(nil)
+  t.checkEq("BR20 a truncation and regrowth is not a consistent observation",
+            regrownObserved.kind, fokUnobservable)
+  t.checkEq("BR20 the refused observation yields no bytes",
+            regrownObserved.text, "")
+
+  # --- BR21: the digest is of exactly the accepted bytes --------------------
+  let digested = work / "mutation-digested.json"
+  let digestedBytes = "{\"digest\": \"exact\"}"
+  writeFile(digested, digestedBytes)
+  let digestedObserved = observeFile(digested, WorkingLimit)
+  t.checkEq("BR21 the digest equals the digest of the accepted bytes",
+            digestedObserved.digest, digestOf(digestedBytes))
+  t.checkEq("BR21 the accepted bytes are the published bytes",
+            digestedObserved.text, digestedBytes)
+
+  # --- BR22: the bound is exactly `limit + 1` -------------------------------
+  # The limit belongs to the caller and the reader consumes at most one byte more
+  # than it: that one byte is the overflow discriminator. A document of exactly
+  # the limit is accepted whole; one byte past it is oversized and yields no
+  # truncated prefix.
+  let tightLimit = 512
+  let atLimit = work / "mutation-at-limit.bin"
+  let pastLimit = work / "mutation-past-limit.bin"
+  writeFile(atLimit, "L".repeat(tightLimit))
+  writeFile(pastLimit, "L".repeat(tightLimit + 1))
+  let atLimitObserved = observeFile(atLimit, tightLimit)
+  let pastLimitObserved = observeFile(pastLimit, tightLimit)
+  t.checkEq("BR22 a document of exactly the limit is accepted whole",
+            atLimitObserved.kind, fokPresent)
+  t.checkEq("BR22 the accepted byte count is the caller's limit",
+            atLimitObserved.acceptedBytes, tightLimit)
+  t.checkEq("BR22 one byte past the limit is too large", pastLimitObserved.kind,
+            fokTooLarge)
+  t.checkEq("BR22 the oversized document yields no prefix",
+            pastLimitObserved.acceptedBytes, 0)
+
+
+proc runInterruptionWitnesses(t: TestSuite, work: string) =
+  ## BR23–BR27: the read **attempt** boundary, exercised through the production
+  ## observation path.
+  ##
+  ## BR09 raises a real signal before the read, which establishes that a pending
+  ## signal does not lose the document - but a `read` on a regular file does not
+  ## block, so it never establishes that the read *itself* returned `EINTR`. These
+  ## witnesses inject the attempt result at the syscall boundary, which makes the
+  ## interruption an observation instead of an assumption.
+
+  # --- BR23: attempt 1 returns EINTR, attempt 2 consumes the object ---------
+  # The sequence the ACT requires: interruption, then successful consumption, with
+  # the accepted bytes equal to the exact expected object.
+  let interruptedBody = "g".repeat(512)
+  let interrupted = work / "interruption-eintr.json"
+  writeFile(interrupted, interruptedBody)
+  setInterruptedReads(1)
+  let interruptedObserved = observeFile(interrupted, WorkingLimit)
+  t.checkEq("BR23 an interrupted attempt is not reported as a failure",
+            interruptedObserved.kind, fokPresent)
+  t.checkEq("BR23 the retry consumed exactly the expected object",
+            interruptedObserved.text, interruptedBody)
+  t.checkEq("BR23 the accepted byte count is the object size",
+            interruptedObserved.acceptedBytes, interruptedBody.len)
+  # The injection was really consumed: the witness cannot pass because nothing
+  # was ever interrupted.
+  t.checkEq("BR23 exactly one attempt was interrupted",
+            interruptedReadsRemaining(), 0)
+
+  # --- BR24: an interruption before end-of-file still reaches end-of-file ---
+  # An empty object is the end-of-file-only case. It must remain a *present*
+  # object with zero bytes after a retry, not an object that could not be read.
+  let emptyInterrupted = work / "interruption-empty.json"
+  writeFile(emptyInterrupted, "")
+  setInterruptedReads(1)
+  let emptyObserved = observeFile(emptyInterrupted, WorkingLimit)
+  t.checkEq("BR24 end-of-file after an interruption is still present",
+            emptyObserved.kind, fokPresent)
+  t.checkEq("BR24 the empty object accepts no bytes", emptyObserved.acceptedBytes,
+            0)
+
+  # --- BR25: a non-retryable failure is reported, never retried to success --
+  let failed = work / "interruption-failed.json"
+  writeFile(failed, "h".repeat(128))
+  setFailedReads(1)
+  let failedObserved = observeFile(failed, WorkingLimit)
+  setFailedReads(0)
+  t.checkEq("BR25 an I/O failure is not a present object", failedObserved.kind,
+            fokUnobservable)
+  t.checkEq("BR25 the I/O failure is not misreported as absence",
+            failedObserved.kind, fokUnobservable)
+  t.checkEq("BR25 a failed read yields no bytes", failedObserved.text, "")
+
+  # --- BR26: the byte budget survives an interruption -----------------------
+  # The object is one byte past the bound. An interruption must not let the reader
+  # consume more than `limit + 1`: the overflow discriminator still fires, and the
+  # observation is oversized rather than a truncated prefix.
+  let pastBound = work / "interruption-past-bound.bin"
+  writeFile(pastBound, "i".repeat(WorkingLimit + 1))
+  setInterruptedReads(1)
+  let pastBoundObserved = observeFile(pastBound, WorkingLimit)
+  t.checkEq("BR26 an interrupted oversized object is still too large",
+            pastBoundObserved.kind, fokTooLarge)
+  t.checkEq("BR26 the oversized object yields no prefix",
+            pastBoundObserved.acceptedBytes, 0)
+
+  # --- BR27: an interruption between chunks neither drops nor duplicates ----
+  # The document is exactly the limit, so one full chunk is consumed before the
+  # injection is armed. The retry must resume at the offset the first attempt
+  # reached: a byte stream that restarted would duplicate the prefix, and one that
+  # skipped a chunk would lose bytes.
+  let betweenChunks = work / "interruption-between-chunks.bin"
+  let betweenChunksBody = "J".repeat(WorkingLimit)
+  writeFile(betweenChunks, betweenChunksBody)
+  setMidReadObserver(proc () =
+    setInterruptedReads(1))
+  let betweenChunksObserved = observeFile(betweenChunks, WorkingLimit)
+  setMidReadObserver(nil)
+  t.checkEq("BR27 an interruption between chunks conserves the object",
+            betweenChunksObserved.kind, fokPresent)
+  t.checkEq("BR27 the byte stream is neither duplicated nor truncated",
+            betweenChunksObserved.text, betweenChunksBody)
+  t.checkEq("BR27 the conserved length is the object length",
+            betweenChunksObserved.acceptedBytes, WorkingLimit)
+
+
+proc runCacheIdentityWitnesses(t: TestSuite, work: string) =
+  ## F09: the index records the **object its bytes came from**, never one object's
+  ## metadata beside another object's bytes.
+  ##
+  ## The hazard is that an identity taken from a pathname and bytes taken from a
+  ## descriptor are two different observations of two possibly different objects.
+  ## Each witness below puts a different object on the pathname at a different
+  ## point relative to the descriptor, and asks what the index publishes.
+  let directory = work / "cache-identity-state"
+  createDir(directory)
+  let jobId = "job-cache-identity"
+
+  # --- F09-01: two immutable versions of the SAME length --------------------
+  # The modification instant is pinned so that the second version is guaranteed to
+  # advance it: the reuse test cannot be satisfied by clock luck.
+  writeReceipt(directory, jobId, "{\"version\": 1, \"marker\": \"aaaaaaaa\"}")
+  setLastModificationTime(receiptPathOf(directory, jobId),
+                          fromUnix(978307200))
+  var index = newEvidenceIndex()
+  beginRefresh(index)
+  let firstVersion = index.receiptDocument(directory, jobId)
+  t.check("F09-01 the first version is served", firstVersion.ok)
+  t.checkEq("F09-01 the served document is the first version",
+            firstVersion.node["version"].getInt, 1)
+  # The retained identity must still match the unchanged object, or every read
+  # would be a miss and the cache would be pointless. This is the guard that the
+  # descriptor-bound identity is interchangeable with a pathname observation for
+  # an object nobody touched.
+  beginRefresh(index)
+  let reused = index.receiptDocument(directory, jobId)
+  t.check("F09-01 an unchanged object is still served", reused.ok)
+  t.checkEq("F09-01 an unchanged object is served without a re-read",
+            index.readsThisRefresh, 0)
+  t.checkEq("F09-01 the reuse is counted", index.reusedThisRefresh, 1)
+
+  writeReceipt(directory, jobId, "{\"version\": 2, \"marker\": \"bbbbbbbb\"}")
+  beginRefresh(index)
+  let secondVersion = index.receiptDocument(directory, jobId)
+  t.check("F09-01 the second version is served", secondVersion.ok)
+  t.checkEq("F09-01 the same-size rewrite is re-read, not served stale",
+            secondVersion.node["version"].getInt, 2)
+  t.checkEq("F09-01 the rewrite was actually read", index.readsThisRefresh, 1)
+
+  # --- F09-02: a replacement AFTER the descriptor is acquired ---------------
+  # The object is replaced by a different one while the descriptor that was already
+  # opened still names the original. The index must never publish the original's
+  # metadata beside the replacement's bytes, or vice versa: here it fails closed.
+  writeReceipt(directory, jobId, "{\"version\": 30, \"marker\": \"eeeeeeee\"}")
+  setLastModificationTime(receiptPathOf(directory, jobId),
+                          fromUnix(978307200))
+  # A **fresh** index guarantees the receipt is actually opened and read. With an
+  # already-cached version the reuse path would answer before any descriptor
+  # existed, the seam would never fire, and this witness would pass while
+  # exercising nothing it claims to exercise.
+  var midReadIndex = newEvidenceIndex()
+  let successorPath = work / "cache-identity-successor.json"
+  writeFile(successorPath, "{\"version\": 31, \"marker\": \"ffffffff\"}")
+  setPreReadObserver(proc (path: string) =
+    discard path
+    moveFile(successorPath, receiptPathOf(directory, jobId)))
+  beginRefresh(midReadIndex)
+  let duringRead = midReadIndex.receiptDocument(directory, jobId)
+  setPreReadObserver(nil)
+  t.check("F09-02 a mid-read replacement is not published as a version",
+          not duringRead.ok)
+  t.checkContains("F09-02 the refusal names the change",
+                  duringRead.reason, "changed while it was being read")
+  t.check("F09-02 the rebuild is reported as incomplete",
+          not midReadIndex.rebuildComplete)
+
+  # --- F09-03: a replacement BEFORE the descriptor is acquired --------------
+  # The name is moved to a different object between the metadata observation and
+  # the open, so the bytes come from an object the identity never described.
+  writeReceipt(directory, jobId, "{\"version\": 40, \"marker\": \"gggggggg\"}")
+  let beforeOpenPath = work / "cache-identity-before-open.json"
+  writeFile(beforeOpenPath, "{\"version\": 41, \"marker\": \"hhhhhhhh\"}")
+  setOpenObserver(proc (path: string) =
+    discard path
+    moveFile(beforeOpenPath, receiptPathOf(directory, jobId)))
+  beginRefresh(index)
+  let beforeOpen = index.receiptDocument(directory, jobId)
+  setOpenObserver(nil)
+  t.check("F09-03 a pre-open replacement is not published as a version",
+          not beforeOpen.ok)
+  t.checkContains("F09-03 the refusal names the change",
+                  beforeOpen.reason, "changed while it was being read")
+
+  # --- F09-04: the published version is the one the bytes describe ----------
+  # After the replacements, a settled object must be served, and the document must
+  # be the document of the bytes on disk - not a leftover binding from any earlier
+  # object that occupied the name.
+  writeReceipt(directory, jobId, "{\"version\": 50, \"marker\": \"iiiiiiii\"}")
+  beginRefresh(index)
+  let settled = index.receiptDocument(directory, jobId)
+  t.check("F09-04 a settled object is served", settled.ok)
+  t.checkEq("F09-04 the served document is the object on disk",
+            settled.node["version"].getInt, 50)
+  beginRefresh(index)
+  let settledAgain = index.receiptDocument(directory, jobId)
+  t.check("F09-04 the settled object is still served", settledAgain.ok)
+  t.checkEq("F09-04 the settled object is served from the index afterwards",
+            index.reusedThisRefresh, 1)
+
+  # --- F09-05: the cached identity is the object the bytes came from --------
+  # The name is moved to a different object **before the descriptor is opened**, and
+  # the original object is moved back **before the read finishes**. The two
+  # pathname observations therefore agree with each other while the bytes came from
+  # the other object. That is precisely the case a pathname-derived cache identity
+  # cannot see: it would record the original object's identity beside the other
+  # object's bytes, and the next call would then be satisfied from the index while
+  # the name holds a different document.
+  writeReceipt(directory, jobId, "{\"version\": 60, \"marker\": \"AAAA\"}")
+  setLastModificationTime(receiptPathOf(directory, jobId),
+                          fromUnix(978307200))
+  var danceIndex = newEvidenceIndex()
+  let asidePath = work / "cache-identity-aside.json"
+  let otherPath = work / "cache-identity-other.json"
+  writeFile(otherPath, "{\"version\": 61, \"marker\": \"BBBB\"}")
+  setOpenObserver(proc (path: string) =
+    discard path
+    moveFile(receiptPathOf(directory, jobId), asidePath)
+    moveFile(otherPath, receiptPathOf(directory, jobId)))
+  setMidReadObserver(proc () =
+    moveFile(asidePath, receiptPathOf(directory, jobId)))
+  beginRefresh(danceIndex)
+  discard danceIndex.receiptDocument(directory, jobId)
+  setOpenObserver(nil)
+  setMidReadObserver(nil)
+  # Whatever the first call published, the *record* must describe the object whose
+  # bytes were retained. A later call must therefore notice that the name now holds
+  # the version-60 object and serve that document - not the retained version-61 one.
+  beginRefresh(danceIndex)
+  let afterDance = danceIndex.receiptDocument(directory, jobId)
+  t.check("F09-05 the object now on the path is served after the dance",
+          afterDance.ok)
+  t.checkEq("F09-05 the served document is the object the path names",
+            afterDance.node["version"].getInt, 60)
 
 
 
@@ -642,11 +1014,218 @@ proc runServiceBoundaryWitnesses(t: TestSuite, work: string) =
   t.checkEq("SB14 the served receipt is the preserved bytes", servedReceipt.body,
             receiptBody)
 
+proc runForensicVersusParsedWitnesses(t: TestSuite, work: string) =
+  ## F04 / RV01–RV09: exact raw forensic bytes, a valid parsed receipt, an
+  ## established diagnostic projection and a validly bound interpretation are four
+  ## **separate** statements, and a retrieval success is not a validation success.
+  let directory = work / "state-forensic"
+  createDir(directory)
+  let jobId = "job-20261215T010000Z-0001"
+  doAssert publishRecord(directory, JobRecord(jobId: jobId, state: jsCompleted))
+  var service = initState(ServiceConfig(stateDirectory: directory))
+  attachJobs(service)
+  let paths = pathsOf(directory, jobId)
+
+  # --- RV01: a valid original receipt is retrievable byte for byte ----------
+  let validBody = "{\"job_id\": \"" & jobId &
+    "\", \"verdict\": \"incomplete\", \"observed_at\": " &
+    "\"2026-12-15T01:00:00Z\"}\n"
+  writeFile(paths.terminal, validBody)
+  let validReceipt = service.terminalReceipt(jobId)
+  t.check("RV01 a valid receipt is retrievable", validReceipt.ok)
+  t.checkEq("RV01 the retrieval is the exact preserved bytes", validReceipt.body,
+            validBody)
+
+  # --- RV02 / RV09: malformed JSON stays raw evidence, never a receipt ------
+  # The raw boundary still hands these bytes back: they are the preserved evidence
+  # and a reader must be able to compare a projection against them. Succeeding here
+  # means "the bytes were retrieved", and it does **not** mean "the bytes are a
+  # receipt".
+  let malformedBody = "{\"job_id\": \"" & jobId & "\", \"truncated\": "
+  writeFile(paths.terminal, malformedBody)
+  let malformedReceipt = service.terminalReceipt(jobId)
+  t.check("RV02 malformed bytes remain retrievable as raw evidence",
+          malformedReceipt.ok)
+  t.checkEq("RV09 the exact malformed bytes are conserved",
+            malformedReceipt.body, malformedBody)
+  t.checkEq("RV09 the conserved bytes digest to the preserved evidence",
+            digestOf(malformedReceipt.body), digestOf(malformedBody))
+  # The stronger claim needs the stronger basis: these bytes establish nothing.
+  let malformedDerived = service.derivedInterpretationDocument(jobId)
+  t.check("RV07 no interpretation is applicable over invalid original evidence",
+          not malformedDerived.ok)
+  t.checkEq("RV07 the refusal names the malformed receipt",
+            malformedDerived.reason, "receipt_malformed")
+  t.checkEq("RV07 the refusal presents no document",
+            malformedDerived.document.kind, JNull)
+
+  # --- RV03: valid JSON that is not a receipt -------------------------------
+  writeFile(paths.terminal, "[1, 2, 3]\n")
+  t.check("RV03 a non-receipt document is still raw-retrievable",
+          service.terminalReceipt(jobId).ok)
+  t.checkEq("RV03 a non-receipt document establishes no interpretation",
+            service.derivedInterpretationDocument(jobId).reason, "receipt_invalid")
+
+  # --- RV04: an empty original is its own state -----------------------------
+  writeFile(paths.terminal, "")
+  t.checkEq("RV04 an empty original is named empty",
+            service.terminalReceipt(jobId).reason, "receipt_empty")
+  t.checkEq("RV04 an empty original establishes no interpretation",
+            service.derivedInterpretationDocument(jobId).reason, "receipt_empty")
+
+  # --- RV06: an inaccessible original is not an absent one ------------------
+  removeFile(paths.terminal)
+  createDir(paths.terminal)
+  t.checkEq("RV06 an inaccessible original is named unobservable",
+            service.terminalReceipt(jobId).reason, "receipt_unobservable")
+  t.checkEq("RV06 an inaccessible original establishes no interpretation",
+            service.derivedInterpretationDocument(jobId).reason,
+            "receipt_unobservable")
+  removeDir(paths.terminal)
+
+  # --- RV05: an oversized original is bounded, not absent -------------------
+  writeFile(paths.terminal, "{\"padding\": \"" & "z".repeat(TerminalReceiptLimitBytes) & "\"}")
+  t.checkEq("RV05 an oversized original is named too large",
+            service.terminalReceipt(jobId).reason, "receipt_too_large")
+  t.checkEq("RV05 an oversized original establishes no interpretation",
+            service.derivedInterpretationDocument(jobId).reason,
+            "receipt_too_large")
+
+  # --- RV08: a valid original with a correctly bound interpretation ---------
+  # The converse of RV07. The binding is verified against authority the service
+  # holds - the digest of the exact receipt bytes - not against anything the derived
+  # document asserts about its own provenance.
+  let boundReceipt = "{\"job_id\": \"" & jobId &
+    "\", \"verdict\": \"incomplete\", \"observed_at\": " &
+    "\"2026-12-15T01:00:00Z\"}\n"
+  writeFile(paths.terminal, boundReceipt)
+  var interpretation = newJObject()
+  interpretation["origin"] = newJString("offline_reinterpretation")
+  interpretation["original"] = newJObject()
+  interpretation["original"]["receipt_sha256"] = newJString(digestOf(boundReceipt))
+  interpretation["original"]["job_id"] = newJString(jobId)
+  writeFile(paths.root / "interpretation.json", $interpretation)
+  let bound = service.derivedInterpretationDocument(jobId)
+  t.check("RV08 a correctly bound interpretation is applicable", bound.ok)
+  t.checkEq("RV08 the served interpretation is bound",
+            bound.document["state"].getStr, "bound")
+  t.checkEq("RV08 the bound interpretation names the receipt it was verified against",
+            bound.document["binding"]["source_receipt_sha256"].getStr,
+            digestOf(boundReceipt))
+
+  # --- RV07 converse: a binding to a DIFFERENT receipt is refused -----------
+  # The same document, but the receipt it names is not the one this service holds.
+  interpretation["original"]["receipt_sha256"] = newJString(digestOf("other"))
+  writeFile(paths.root / "interpretation.json", $interpretation)
+  let misbound = service.derivedInterpretationDocument(jobId)
+  t.checkEq("RV07 an interpretation bound to another receipt is refused",
+            misbound.reason, "derived_refused")
+  t.checkEq("RV07 the refused interpretation is not applicable",
+            misbound.document["state"].getStr, "refused")
+
+proc runClaimAbsenceWitnesses(t: TestSuite, work: string) =
+  ## F03 / SY01–SY07: positive absence, symlink semantics and the **fail-closed**
+  ## claim-recovery invariant.
+  ##
+  ## The invariant: an ambiguous, inaccessible or dangling durable successor must
+  ## never become positive proof that a claim is reclaimable. Only a name that
+  ## carries no entry at all, in a claim whose durable evidence excludes a launched
+  ## worker, is reclaimable. Drivers are the production `claimRequest` and
+  ## `classifyRequestClaim`, the same entry points the durability suite uses.
+  let requestIdentity = "req-20261215T020000Z-0001"
+  let jobId = "job-20261215T020000Z-0001"
+
+  proc freshClaim(label: string): string =
+    ## A state root holding one claim, with the job directory created and no
+    ## record, submission or successor published.
+    let directory = work / ("claim-" & label)
+    createDir(directory)
+    doAssert claimRequest(directory, requestIdentity, jobId, "8:144").ok
+    createDir(pathsOf(directory, jobId).root)
+    directory
+
+  # --- SY01: a genuinely absent successor set is positive absence -----------
+  # Nothing was written at any successor name, so the record was never published
+  # and no worker can exist. This is the one case that may be reclaimed.
+  let absent = freshClaim("absent")
+  let absentState = classifyRequestClaim(absent, requestIdentity, jobId)
+  t.checkEq("SY01 a genuinely absent successor set is unpublished",
+            absentState.state, rcsUnpublished)
+  t.check("SY01 positive absence is the only reclaimable verdict here",
+          absentState.state in ReclaimableClaimStates)
+
+  # --- SY02: a dangling final-component symlink is not absence --------------
+  # `open` fails with `ENOENT` on the *target*, but the directory entry exists and
+  # something deliberately created it. Reading that as "never written" would
+  # reclaim a claim on the strength of a failed resolution.
+  let dangling = freshClaim("dangling")
+  discard posix.symlink((dangling / "no-such-target").cstring,
+                        pathsOf(dangling, jobId).workerIdentity.cstring)
+  let danglingState = classifyRequestClaim(dangling, requestIdentity, jobId)
+  t.check("SY02 a dangling successor symlink prevents reclamation",
+          danglingState.state notin ReclaimableClaimStates)
+
+  # --- SY03: a successor symlink resolving outside the state root -----------
+  let outside = freshClaim("outside")
+  discard posix.symlink("/etc/hostname".cstring,
+                        pathsOf(outside, jobId).workerIdentity.cstring)
+  let outsideState = classifyRequestClaim(outside, requestIdentity, jobId)
+  t.check("SY03 a successor resolving outside the state root prevents reclamation",
+          outsideState.state notin ReclaimableClaimStates)
+
+  # --- SY04: an unexpected intermediate-component symlink -------------------
+  # The job directory itself is replaced by a link to somewhere else, so every
+  # successor name is reachable only through a link *between* the state root and
+  # the name. Nothing that resolves such a path can say whether the evidence was
+  # never written or merely written elsewhere, so the claim is preserved.
+  let intermediate = freshClaim("intermediate")
+  let intermediatePaths = pathsOf(intermediate, jobId)
+  let elsewhere = work / "claim-intermediate-elsewhere"
+  createDir(elsewhere)
+  removeDir(intermediatePaths.root)
+  discard posix.symlink(elsewhere.cstring, intermediatePaths.root.cstring)
+  let intermediateState = classifyRequestClaim(intermediate, requestIdentity, jobId)
+  t.check("SY04 an unexpected intermediate symlink prevents reclamation",
+          intermediateState.state notin ReclaimableClaimStates)
+
+  # --- SY05: a legitimate successor symlink to a regular file ---------------
+  # A documented final-component symlink to a regular file inside the root is
+  # followed by the descriptor and observed as present, so it survives and the
+  # claim is preserved - the legitimate case keeps its behaviour.
+  let legit = freshClaim("legit")
+  let legitTarget = legit / "legit-worker.json"
+  writeFile(legitTarget, "{}")
+  discard posix.symlink(legitTarget.cstring,
+                        pathsOf(legit, jobId).workerIdentity.cstring)
+  let legitState = classifyRequestClaim(legit, requestIdentity, jobId)
+  t.check("SY05 a legitimate successor symlink is observed and prevents reclamation",
+          legitState.state notin ReclaimableClaimStates)
+
+  # --- SY06: an unobservable successor prevents reclamation -----------------
+  let unobservable = freshClaim("unobservable")
+  createDir(pathsOf(unobservable, jobId).workerIdentity)
+  let unobservableState = classifyRequestClaim(unobservable, requestIdentity, jobId)
+  t.check("SY06 an unobservable successor prevents reclamation",
+          unobservableState.state notin ReclaimableClaimStates)
+
+  # --- SY07: a replacement successor survives reconciliation ----------------
+  let replacement = freshClaim("replacement")
+  writeFile(pathsOf(replacement, jobId).terminal,
+            "{\"job_id\": \"" & jobId & "\", \"verdict\": \"incomplete\"}\n")
+  let replacementState = classifyRequestClaim(replacement, requestIdentity, jobId)
+  t.check("SY07 a surviving terminal successor prevents reclamation",
+          replacementState.state notin ReclaimableClaimStates)
+
 proc runSuite*(): int =
   ## The suite of bounded-observation and index-accounting witnesses.
   var t = newTestSuite("service-bounded-evidence")
   let work = uniqueTempDir("ironkeeper-bounded-evidence")
   runObservationWitnesses(t, work)
+  runMutationWitnesses(t, work)
+  runInterruptionWitnesses(t, work)
+  runCacheIdentityWitnesses(t, work)
+  runForensicVersusParsedWitnesses(t, work)
+  runClaimAbsenceWitnesses(t, work)
   runIndexWitnesses(t, work)
   runByteBudgetWitnesses(t, work)
   runServiceBoundaryWitnesses(t, work)
