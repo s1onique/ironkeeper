@@ -2783,3 +2783,57 @@ decoder or tests: Seagate SCSI Commands Reference Manual Rev. J (100293068)
   `w3-operational-campaign.log`, `w4-qualification.txt`,
   `w4-evidence-account.txt`).
 
+
+### ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2 — residual dashboard findings (2026-12-15)
+
+* **Status:** in progress — W1 and W2 attested, W3 landing, W4–W6 outstanding.
+* **Board reconciliation:** this file **is** the incumbent epic board and the
+  product roadmap. The predecessor account for this dashboard work asserted that
+  no separate epic-board file existed; that assertion was wrong. The execution
+  ledger is a coordination record and does not replace this roadmap.
+* **Entry authority:** `b048b40d75fdb6da0ac6febadb6185ecebadc5ef` on
+  `act/ironkeeper-device-ownership-safety-01`; history linear and compatible
+  (`0ee6313 → ac9528d → 2fe05f6 → b048b40`); deployed `146f349` is an ancestor.
+* **R01 (event oracle).** The entry oracle reconstructed paginated identities
+  from `(index, lba)` only and accepted a substituted sense key/ASC/ASCQ and a
+  flipped `unresolved`. Corrected to full semantic event conservation; E01–E15
+  and H01–H17 controls pass (38 controls, 0 failed). Attested.
+* **R02 (histogram oracle).** The entry oracle accepted a double-counted and
+  omitted address and accepted the removal of `lba_observations`. The production
+  partition is now mathematically correct and documented; the oracle derives the
+  expected partition independently. Attested.
+* **R03 (bounded retrieval, cache bounds).** Receipt observation, derived
+  interpretation binding and the diagnostic projection now share the incumbent
+  `atomic.observeFile` bounded read, with the digest computed from exactly the
+  accepted bytes; the evidence index is bounded by an explicit entry count (64)
+  and byte budget (64 MiB) with eviction that never hides evidence. B01–B15
+  exercised. Attested.
+* **R04 (frontend derived cache).** Original projections are reused as immutable;
+  derived interpretations are reused only inside a 4000 ms freshness contract and
+  are never retained when the answer is unavailable, refused, malformed or
+  unbound; retention is bounded at 24 entries. C01–C12 witnessed against the
+  **served** script with RED on the entry document for C02/C04 and GREEN after
+  correction. Attested.
+* **R05 (browser witness integrity).** The predecessor claim that
+  `document.activeElement === control && control.parentNode !== null` proved the
+  focused control survived body replacement is **withdrawn**: the shim removes
+  children without detaching them, so it proves nothing about attachment. The
+  shim-based tests remain valid JavaScript **logic** witnesses only.
+  **Browser acceptance is `BROWSER_ACCEPTANCE_PENDING_OPERATOR`** — no browser
+  automation exists in the execution environment (JXA is a JS engine, not a
+  browser). The operator checklist is UI01–UI22 in the ACT evidence
+  (`05-browser-witness.md`).
+* **R06 (repository hygiene).** The committed
+  `tests/operational/__pycache__/w2_witness.cpython-312.pyc` is removed and
+  `__pycache__/`/`*.pyc` are ignored. The five files named by the digest carry no
+  trailing whitespace and are newline-terminated. The captured raw witness log
+  with its EOF blank line is conserved byte-for-byte (2,346 bytes).
+* **Not yet established (do not read as done):** the implementation subject is
+  not committed; no pinned native gate has run (Nim 2.4.2 / linux_amd64 / orc /
+  IRK_BLKID=1); no production candidate is staged or served; browser acceptance
+  is pending. Dashboard implementation is intended to be **frozen** after
+  commissioning acceptance, subject only to concrete reproduced defects.
+* **Unchanged mission:** physical SAS fleet qualification remains outstanding and
+  is not advanced by this ACT.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/`.
+

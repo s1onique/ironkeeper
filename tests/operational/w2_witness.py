@@ -1267,7 +1267,24 @@ REQUIRED_REPORT_MEMBERS = (
     "informational_exceptions", "self_test_slots", "self_test_established",
     "self_test_unused_slots", "evidence_semantics")
 
-REQUIRED_EVENT_FIELDS = ("index", "lba")
+# ---- the event contract ----------------------------------------------------
+# Every member of an event that carries meaning, derived from the receipt the
+# operation wrote (its own decoder output) and from the projection contract in
+# `docs/architecture/diagnostic-report-contract.md`. The earlier roster was
+# `("index", "lba")`, which established only that the *place* was unchanged: an
+# event whose sense key, ASC, ASCQ and unresolved flag had all been replaced was
+# accepted because its address still matched.
+EVENT_IDENTITY_FIELDS = ("index", "lba", "accumulated_power_on_minutes")
+EVENT_MEASUREMENTS = ("sense_key", "asc", "ascq", "reassign_status",
+                      "recovered", "unresolved")
+REQUIRED_EVENT_FIELDS = EVENT_IDENTITY_FIELDS + EVENT_MEASUREMENTS
+# The members the projection *derives* from the accumulated minute count. They
+# are checked against an independently computed derivation rather than copied
+# from the projection, so the oracle can still disagree with it.
+DERIVED_EVENT_FIELDS = ("accumulated_power_on_hours",
+                        "accumulated_power_on_remainder_minutes")
+NOMINAL_BUCKET_COUNT = 12
+
 
 # These members of the contract are **derived** by the service from the receipt
 # rather than copied out of it: the self-test slot totals, the evidence
@@ -1314,8 +1331,71 @@ def projection_failures(report, receipt):
     return failures
 
 
+_MISSING = object()
+
+
 def _identity(row):
     return (row.get("index"), row.get("lba"))
+
+
+def _state(value):
+    """The state of one event member, with absence kept apart from zero.
+
+    A missing member, an explicit `null`, an observed zero and an observed
+    non-zero are four different statements about the same event. Comparing
+    values alone collapses the first three, so the type *and* the value are
+    compared: `False` and `0` are the same object to Python's `==`.
+    """
+    if value is _MISSING:
+        return ("missing",)
+    if value is None:
+        return ("null",)
+    return ("value", type(value).__name__, value)
+
+
+def _derived_hours(minutes_text):
+    """The whole hours and remainder minutes of an exact minute count.
+
+    Derived from the published convention - accumulated power-on time is
+    preserved in minutes and hours are an explicit division whose remainder is
+    kept - and deliberately **not** from the projection's implementation, so the
+    two can disagree.
+    """
+    if not isinstance(minutes_text, str) or not minutes_text.isdigit():
+        return None
+    total = int(minutes_text)
+    return (str(total // 60), str(total % 60))
+
+
+def _show(value):
+    """A readable rendering that keeps absence distinct from any value."""
+    return "missing" if value is _MISSING else repr(value)
+
+
+def _event_failures(served, expected, position):
+    """The semantic differences between one served event and the receipt's."""
+    problems = []
+    for name in REQUIRED_EVENT_FIELDS:
+        served_state = _state(served.get(name, _MISSING))
+        expected_state = _state(expected.get(name, _MISSING))
+        if served_state == expected_state:
+            continue
+        problems.append("served event %d carries %s=%s where the receipt holds "
+                        "%s" % (position, name, _show(served.get(name, _MISSING)),
+                                _show(expected.get(name, _MISSING))))
+    # The derived members are checked against an independent derivation.
+    derived = _derived_hours(expected.get("accumulated_power_on_minutes"))
+    if derived is not None:
+        served_hours = served.get("accumulated_power_on_hours", _MISSING)
+        served_rest = served.get("accumulated_power_on_remainder_minutes",
+                                 _MISSING)
+        if served_hours != derived[0] or served_rest != derived[1]:
+            problems.append("served event %d derives %r/%r from %s minutes and "
+                            "the convention requires %r/%r"
+                            % (position, served_hours, served_rest,
+                               expected.get("accumulated_power_on_minutes"),
+                               derived[0], derived[1]))
+    return problems
 
 
 def _parse_address(text):
@@ -1330,6 +1410,244 @@ def _parse_address(text):
         return int(text)
     except ValueError:
         return None
+
+
+def expected_partition(lowest, highest, nominal=NOMINAL_BUCKET_COUNT):
+    """The partition the documented convention requires for a domain.
+
+    Derived from the convention alone: the count is the nominal count capped by
+    the domain width so that no interval is empty, the boundary offsets are
+    ``floor(i * span / count)``, interval ``i`` is ``[boundary[i],
+    boundary[i+1] - 1]`` and the final interval ends at the domain maximum.
+    Python integers are unbounded, so a 64-bit address is never rounded.
+
+    The oracle must be able to *disagree* with the service, so nothing here is
+    read from the document under test.
+    """
+    span = highest - lowest
+    count = min(nominal, max(span, 1))
+    intervals = []
+    for index in range(count):
+        first = lowest + (index * span) // count
+        if index + 1 < count:
+            last = lowest + ((index + 1) * span) // count - 1
+        else:
+            last = highest
+        intervals.append((first, last))
+    return intervals
+
+
+def _brief(intervals):
+    return "[" + ", ".join("%d..%d" % pair for pair in intervals) + "]"
+
+
+def partition_failures(distributions, addresses, label="the LBA distribution"):
+    """The reasons a published partition is not the required partition.
+
+    Two equalities are required, and neither is available by counting inside the
+    published intervals:
+
+    * ``EXPECTED_PARTITION == PUBLISHED_PARTITION`` - the intervals themselves,
+      derived here from the receipt's own roster;
+    * ``EXPECTED_OBSERVATION_ASSIGNMENT == PUBLISHED_OBSERVATION_ASSIGNMENT`` -
+      every observed address assigned to exactly one published interval.
+
+    Counting observations inside the published intervals - the earlier oracle -
+    cannot detect a wrong partition: with the interval ``[10,10]`` published
+    twice and address 20 outside both, the double count and the omission cancel
+    and the total still conserves.
+    """
+    failures = []
+    observed = distributions.get("lba_observations", _MISSING)
+    if observed is _MISSING:
+        failures.append("%s publishes no lba_observations total; a conservation "
+                        "total must never silently default" % label)
+    buckets = distributions.get("lba_buckets")
+    if not isinstance(buckets, list):
+        failures.append("%s publishes no lba_buckets array" % label)
+        return failures
+    published = []
+    for position, bucket in enumerate(buckets):
+        if not isinstance(bucket, dict):
+            failures.append("%s interval %d is not an object" % (label, position))
+            return failures
+        low = _parse_address(bucket.get("from_lba"))
+        high = _parse_address(bucket.get("to_lba"))
+        count = bucket.get("count")
+        if low is None or high is None:
+            failures.append("%s interval %d does not publish exact decimal "
+                            "boundaries" % (label, position))
+            return failures
+        if isinstance(count, bool) or not isinstance(count, int):
+            failures.append("%s interval %d publishes no integer count"
+                            % (label, position))
+            return failures
+        published.append((low, high, count))
+    if observed is not _MISSING and observed != len(addresses):
+        failures.append("%s claims %r observed addresses while the receipt holds "
+                        "%d" % (label, observed, len(addresses)))
+    if not addresses:
+        if published:
+            failures.append("%s publishes %d interval(s) for an addressless "
+                            "roster" % (label, len(published)))
+        return failures
+    seen = set()
+    for position, (low, high, _) in enumerate(published):
+        if low > high:
+            failures.append("%s interval %d is an empty range %d..%d"
+                            % (label, position, low, high))
+        if (low, high) in seen:
+            failures.append("%s publishes the interval %d..%d more than once"
+                            % (label, low, high))
+        seen.add((low, high))
+        if position:
+            previous = published[position - 1][1]
+            if low <= previous:
+                failures.append("%s interval %d (%d..%d) overlaps the previous "
+                                "interval ending at %d"
+                                % (label, position, low, high, previous))
+            elif low != previous + 1:
+                failures.append("%s has a gap between %d and %d"
+                                % (label, previous, low))
+    # ---- the partition the documented convention requires -------------------
+    mode = distributions.get("lba_partition_mode", _MISSING)
+    if mode is _MISSING:
+        failures.append("%s does not state which partition mode it is in"
+                        % label)
+        mode = "observed_range"
+    if mode == "medium_geometry":
+        domain_low = _parse_address(distributions.get("lba_domain_from"))
+        domain_high = _parse_address(distributions.get("lba_domain_to"))
+        if domain_low is None or domain_high is None:
+            failures.append("%s claims medium geometry without publishing the "
+                            "domain boundaries" % label)
+            return failures
+        inside = [value for value in addresses
+                  if domain_low <= value <= domain_high]
+        outside = len(addresses) - len(inside)
+        reported = distributions.get("lba_out_of_range", _MISSING)
+        if reported is _MISSING:
+            failures.append("%s claims medium geometry without accounting for "
+                            "out-of-range observations" % label)
+        elif reported != outside:
+            failures.append("%s reports %r out-of-range addresses while %d lie "
+                            "outside the domain %d..%d"
+                            % (label, reported, outside, domain_low, domain_high))
+        expected = expected_partition(domain_low, domain_high)
+        assigned_source = inside
+    else:
+        domain_low = min(addresses)
+        domain_high = max(addresses)
+        expected = expected_partition(domain_low, domain_high)
+        assigned_source = addresses
+        if distributions.get("lba_out_of_range", 0) not in (0, _MISSING):
+            failures.append("%s claims out-of-range observations in a partition "
+                            "over the observed range, where nothing can be out "
+                            "of range" % label)
+    published_intervals = [(low, high) for low, high, _ in published]
+    if published_intervals != expected:
+        failures.append("%s publishes the partition %s and the convention "
+                        "requires %s for the domain %d..%d"
+                        % (label, _brief(published_intervals), _brief(expected),
+                           domain_low, domain_high))
+    if published and published[0][0] != domain_low:
+        failures.append("%s starts at %d and its domain starts at %d"
+                        % (label, published[0][0], domain_low))
+    if published and published[-1][1] != domain_high:
+        failures.append("%s final interval ends at %d and its domain ends at %d"
+                        % (label, published[-1][1], domain_high))
+    declared = distributions.get("bucket_count", _MISSING)
+    if declared is not _MISSING and declared != len(published):
+        failures.append("%s declares %r intervals and publishes %d"
+                        % (label, declared, len(published)))
+    # ---- the assignment the published partition performs --------------------
+    assigned = 0
+    for position, (low, high, count) in enumerate(published):
+        independent = sum(1 for value in assigned_source if low <= value <= high)
+        if count != independent:
+            failures.append("%s interval %d (%d..%d) reports %d observations and "
+                            "the receipt holds %d"
+                            % (label, position, low, high, count, independent))
+        assigned += independent
+    if assigned != len(assigned_source):
+        failures.append("%s assigns %d of %d observed addresses"
+                        % (label, assigned, len(assigned_source)))
+    return failures
+
+
+def time_partition_failures(distributions, minutes,
+                           label="the operating-time distribution"):
+    """The reasons a published operating-time partition is not the required one.
+
+    The same convention governs accumulated power-on minutes: the intervals are
+    non-empty, disjoint and cover the observed minute range, every observation is
+    assigned exactly once, and the source unit stays minutes. The total must be
+    published; a missing total is a failure, never a default.
+    """
+    failures = []
+    observed = distributions.get("operating_time_observations", _MISSING)
+    if observed is _MISSING:
+        failures.append("%s publishes no operating_time_observations total; a "
+                        "conservation total must never silently default" % label)
+    elif observed != len(minutes):
+        failures.append("%s claims %r observed minutes while the receipt holds %d"
+                        % (label, observed, len(minutes)))
+    buckets = distributions.get("operating_time_buckets")
+    if not isinstance(buckets, list):
+        failures.append("%s publishes no operating_time_buckets array" % label)
+        return failures
+    published = []
+    for position, bucket in enumerate(buckets):
+        if not isinstance(bucket, dict):
+            failures.append("%s interval %d is not an object" % (label, position))
+            return failures
+        low = _parse_address(bucket.get("from_minutes"))
+        high = _parse_address(bucket.get("to_minutes"))
+        count = bucket.get("count")
+        if low is None or high is None or isinstance(count, bool) or \
+                not isinstance(count, int):
+            failures.append("%s interval %d does not publish exact minute "
+                            "boundaries and an integer count"
+                            % (label, position))
+            return failures
+        published.append((low, high, count))
+    if not minutes:
+        if published:
+            failures.append("%s publishes %d interval(s) for an empty minute "
+                            "roster" % (label, len(published)))
+        return failures
+    for position, (low, high, _) in enumerate(published):
+        if low > high:
+            failures.append("%s interval %d is an empty range %d..%d"
+                            % (label, position, low, high))
+        if position:
+            previous = published[position - 1][1]
+            if low <= previous:
+                failures.append("%s interval %d (%d..%d) overlaps the previous "
+                                "interval ending at %d"
+                                % (label, position, low, high, previous))
+            elif low != previous + 1:
+                failures.append("%s has a gap between %d and %d"
+                                % (label, previous, low))
+    expected = expected_partition(min(minutes), max(minutes))
+    published_intervals = [(low, high) for low, high, _ in published]
+    if published_intervals != expected:
+        failures.append("%s publishes the partition %s and the convention "
+                        "requires %s for the minute range %d..%d"
+                        % (label, _brief(published_intervals), _brief(expected),
+                           min(minutes), max(minutes)))
+    assigned = 0
+    for position, (low, high, count) in enumerate(published):
+        independent = sum(1 for value in minutes if low <= value <= high)
+        if count != independent:
+            failures.append("%s interval %d (%d..%d) reports %d observations and "
+                            "the receipt holds %d"
+                            % (label, position, low, high, count, independent))
+        assigned += independent
+    if assigned != len(minutes):
+        failures.append("%s assigns %d of %d observed minutes"
+                        % (label, assigned, len(minutes)))
+    return failures
 
 
 def roster_failures(detail, receipt, page_size, served_full=None):
@@ -1365,43 +1683,45 @@ def roster_failures(detail, receipt, page_size, served_full=None):
                         % (len(served), len(roster)))
     if [_identity(row) for row in served] != [_identity(row) for row in roster]:
         failures.append("the served roster is not the roster's own")
-    for position, row in enumerate(served):
+    # ---- every semantically relevant member of every event ------------------
+    # The identity comparison above establishes only that each event sits in the
+    # same place. It says nothing about what the event *reports*, so the sense
+    # key, ASC, ASCQ, reassignment observation, recovery state and unresolved
+    # state are compared member by member, with absence kept apart from zero.
+    for position, (row, expected) in enumerate(zip(served, roster)):
         missing = [name for name in REQUIRED_EVENT_FIELDS if name not in row]
         if missing:
             failures.append("served event %d omits required field(s) %s"
                             % (position, ",".join(missing)))
-    # Independent distribution: recount from the receipt's own addresses.
+        failures.extend(_event_failures(row, expected, position))
+    # ---- the distributions, verified as partitions --------------------------
+    # The published interval *roster* is verified, not merely the counts inside
+    # it: the partition is derived independently from the receipt's own
+    # addresses and compared with the one the service published.
     distributions = detail.get("distributions") or {}
     addresses = []
+    unparsed = 0
     for row in roster:
         value = _parse_address(row.get("lba"))
-        if value is not None:
+        if value is None:
+            unparsed += 1
+        else:
             addresses.append(value)
-    observed = len(addresses)
-    served_observed = distributions.get("lba_observations")
-    if isinstance(served_observed, int) and served_observed != observed:
-        failures.append("the distribution claims %d observed addresses while "
-                        "the receipt holds %d" % (served_observed, observed))
-    buckets = distributions.get("lba_buckets") or []
-    conserved = 0
-    for bucket in buckets:
-        if not isinstance(bucket, dict):
-            failures.append("a published bucket is not an object")
-            continue
-        conserved += bucket.get("count", 0)
-        low = _parse_address(bucket.get("from_lba"))
-        high = _parse_address(bucket.get("to_lba"))
-        if low is None or high is None:
-            continue
-        independent = sum(1 for value in addresses if low <= value <= high)
-        if bucket.get("count") != independent:
-            failures.append("the bucket %s..%s conserves %s but the receipt "
-                            "holds %d" % (bucket.get("from_lba"),
-                                          bucket.get("to_lba"),
-                                          bucket.get("count"), independent))
-    if conserved != observed:
-        failures.append("the distribution conserves %d of %d observed addresses"
-                        % (conserved, observed))
+    failures.extend(partition_failures(distributions, addresses))
+    reported_unparsed = distributions.get("lba_unparsed", _MISSING)
+    if reported_unparsed is _MISSING:
+        failures.append("the distribution publishes no lba_unparsed count, so an "
+                        "excluded address is not accounted for")
+    elif reported_unparsed != unparsed:
+        failures.append("the distribution reports %r unparsed addresses while "
+                        "the receipt holds %d"
+                        % (reported_unparsed, unparsed))
+    minutes = []
+    for row in roster:
+        value = _parse_address(row.get("accumulated_power_on_minutes"))
+        if value is not None:
+            minutes.append(value)
+    failures.extend(time_partition_failures(distributions, minutes))
     return failures
 
 
@@ -1474,6 +1794,385 @@ def interpretation_failures(document, artifact, receipt_digest, job_id):
                 failures.append("the served corrected observations omit %s"
                                 % name)
     return failures
+
+
+def _served_roster(roster):
+    """The roster as the projection publishes it, with the derived hours.
+
+    The projection derives hours and remainder minutes from the accumulated
+    minute count; the receipt does not carry them. The basis therefore adds the
+    two derived members, computed by the oracle's own derivation.
+    """
+    served = []
+    for row in roster:
+        item = dict(row)
+        derived = _derived_hours(row.get("accumulated_power_on_minutes"))
+        if derived is not None:
+            item["accumulated_power_on_hours"] = derived[0]
+            item["accumulated_power_on_remainder_minutes"] = derived[1]
+        served.append(item)
+    return served
+
+
+def _basis_document(roster, page_size=50):
+    """A correctly served detail document for a receipt roster.
+
+    Built from the receipt and from the documented convention - never from the
+    service - so that a control which corrupts it is the only difference between
+    an accepted document and a refused one.
+    """
+    served = _served_roster(roster)
+    addresses = [value for value in
+                 (_parse_address(row.get("lba")) for row in roster)
+                 if value is not None]
+    minutes = [value for value in
+               (_parse_address(row.get("accumulated_power_on_minutes"))
+                for row in roster) if value is not None]
+    distributions = {"lba_observations": len(addresses),
+                     "lba_unparsed": len(roster) - len(addresses),
+                     "lba_partition_mode": "observed_range",
+                     "operating_time_observations": len(minutes)}
+    if addresses:
+        intervals = expected_partition(min(addresses), max(addresses))
+        distributions["bucket_count"] = len(intervals)
+        distributions["lba_buckets"] = [
+            {"from_lba": str(low), "to_lba": str(high),
+             "count": sum(1 for value in addresses if low <= value <= high)}
+            for low, high in intervals]
+    else:
+        distributions["bucket_count"] = 0
+        distributions["lba_buckets"] = []
+    if minutes:
+        intervals = expected_partition(min(minutes), max(minutes))
+        distributions["operating_time_bucket_count"] = len(intervals)
+        distributions["operating_time_buckets"] = [
+            {"from_minutes": str(low), "to_minutes": str(high),
+             "count": sum(1 for value in minutes if low <= value <= high)}
+            for low, high in intervals]
+    else:
+        distributions["operating_time_buckets"] = []
+    pages = (len(served) + page_size - 1) // page_size if served else 1
+    return {"events": {"page": 0, "page_size": page_size, "page_count": pages,
+                       "events": served},
+            "distributions": distributions}
+
+
+def _synthetic_receipt(addresses, minutes=None):
+    """A receipt whose roster carries exactly these addresses.
+
+    Used where a control needs a specific geometry (one distinct address, a
+    narrower domain than the nominal bucket count, the maximum 64-bit address)
+    that a historical receipt does not happen to contain.
+    """
+    if minutes is None:
+        minutes = [1000 + index for index in range(len(addresses))]
+    events = []
+    for index, address in enumerate(addresses):
+        events.append({"index": index + 1, "lba": str(address),
+                       "accumulated_power_on_minutes": str(minutes[index]),
+                       "sense_key": 3, "asc": 17, "ascq": 4,
+                       "reassign_status": "recovered_via_rewrite_in_place",
+                       "recovered": True, "unresolved": False})
+    return {"schema_version": 1,
+            "background_scan": {"outcome": "observed",
+                                "events_complete": True, "events": events}}
+
+
+def event_and_partition_controls(receipt, page_size):
+    """E01-E15 and H01-H17: each corruption must be refused for its own reason.
+
+    Every control mutates the correctly built basis document, so it exercises the
+    same validator the live witness uses. A control that is accepted, or refused
+    for a reason other than the intended one, fails.
+    """
+    print("---- event semantic and partition controls ----", flush=True)
+    roster = (receipt.get("background_scan") or {}).get("events") or []
+    basis = _basis_document(roster, page_size)
+
+    def refused(label, failures, needle):
+        joined = " | ".join(failures)
+        check(label + " is refused for its intended reason",
+              bool(failures) and needle in joined, joined[:260])
+
+    def accepted(label, failures):
+        joined = " | ".join(failures)
+        check(label + " is accepted", not failures, joined[:260])
+
+    def corrupt(change, document=None):
+        target = json.loads(json.dumps(document if document is not None
+                                       else basis))
+        change(target)
+        return roster_failures(target, receipt, page_size)
+
+    accepted("the basis document itself", roster_failures(basis, receipt,
+                                                         page_size))
+    first = basis["events"]["events"][0] if basis["events"]["events"] else {}
+
+    def alter(name, value):
+        def apply(document):
+            document["events"]["events"][0][name] = value
+        return apply
+
+    # E01-E03: the three sense bytes, each independently.
+    if isinstance(first.get("sense_key"), int):
+        refused("E01 a changed sense key",
+                corrupt(alter("sense_key", first["sense_key"] + 1)), "sense_key")
+    if isinstance(first.get("asc"), int):
+        refused("E02 a changed ASC",
+                corrupt(alter("asc", first["asc"] + 1)), "asc=")
+    if isinstance(first.get("ascq"), int):
+        refused("E03 a changed ASCQ",
+                corrupt(alter("ascq", first["ascq"] + 1)), "ascq=")
+    # E04/E05: the two status flags, independently.
+    if isinstance(first.get("unresolved"), bool):
+        refused("E04 a changed unresolved state",
+                corrupt(alter("unresolved", not first["unresolved"])),
+                "unresolved=")
+    if isinstance(first.get("recovered"), bool):
+        refused("E05 a changed recovery state",
+                corrupt(alter("recovered", not first["recovered"])), "recovered=")
+    # E06: the reassignment observation.
+    refused("E06 a changed reassignment observation",
+            corrupt(alter("reassign_status", "reassigned_altered")),
+            "reassign_status=")
+
+    # E07: the accumulated operating time, altered together with the derived
+    # members so that the operating-time change is the only difference.
+    def alter_minutes(document):
+        row = document["events"]["events"][0]
+        changed = str(int(row["accumulated_power_on_minutes"]) + 1)
+        derived = _derived_hours(changed)
+        row["accumulated_power_on_minutes"] = changed
+        row["accumulated_power_on_hours"] = derived[0]
+        row["accumulated_power_on_remainder_minutes"] = derived[1]
+    refused("E07 a changed operating time",
+            corrupt(alter_minutes), "accumulated_power_on_minutes=")
+    # E08: the exact address.
+    refused("E08 a changed exact LBA",
+            corrupt(alter("lba", str(int(first.get("lba") or "0") + 1))),
+            "not the roster's own")
+    # E09: a mandatory member removed.
+    def remove_member(document):
+        document["events"]["events"][0].pop("sense_key", None)
+    refused("E09 a missing mandatory member", corrupt(remove_member),
+            "omits required field")
+    # E10: `null` where the receipt observed a zero. Absence of evidence is not
+    # evidence of zero, and neither is the reverse.
+    zero = _synthetic_receipt([10], [0])
+    zero_basis = _basis_document(zero["background_scan"]["events"], page_size)
+    zero_basis["events"]["events"][0]["asc"] = None
+    zero_basis["events"]["events"][0]["sense_key"] = 0
+    zero_receipt = json.loads(json.dumps(zero))
+    zero_receipt["background_scan"]["events"][0]["sense_key"] = 0
+    zero_receipt["background_scan"]["events"][0]["asc"] = 0
+    zero_receipt["background_scan"]["events"][0]["ascq"] = 0
+    zero_basis["events"]["events"][0]["asc"] = None
+    refused("E10 a null substituted for an observed zero",
+            roster_failures(zero_basis, zero_receipt, page_size), "asc=None")
+
+    # E11: the order of the roster changed.
+    if len(basis["events"]["events"]) > 1:
+        def swap(document):
+            rows = document["events"]["events"]
+            rows[0], rows[1] = rows[1], rows[0]
+        refused("E11 an altered event ordering", corrupt(swap),
+                "not the roster's own")
+        # E12: one event replaced by a duplicate of another.
+        def duplicate(document):
+            rows = document["events"]["events"]
+            rows[1] = json.loads(json.dumps(rows[0]))
+        refused("E12 a duplicated event", corrupt(duplicate),
+                "not the roster's own")
+        # E13: one event omitted.
+        def omit(document):
+            document["events"]["events"].pop()
+        refused("E13 an omitted event", corrupt(omit), "reconstructs")
+
+    # E14: an event altered at a page boundary.
+    boundary_receipt = _synthetic_receipt(list(range(10, 130)))
+    boundary_roster = boundary_receipt["background_scan"]["events"]
+    boundary_basis = _basis_document(boundary_roster, page_size)
+    whole = []
+    for start in range(0, len(boundary_roster), page_size):
+        part = boundary_basis["events"].copy()
+        part["page"] = start // page_size
+        part["events"] = boundary_basis["events"]["events"][start:start + page_size]
+        whole.extend(part["events"])
+    whole[page_size]["sense_key"] = 7
+    refused("E14 an event altered across a pagination boundary",
+            roster_failures(boundary_basis, boundary_receipt, page_size, whole),
+            "sense_key")
+
+    # E15: integer precision loss. The exact decimal address is compared as text,
+    # so a value rounded through a floating point number is a different address.
+    big = 9007199254740993
+    big_receipt = _synthetic_receipt([big])
+    big_basis = _basis_document(big_receipt["background_scan"]["events"],
+                                page_size)
+    big_basis["events"]["events"][0]["lba"] = str(int(float(big)))
+    refused("E15 integer precision loss in an address",
+            roster_failures(big_basis, big_receipt, page_size),
+            "not the roster's own")
+
+    # ---- H01-H17: the distribution partition -------------------------------
+    if len(basis["distributions"]["lba_buckets"]) > 1:
+        def duplicate_bucket(document):
+            buckets = document["distributions"]["lba_buckets"]
+            buckets[1] = json.loads(json.dumps(buckets[0]))
+        refused("H01 a duplicated interval", corrupt(duplicate_bucket),
+                "more than once")
+
+        def overlap_bucket(document):
+            buckets = document["distributions"]["lba_buckets"]
+            buckets[1]["from_lba"] = buckets[0]["to_lba"]
+        refused("H02 an overlapping interval", corrupt(overlap_bucket), "overlaps")
+
+        def gap_bucket(document):
+            buckets = document["distributions"]["lba_buckets"]
+            buckets[1]["from_lba"] = str(int(buckets[0]["to_lba"]) + 2)
+        refused("H03 a gap in the partition", corrupt(gap_bucket), "gap")
+
+        def omit_observation(document):
+            document["distributions"]["lba_buckets"][0]["count"] -= 1
+        refused("H04 an omitted observation", corrupt(omit_observation),
+                "reports")
+
+        def double_assign(document):
+            buckets = document["distributions"]["lba_buckets"]
+            buckets[0]["count"] += 1
+            buckets[1]["count"] -= 1
+        refused("H05 a duplicated observation assignment",
+                corrupt(double_assign), "reports")
+
+    def drop_total(document):
+        document["distributions"].pop("lba_observations", None)
+    refused("H06 a missing observation total", corrupt(drop_total),
+            "no lba_observations total")
+
+    def wrong_total(document):
+        document["distributions"]["lba_observations"] += 1
+    refused("H07 an incorrect published total", corrupt(wrong_total), "claims")
+
+    def wrong_final(document):
+        buckets = document["distributions"]["lba_buckets"]
+        buckets[-1]["to_lba"] = str(int(buckets[-1]["to_lba"]) + 1)
+    refused("H08 an incorrect final boundary", corrupt(wrong_final),
+            "final interval ends")
+
+    # H09/H11: one distinct address - the degenerate domain. The correct
+    # partition is one interval; two identical intervals are refused.
+    single = _synthetic_receipt([777, 777])
+    single_basis = _basis_document(single["background_scan"]["events"], page_size)
+    accepted("H09/H11 a one-address domain partitioned as one interval",
+             roster_failures(single_basis, single, page_size))
+    single_basis["distributions"]["lba_buckets"].append(
+        dict(single_basis["distributions"]["lba_buckets"][0]))
+    single_basis["distributions"]["bucket_count"] += 1
+    refused("H09 a degenerate domain padded with a duplicate interval",
+            roster_failures(single_basis, single, page_size), "more than once")
+
+    # H10: a domain narrower than the nominal bucket count publishes fewer
+    # intervals, and the padded form is refused.
+    narrow = _synthetic_receipt([10, 12, 14])
+    narrow_basis = _basis_document(narrow["background_scan"]["events"], page_size)
+    accepted("H10 a narrow domain partitioned into non-empty intervals",
+             roster_failures(narrow_basis, narrow, page_size))
+    padded = json.loads(json.dumps(narrow_basis))
+    padded["distributions"]["bucket_count"] = 4
+    padded["distributions"]["lba_buckets"] = [
+        {"from_lba": "10", "to_lba": "10", "count": 1},
+        {"from_lba": "10", "to_lba": "10", "count": 1},
+        {"from_lba": "12", "to_lba": "12", "count": 1},
+        {"from_lba": "14", "to_lba": "14", "count": 1}]
+    refused("H10 a narrow domain padded with overlapping empty intervals",
+            roster_failures(padded, narrow, page_size), "more than once")
+
+    # H12: the maximum representable address, exactly, with no rounding.
+    maximum = 18446744073709551615
+    top = _synthetic_receipt([0, maximum])
+    top_basis = _basis_document(top["background_scan"]["events"], page_size)
+    accepted("H12 the maximum representable address is partitioned exactly",
+             roster_failures(top_basis, top, page_size))
+    rounded = json.loads(json.dumps(top_basis))
+    rounded["distributions"]["lba_buckets"][-1]["to_lba"] = str(int(float(maximum)))
+    refused("H12 a final boundary rounded through a float",
+            roster_failures(rounded, top, page_size), "final interval ends")
+
+    # H13: unknown geometry must say so. A document that claims an established
+    # geometry without publishing the domain cannot be verified.
+    addresses = [value for value in (_parse_address(row.get("lba"))
+                                     for row in roster) if value is not None]
+    claims = json.loads(json.dumps(basis))
+    claims["distributions"]["lba_partition_mode"] = "medium_geometry"
+    refused("H13 a geometry claim with no published domain",
+            corrupt(lambda document: None, claims),
+            "without publishing the domain boundaries")
+
+    # H14: established geometry - the declared partition must cover its domain.
+    if addresses:
+        geometry = json.loads(json.dumps(basis))
+        domain = geometry["distributions"]
+        low, high = 0, max(max(addresses), 11)
+        intervals = expected_partition(low, high)
+        domain["lba_partition_mode"] = "medium_geometry"
+        domain["lba_domain_from"] = str(low)
+        domain["lba_domain_to"] = str(high)
+        domain["lba_out_of_range"] = 0
+        domain["bucket_count"] = len(intervals)
+        domain["lba_buckets"] = [
+            {"from_lba": str(first), "to_lba": str(last),
+             "count": sum(1 for value in addresses if first <= value <= last)}
+            for first, last in intervals]
+        accepted("H14 an established geometry partitioned over its domain",
+                 corrupt(lambda document: None, geometry))
+        broken = json.loads(json.dumps(geometry))
+        broken["distributions"]["lba_buckets"].pop()
+        refused("H14 a geometry partition that omits the domain end",
+                corrupt(lambda document: None, broken),
+                "publishes the partition")
+
+    # H15: an address outside the established geometry stays out of range and is
+    # reported, never clamped into the nearest interval.
+    beyond = _synthetic_receipt([10, 1050])
+    beyond_basis = _basis_document(beyond["background_scan"]["events"], page_size)
+    inside = [value for value in (10,) if 0 <= value <= 11]
+    intervals = expected_partition(0, 11)
+    beyond_basis["distributions"]["lba_partition_mode"] = "medium_geometry"
+    beyond_basis["distributions"]["lba_domain_from"] = "0"
+    beyond_basis["distributions"]["lba_domain_to"] = "11"
+    beyond_basis["distributions"]["bucket_count"] = len(intervals)
+    beyond_basis["distributions"]["lba_buckets"] = [
+        {"from_lba": str(first), "to_lba": str(last),
+         "count": sum(1 for value in inside if first <= value <= last)}
+        for first, last in intervals]
+    beyond_basis["distributions"]["lba_out_of_range"] = 1
+    accepted("H15 an out-of-range address is reported, not clamped",
+             roster_failures(beyond_basis, beyond, page_size))
+    silent = json.loads(json.dumps(beyond_basis))
+    silent["distributions"].pop("lba_out_of_range", None)
+    refused("H15 an out-of-range address left unaccounted",
+            roster_failures(silent, beyond, page_size), "without accounting")
+    miscounted = json.loads(json.dumps(beyond_basis))
+    miscounted["distributions"]["lba_out_of_range"] = 2
+    refused("H15 a miscounted out-of-range observation",
+            roster_failures(miscounted, beyond, page_size),
+            "out-of-range addresses")
+
+    # H16: the operating-time distribution is a partition too.
+    if basis["distributions"]["operating_time_buckets"]:
+        def alter_minutes_bucket(document):
+            document["distributions"]["operating_time_buckets"][0]["count"] -= 1
+        refused("H16 an operating-time distribution mismatch",
+                corrupt(alter_minutes_bucket), "operating-time distribution")
+
+    # H17: a partition that conserves the total but is not the required one.
+    def shift_partition(document):
+        buckets = document["distributions"]["lba_buckets"]
+        if len(buckets) > 1:
+            buckets[0]["to_lba"] = str(int(buckets[0]["to_lba"]) - 1)
+            buckets[1]["from_lba"] = str(int(buckets[0]["to_lba"]) + 1)
+    refused("H17 a count-conserving but incorrect partition",
+            corrupt(shift_partition), "publishes the partition")
 
 
 def negative_controls(receipt, page_size, digest):
@@ -1550,6 +2249,11 @@ def negative_controls(receipt, page_size, digest):
     i07["subject"] = {"wwn": "naa.deadbeef"}
     refused("I07 evidence attributed to the wrong stable identity",
             projection_failures(i07, receipt), "drifts from the receipt")
+
+    # E01-E15 and H01-H17: the semantic event roster and the partition itself.
+    # These exercise the same validators the live witness uses, on corruptions
+    # of documents that are otherwise accepted.
+    event_and_partition_controls(receipt, page_size)
 
 
 SERVICE = None

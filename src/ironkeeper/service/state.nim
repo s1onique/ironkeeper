@@ -11,7 +11,8 @@
 import std/[json, os, strutils, times, algorithm]
 
 from ironkeeper/core/version import Version, BuildVariant
-from ironkeeper/service/atomic import utcNow, textField
+from ironkeeper/service/atomic import utcNow, textField, observeFile,
+  FileObservationKind
 from ironkeeper/service/inventory import InventorySnapshot,
   observeInventory, deviceDocument, deviceHeading, DeviceObservation
 from ironkeeper/service/jobs import JobRecord, JobState, stateName,
@@ -1224,15 +1225,25 @@ proc terminalReceipt*(state: ServiceState, jobId: string):
   if not found.ok:
     return (ok: false, reason: "no_job", body: "")
   let paths = pathsOf(state.config.stateDirectory, found.record.jobId)
-  try:
-    if getFileSize(paths.terminal) > TerminalReceiptLimitBytes:
-      return (ok: false, reason: "receipt_too_large", body: "")
-    let body = readFile(paths.terminal)
-    if body.len == 0:
-      return (ok: false, reason: "no_terminal_receipt", body: "")
-    (ok: true, reason: "", body: body)
-  except CatchableError, OSError, IOError:
+  # The retrieval goes through the incumbent bounded observation, so the bound
+  # applies to the bytes actually read rather than to a size taken before the
+  # read: a file that grows between the check and the read would otherwise be
+  # read past the limit. The three outcomes stay distinct - absent, too large,
+  # and unobservable - because they are different statements about the evidence.
+  let observed = observeFile(paths.terminal, TerminalReceiptLimitBytes)
+  case observed.kind
+  of fokAbsent:
     (ok: false, reason: "no_terminal_receipt", body: "")
+  of fokUnobservable:
+    if observed.reason.contains("exceeds the bound"):
+      (ok: false, reason: "receipt_too_large", body: "")
+    else:
+      (ok: false, reason: "no_terminal_receipt", body: "")
+  of fokPresent:
+    if observed.text.len == 0:
+      (ok: false, reason: "no_terminal_receipt", body: "")
+    else:
+      (ok: true, reason: "", body: observed.text)
 
 proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
     tuple[ok: bool, reason: string, document: JsonNode] =
@@ -1248,31 +1259,34 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
   if not found.ok:
     return (ok: false, reason: "no_job", document: newJNull())
   let paths = pathsOf(state.config.stateDirectory, found.record.jobId)
-  var receiptBytes = ""
-  try:
-    receiptBytes = readFile(paths.terminal)
-  except CatchableError, OSError, IOError:
+  # The binding is computed from exactly the bytes that were accepted under the
+  # bound, so the digest this service compares with the derived document is the
+  # digest of the receipt it actually holds - not of a file it read without a
+  # limit, and not of a size it checked before reading.
+  let receiptRead = observeFile(paths.terminal, TerminalReceiptLimitBytes)
+  if receiptRead.kind != fokPresent or receiptRead.text.len == 0:
     return (ok: false, reason: "no_terminal_receipt", document: newJNull())
-  if receiptBytes.len == 0:
-    return (ok: false, reason: "no_terminal_receipt", document: newJNull())
+  let receiptBytes = receiptRead.text
   let derivedPath = paths.root / DerivedInterpretationFile
-  var derivedBytes = ""
-  try:
-    if getFileSize(derivedPath) > DerivedDocumentLimitBytes:
-      return (ok: false, reason: "derived_document_too_large",
-              document: newJNull())
-    derivedBytes = readFile(derivedPath)
-  except CatchableError, OSError, IOError:
+  let derivedRead = observeFile(derivedPath, DerivedDocumentLimitBytes)
+  if derivedRead.kind != fokPresent:
     var limitation = newJObject()
     limitation["available"] = newJBool(false)
-    limitation["state"] = newJString("absent")
-    limitation["reason"] = newJString("no corrected offline interpretation " &
-      "has been produced for this operation, so only the original terminal " &
-      "receipt is available; the absence of an interpretation is not a " &
-      "statement about the device")
+    if derivedRead.reason.contains("exceeds the bound"):
+      limitation["state"] = newJString("too_large")
+      limitation["reason"] = newJString("the stored corrected interpretation " &
+        "is larger than the derived-document bound, so it is not presented; " &
+        "the original terminal receipt remains available")
+    else:
+      limitation["state"] = newJString("absent")
+      limitation["reason"] = newJString("no corrected offline interpretation " &
+        "has been produced for this operation, so only the original terminal " &
+        "receipt is available; the absence of an interpretation is not a " &
+        "statement about the device")
     limitation["original_receipt_available"] = newJBool(true)
     limitation["job_id"] = newJString(found.record.jobId)
     return (ok: true, reason: "derived_absent", document: limitation)
+  let derivedBytes = derivedRead.text
   var derived: JsonNode
   try:
     derived = parseJson(derivedBytes)

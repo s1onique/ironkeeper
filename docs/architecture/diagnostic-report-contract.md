@@ -210,6 +210,47 @@ the exact-integer range rather than being carried through a JavaScript number
 that cannot represent a large LBA. An empty bucket in a partially acquired
 roster establishes no clean region.
 
+### The exact partition convention
+
+One convention governs every published distribution, and it is stated in the
+document itself (`partition_convention`) so an independent reader can recompute
+it:
+
+* the domain is the inclusive integer range `[lowest, highest]` of the
+  observations actually parsed;
+* the interval count is the **nominal** count (12) **capped by the domain
+  width**, `count = min(12, max(highest - lowest, 1))`, so every interval holds
+  at least one integer;
+* the boundary offsets are `floor(i * span / count)` for `i` in
+  `0 .. count-1`, where `span = highest - lowest`;
+* interval `i` is `[lowest + offset[i], lowest + offset[i+1] - 1]`, and the
+  final interval ends at `highest` exactly.
+
+The consequences are the requirements, not accidents of the implementation:
+every interval is non-empty, the intervals are strictly increasing and
+therefore disjoint, no interval is duplicated, the final boundary is not
+overlapped by a successor, and the union is the domain. A domain narrower than
+the nominal count publishes **fewer** intervals: two intervals of the form
+`[10,10]` do not partition anything, they count one address twice while a
+different address falls outside the buckets altogether. Every parsed
+observation is assigned to exactly one interval, `lba_observations` states the
+number of parsed addresses, `lba_unparsed` states the number that could not be
+parsed, and no total may be omitted.
+
+The accumulated operating-time distribution follows the same convention in its
+own source unit (`from_minutes`/`to_minutes`), with
+`operating_time_observations` as its conservation total; an hour value beside
+the minute boundaries is a derivation of an interval start, never a calendar
+instant.
+
+A distribution that declares `lba_partition_mode: "medium_geometry"` must also
+publish the domain it partitioned (`lba_domain_from`/`lba_domain_to`) and
+account for every observation outside that domain in `lba_out_of_range`; such
+an observation stays out of range and is reported, never clamped into the
+nearest interval. A distribution that publishes only the observed range says so
+(`lba_partition_mode: "observed_range"`) and can have nothing out of range.
+
+
 Accumulated operating time is the same kind of statement: the source unit is
 power-on minutes, derived hours and remaining minutes are published as a
 derivation, and no calendar instant is invented from an accumulated counter.

@@ -34,6 +34,24 @@ const
     ## The largest receipt the index will read, matching the incumbent
     ## terminal-receipt bound. A larger file is refused in named terms rather
     ## than parsed.
+  IndexedReceiptEntryLimit* = 64
+    ## The largest number of parsed receipts the index retains at once.
+    ##
+    ## Chosen against the evidence the fleet actually produces: the registry
+    ## holds a handful of terminal receipts, the largest admissible receipt is
+    ## the 4 MiB bound, and the largest witness roster (2,048 events) is a small
+    ## fraction of one receipt. Sixty-four entries therefore cover the whole
+    ## expected history several times over while bounding the process to a
+    ## known multiple of one receipt.
+  IndexedReceiptByteLimit* = 64 * 1024 * 1024
+    ## The largest number of receipt bytes the index retains at once.
+    ##
+    ## `IndexedReceiptEntryLimit` multiplied by the receipt bound would allow
+    ## 256 MiB, which is more than the retention is worth: the bytes are a
+    ## parsed copy of durable evidence, so exceeding this budget costs a re-read,
+    ## never a lost receipt. Sixteen maximum-size receipts fit; the expected
+    ## history is far smaller.
+
 
 type
   ReceiptPresence* = enum
@@ -61,6 +79,9 @@ type
     ## One receipt version and the document parsed from it.
     identity: ReceiptIdentity
     digest: string
+    bytes: int
+      ## The accepted byte count of this version, so the index can account for
+      ## what it retains without re-measuring the document.
     document: JsonNode
 
   EvidenceIndex* = ref object
@@ -71,6 +92,14 @@ type
     ## therefore rebuilds it from the durable receipts alone, and reconstructs
     ## the same selection because the receipts are the same.
     entries: Table[string, CachedReceipt]
+    residentBytes: int
+      ## The accepted bytes currently retained. It is kept equal to the sum of
+      ## the retained versions, so the byte budget is measured rather than
+      ## estimated from an entry count.
+    touched: Table[string, uint64]
+      ## The last-use stamp of each retained receipt, used only to choose an
+      ## eviction candidate. The stamps are retention metadata, not evidence.
+    clock: uint64
     readsThisRefresh*: int
       ## Receipts actually read and parsed during the last refresh.
     reusedThisRefresh*: int
@@ -83,6 +112,8 @@ type
 proc newEvidenceIndex*(): EvidenceIndex =
   ## A fresh index, empty of receipts.
   EvidenceIndex(entries: initTable[string, CachedReceipt](),
+                residentBytes: 0, touched: initTable[string, uint64](),
+                clock: 0,
                 readsThisRefresh: 0, reusedThisRefresh: 0,
                 rebuildComplete: true, findings: @[])
 
@@ -164,10 +195,37 @@ proc unindexed(index: EvidenceIndex, jobId, finding, reason: string):
   ## Record why one receipt was not indexed, in the same terms the caller
   ## receives. The cached version is dropped: a version that could not be
   ## revalidated must not later be served as current.
+  if index.entries.hasKey(jobId):
+    index.residentBytes -= index.entries[jobId].bytes
   index.entries.del(jobId)
+  index.touched.del(jobId)
   index.rebuildComplete = false
   index.findings.add(finding)
   (false, newJNull(), reason)
+
+proc evictToBounds(index: EvidenceIndex, keep: string) =
+  ## Forget the least-recently-used receipts until the index is inside both of
+  ## its budgets.
+  ##
+  ## Eviction forgets a parsed copy and nothing else: no durable receipt is
+  ## deleted, altered or moved, so the next refresh re-reads it, selects the
+  ## same evidence and produces the same projection. The receipt just read is
+  ## never a candidate, so a bounded cache can always answer for what it was
+  ## asked to serve.
+  while index.entries.len > IndexedReceiptEntryLimit or
+        index.residentBytes > IndexedReceiptByteLimit:
+    var oldestKey = ""
+    var oldestStamp = high(uint64)
+    for key, stamp in index.touched:
+      if key != keep and index.entries.hasKey(key) and stamp < oldestStamp:
+        oldestStamp = stamp
+        oldestKey = key
+    if oldestKey.len == 0:
+      break
+    index.residentBytes -= index.entries[oldestKey].bytes
+    index.entries.del(oldestKey)
+    index.touched.del(oldestKey)
+
 
 proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
                       tuple[ok: bool, node: JsonNode, reason: string] =
@@ -195,6 +253,10 @@ proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
   let cached = index.entries.getOrDefault(jobId)
   if cached.identity.sameIdentity(identity) and not cached.document.isNil:
     inc index.reusedThisRefresh
+    # A reuse is a use: it moves the entry to the most-recently-used end, so the
+    # eviction order reflects what the service actually serves.
+    inc index.clock
+    index.touched[jobId] = index.clock
     return (true, cached.document, "")
   if identity.size > int64(EvidenceReceiptLimitBytes):
     return index.unindexed(jobId,
@@ -232,8 +294,14 @@ proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
         " is not valid JSON, so it was not indexed",
       "the terminal receipt is not valid JSON")
   inc index.readsThisRefresh
+  if index.entries.hasKey(jobId):
+    index.residentBytes -= index.entries[jobId].bytes
+  inc index.clock
+  index.touched[jobId] = index.clock
   index.entries[jobId] = CachedReceipt(identity: identity,
-    digest: sha256Hex(read.bytes), document: document)
+    digest: sha256Hex(read.bytes), document: document, bytes: read.bytes.len)
+  index.residentBytes += read.bytes.len
+  index.evictToBounds(jobId)
   (true, document, "")
 
 proc indexReport*(index: EvidenceIndex): JsonNode =
@@ -244,6 +312,9 @@ proc indexReport*(index: EvidenceIndex): JsonNode =
   ## says how many.
   result = newJObject()
   result["entries"] = newJInt(index.entries.len)
+  result["entry_limit"] = newJInt(IndexedReceiptEntryLimit)
+  result["resident_bytes"] = newJInt(index.residentBytes)
+  result["byte_limit"] = newJInt(IndexedReceiptByteLimit)
   result["receipts_read"] = newJInt(index.readsThisRefresh)
   result["receipts_reused"] = newJInt(index.reusedThisRefresh)
   result["reconstruction_complete"] = newJBool(index.rebuildComplete)

@@ -515,7 +515,21 @@ proc backgroundScanPage*(report: JsonNode, page: int): JsonNode =
 
 const
   DistributionBuckets* = 12
-    ## The number of buckets a distribution publishes.
+    ## The **nominal** number of buckets a distribution publishes.
+    ##
+    ## It is a maximum, not a quota. A domain narrower than this count is
+    ## partitioned into fewer intervals rather than padded with empty ones: two
+    ## intervals of the form `[10,10]` do not partition anything, they count the
+    ## same address twice while a different address falls outside the buckets
+    ## altogether.
+  PartitionConvention* =
+    "inclusive fixed-width integer intervals over the observed domain; the " &
+    "nominal bucket count is capped by the domain width so every interval holds " &
+    "at least one integer, the boundary offsets are floor(i*span/count) for " &
+    "i in 0..count-1, interval i is [boundary[i], boundary[i+1]-1] and the " &
+    "final interval ends at the domain maximum, so the intervals are non-empty, " &
+    "disjoint, strictly increasing and cover the domain exactly once"
+
 
 proc sortedDecimals(values: seq[string]): seq[string] =
   ## The values in ascending numeric order.
@@ -557,17 +571,51 @@ func scaledBoundary(span, buckets, index: uint64): uint64 =
   (span div buckets) * index +
     ((span mod buckets) * index) div buckets
 
-proc minutesOf(text: string): int64 =
-  ## The minute count of one decimal text, or -1 when it is not a decimal.
-  var value: int64 = 0
-  var seen = false
+proc minutesOf(text: string): tuple[ok: bool, value: uint64] =
+  ## The minute count of one decimal text, or `ok = false`.
+  ##
+  ## A count that would leave the 64-bit range is **refused**, never wrapped: a
+  ## wrapped count would place an event inside an interval it never occupied,
+  ## which is a fabricated placement rather than a missing one.
+  result = (ok: false, value: 0'u64)
+  if text.len == 0:
+    return
+  var value = 0'u64
   for character in text:
-    if character in {'0' .. '9'}:
-      value = value * 10 + int64(ord(character) - ord('0'))
-      seen = true
-    else:
-      return -1
-  if seen: value else: -1
+    if character notin {'0' .. '9'}:
+      return
+    let digit = uint64(ord(character) - ord('0'))
+    if value > (high(uint64) - digit) div 10'u64:
+      return
+    value = value * 10'u64 + digit
+  result = (ok: true, value: value)
+
+type
+  DistributionInterval = object
+    ## One published interval of a distribution: an inclusive integer range of
+    ## the domain, never empty.
+    first, last: uint64
+
+proc intervalPartition(lowest, highest: uint64): seq[DistributionInterval] =
+  ## The partition of the inclusive domain `[lowest, highest]`.
+  ##
+  ## The count is the nominal bucket count capped by the domain width, so a
+  ## narrow domain publishes fewer intervals instead of several empty ones.
+  ## Boundaries are computed through `scaledBoundary`, so neither `i * span` nor
+  ## `lowest + offset` can leave the 64-bit range, and the final interval ends at
+  ## `highest` exactly. Every interval is therefore non-empty, the sequence is
+  ## strictly increasing and disjoint, and the union is the domain.
+  result = @[]
+  let span = highest - lowest
+  let count = min(uint64(DistributionBuckets), max(span, 1'u64))
+  for index in 0'u64 ..< count:
+    let firstOffset = scaledBoundary(span, count, index)
+    var lastOffset = span
+    if index + 1'u64 < count:
+      lastOffset = scaledBoundary(span, count, index + 1'u64) - 1'u64
+    result.add DistributionInterval(first: lowest + firstOffset,
+                                    last: lowest + lastOffset)
+
 
 proc eventDistributions*(report: JsonNode): JsonNode =
   ## The LBA and operating-time distributions of the one event roster.
@@ -577,9 +625,10 @@ proc eventDistributions*(report: JsonNode): JsonNode =
   ## roster did not decode publishes no distribution at all: an empty chart
   ## would be a fabricated measurement presented as an observation.
   ##
-  ## The LBA buckets are the empirical quantiles of the observed addresses, and
-  ## the projection says so. They are therefore a shape of the observed roster,
-  ## not a medium-relative range, and no address is ever turned into a float.
+  ## The LBA buckets partition the **observed address range** into fixed-width
+  ## address intervals, never into equal-population groups, and the projection
+  ## says so. They are a shape of the observed roster, not a medium-relative
+  ## range, and no address is ever turned into a float.
   var doc = newJObject()
   if report.isNil or report.kind != JObject or
      not report.hasKey("background_scan") or
@@ -594,12 +643,16 @@ proc eventDistributions*(report: JsonNode): JsonNode =
   let roster = report["background_scan"]["events"]
   doc["available"] = newJBool(true)
   doc["roster_size"] = newJInt(roster.len)
-  doc["bucket_count"] = newJInt(DistributionBuckets)
+  # The **actual** number of intervals published: the nominal count capped by
+  # the domain width. A reader must never assume twelve.
+  doc["bucket_count"] = newJInt(0)
+  doc["partition_convention"] = newJString(PartitionConvention)
   doc["source"] = newJString(
     "the same decoded roster the event table pages through")
   var addresses: seq[uint64] = @[]
   var unparsedAddresses = 0
-  var minutes: seq[int64] = @[]
+  var minutes: seq[uint64] = @[]
+  var unparsedMinutes = 0
   for event in roster:
     if event.kind != JObject:
       continue
@@ -610,17 +663,20 @@ proc eventDistributions*(report: JsonNode): JsonNode =
       else:
         inc unparsedAddresses
     if event.hasKey("accumulated_power_on_minutes"):
-      let value = minutesOf(integerText(event["accumulated_power_on_minutes"]))
-      if value >= 0:
-        minutes.add value
+      let parsed = minutesOf(integerText(event["accumulated_power_on_minutes"]))
+      if parsed.ok:
+        minutes.add parsed.value
+      else:
+        inc unparsedMinutes
   # ---- the spatial LBA distribution ----------------------------------------
   #
   # The buckets are fixed-width **address intervals**, not equal-population
   # quantiles: quantiles make every bar roughly as tall as every other by
-  # construction and so cannot show where addresses concentrate. The interval
-  # is derived from the **observed** address range, because this report does not
-  # establish the medium's historical geometry; the projection says so rather
-  # than implying a fraction of the disk surface.
+  # construction and so cannot show where addresses concentrate. The intervals
+  # partition the **observed** address range, because this report establishes no
+  # historically applicable medium geometry; the projection says so rather than
+  # implying a fraction of the disk surface. The partition itself is the one
+  # `PartitionConvention` states, so an independent reader can recompute it.
   var lbaBuckets = newJArray()
   if addresses.len > 0:
     var lowest = addresses[0]
@@ -628,47 +684,32 @@ proc eventDistributions*(report: JsonNode): JsonNode =
     for value in addresses:
       if value < lowest: lowest = value
       if value > highest: highest = value
-    let span = highest - lowest
-    let buckets = uint64(DistributionBuckets)
+    let partition = intervalPartition(lowest, highest)
+    doc["bucket_count"] = newJInt(partition.len)
+    doc["lba_partition_mode"] = newJString("observed_range")
     doc["lba_bucket_basis"] = newJString(
-      "inclusive fixed-width address intervals covering the observed address " &
-      "range " & $lowest & " .. " & $highest & ": they partition every observed " &
-      "address into one interval, so none falls outside the buckets, and they " &
-      "describe where the observed events fall within this roster, not a " &
-      "fraction of the medium")
+      "inclusive fixed-width address intervals partitioning the observed " &
+      "address range " & $lowest & " .. " & $highest & " into " &
+      $partition.len & " non-empty intervals: every observed address belongs to " &
+      "exactly one of them, no interval is duplicated or overlapping, and the " &
+      "intervals describe where the observed events fall within this roster, " &
+      "not a fraction of the medium")
     doc["lba_range_from"] = newJString($lowest)
     doc["lba_range_to"] = newJString($highest)
-    # Interval `index` covers the offsets [floor(index*span/buckets),
-    # floor((index+1)*span/buckets) - 1], except that the final interval reaches
-    # `span` itself. The intervals are therefore contiguous, non-overlapping and
-    # inclusive, and together they cover every observable address from `lowest`
-    # to `highest`: the highest address belongs to the twelfth interval rather
-    # than falling outside it when the span divides evenly across the buckets.
-    # Each boundary is computed through `scaledBoundary`, so `lowest + offset`
-    # cannot leave the 64-bit range even for `high(uint64)`.
-    for index in 0 ..< DistributionBuckets:
-      let startOffset = scaledBoundary(span, buckets, uint64(index))
-      var endOffset = span
-      var emptyInterval = false
-      if index < DistributionBuckets - 1:
-        let nextStart = scaledBoundary(span, buckets, uint64(index) + 1'u64)
-        if nextStart > startOffset:
-          endOffset = nextStart - 1'u64
-        else:
-          # Fewer distinct addresses than buckets: this interval holds none, and
-          # the final interval carries the remaining address.
-          endOffset = startOffset
-          emptyInterval = true
-      let fromAddress = lowest + startOffset
-      let toAddress = lowest + endOffset
+
+    # One interval per element of the partition, in ascending order. Each
+    # observation is assigned to exactly one interval, and the sum of the counts
+    # is the number of observed addresses by construction: an interval is never
+    # emitted twice and no address can satisfy two intervals because `first` is
+    # strictly greater than the previous `last`.
+    for interval in partition:
       var count = 0
-      if not emptyInterval:
-        for value in addresses:
-          if value >= fromAddress and value <= toAddress:
-            inc count
+      for value in addresses:
+        if value >= interval.first and value <= interval.last:
+          inc count
       var bucket = newJObject()
-      bucket["from_lba"] = newJString($fromAddress)
-      bucket["to_lba"] = newJString($toAddress)
+      bucket["from_lba"] = newJString($interval.first)
+      bucket["to_lba"] = newJString($interval.last)
       bucket["count"] = newJInt(count)
       lbaBuckets.add bucket
   else:
@@ -678,39 +719,54 @@ proc eventDistributions*(report: JsonNode): JsonNode =
   doc["lba_buckets"] = lbaBuckets
   doc["lba_observations"] = newJInt(addresses.len)
   doc["lba_unparsed"] = newJInt(unparsedAddresses)
+  # ---- the accumulated operating-time distribution -------------------------
+  #
+  # The same partition convention applies to accumulated power-on minutes: the
+  # intervals are non-empty, disjoint and cover the observed minute range, and
+  # the source unit stays minutes. An hour value is a published derivation of an
+  # interval start, never a replacement for the minute boundaries.
   var hourBuckets = newJArray()
+  doc["operating_time_bucket_count"] = newJInt(0)
   if minutes.len > 0:
     var lowest = minutes[0]
     var highest = minutes[0]
     for value in minutes:
       if value < lowest: lowest = value
       if value > highest: highest = value
-    let width = if highest > lowest:
-                  (highest - lowest + int64(DistributionBuckets) - 1) div
-                    int64(DistributionBuckets)
-                else: int64(1)
-    for index in 0 ..< DistributionBuckets:
+    let partition = intervalPartition(lowest, highest)
+    doc["operating_time_bucket_count"] = newJInt(partition.len)
+    doc["operating_time_partition_mode"] = newJString("observed_range")
+    doc["operating_time_bucket_basis"] = newJString(
+      "inclusive fixed-width minute intervals partitioning the observed " &
+      "accumulated power-on range " & $lowest & " .. " & $highest & " minutes " &
+      "into " & $partition.len & " non-empty intervals; hours are a published " &
+      "derivation of an interval start and never a calendar instant")
+    for interval in partition:
       var bucket = newJObject()
-      let fromMinutes = lowest + width * int64(index)
-      bucket["from_minutes"] = newJString($fromMinutes)
-      bucket["to_minutes"] = newJString($(fromMinutes + width - 1))
+      bucket["from_minutes"] = newJString($interval.first)
+      bucket["to_minutes"] = newJString($interval.last)
       # Both the derived hours **and** the remainder minutes are published, so
       # two adjacent interval starts that fall inside the same whole hour stay
       # distinguishable; a label rounded to the hour alone would print the same
       # text for two different ranges.
-      let fromHours = accumulatedHours($fromMinutes)
+      let fromHours = accumulatedHours($interval.first)
       if fromHours.ok:
         bucket["from_hours"] = newJString(fromHours.hours)
         bucket["from_remainder_minutes"] =
           newJString(fromHours.remainderMinutes)
       var count = 0
       for value in minutes:
-        if value >= fromMinutes and value < fromMinutes + width:
+        if value >= interval.first and value <= interval.last:
           inc count
       bucket["count"] = newJInt(count)
       hourBuckets.add bucket
+  else:
+    doc["operating_time_bucket_basis"] = newJString(
+      "the roster carried no readable accumulated power-on minute, so no " &
+      "operating-time distribution is published")
   doc["operating_time_buckets"] = hourBuckets
   doc["operating_time_observations"] = newJInt(minutes.len)
+  doc["operating_time_unparsed"] = newJInt(unparsedMinutes)
   doc
 
 # ---- the served diagnostic detail ------------------------------------------

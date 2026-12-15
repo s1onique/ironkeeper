@@ -278,11 +278,37 @@ var lastJobs=[],lastDevices=[],lastFleet={},lastInventoryComplete=false,
    cache instead of re-fetching the same document every three seconds. The
    cache is keyed by job, page and interpretation choice, and it never serves a
    document for a different key. */
-var diagCache={};
+var diagCache={},diagCacheOrder=[],diagCacheLimit=24,diagDerivedTtlMs=4000;
 function diagCacheKey(jobId,choice,page){
  return String(jobId)+"|"+String(choice)+"|"+String(page)}
+function diagCacheForget(key){
+ if(Object.prototype.hasOwnProperty.call(diagCache,key)){delete diagCache[key]}
+ var at=diagCacheOrder.indexOf(key);
+ if(at>=0){diagCacheOrder.splice(at,1)}}
+function diagCacheGet(key){
+ var entry=diagCache[key];
+ if(!entry){return null}
+ /* An original projection is immutable once its receipt is published, so it is
+    reused without a clock. A derived interpretation is supersedable, so it is
+    reused only inside the freshness contract and re-fetched after it: a
+    corrected interpretation must be able to replace the one on screen. */
+ if(entry.derived&&(Date.now()-entry.at)>diagDerivedTtlMs){
+  diagCacheForget(key);return null}
+ return entry.doc}
+function diagCachePut(key,doc,derived){
+ /* A refused, absent, malformed or unbound answer describes this attempt, not
+    the evidence, so it is presented but never retained: caching it would make
+    one failed fetch permanent. */
+ if(derived&&(!doc||doc.available===false||doc.state!=="bound")){
+  diagCacheForget(key);return}
+ diagCache[key]={doc:doc,derived:!!derived,at:Date.now()};
+ var at=diagCacheOrder.indexOf(key);
+ if(at>=0){diagCacheOrder.splice(at,1)}
+ diagCacheOrder.push(key);
+ while(diagCacheOrder.length>diagCacheLimit){
+  diagCacheForget(diagCacheOrder[0])}}
 function cachedDetail(jobId,choice,page){
- return diagCache[diagCacheKey(jobId,choice,page)]||null}
+ return diagCacheGet(diagCacheKey(jobId,choice,page))}
 /* ---- the operator state, preserved across refreshes ----------------------
    A refresh replaces the documents, never the operator's view: the selected
    device, the transport filter, the evidence filter and the expanded detail
@@ -651,7 +677,7 @@ function openCorrectedInterpretation(jobId){
   target.textContent="";ui.interpGen=(ui.interpGen||0)+1});
  target.appendChild(close);
  var key=diagCacheKey(jobId,"derived",0);
- var cached=diagCache[key];
+ var cached=diagCacheGet(key);
  function present(doc){
   if(ui.interpGen!==generation){return}
   target.textContent="";target.appendChild(close);
@@ -659,7 +685,7 @@ function openCorrectedInterpretation(jobId){
  if(cached){present(cached);return}
  fetchJson("/api/v1/diagnostics/"+encodeURIComponent(jobId)+"/interpretation")
   .then(function(doc){if(ui.interpGen!==generation){return}
-   diagCache[key]=doc;present(doc)}).catch(function(error){
+   diagCachePut(key,doc,true);present(doc)}).catch(function(error){
    if(ui.interpGen!==generation){return}
    target.textContent="";target.appendChild(close);
    target.appendChild(el("p","note",
@@ -1261,7 +1287,7 @@ function appendDiagnosticPanel(parent,jobId){
     renderDerivedPanel(body,doc,jobId);
     return}
    renderDiagnosticPanel(body,doc,jobId,page,load)}
-  var cached=diagCache[key];
+  var cached=diagCacheGet(key);
   if(cached){present(cached);return}
   body.textContent="";
   body.appendChild(el("p","note","loading the diagnostic detail..."));
@@ -1277,7 +1303,7 @@ function appendDiagnosticPanel(parent,jobId){
     (page>0?"/events/"+page:""));
   fetchJson(url).then(function(doc){
    if(ui.detailGen[id]!==generation){return}
-   diagCache[key]=doc;
+   diagCachePut(key,doc,chosen==="derived");
    present(doc)}).catch(function(error){
    if(ui.detailGen[id]!==generation){return}
    body.textContent="";

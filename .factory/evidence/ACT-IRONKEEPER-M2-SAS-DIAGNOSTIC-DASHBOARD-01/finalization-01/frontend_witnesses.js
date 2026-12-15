@@ -457,9 +457,22 @@ function witnessLifecycle() {
     checkEq("F14 the paging control holds focus", document.activeElement,
             control);
     control.__fire("click");
-    check("F14 the focused control survives the report-body replacement",
-          document.activeElement === control && control.parentNode !== null,
-          "focus moved or the node detached");
+    /* CLAIM WITHDRAWN. The previous assertion combined
+       `document.activeElement === control` with `control.parentNode !== null`
+       and described that as the control surviving the replacement. It does not
+       establish that: this shim removes children by clearing its child array
+       while the removed child keeps its `parentNode` reference, so
+       `parentNode !== null` is true whether or not the node is attached to a
+       document - and there is no real document here to be attached to. What
+       this witness does establish is narrower: the click handler ran and the
+       shim's own focus bookkeeping still names this control. Real attachment,
+       visibility and keyboard focus are established only by browser acceptance
+       (UI15, UI16). */
+    check("F14 the paging control's click handler runs and the shim still names it",
+          document.activeElement === control,
+          "shim focus bookkeeping only; real attachment and browser focus are " +
+          "established by browser acceptance UI15/UI16, not here");
+
   }
 }
 

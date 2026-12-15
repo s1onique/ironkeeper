@@ -18,6 +18,13 @@
 /qualification-authority.txt
 /qualification-output.txt
 
+# Generated Python bytecode. The operational oracle is imported by witness
+# drivers, and a .pyc is a product of the local interpreter, not a source file:
+# it must never be committed. One was committed by an earlier ACT and is removed
+# by this one.
+__pycache__/
+*.pyc
+
 # Nimble
 /nimble.paths
 /nimblecache/
