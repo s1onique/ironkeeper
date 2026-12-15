@@ -17,7 +17,7 @@
 ##     own facts;
 ##   * E23-E30 - a derived interpretation binds to one receipt and one job.
 
-import std/[json, os, strutils]
+import std/[json, os, strutils, times]
 
 import testkit
 
@@ -821,22 +821,26 @@ proc witnessInvalidCommitNotEstablished(t: TestSuite) =
                     commit = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"),
     digest, "job-20261214T122710Z-0001", "")
   t.check("E26 the document still binds to its receipt", binding.ok)
-  t.checkEq("E26 an invalid caller commit is not established as the embedded one",
-            binding.implementationCommit, "")
-  t.check("E26 the caller assertion is still published verbatim",
-          binding.callerAssertedCommit.len == 40)
+  t.checkEq("E26 no serving identity is established when the executable names none",
+            binding.serviceIdentity, "")
+  t.check("E26 the asserted decoder commit is published verbatim",
+          binding.decoderAssertedCommit.len == 40)
+  t.check("E26 an ill-formed asserted decoder commit is not established",
+          not binding.decoderAssertedCommitEstablished)
   t.check("E26 the assertion is not reported as agreeing with an absent identity",
-          not binding.assertionAgrees)
+          not binding.decoderAssertionAgreesWithService)
   # An abbreviated commit is not established either.
   let abbreviated = bindDerived(
     derivedDocument("job-20261214T122710Z-0001", digest, commit = "0123456"),
     digest, "job-20261214T122710Z-0001",
     "0123456789abcdef0123456789abcdef01234567")
-  t.check("E26an abbreviated caller commit never becomes the embedded identity",
-          abbreviated.implementationCommit ==
+  t.check("E26 an abbreviated asserted commit never becomes the serving identity",
+          abbreviated.serviceIdentity ==
             "0123456789abcdef0123456789abcdef01234567")
-  t.check("E26 an abbreviated caller commit does not agree",
-          not abbreviated.assertionAgrees)
+  t.check("E26 an abbreviated asserted commit is not established",
+          not abbreviated.decoderAssertedCommitEstablished)
+  t.check("E26 an abbreviated asserted commit does not agree",
+          not abbreviated.decoderAssertionAgreesWithService)
 
 proc witnessInvalidTimestamp(t: TestSuite) =
   ## E27: an invalid or contradictory timestamp is not established.
@@ -848,7 +852,11 @@ proc witnessInvalidTimestamp(t: TestSuite) =
     diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
   let digest = digestOf(directory, "job-20261214T122710Z-0001")
   for invalid in ["yesterday", "2026-12-14", "2026-12-14T13:00:00",
-                  "not-a-time-at-all"]:
+                  "not-a-time-at-all", "2026-99-99T99:99:99Z",
+                  "2026-13-01T00:00:00Z", "2026-00-10T00:00:00Z",
+                  "2026-02-30T00:00:00Z", "2024-02-30T00:00:00Z",
+                  "2026-12-14T24:00:00Z", "2026-12-14T00:60:00Z",
+                  "2026-12-14T00:00:60Z"]:
     let binding = bindDerived(
       derivedDocument("job-20261214T122710Z-0001", digest, timestamp = invalid),
       digest, "job-20261214T122710Z-0001", "")
@@ -856,6 +864,12 @@ proc witnessInvalidTimestamp(t: TestSuite) =
             not binding.ok)
     t.check("E27 the refusal names the timestamp",
             binding.reason.contains("interpretation instant"))
+  # A real leap-day instant is a real instant and is accepted.
+  let leap = bindDerived(
+    derivedDocument("job-20261214T122710Z-0001", digest,
+                    timestamp = "2024-02-29T00:00:00Z"),
+    digest, "job-20261214T122710Z-0001", "")
+  t.check("E27 a real leap-day instant is accepted", leap.ok)
 
 proc witnessCallerCannotOverrideEmbedded(t: TestSuite) =
   ## E28: a caller-supplied source identity cannot override the embedded one.
@@ -871,11 +885,90 @@ proc witnessCallerCannotOverrideEmbedded(t: TestSuite) =
   let binding = bindDerived(
     derivedDocument("job-20261214T122710Z-0001", digest, commit = claimed),
     digest, "job-20261214T122710Z-0001", embedded)
-  t.check("E28 the embedded identity is the authority",
-          binding.implementationCommit == embedded)
-  t.checkEq("E28 the caller's claim stays an assertion",
-            binding.callerAssertedCommit, claimed)
-  t.check("E28 the disagreement is published", not binding.assertionAgrees)
+  t.check("E28 the serving identity is the executable's own",
+          binding.serviceIdentity == embedded)
+  t.checkEq("E28 the artifact's claim stays an assertion",
+            binding.decoderAssertedCommit, claimed)
+  t.check("E28 the well-formed claim does not agree with the serving identity",
+          binding.decoderAssertedCommitEstablished and
+          not binding.decoderAssertionAgreesWithService)
+  t.check("E28 the receipt binding is verified", binding.receiptBindingVerified)
+
+proc witnessChronologyAgainstAcquisition(t: TestSuite) =
+  ## E30: the interpretation instant is ordered against the authoritative
+  ## acquisition instant from the receipt when one is supplied; a contradictory
+  ## chronology is refused rather than published.
+  let directory = uniqueTempDir("irk-e30")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  # The receipt states observed_at = 2026-12-14T12:27:10Z.
+  let early = bindDerived(
+    derivedDocument("job-20261214T122710Z-0001", digest,
+                    timestamp = "2026-12-14T12:00:00Z"),
+    digest, "job-20261214T122710Z-0001", "", "2026-12-14T12:27:10Z")
+  t.check("E30 an interpretation earlier than the acquisition is refused",
+          not early.ok)
+  t.check("E30 the refusal names the contradictory chronology",
+          early.reason.contains("chronology"))
+  t.check("E30 the contradiction is recorded as an inconsistent chronology",
+          early.chronologyEstablished and not early.chronologyConsistent)
+  let late = bindDerived(
+    derivedDocument("job-20261214T122710Z-0001", digest,
+                    timestamp = "2026-12-14T13:00:00Z"),
+    digest, "job-20261214T122710Z-0001", "", "2026-12-14T12:27:10Z")
+  t.check("E30 a later interpretation is accepted", late.ok)
+  t.check("E30 the consistent chronology is recorded",
+          late.chronologyEstablished and late.chronologyConsistent)
+  let unknown = bindDerived(
+    derivedDocument("job-20261214T122710Z-0001", digest,
+                    timestamp = "2026-12-14T13:00:00Z"),
+    digest, "job-20261214T122710Z-0001", "")
+  t.check("E30 an absent acquisition instant leaves chronology unestablished",
+          unknown.ok and not unknown.chronologyEstablished)
+
+proc witnessServedProvenanceDistinguished(t: TestSuite) =
+  ## E31: the served document publishes service identity, asserted decoder
+  ## identity and verified receipt provenance under distinct names, and takes its
+  ## acquisition instant from the receipt rather than from the artifact.
+  let directory = uniqueTempDir("irk-e31")
+  defer: removeDir(directory)
+  doAssert publishRecord(directory,
+    record("job-20261214T122710Z-0001", "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, "job-20261214T122710Z-0001",
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let digest = digestOf(directory, "job-20261214T122710Z-0001")
+  let paths = pathsOf(directory, "job-20261214T122710Z-0001")
+  let serving = "0123456789abcdef0123456789abcdef01234567"
+  writeFile(paths.root / "interpretation.json",
+            $(derivedDocument("job-20261214T122710Z-0001", digest,
+                              commit = serving,
+                              timestamp = "2026-12-14T13:00:00Z")))
+  let served = derivedInterpretationDocument(
+    stateOf(directory, @[], @[record("job-20261214T122710Z-0001",
+                                    "sas_diagnostics", jsCompleted)]),
+    "job-20261214T122710Z-0001")
+  let binding = served.document["binding"]
+  t.check("E31 the receipt binding is published as verified",
+          binding["receipt_binding_verified"].getBool)
+  t.check("E31 the decoder identity name is published",
+          binding["decoder_identity"].getStr ==
+            "irk-scsi-diagnostic-offline-v1")
+  t.check("E31 the asserted decoder commit is published",
+          binding["decoder_asserted_commit"].getStr == serving)
+  t.check("E31 the acquisition instant comes from the receipt",
+          binding["acquisition_timestamp"].getStr == "2026-12-14T12:27:10Z")
+  t.check("E31 the chronology is established and consistent",
+          binding["chronology_established"].getBool and
+          binding["chronology_consistent"].getBool)
+  t.check("E31 service and decoder identity are separate members",
+          binding.hasKey("service_identity") and
+          binding.hasKey("decoder_asserted_commit") and
+          not binding.hasKey("embedded_implementation_commit"))
+
 
 
 proc witnessMissingDerivedPreservesOriginal(t: TestSuite) =
@@ -941,6 +1034,97 @@ proc witnessHistoricalLimitsAreNotCurrent(t: TestSuite) =
             servedDocument["corrected_observations"]["informational_exceptions"][
               "asc"].getStr, "0x00")
 
+proc witnessSelectionIdentityUniqueness(t: TestSuite) =
+  ## E32: a persistent selection identity is published only when its stable
+  ## value is unique across the whole inventory. Two devices that report the
+  ## same world-wide name (or the same serial) receive no selection identity and
+  ## remain individually inspectable by their device number; a unique value still
+  ## yields its own selection identity.
+  let directory = uniqueTempDir("irk-e32")
+  defer: removeDir(directory)
+  let shared = "naa.5000c50059ad07db"
+  let first = observation(key = "8:144", kernel = "sdj", wwn = shared,
+                          serial = "SERIAL-A")
+  let second = observation(key = "8:160", kernel = "sdk", wwn = shared,
+                           serial = "SERIAL-B")
+  let solo = observation(key = "8:176", kernel = "sdl",
+                         wwn = "naa.5000c50059ad9999", serial = "SERIAL-C")
+  let cards = devicesDocument(
+    stateOf(directory, @[first, second, solo], @[]))["devices"]
+  t.checkEq("E32 the shared world-wide name yields no selection identity",
+            cards[0]["selection_identity"].getStr, "")
+  t.checkEq("E32 the second holder of the shared name also has none",
+            cards[1]["selection_identity"].getStr, "")
+  t.check("E32 the ambiguity is explained",
+          cards[0].hasKey("selection_identity_reason") and
+          cards[0]["selection_identity_reason"].getStr.contains("more than one"))
+  t.checkEq("E32 the unique world-wide name still yields a selection identity",
+            cards[2]["selection_identity"].getStr, "wwn:naa.5000c50059ad9999")
+  t.checkEq("E32 the first ambiguous card keeps its own device number",
+            cards[0]["key"].getStr, "8:144")
+  t.checkEq("E32 the second ambiguous card keeps its own device number",
+            cards[1]["key"].getStr, "8:160")
+
+  # A shared serial with no world-wide names yields no selection identity either.
+  let serialShared = "SERIAL-SHARED"
+  let s1 = observation(key = "9:0", kernel = "sdm", wwn = "", serial = serialShared)
+  let s2 = observation(key = "9:16", kernel = "sdn", wwn = "", serial = serialShared)
+  let serialCards = devicesDocument(stateOf(directory, @[s1, s2], @[]))["devices"]
+  t.checkEq("E32 a shared serial yields no selection identity",
+            serialCards[0]["selection_identity"].getStr, "")
+  t.checkEq("E32 the second shared serial also has none",
+            serialCards[1]["selection_identity"].getStr, "")
+
+
+proc witnessReceiptCacheReReadsInPlaceRewrite(t: TestSuite) =
+  ## E33: a receipt rewritten in place with the same byte count, the same inode
+  ## and the same whole-second modification time is re-read rather than served
+  ## from the index. The witness forces the whole-second component back to the
+  ## original second and changes only the sub-second component, so only a
+  ## sub-second identity can tell the two versions apart; a cached projection
+  ## must not outlive the receipt that produced it.
+  let directory = uniqueTempDir("irk-e33")
+  defer: removeDir(directory)
+  let jobId = "job-20261214T120000Z-0001"
+  let path = receiptPath(directory, jobId)
+  createDir(parentDir(path))
+  let first = """{"schema_version":1,"verdict":"INCOMPLETE","marker":"MARK-A"}"""
+  let second = """{"schema_version":1,"verdict":"INCOMPLETE","marker":"MARK-B"}"""
+  doAssert first.len == second.len
+  writeFile(path, first)
+  let index = newEvidenceIndex()
+  index.beginRefresh()
+  let readFirst = index.receiptDocument(directory, jobId)
+  t.check("E33 the first read parses the receipt", readFirst.ok)
+  t.checkEq("E33 the first read yields the original marker",
+            readFirst.node["marker"].getStr, "MARK-A")
+  let before = getFileInfo(path).lastWriteTime
+  # Rewrite the same path in place with the same byte count, then force the
+  # whole-second modification time back to the original second while keeping a
+  # different sub-second component.
+  writeFile(path, second)
+  let forcedNanos = (int64(nanosecond(before)) + 1_000_000) mod 1_000_000_000
+  setLastModificationTime(path, fromUnix(toUnix(before)) +
+    initDuration(nanoseconds = forcedNanos))
+  let after = getFileInfo(path)
+  t.checkEq("E33 the rewrite kept the declared size", after.size,
+            int64(first.len))
+  t.checkEq("E33 the rewrite kept the whole-second modification time",
+            toUnix(after.lastWriteTime), toUnix(before))
+  t.check("E33 the rewrite is only distinguishable below the second",
+          nanosecond(after.lastWriteTime) != nanosecond(before))
+  index.beginRefresh()
+  let readSecond = index.receiptDocument(directory, jobId)
+  t.check("E33 the in-place rewrite is re-read", readSecond.ok)
+  t.checkEq("E33 the re-read observes the new content",
+            readSecond.node["marker"].getStr, "MARK-B")
+  let report = index.indexReport()
+  t.checkEq("E33 the refresh read the changed receipt",
+            report["receipts_read"].getInt, 1)
+  t.checkEq("E33 the refresh did not reuse the stale version",
+            report["receipts_reused"].getInt, 0)
+
+
 proc runSuite*(): int =
   var t = newTestSuite("service-evidence-finalization")
   witnessHistoricalSurfaceThenRefusal(t)
@@ -971,7 +1155,11 @@ proc runSuite*(): int =
   witnessInvalidCommitNotEstablished(t)
   witnessInvalidTimestamp(t)
   witnessCallerCannotOverrideEmbedded(t)
+  witnessChronologyAgainstAcquisition(t)
+  witnessServedProvenanceDistinguished(t)
   witnessMissingDerivedPreservesOriginal(t)
   witnessHistoricalLimitsAreNotCurrent(t)
+  witnessSelectionIdentityUniqueness(t)
+  witnessReceiptCacheReReadsInPlaceRewrite(t)
   t.finish()
 

@@ -21,7 +21,8 @@ from ironkeeper/service/association import DeviceIdentity, Association,
   AssociationState, associate, resolveAssociation, stateName, confirmed,
   evidenceRank, asNotObserved, asConflict, asUnavailable, asAmbiguous,
   CapacityApplicability, RegistrationConsistency, caConfirmedComparable,
-  caConfirmedDiffering, caUnknown, rcConsistent, rcChanged, rcUnknown
+  caConfirmedDiffering, caUnknown, rcConsistent, rcChanged, rcUnknown,
+  countStableIdentity
 from ironkeeper/service/progressmath import basisPointsFromText, humanDuration,
   parseExactBytes, BasisPointMaximum
 from ironkeeper/service/disposition import admissionDecisionOf, classifyReceipt,
@@ -1285,8 +1286,19 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
     limitation["original_receipt_available"] = newJBool(true)
     limitation["job_id"] = newJString(found.record.jobId)
     return (ok: true, reason: "derived_malformed", document: limitation)
+  # The authoritative acquisition instant comes from the receipt bytes this
+  # service holds, not from anything the derived document asserts about itself.
+  var acquisitionTimestamp = ""
+  try:
+    let receiptNode = parseJson(receiptBytes)
+    if receiptNode.kind == JObject and receiptNode.hasKey("observed_at") and
+       receiptNode["observed_at"].kind == JString:
+      acquisitionTimestamp = receiptNode["observed_at"].getStr
+  except JsonParsingError:
+    discard
   let binding = bindDerived(derived, sha256Hex(receiptBytes),
-                            found.record.jobId, state.sourceCommit)
+                            found.record.jobId, state.sourceCommit,
+                            acquisitionTimestamp)
   if not binding.ok:
     var refused = newJObject()
     refused["available"] = newJBool(false)
@@ -1302,15 +1314,36 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
   document["binding"]["job_id"] = newJString(found.record.jobId)
   document["binding"]["source_receipt_sha256"] =
     newJString(binding.sourceReceiptDigest)
-  document["binding"]["embedded_implementation_commit"] =
-    newJString(binding.implementationCommit)
-  document["binding"]["caller_asserted_commit"] =
-    newJString(binding.callerAssertedCommit)
-  document["binding"]["caller_assertion_agrees"] = newJBool(binding.assertionAgrees)
-  document["binding"]["embedded_identity_is_authority"] = newJString(
-    "the implementation identity published here is the running executable's " &
-    "own; a commit the derived document states is published as an assertion " &
-    "and never becomes the established embedded identity")
+  # Service identity, decoder identity, asserted provenance and verified
+  # provenance are four separate facts and are published under four names.
+  document["binding"]["service_identity"] =
+    newJString(binding.serviceIdentity)
+  document["binding"]["service_identity_established"] =
+    newJBool(binding.serviceIdentityEstablished)
+  document["binding"]["service_identity_statement"] = newJString(
+    "the implementation serving this dashboard; it does not establish which " &
+    "implementation produced the derived interpretation")
+  document["binding"]["decoder_identity"] = newJString(binding.decoderIdentity)
+  document["binding"]["decoder_asserted_commit"] =
+    newJString(binding.decoderAssertedCommit)
+  document["binding"]["decoder_asserted_commit_established"] =
+    newJBool(binding.decoderAssertedCommitEstablished)
+  document["binding"]["decoder_assertion_agrees_with_service"] =
+    newJBool(binding.decoderAssertionAgreesWithService)
+  document["binding"]["receipt_binding_verified"] =
+    newJBool(binding.receiptBindingVerified)
+  document["binding"]["interpretation_timestamp"] =
+    newJString(binding.interpretationTimestamp)
+  document["binding"]["interpretation_timestamp_established"] =
+    newJBool(binding.interpretationTimestampEstablished)
+  document["binding"]["acquisition_timestamp"] =
+    newJString(binding.acquisitionTimestamp)
+  document["binding"]["acquisition_timestamp_established"] =
+    newJBool(binding.acquisitionTimestampEstablished)
+  document["binding"]["chronology_established"] =
+    newJBool(binding.chronologyEstablished)
+  document["binding"]["chronology_consistent"] =
+    newJBool(binding.chronologyConsistent)
   document["binding"]["original_receipt_available"] = newJBool(true)
   (ok: true, reason: "", document: document)
 
@@ -1391,18 +1424,37 @@ proc devicesDocument*(state: ServiceState): JsonNode =
     #
     # A card is selected by a **stable** identity, never by its kernel major/
     # minor: the number names a position that a different disk can take over
-    # after a replace. When the inventory established no stable identity the
-    # selection identity is empty, so a card can still be inspected as a
-    # transient entry but its selection cannot silently survive replacement or
-    # ambiguity. This is a projection of the incumbent identity, not a second
-    # authority: it is derived from the same observation the association uses.
+    # after a replace. A stable identity is published as the selection identity
+    # only when that exact `wwn`/`serial` value is carried by **exactly one**
+    # observed device across the whole inventory - the same whole-inventory
+    # uniqueness authority the association uses (`countStableIdentity`). Two
+    # devices that report the same world-wide name therefore receive no
+    # selection identity at all: they stay individually inspectable by their
+    # device number, but neither acquires a persistent selection that could be
+    # attributed to the other. When the value is absent or shared, a reason is
+    # published rather than a silent empty field.
     var selectionIdentity = ""
+    var selectionReason = ""
     if observation.identityConfidence.toLowerAscii in ["strong", "confirmed"]:
       if observation.wwn.len > 0:
-        selectionIdentity = "wwn:" & observation.wwn
+        if countStableIdentity(identities, "wwn", observation.wwn) == 1:
+          selectionIdentity = "wwn:" & observation.wwn
+        else:
+          selectionReason = "the world-wide name " & observation.wwn &
+            " is carried by more than one observed device, so this card has no " &
+            "persistent stable selection identity; it remains individually " &
+            "inspectable by its device number"
       elif observation.serial.len > 0:
-        selectionIdentity = "serial:" & observation.serial
+        if countStableIdentity(identities, "serial", observation.serial) == 1:
+          selectionIdentity = "serial:" & observation.serial
+        else:
+          selectionReason = "the unit serial " & observation.serial &
+            " is carried by more than one observed device, so this card has no " &
+            "persistent stable selection identity; it remains individually " &
+            "inspectable by its device number"
     document["selection_identity"] = newJString(selectionIdentity)
+    if selectionReason.len > 0:
+      document["selection_identity_reason"] = newJString(selectionReason)
     document["operation"] = newJString("")
     document["job_id"] = newJString("")
     document["job"] = newJObject()

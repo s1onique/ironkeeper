@@ -1,0 +1,33 @@
+BUILT
+=== E23 real artifact ===
+ok=true
+reason=
+source_digest=61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+implementation_commit=3e0a51239ce24ec349eafa65ff1fbf9e60543c29
+caller_asserted=3e0a51239ce24ec349eafa65ff1fbf9e60543c29
+assertion_agrees=true
+bind_exit=0
+=== E24 wrong digest ===
+ok=false
+reason=the derived interpretation names the source receipt digest 61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f, but the receipt this service holds has the digest 0000000000000000000000000000000000000000000000000000000000000000, so the interpretation belongs to another receipt and is refused
+source_digest=61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+implementation_commit=
+caller_asserted=
+assertion_agrees=false
+bind_exit=1
+=== E25 wrong job ===
+ok=false
+reason=the derived interpretation belongs to the job job-20261214T122710Z-0001 and the route names job-20261219T000000Z-0009, so it is refused rather than presented as this job's interpretation
+source_digest=61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+implementation_commit=
+caller_asserted=
+assertion_agrees=false
+bind_exit=1
+=== E28 caller cannot override embedded ===
+ok=true
+reason=
+source_digest=61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f
+implementation_commit=ffffffffffffffffffffffffffffffffffffffff
+caller_asserted=3e0a51239ce24ec349eafa65ff1fbf9e60543c29
+assertion_agrees=false
+bind_exit=0

@@ -1,0 +1,46 @@
+ok   U01 the object-shaped informational-exceptions page renders
+ok   U01 the ASC is rendered
+ok   U01 the panel names the ASC row
+ok   U01 the page outcome is rendered
+ok   U02 an absent report renders without throwing
+ok   U02 an absent report states it establishes nothing
+ok   U02 an absent report is never read as a clean observation
+ok   U03 an observed no-exception response renders truthfully
+ok   U04 an adverse exception renders as reported
+ok   U04 the adverse ASC is rendered
+ok   U04 the adverse ASCQ is rendered
+ok   U04 the established ASCQ meaning is stated
+ok   U05 a saturated temperature renders as a bound
+ok   U05 the bound is an at-or-below statement
+ok   U06 an unavailable temperature renders as unavailable
+ok   U07 the original report renders
+ok   U07 the corrected interpretation renders without throwing
+ok   U07 both panels render distinct content
+ok   U07 the corrected panel states its source receipt
+ok   U07 the corrected panel states it is not a fresh observation
+ok   U08 the established test count is stated
+ok   U08 the unused slots are stated separately
+ok   U09 page two renders after the first mount
+ok   U09 the chosen page survives three refresh intervals
+ok   U09 the refreshed panel still shows page three
+ok   U10 the final page states its exact position
+ok   U10 the final page renders its exact 48 event rows
+ok   U15 the immutable page-zero detail is fetched exactly once
+ok   U13 the corrected interpretation is the chosen report
+ok   U13 the interpretation choice survives a refresh
+ok   U13 the refreshed panel still shows the corrected interpretation
+ok   U11 the newest request renders
+ok   U11 the stale answer never overwrites the newest one
+ok   U14 the closed detail stays closed
+ok   U14 the closed detail is remembered as closed
+ok   U16 the stable identity is the selection key
+ok   U16 the selection survives a changed device number and name
+ok   U16 the moved disk is rendered as the selected disk
+ok   U18 a disk that inherits the device number is not selected
+ok   U19 an ambiguous device has only a transient key
+ok   U19 the transient entry is inspectable while it is the same disk
+ok   U19 a replaced transient entry does not inherit the selection
+ok   U20 the job is listed against the disk it confirmed
+ok   U20 the job is not listed against another disk
+checks=44 failures=0
+

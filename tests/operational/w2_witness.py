@@ -493,10 +493,19 @@ def http_matches_receipt(job_id):
           str(acquisition.get("acquisition_scope", "")),
           str(acquisition.get("acquisition_scope"))[:120])
     page = detail.get("events") or {}
-    served_rows = [row.get("lba") for row in page.get("events") or []]
-    check("the served event page is the receipt's own roster prefix",
-          served_rows == [row.get("lba") for row in roster][:len(served_rows)],
-          "%d rows" % len(served_rows))
+    page_size = page.get("page_size") or 50
+    served_full = list(page.get("events") or [])
+    declared_pages = page.get("page_count") or 1
+    for number in range(1, declared_pages):
+        body = http("/api/v1/diagnostics/" + job_id + "/events/" + str(number))
+        part = body.get("events") or {}
+        if part.get("page") != number:
+            check("the served roster page %d is the page it claims" % number,
+                  False, str(part.get("page")))
+        served_full.extend(part.get("events") or [])
+    check("the served roster reconstructs every page of the receipt",
+          len(served_full) == len(roster),
+          "%d of %d" % (len(served_full), len(roster)))
     distributions = detail.get("distributions") or {}
     check("the served distributions describe the same roster",
           distributions.get("roster_size") == len(roster),
@@ -514,8 +523,7 @@ def http_matches_receipt(job_id):
     failures = projection_failures(report, receipt)
     check("the served report is the receipt's own report, bidirectionally",
           not failures, " | ".join(failures)[:300])
-    page_size = (detail.get("events") or {}).get("page_size") or 50
-    roster_issues = roster_failures(detail, receipt, page_size)
+    roster_issues = roster_failures(detail, receipt, page_size, served_full)
     check("the served roster reconstructs the receipt's own roster",
           not roster_issues, " | ".join(roster_issues)[:300])
     artifact_path = os.path.join(job_dir(job_id), "interpretation.json")
@@ -1310,13 +1318,38 @@ def _identity(row):
     return (row.get("index"), row.get("lba"))
 
 
-def roster_failures(detail, receipt, page_size):
-    """The reasons the served event roster is not the receipt's own roster."""
+def _parse_address(text):
+    """The exact integer of a decimal LBA, or None when it is not one.
+
+    The distribution oracle recomputes counts from these integers, so a malformed
+    address is excluded rather than coerced to zero.
+    """
+    if not isinstance(text, str) or not text.isdigit():
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def roster_failures(detail, receipt, page_size, served_full=None):
+    """The reasons the served event roster is not the receipt's own roster.
+
+    The oracle reconstructs the **whole** roster, not its first page: a shortened
+    prefix and a full roster with one changed event are both refused. Every
+    served event is required to carry the contract's required fields, and the
+    published distribution is recomputed independently from the receipt's own
+    addresses rather than trusted because it agrees with the response's
+    self-reported observation count.
+    """
     failures = []
     scan = receipt.get("background_scan") or {}
     roster = scan.get("events") or []
     page = detail.get("events") or {}
-    served = page.get("events") or []
+    if served_full is not None:
+        served = list(served_full)
+    else:
+        served = page.get("events") or []
     expected_pages = (len(roster) + page_size - 1) // page_size if roster else 0
     if page.get("page_count") != max(expected_pages, 1):
         failures.append("the served page count is %s while %d events need %d"
@@ -1327,15 +1360,28 @@ def roster_failures(detail, receipt, page_size):
                         % page.get("page"))
     if not served and roster:
         failures.append("the served page is empty while the roster is not")
-    if [_identity(row) for row in served] != \
-       [_identity(row) for row in roster][:len(served)]:
-        failures.append("the served first page is not the roster's own prefix")
-    if served:
-        for name in REQUIRED_EVENT_FIELDS:
-            if name not in served[0]:
-                failures.append("a served event omits the required field %r"
-                                % name)
+    if len(served) != len(roster):
+        failures.append("the served roster reconstructs %d of %d events"
+                        % (len(served), len(roster)))
+    if [_identity(row) for row in served] != [_identity(row) for row in roster]:
+        failures.append("the served roster is not the roster's own")
+    for position, row in enumerate(served):
+        missing = [name for name in REQUIRED_EVENT_FIELDS if name not in row]
+        if missing:
+            failures.append("served event %d omits required field(s) %s"
+                            % (position, ",".join(missing)))
+    # Independent distribution: recount from the receipt's own addresses.
     distributions = detail.get("distributions") or {}
+    addresses = []
+    for row in roster:
+        value = _parse_address(row.get("lba"))
+        if value is not None:
+            addresses.append(value)
+    observed = len(addresses)
+    served_observed = distributions.get("lba_observations")
+    if isinstance(served_observed, int) and served_observed != observed:
+        failures.append("the distribution claims %d observed addresses while "
+                        "the receipt holds %d" % (served_observed, observed))
     buckets = distributions.get("lba_buckets") or []
     conserved = 0
     for bucket in buckets:
@@ -1343,8 +1389,17 @@ def roster_failures(detail, receipt, page_size):
             failures.append("a published bucket is not an object")
             continue
         conserved += bucket.get("count", 0)
-    observed = distributions.get("lba_observations")
-    if isinstance(observed, int) and conserved != observed:
+        low = _parse_address(bucket.get("from_lba"))
+        high = _parse_address(bucket.get("to_lba"))
+        if low is None or high is None:
+            continue
+        independent = sum(1 for value in addresses if low <= value <= high)
+        if bucket.get("count") != independent:
+            failures.append("the bucket %s..%s conserves %s but the receipt "
+                            "holds %d" % (bucket.get("from_lba"),
+                                          bucket.get("to_lba"),
+                                          bucket.get("count"), independent))
+    if conserved != observed:
         failures.append("the distribution conserves %d of %d observed addresses"
                         % (conserved, observed))
     return failures
@@ -1379,12 +1434,45 @@ def interpretation_failures(document, artifact, receipt_digest, job_id):
     if "acquired_at" in document:
         failures.append("the corrected interpretation is presented as a fresh "
                         "physical observation")
+    if document.get("state") != "bound":
+        failures.append("the served interpretation does not state it is bound")
+    # The four distinguishable provenance facts the corrected binder publishes:
+    # the serving service identity, the decoder identity, the asserted decoder
+    # commit and the verified receipt binding, each established separately.
+    if binding.get("receipt_binding_verified") is not True:
+        failures.append("the served interpretation does not verify that it was "
+                        "bound to its receipt")
+    if not binding.get("service_identity"):
+        failures.append("the served interpretation omits the serving service "
+                        "identity")
+    if not binding.get("decoder_identity"):
+        failures.append("the served interpretation omits the decoder identity")
+    if binding.get("decoder_asserted_commit_established") is not True:
+        failures.append("the served interpretation does not establish the "
+                        "decoder's asserted commit")
+    if not binding.get("interpretation_timestamp"):
+        failures.append("the served interpretation omits its interpretation "
+                        "timestamp")
+    if binding.get("interpretation_timestamp_established") is not True:
+        failures.append("the served interpretation does not establish its "
+                        "interpretation timestamp")
+    if binding.get("chronology_established") is not True:
+        failures.append("the served interpretation does not establish its "
+                        "chronology against the receipt")
+    if binding.get("chronology_consistent") is False:
+        failures.append("the served interpretation's chronology contradicts "
+                        "the receipt")
     if artifact is not None:
         expected = artifact.get("corrected_observations") or {}
         served = document.get("corrected_observations") or {}
         if served != expected:
             failures.append("the served corrected observations are not the "
                             "derived artifact's own")
+        for name in ("background_scan", "pending_defects",
+                     "informational_exceptions", "self_test"):
+            if name not in served:
+                failures.append("the served corrected observations omit %s"
+                                % name)
     return failures
 
 

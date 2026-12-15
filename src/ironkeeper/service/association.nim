@@ -323,6 +323,24 @@ func ambiguityReason(recorded: DeviceIdentity,
     ") matches more than one observed device: " & parts.join(", ") &
     ", so no single card is given the operation"
 
+func countStableIdentity*(identities: openArray[DeviceIdentity],
+                          basis, value: string): int =
+  ## How many observed identities carry one stable identity value.
+  ##
+  ## This is the whole-inventory uniqueness authority a persistent selection
+  ## identity rests on: a `wwn:` or `serial:` selection is published only when
+  ## exactly one observed device carries that value, so two devices that report
+  ## the same world-wide name can never receive the same selection identity. A
+  ## caller that finds more than one publishes no persistent identity and the
+  ## device stays inspectable by its transient key instead.
+  if value.len == 0:
+    return 0
+  for identity in identities:
+    let candidate = if basis == "wwn": identity.wwn else: identity.serial
+    if candidate.len > 0 and candidate == value:
+      inc result
+
+
 func resolveAssociation*(recorded: DeviceIdentity,
                          observed: openArray[DeviceIdentity]):
                         AssociationResolution =

@@ -36,11 +36,25 @@ const
     ## than parsed.
 
 type
+  ReceiptPresence* = enum
+    receiptAbsent
+      ## The path names no file: a receipt that was never published, as
+      ## distinct from a receipt this process merely could not observe.
+    receiptUnobservable
+      ## The receipt may exist, but its metadata could not be read. This is not
+      ## absence: it fails closed rather than serving a possibly stale version.
+    receiptPresent
+      ## The receipt exists and its metadata was read.
   ReceiptIdentity* = object
-    ## What identifies one receipt file version, cheaply.
-    present*: bool
+    ## What identifies one receipt file version, cheaply but strongly: the
+    ## declared size, the inode and the modification time to sub-second
+    ## precision. A whole-second modification time cannot distinguish an
+    ## in-place rewrite of the same size within the same second, so the
+    ## sub-second component is load-bearing.
+    presence*: ReceiptPresence
     size*: int64
-    modified*: int64
+    modifiedSeconds*: int64
+    modifiedNanos*: int32
     inode*: uint64
 
   CachedReceipt = object
@@ -81,71 +95,145 @@ proc beginRefresh*(index: EvidenceIndex) =
   index.findings = @[]
 
 proc receiptIdentity(path: string): ReceiptIdentity =
-  ## The cheap identity of a receipt file, or an absent identity.
-  result = ReceiptIdentity(present: false, size: 0, modified: 0, inode: 0)
+  ## The cheap but strong identity of a receipt file: size, inode and the
+  ## modification time to sub-second precision, or an explicit absence.
+  ##
+  ## A metadata read that fails for any reason other than "the path names no
+  ## file" is reported as `receiptUnobservable`, never as absence: not being
+  ## able to look is a different statement from having looked and found nothing.
+  result = ReceiptIdentity(presence: receiptAbsent)
   try:
     let info = getFileInfo(path, followSymlink = false)
-    result.present = true
+    result.presence = receiptPresent
     result.size = info.size
-    result.modified = toUnix(info.lastWriteTime)
+    result.modifiedSeconds = toUnix(info.lastWriteTime)
+    result.modifiedNanos = int32(nanosecond(info.lastWriteTime))
     result.inode = uint64(info.id.file)
-  except OSError, IOError:
-    result.present = false
+  except OSError as error:
+    # ENOENT ("no such file") is absence; every other errno (a permission
+    # denial, a read error) is unobservability, not absence.
+    result.presence = if int(error.errorCode) == 2: receiptAbsent
+                      else: receiptUnobservable
+  except IOError:
+    result.presence = receiptUnobservable
 
 func sameIdentity(left, right: ReceiptIdentity): bool =
-  ## Whether two identities name the same version of the same file.
-  left.present == right.present and left.size == right.size and
-    left.modified == right.modified and left.inode == right.inode
+  ## Whether two identities name the same version of the same file. Two
+  ## identities that are not both `receiptPresent` never match: an unobservable
+  ## receipt must not be satisfied from the index.
+  left.presence == receiptPresent and right.presence == receiptPresent and
+    left.size == right.size and
+    left.modifiedSeconds == right.modifiedSeconds and
+    left.modifiedNanos == right.modifiedNanos and left.inode == right.inode
 
 proc receiptPath*(stateDirectory, jobId: string): string =
   ## The path of one job's terminal receipt.
   pathsOf(stateDirectory, jobId).terminal
 
+proc readBoundedReceipt(path: string, limit: int):
+    tuple[ok, oversized, unobservable: bool, bytes: string] =
+  ## Read one receipt from the opened file, never holding more than `limit`
+  ## bytes. A file that reaches past the bound is reported as oversized without
+  ## being read whole, so a file that grew after the metadata was inspected
+  ## cannot defeat the bound. The bytes returned are exactly what the opened
+  ## file yielded, which the caller then reconciles against the file identity.
+  result = (false, false, false, "")
+  var file: File
+  if not open(file, path, fmRead):
+    result.unobservable = true
+    return
+  defer: close(file)
+  var buffer: array[65536, char]
+  var total = 0
+  while true:
+    let got = readBuffer(file, addr buffer[0], buffer.len)
+    if got <= 0:
+      break
+    if total + got > limit:
+      result.oversized = true
+      result.bytes = ""
+      return
+    let start = total
+    result.bytes.setLen(start + got)
+    copyMem(addr result.bytes[start], addr buffer[0], got)
+    total += got
+  result.ok = true
+
+proc unindexed(index: EvidenceIndex, jobId, finding, reason: string):
+    tuple[ok: bool, node: JsonNode, reason: string] =
+  ## Record why one receipt was not indexed, in the same terms the caller
+  ## receives. The cached version is dropped: a version that could not be
+  ## revalidated must not later be served as current.
+  index.entries.del(jobId)
+  index.rebuildComplete = false
+  index.findings.add(finding)
+  (false, newJNull(), reason)
+
 proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
                       tuple[ok: bool, node: JsonNode, reason: string] =
   ## The parsed terminal receipt of one job, read at most once per version.
   ##
-  ## A receipt already read at its current identity is served from the index,
-  ## so a repeated refresh of an unchanged history performs no parsing. A
-  ## receipt whose identity changed is re-read: a projection is never reused
-  ## across a replacement, so a cached established observation cannot outlive
-  ## the receipt that established it.
+  ## A receipt is served from the index only when its file identity still
+  ## matches, and the identity includes the sub-second modification time, so an
+  ## in-place rewrite of the same size within the same second is re-read rather
+  ## than served stale. A receipt whose metadata cannot be observed is never
+  ## served from the index: unobservability fails closed instead of presenting a
+  ## possibly stale projection as current.
   let path = receiptPath(stateDirectory, jobId)
   let identity = receiptIdentity(path)
-  if not identity.present:
+  case identity.presence
+  of receiptAbsent:
     index.entries.del(jobId)
     return (false, newJNull(), "no terminal receipt was published")
+  of receiptUnobservable:
+    return index.unindexed(jobId,
+      "the metadata of the terminal receipt of " & jobId &
+        " could not be observed, so it was not served from the index",
+      "the terminal receipt metadata could not be observed")
+  of receiptPresent:
+    discard
   let cached = index.entries.getOrDefault(jobId)
   if cached.identity.sameIdentity(identity) and not cached.document.isNil:
     inc index.reusedThisRefresh
     return (true, cached.document, "")
   if identity.size > int64(EvidenceReceiptLimitBytes):
-    index.entries.del(jobId)
-    index.rebuildComplete = false
-    index.findings.add("the terminal receipt of " & jobId & " is larger than " &
-      "the " & $EvidenceReceiptLimitBytes & "-byte bound, so it was not read")
-    return (false, newJNull(), "the terminal receipt is larger than the bound")
-  var bytes = ""
-  try:
-    bytes = readFile(path)
-  except CatchableError, OSError, IOError:
-    index.entries.del(jobId)
-    index.rebuildComplete = false
-    index.findings.add("the terminal receipt of " & jobId &
-      " could not be read, so it was not indexed")
-    return (false, newJNull(), "the terminal receipt could not be read")
+    return index.unindexed(jobId,
+      "the terminal receipt of " & jobId & " is larger than the " &
+        $EvidenceReceiptLimitBytes & "-byte bound, so it was not read",
+      "the terminal receipt is larger than the bound")
+  let read = readBoundedReceipt(path, EvidenceReceiptLimitBytes)
+  if read.unobservable:
+    return index.unindexed(jobId,
+      "the terminal receipt of " & jobId &
+        " could not be read, so it was not indexed",
+      "the terminal receipt could not be read")
+  if read.oversized:
+    return index.unindexed(jobId,
+      "the terminal receipt of " & jobId & " grew past the " &
+        $EvidenceReceiptLimitBytes & "-byte bound while it was read, so it " &
+        "was not indexed",
+      "the terminal receipt is larger than the bound")
+  # Reconcile what was read against the file it was read from: if the identity
+  # moved or the byte count disagrees with the declared size, the file changed
+  # under us and this read is not a version that may be cached.
+  let after = receiptIdentity(path)
+  if not after.sameIdentity(identity) or
+     int64(read.bytes.len) != identity.size:
+    return index.unindexed(jobId,
+      "the terminal receipt of " & jobId &
+        " changed while it was being read, so it was not indexed this refresh",
+      "the terminal receipt changed while it was being read")
   var document: JsonNode
   try:
-    document = parseJson(bytes)
+    document = parseJson(read.bytes)
   except JsonParsingError:
-    index.entries.del(jobId)
-    index.rebuildComplete = false
-    index.findings.add("the terminal receipt of " & jobId &
-      " is not valid JSON, so it was not indexed")
-    return (false, newJNull(), "the terminal receipt is not valid JSON")
+    return index.unindexed(jobId,
+      "the terminal receipt of " & jobId &
+        " is not valid JSON, so it was not indexed",
+      "the terminal receipt is not valid JSON")
   inc index.readsThisRefresh
   index.entries[jobId] = CachedReceipt(identity: identity,
-    digest: sha256Hex(bytes), document: document)
+    digest: sha256Hex(read.bytes), document: document)
   (true, document, "")
 
 proc indexReport*(index: EvidenceIndex): JsonNode =

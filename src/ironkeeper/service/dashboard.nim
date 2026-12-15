@@ -362,12 +362,16 @@ function transientSignature(d){
  /* What the service published about a device that confirmed no stable identity.
     This is **not** an identity and never becomes one: it is the set of
     consistency attributes a transient key was pointing at, recorded so the
-    panel can notice that a different disk now answers to that key. A transient
-    selection that survives a replacement would silently describe another disk,
-    so the panel invalidates it instead. */
+    panel can notice that a different disk now answers to that key. A model
+    alone cannot distinguish a replacement - many disks share a model - so
+    without a serial or a registration the signature is **insufficient** and is
+    reported as the empty string. An insufficient signature never confirms a
+    transient selection. */
  if(!d){return ""}
- return [String(d.serial||""),String(d.model||""),
-  String(d.registration||"")].join("|")}
+ var serial=String(d.serial||""),registration=String(d.registration||""),
+  model=String(d.model||"");
+ if(serial.length===0&&registration.length===0){return ""}
+ return [serial,model,registration].join("|")}
 
 function deviceCardId(d){
  return "device-"+selectKeyOf(d).replace(/[^A-Za-z0-9_-]/g,"-")}
@@ -661,6 +665,35 @@ function openCorrectedInterpretation(jobId){
    target.appendChild(el("p","note",
     "the corrected interpretation could not be read: "+
     (error&&error.message?error.message:"unknown error")))})}
+function renderHistoricalEvidence(parent,collection,chosen){
+ /* The selection is **not** collapsed into one answer. `latest_established`
+    remains the observation this card presents, but two further facts the
+    backend already publishes are stated distinctly so that a newer partial
+    observation cannot hide them: the most recent observation that read the
+    **whole surface**, and the most recent established observation that stated
+    an **adverse** condition. Each is named by its own job and instant, and
+    neither replaces the presented observation. */
+ if(!collection){return}
+ var full=collection.latest_full_surface;
+ if(full&&known(full.job_id)&&(!chosen||full.job_id!==chosen.job_id)){
+  parent.appendChild(el("p","note","an earlier observation read the whole "+
+   "surface (job "+full.job_id+
+   (known(full.observed_at)?" on "+full.observed_at:"")+
+   ", verdict "+(full.media_verdict||"not stated")+"); a newer partial or "+
+   "refused attempt does not erase it"))}
+ var adverse=collection.latest_adverse_established;
+ if(adverse&&known(adverse.job_id)){
+  var reasons=Array.isArray(adverse.adverse)?adverse.adverse:[];
+  if(chosen&&adverse.job_id===chosen.job_id&&chosen.adverse===adverse.adverse){
+   return}
+  parent.appendChild(el("p","note","the latest established observation that "+
+   "stated an adverse condition is job "+adverse.job_id+
+   (known(adverse.observed_at)?" on "+adverse.observed_at:"")+
+   (reasons.length>0?" ("+reasons.join("; ")+")":
+    " (verdict "+(adverse.media_verdict||"not stated")+")")+
+   "; this is a distinct historical fact and is not replaced by a newer "+
+   "clean or empty observation"))}}
+
 function appendEvidenceCard(parent,title,collection){
  var block=el("div","ev"),top=el("div","evhead");
  top.appendChild(el("span",null,title));
@@ -754,6 +787,7 @@ function appendEvidenceCard(parent,title,collection){
    collection.latest_attempt.job_id+", "+
    (collection.latest_attempt.execution_state||"unknown")+
    ") did not replace this established observation"))}
+ renderHistoricalEvidence(block,collection,chosen);
  parent.appendChild(block)}
 function kvTable(rows){
  var t=el("table");
@@ -784,6 +818,70 @@ function histogram(box,title,buckets,label){
   line.appendChild(el("span","bar-value",String(b.count)));
   chart.appendChild(line)});
  box.appendChild(chart)}
+function renderInformationalExceptions(box,exceptions,heading){
+ box.appendChild(el("h4",null,heading));
+ // The serializer publishes this page as an **object**, not an array: a reader
+ // that assumed a list threw `slice is not a function` and left the operator
+ // with an empty panel. The object is rendered as labelled rows, and its
+ // absence is never read as "no exception": absent evidence is not evidence of
+ // absence. Both the original report and the corrected interpretation publish
+ // this page in the same structured shape, so both are rendered here by the
+ // same component rather than by two divergent evaluators.
+ if(exceptions===null||exceptions===undefined){
+  box.appendChild(el("p","note","this report carries no informational-"+
+   "exceptions observation, so it establishes nothing about whether the "+
+   "device reported an exception"))
+ } else if(typeof exceptions!=="object"||Array.isArray(exceptions)){
+  box.appendChild(el("p","note","the informational-exceptions member is not "+
+   "an observation this panel can read, so it is not interpreted here"))
+ } else {
+  var rows=[["page",exceptions.page],
+   ["page outcome",exceptions.outcome],
+   ["parameter present",exceptions.parameter_present===true?"yes":
+    (exceptions.parameter_present===false?"no":"not established")],
+   ["ASC",exceptions.asc],["ASCQ",exceptions.ascq],
+   ["ASCQ meaning established",exceptions.ascq_meaning_established===true?
+    "yes":(exceptions.ascq_meaning_established===false?"no":
+    "not established")]];
+  // The three-way result of the observation is stated in words, never inferred
+  // from an absent field: no exception reported, exception reported, or no
+  // established observation at all.
+  var summary;
+  if(exceptions.reported_exception===true){summary="an exception was reported"}
+  else if(exceptions.no_exception_reported===true){
+   summary="no exception was reported by this observation"}
+  else{summary="the observation established no exception result"}
+  rows.push(["result",summary]);
+  // The temperature is rendered with its own provenance: an exact reading, a
+  // saturated "at or below zero" bound, or an unavailable sentinel are three
+  // distinct facts and are never collapsed into one number.
+  var temp;
+  if(exceptions.temperature_unavailable===true){
+   temp="unavailable - the device could not detect a temperature"}
+  else if(exceptions.temperature_at_or_below_zero===true){
+   temp="at or below zero "+(exceptions.temperature_unit||"C")+
+    " (saturated bound)"}
+  else if(known(exceptions.temperature)){
+   temp=exceptions.temperature+" "+(exceptions.temperature_unit||"C")}
+  else{temp=null}
+  rows.push(["temperature",temp]);
+  if(known(exceptions.temperature_raw_encoding)&&
+     exceptions.temperature_raw_encoding>=0){
+   rows.push(["raw temperature encoding",
+    "0x"+Number(exceptions.temperature_raw_encoding).toString(16)])}
+  box.appendChild(kvTable(rows));
+  if(known(exceptions.detail)){box.appendChild(el("p","note",exceptions.detail))}
+  var params=exceptions.parameters;
+  if(Array.isArray(params)&&params.length>0){
+   box.appendChild(el("h4",null,"Preserved exception parameters"));
+   var pt=el("table");
+   params.forEach(function(p){var tr=el("tr");
+    tr.appendChild(el("td",null,"code 0x"+
+     Number(p.code||0).toString(16)));
+    tr.appendChild(el("td",null,"length "+String(p.length||0)));
+    tr.appendChild(el("td",null,String(p.data_hex||"")));
+    pt.appendChild(tr)});
+   box.appendChild(pt)}}}
 function renderDiagnosticPanel(box,doc,jobId,page,load){
  var proven=doc.provenance||{};
  box.appendChild(el("h4",null,"Provenance"));
@@ -853,67 +951,8 @@ function renderDiagnosticPanel(box,doc,jobId,page,load){
     tr.appendChild(el("td",null,entry.lba_first_failure||""));
     st.appendChild(tr)});
    box.appendChild(st)}
- var exceptions=doc.informational_exceptions;
- box.appendChild(el("h4",null,"Informational exceptions"));
- // The serializer publishes this page as an **object**, not an array: a reader
- // that assumed a list threw `slice is not a function` and left the operator
- // with an empty panel. The object is rendered as labelled rows, and its
- // absence is never read as "no exception": absent evidence is not evidence of
- // absence.
- if(exceptions===null||exceptions===undefined){
-  box.appendChild(el("p","note","this report carries no informational-"+
-   "exceptions observation, so it establishes nothing about whether the "+
-   "device reported an exception"))
- } else if(typeof exceptions!=="object"||Array.isArray(exceptions)){
-  box.appendChild(el("p","note","the informational-exceptions member is not "+
-   "an observation this panel can read, so it is not interpreted here"))
- } else {
-  var rows=[["page",exceptions.page],
-   ["page outcome",exceptions.outcome],
-   ["parameter present",exceptions.parameter_present===true?"yes":
-    (exceptions.parameter_present===false?"no":"not established")],
-   ["ASC",exceptions.asc],["ASCQ",exceptions.ascq],
-   ["ASCQ meaning established",exceptions.ascq_meaning_established===true?
-    "yes":(exceptions.ascq_meaning_established===false?"no":
-    "not established")]];
-  // The three-way result of the observation is stated in words, never inferred
-  // from an absent field: no exception reported, exception reported, or no
-  // established observation at all.
-  var summary;
-  if(exceptions.reported_exception===true){summary="an exception was reported"}
-  else if(exceptions.no_exception_reported===true){
-   summary="no exception was reported by this observation"}
-  else{summary="the observation established no exception result"}
-  rows.push(["result",summary]);
-  // The temperature is rendered with its own provenance: an exact reading, a
-  // saturated "at or below zero" bound, or an unavailable sentinel are three
-  // distinct facts and are never collapsed into one number.
-  var temp;
-  if(exceptions.temperature_unavailable===true){
-   temp="unavailable - the device could not detect a temperature"}
-  else if(exceptions.temperature_at_or_below_zero===true){
-   temp="at or below zero "+(exceptions.temperature_unit||"C")+" (saturated bound)"}
-  else if(known(exceptions.temperature)){
-   temp=exceptions.temperature+" "+(exceptions.temperature_unit||"C")}
-  else{temp=null}
-  rows.push(["temperature",temp]);
-  if(known(exceptions.temperature_raw_encoding)&&
-     exceptions.temperature_raw_encoding>=0){
-   rows.push(["raw temperature encoding",
-    "0x"+Number(exceptions.temperature_raw_encoding).toString(16)])}
-  box.appendChild(kvTable(rows));
-  if(known(exceptions.detail)){box.appendChild(el("p","note",exceptions.detail))}
-  var params=exceptions.parameters;
-  if(Array.isArray(params)&&params.length>0){
-   box.appendChild(el("h4",null,"Preserved exception parameters"));
-   var pt=el("table");
-   params.forEach(function(p){var tr=el("tr");
-    tr.appendChild(el("td",null,"code 0x"+
-     Number(p.code||0).toString(16)));
-    tr.appendChild(el("td",null,"length "+String(p.length||0)));
-    tr.appendChild(el("td",null,String(p.data_hex||"")));
-    pt.appendChild(tr)});
-   box.appendChild(pt)}}
+ renderInformationalExceptions(box,doc.informational_exceptions,
+  "Informational exceptions");
  var distributions=doc.distributions||{};
  box.appendChild(el("h4",null,"Event distributions"));
  if(distributions.available===true){
@@ -1006,59 +1045,186 @@ function renderDerivedPanel(box,doc,jobId){
   "captured bytes - it is not a new physical diagnostic observation and forms "+
   "no new media verdict"));
  var binding=doc.binding||{};
+ box.appendChild(el("h4",null,"Provenance"));
+ /* Four distinct provenance facts, shown under four names so none is read as
+    another: the service identity (which implementation is serving), the decoder
+    identity the artifact asserts about itself, the receipt binding the service
+    verified, and the chronology against the authoritative acquisition instant. */
  box.appendChild(kvTable([["source receipt SHA-256",
    binding.source_receipt_sha256],
   ["job",binding.job_id],
-  ["embedded implementation commit",
-   known(binding.embedded_implementation_commit)?
-    binding.embedded_implementation_commit:
+  ["service identity (serving this dashboard)",
+   known(binding.service_identity)?binding.service_identity:
     "not established by this executable"],
-  ["caller-asserted commit",binding.caller_asserted_commit],
-  ["assertion agrees with embedded",
-   binding.caller_assertion_agrees===true?"yes":
-    (binding.caller_assertion_agrees===false?"no":"not established")],
+  ["decoder identity (asserted by the artifact)",binding.decoder_identity],
+  ["decoder asserted commit (asserted, not verified)",
+   binding.decoder_asserted_commit],
+  ["decoder asserted commit is a well-formed identity",
+   binding.decoder_asserted_commit_established===true?"yes":
+    (binding.decoder_asserted_commit_established===false?"no":
+     "not established")],
+  ["decoder assertion agrees with the serving identity",
+   binding.decoder_assertion_agrees_with_service===true?"yes":
+    (binding.decoder_assertion_agrees_with_service===false?"no":
+     "not established")],
+  ["receipt binding verified",
+   binding.receipt_binding_verified===true?"yes":
+    (binding.receipt_binding_verified===false?"no":"not established")],
+  ["interpretation instant",binding.interpretation_timestamp],
+  ["authoritative acquisition instant",binding.acquisition_timestamp],
+  ["chronology established",
+   binding.chronology_established===true?"yes":
+    (binding.chronology_established===false?"no":"not established")],
+  ["chronology consistent",
+   binding.chronology_consistent===true?"yes":
+    (binding.chronology_consistent===false?"no":"not established")],
   ["original receipt available",
    binding.original_receipt_available===true?"yes":"no"]]));
- if(known(binding.embedded_identity_is_authority)){
-  box.appendChild(el("p","note",binding.embedded_identity_is_authority))}
+ if(known(binding.service_identity_statement)){
+  box.appendChild(el("p","note",binding.service_identity_statement))}
+ if(binding.chronology_established!==true){
+  box.appendChild(el("p","note","the interpretation instant cannot be ordered "+
+   "against the authoritative acquisition instant, so no chronology is claimed"))}
  var decoder=doc.decoder||{};
  box.appendChild(el("h4",null,"Decoder provenance"));
  box.appendChild(kvTable([["decoder identity",decoder.identity],
   ["interpretation timestamp",decoder.interpretation_timestamp],
   ["reproducibility timestamp",decoder.reproducibility_timestamp]]));
  var corrected=doc.corrected_observations||{};
- renderCorrectedInformationalExceptions(box,
-  corrected.informational_exceptions)}
-function renderCorrectedInformationalExceptions(box,exceptions){
- box.appendChild(el("h4",null,"Informational exceptions (corrected)"));
- if(exceptions===null||exceptions===undefined){
+ /* The corrected interpretation publishes the same structured observations the
+    live report does; each is normalized into the incumbent presentation
+    components rather than re-evaluated here. The panel never invents a value
+    the document did not establish: an unavailable count stays unavailable. */
+ renderCorrectedBackgroundScan(box,corrected.background_scan);
+ renderCorrectedPendingDefects(box,corrected.pending_defects);
+ renderCorrectedSelfTest(box,corrected.self_test,doc.correction);
+ renderInformationalExceptions(box,corrected.informational_exceptions,
+  "Informational exceptions (corrected)");
+ renderLimitationDistinctions(box,doc)}
+function renderCorrectedBackgroundScan(box,scan){
+ box.appendChild(el("h4",null,"Background-scan acquisition (corrected)"));
+ if(!scan||typeof scan!=="object"){
   box.appendChild(el("p","note","the corrected interpretation establishes no "+
-   "informational-exceptions observation; this is not a statement that the "+
-   "device reported none"));
+   "background-scan acquisition observation; this is not a statement that the "+
+   "device recorded no events"));
   return}
- if(typeof exceptions!=="object"||Array.isArray(exceptions)){
-  box.appendChild(el("p","note","the corrected informational-exceptions "+
-   "member is not an observation this panel can read"));
+ box.appendChild(kvTable([["page",scan.page],["outcome",scan.outcome],
+  ["status",scan.status],["captured bytes",scan.captured_bytes],
+  ["declared total bytes",scan.declared_total_bytes],
+  ["unretrieved bytes",scan.unretrieved_bytes],["events",scan.events],
+  ["event roster complete",scan.events_complete===true?"yes":
+   (scan.events_complete===false?"no":"not established")],
+  ["truncated",scan.truncated===true?"yes":
+   (scan.truncated===false?"no":"not established")]]));
+ if(known(scan.detail)){box.appendChild(el("p","note",scan.detail))}
+ var records=scan.event_records;
+ if(Array.isArray(records)&&records.length>0){
+  box.appendChild(el("h4",null,"Background-scan events (corrected)"));
+  var et=el("table"),head=el("tr");
+  ["index","lba","power on","sense","asc","ascq","reassign","recovered",
+   "unresolved"].forEach(function(name){head.appendChild(el("th",null,name))});
+  et.appendChild(head);
+  records.forEach(function(event){var tr=el("tr");
+   tr.appendChild(el("td",null,known(event.index)?String(event.index):""));
+   tr.appendChild(el("td",null,event.lba||""));
+   tr.appendChild(el("td",null,known(event.accumulated_power_on_minutes)?
+    event.accumulated_power_on_minutes+" min":""));
+   tr.appendChild(el("td",null,known(event.sense_key)?String(event.sense_key):""));
+   tr.appendChild(el("td",null,known(event.asc)?String(event.asc):""));
+   tr.appendChild(el("td",null,known(event.ascq)?String(event.ascq):""));
+   tr.appendChild(el("td",null,event.reassign_status||""));
+   tr.appendChild(el("td",null,event.recovered===true?"yes":
+    (event.recovered===false?"no":"")));
+   tr.appendChild(el("td",null,event.unresolved===true?"yes":
+    (event.unresolved===false?"no":"")));
+   et.appendChild(tr)});
+  box.appendChild(et)}}
+function renderCorrectedPendingDefects(box,pd){
+ box.appendChild(el("h4",null,"Pending-defect capability (corrected)"));
+ if(!pd||typeof pd!=="object"){
+  box.appendChild(el("p","note","the corrected interpretation establishes no "+
+   "pending-defect observation; this is not a statement that the device "+
+   "reported zero pending defects"));
   return}
- var outcome=exceptions.outcome||"";
- var reported=false;
- if(outcome.indexOf("reported")>=0&&outcome.indexOf("no_exception")<0){
-  reported=true}
- box.appendChild(kvTable([["outcome",outcome],
-  ["ASC",exceptions.asc],["ASCQ",exceptions.ascq],
-  ["temperature",known(exceptions.temperature)?
-   exceptions.temperature+" "+(exceptions.temperature_unit||"C"):null],
-  ["result",reported?"an exception was reported":
-   (outcome.indexOf("no_exception")>=0?
-    "no exception was reported by this observation":
-    "the observation established no exception result")]]))}
+ box.appendChild(kvTable([["page",pd.page],["outcome",pd.outcome],
+  ["capability support",pd.support],
+  ["count observed",pd.count_observed===true?"yes":
+   (pd.count_observed===false?"no":"not established")],
+  ["pending-defect count",pd.count_observed===true?pd.count:null]]));
+ if(pd.count_observed!==true){
+  box.appendChild(el("p","note","the pending-defect count was not observed, "+
+   "so it is stated as unavailable - an unavailable count is never a zero count"))}
+ if(known(pd.detail)){box.appendChild(el("p","note",pd.detail))}}
+function renderCorrectedSelfTest(box,st,correction){
+ box.appendChild(el("h4",null,"Self-test (corrected)"));
+ if(!st||typeof st!=="object"){
+  box.appendChild(el("p","note","the corrected interpretation establishes no "+
+   "self-test observation; this is not a statement that no test was recorded"));
+  return}
+ box.appendChild(el("p","note","established tests: "+
+  (known(st.established)?String(st.established):"not stated")+
+  "; unused allocated slots: "+
+  (known(st.unused_slots)?String(st.unused_slots):"not stated")+
+  (known(st.slots)?"; allocated slots: "+String(st.slots):"")));
+ if(known(st.detail)){box.appendChild(el("p","note",st.detail))}
+ var tests=st.tests;
+ if(Array.isArray(tests)&&tests.length>0){
+  var tt=el("table"),head=el("tr");
+  ["slot","state","test","result","class","power-on hours","first failure LBA"]
+   .forEach(function(name){head.appendChild(el("th",null,name))});
+  tt.appendChild(head);
+  tests.forEach(function(entry){var tr=el("tr");
+   tr.appendChild(el("td",null,known(entry.index)?String(entry.index):""));
+   tr.appendChild(el("td",null,entry.state||""));
+   tr.appendChild(el("td",null,entry.test||""));
+   tr.appendChild(el("td",null,entry.result||""));
+   tr.appendChild(el("td",null,entry.result_class||""));
+   tr.appendChild(el("td",null,entry.power_on_hours||""));
+   tr.appendChild(el("td",null,entry.lba_first_failure||""));
+   tt.appendChild(tr)});
+  box.appendChild(tt)}
+ if(correction&&typeof correction==="object"&&
+    known(correction.self_test_rows_originally_reported)){
+  box.appendChild(el("p","note","the original receipt published "+
+   String(correction.self_test_rows_originally_reported)+" self-test row(s); "+
+   "the corrected reading lists only the established tests and counts the "+
+   "empty slots separately"))}}
+function renderLimitationDistinctions(box,doc){
+ box.appendChild(el("h4",null,"Limitations"));
+ function list(title,items,absentNote){
+  box.appendChild(el("h5",null,title));
+  if(!Array.isArray(items)){
+   box.appendChild(el("p","note",absentNote));
+   return}
+  if(items.length===0){
+   box.appendChild(el("p","note",
+    "this interpretation states none in this category"));
+   return}
+  var ul=el("ul","reasons");
+  items.forEach(function(item){ul.appendChild(el("li",null,String(item)))});
+  box.appendChild(ul)}
+ list("Acquisition limitations",doc.acquisition_limitations,
+  "the interpretation does not publish an acquisition-limitations list");
+ list("Historical-decoder limitations",doc.historical_decoder_limitations,
+  "the interpretation does not publish a historical-decoder-limitations list");
+ list("Current decoder limitations",doc.decoder_limitations,
+  "the interpretation does not publish a decoder-limitations list");
+ list("Remaining limitations",doc.remaining_limitations,
+  "the interpretation does not publish a remaining-limitations list")}
 function appendDiagnosticPanel(parent,jobId){
  var id="diag-"+jobId;
  var det=el("details");det.open=ui.open[id]===true;
  det.appendChild(el("summary",null,
   "diagnostic report - capability matrix, telemetry, scan events"));
- var body=el("div");
+ var body=el("div","diag-body");
  det.appendChild(body);
+ /* The interpretation control and the replaceable report content live in
+    **separate** containers. When both shared one node, `present()` cleared the
+    node with `textContent=""` and removed the chooser `mount()` had just
+    appended, so the operator could select an interpretation once and never
+    switch back. The control bar now survives every report replacement. */
+ var controls=el("div","diag-controls");
+ det.appendChild(controls);
  var chosen=ui.diagChoice[id]==="derived"?"derived":"original";
  var page=ui.diagPage[id]||0;
  var rendered=false;
@@ -1072,9 +1238,12 @@ function appendDiagnosticPanel(parent,jobId){
    chip.addEventListener("click",function(){
     if(chosen===pair[0]){return}
     chosen=pair[0];ui.diagChoice[id]=chosen;
-    load(page)});
+    renderControls();load(page)});
    bar.appendChild(chip)});
   return bar}
+ function renderControls(){
+  controls.textContent="";
+  controls.appendChild(chooser())}
  function load(nextPage){
   /* Every load carries a generation. A late answer of an older generation - a
      previous page, a previous interpretation, a previous selection - is
@@ -1096,9 +1265,16 @@ function appendDiagnosticPanel(parent,jobId){
   if(cached){present(cached);return}
   body.textContent="";
   body.appendChild(el("p","note","loading the diagnostic detail..."));
+  /* Page zero is the **dashboard projection** at `/diagnostics/{id}`; the
+     paginated projection is `/diagnostics/{id}/events/{page}`. `/receipt` is a
+     different contract - the original terminal receipt byte-for-byte - and is
+     reached only through the explicit "complete original receipt" link, never by
+     the projection loader. Requesting `/receipt` here handed the raw receipt to
+     a renderer that expects `acquisition`, `events`, `distributions` and
+     `provenance`. */
   var url="/api/v1/diagnostics/"+encodeURIComponent(jobId)+
    (chosen==="derived"?"/interpretation":
-    (page>0?"/events/"+page:"/receipt"));
+    (page>0?"/events/"+page:""));
   fetchJson(url).then(function(doc){
    if(ui.detailGen[id]!==generation){return}
    diagCache[key]=doc;
@@ -1109,7 +1285,7 @@ function appendDiagnosticPanel(parent,jobId){
     (error&&error.message?error.message:"unknown error")))})}
  function mount(){
   body.textContent="";
-  body.appendChild(chooser());
+  renderControls();
   load(page)}
  det.addEventListener("toggle",function(){ui.open[id]=det.open;
   if(det.open&&!rendered){rendered=true;mount()}
@@ -1174,6 +1350,7 @@ function appendEvidenceDetail(parent,title,collection,key){
   var ul=el("ul","reasons");
   reasons.forEach(function(r){ul.appendChild(el("li",null,r))});
   det.appendChild(ul)}
+ renderHistoricalEvidence(det,collection,chosen);
  parent.appendChild(det)}
 function showDevice(d){
  var box=document.getElementById("detail");box.textContent="";
@@ -1267,13 +1444,16 @@ function renderDetail(){
   ui.selected="";ui.selectedSignature="";
   if(box){box.classList.add("hidden");box.textContent=""}
   return}
- if(ui.selected.indexOf("transient:")===0&&
-    transientSignature(match)!==ui.selectedSignature){
-  /* The transient key still resolves, but to a different disk: the selection is
-     dropped rather than silently describing the replacement. */
-  ui.selected="";ui.selectedSignature="";
-  if(box){box.classList.add("hidden");box.textContent=""}
-  return}
+ if(ui.selected.indexOf("transient:")===0){
+  /* A transient selection survives only when the service published a
+     distinguishing signature that is unchanged. An insufficient signature (the
+     empty string) never confirms it: replacement cannot be excluded, so the
+     selection is dropped rather than silently describing another disk. */
+  var sig=transientSignature(match);
+  if(sig===""||sig!==ui.selectedSignature){
+   ui.selected="";ui.selectedSignature="";
+   if(box){box.classList.add("hidden");box.textContent=""}
+   return}}
  showDevice(match)}
 function terminalState(state){
  return ["refused","succeeded","completed","failed","cancelled","abandoned",

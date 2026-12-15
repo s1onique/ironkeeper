@@ -1,0 +1,6 @@
+subject: served-dashboard-script parse check
+date: 2026-12-14
+host: macOS JavaScriptCore (osascript -l JavaScript)
+command: osascript -l JavaScript /tmp/irk-check6.js
+result: parses; only runtime error is ReferenceError: Can't find variable: document (expected in a DOM-less host)
+/tmp/irk-check6.js: execution error: Error: ReferenceError: Can't find variable: document (-2700)

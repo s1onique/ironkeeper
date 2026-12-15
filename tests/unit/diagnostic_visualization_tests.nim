@@ -266,6 +266,18 @@ proc witnessSpatialBucketsBoundaries(t: TestSuite) =
             edge["lba_range_from"].getStr, "9000000000000000000")
   t.checkEq("U26 the exact high address is published",
             edge["lba_range_to"].getStr, "9000000000000001199")
+  # U33: a range that reaches the maximum uint64 address still buckets and
+  # conserves, with no overflow in the interval arithmetic.
+  let maxAddress = $high(uint64)
+  let maximum = eventDistributions(bucketReport(@["0", maxAddress]))
+  t.checkEq("U33 both uint64-extreme addresses are observed",
+            maximum["lba_observations"].getInt, 2)
+  t.checkEq("U33 addresses through the uint64 maximum are conserved",
+            bucketTotal(maximum), 2)
+  t.checkEq("U33 the exact maximum is published as the range end",
+            maximum["lba_range_to"].getStr, maxAddress)
+  t.checkEq("U33 the final interval ends at the uint64 maximum",
+            maximum["lba_buckets"][^1]["to_lba"].getStr, maxAddress)
 
 proc witnessSpatialBucketsConserve(t: TestSuite) =
   ## U31/U32: every valid event is conserved, and a roster with no decodable
@@ -392,12 +404,10 @@ proc witnessObservedRangeOnly(t: TestSuite) =
             noGeometry["lba_range_from"].getStr, "100")
   t.checkEq("U27 the observed range end is published",
             noGeometry["lba_range_to"].getStr, "300")
-  # U28: a span that divides evenly by the bucket count leaves the highest
-  # address outside the twelfth interval. It is published as an explicit
-  # out-of-range entry, so the counts conserve every observed address instead of
-  # silently folding one into a bar it does not belong to.
+  # U28: an observed range whose span divides evenly across the buckets still
+  # covers its highest address. For 0..12 the twelfth interval ends at 12, so
+  # address 12 is a bucket member, never an out-of-range tail.
   let even = eventDistributions(bucketReport(@["0", "12"]))
-  var tail = 0
   var outside = false
   var total = 0
   for bucket in even["lba_buckets"]:
@@ -405,10 +415,14 @@ proc witnessObservedRangeOnly(t: TestSuite) =
     if bucket.hasKey("outside_bucket_range") and
        bucket["outside_bucket_range"].getBool:
       outside = true
-      tail = bucket["count"].getInt
-  t.check("U28 the address beyond the last interval is explicit", outside)
-  t.checkEq("U28 the out-of-range address is counted", tail, 1)
+  t.check("U28 no observed address is classified outside the buckets", not outside)
+  t.checkEq("U28 the final interval reaches the highest address",
+            even["lba_buckets"][^1]["to_lba"].getStr, "12")
+  t.checkEq("U28 the highest address is counted in the final interval",
+            even["lba_buckets"][^1]["count"].getInt, 1)
   t.checkEq("U28 every observed address is conserved", total, 2)
+  t.checkEq("U28 exactly twelve intervals are published",
+            even["lba_buckets"].len, 12)
 
 proc runSuite*(): int =
   var t = newTestSuite("diagnostic-visualization")

@@ -1,0 +1,46 @@
+subject: F01/F02 witness against the served corrected dashboard script
+date: 2026-12-15
+host: macOS JavaScriptCore (osascript -l JavaScript)
+command: cat frontend_shim.js frontend_fixtures.js /tmp/irk-served-dashboard.js f01_f02_witness.js > bundle; osascript -l JavaScript bundle
+served script: produced by /tmp/irk-page-probe (DashboardHtml) from corrected src/ironkeeper/service/dashboard.nim
+---
+ok   F01 page zero requests the projection endpoint exactly once
+ok   F01 page zero never requests the receipt endpoint
+ok   F01 the projection renders the acquisition member
+ok   F01 the projection renders the scan event roster
+ok   F01 the projection renders the distribution section
+ok   F01 witness completes without throwing
+ok   F02 exactly one control container exists
+ok   F02 exactly one report body exists
+ok   F02 the original chip is present on mount
+ok   F02 the corrected chip is present on mount
+ok   F02 clicking the corrected chip requests the interpretation
+ok   F02 the corrected choice is recorded in UI state
+ok   F02 the original chip survives the settled derived response
+ok   F02 the corrected chip survives the settled derived response
+ok   F02 the original chip is operable after the derived response
+ok   F02 clicking original switches the choice back
+ok   F02 the corrected chip survives the settled original response
+ok   F02 the returned original report renders the projection
+ok   F02 witness completes without throwing
+checks=19 failures=0
+ok   F01 page zero requests the projection endpoint exactly once
+ok   F01 page zero never requests the receipt endpoint
+ok   F01 the projection renders the acquisition member
+ok   F01 the projection renders the scan event roster
+ok   F01 the projection renders the distribution section
+ok   F01 witness completes without throwing
+ok   F02 exactly one control container exists
+ok   F02 exactly one report body exists
+ok   F02 the original chip is present on mount
+ok   F02 the corrected chip is present on mount
+ok   F02 clicking the corrected chip requests the interpretation
+ok   F02 the corrected choice is recorded in UI state
+ok   F02 the original chip survives the settled derived response
+ok   F02 the corrected chip survives the settled derived response
+ok   F02 the original chip is operable after the derived response
+ok   F02 clicking original switches the choice back
+ok   F02 the corrected chip survives the settled original response
+ok   F02 the returned original report renders the projection
+ok   F02 witness completes without throwing
+checks=19 failures=0

@@ -548,6 +548,15 @@ proc parseLba(text: string): tuple[ok: bool, value: uint64] =
     value = value * 10'u64 + digit
   (ok: true, value: value)
 
+func scaledBoundary(span, buckets, index: uint64): uint64 =
+  ## `floor(index * span / buckets)` without overflow.
+  ##
+  ## The quotient and the remainder are scaled separately, so neither product
+  ## can leave the 64-bit range: `index <= buckets`, so `(span div buckets) *
+  ## index <= span`, and `(span mod buckets) * index < buckets * buckets`.
+  (span div buckets) * index +
+    ((span mod buckets) * index) div buckets
+
 proc minutesOf(text: string): int64 =
   ## The minute count of one decimal text, or -1 when it is not a decimal.
   var value: int64 = 0
@@ -619,46 +628,49 @@ proc eventDistributions*(report: JsonNode): JsonNode =
     for value in addresses:
       if value < lowest: lowest = value
       if value > highest: highest = value
-    # Integer-safe width: the span is widened by the bucket count before the
-    # division so that the rounding never overflows the 64-bit range.
     let span = highest - lowest
     let buckets = uint64(DistributionBuckets)
-    let width = (span div buckets) + (if span mod buckets > 0'u64: 1'u64 else: 0'u64)
-    let step = if width == 0'u64: 1'u64 else: width
     doc["lba_bucket_basis"] = newJString(
-      "fixed-width address intervals over the observed address range " &
-      $lowest & " .. " & $highest & ": they describe where the observed events " &
-      "fall within this roster, not a fraction of the medium")
+      "inclusive fixed-width address intervals covering the observed address " &
+      "range " & $lowest & " .. " & $highest & ": they partition every observed " &
+      "address into one interval, so none falls outside the buckets, and they " &
+      "describe where the observed events fall within this roster, not a " &
+      "fraction of the medium")
     doc["lba_range_from"] = newJString($lowest)
     doc["lba_range_to"] = newJString($highest)
+    # Interval `index` covers the offsets [floor(index*span/buckets),
+    # floor((index+1)*span/buckets) - 1], except that the final interval reaches
+    # `span` itself. The intervals are therefore contiguous, non-overlapping and
+    # inclusive, and together they cover every observable address from `lowest`
+    # to `highest`: the highest address belongs to the twelfth interval rather
+    # than falling outside it when the span divides evenly across the buckets.
+    # Each boundary is computed through `scaledBoundary`, so `lowest + offset`
+    # cannot leave the 64-bit range even for `high(uint64)`.
     for index in 0 ..< DistributionBuckets:
-      let fromAddress = lowest + step * uint64(index)
-      let toAddress = fromAddress + step - 1'u64
+      let startOffset = scaledBoundary(span, buckets, uint64(index))
+      var endOffset = span
+      var emptyInterval = false
+      if index < DistributionBuckets - 1:
+        let nextStart = scaledBoundary(span, buckets, uint64(index) + 1'u64)
+        if nextStart > startOffset:
+          endOffset = nextStart - 1'u64
+        else:
+          # Fewer distinct addresses than buckets: this interval holds none, and
+          # the final interval carries the remaining address.
+          endOffset = startOffset
+          emptyInterval = true
+      let fromAddress = lowest + startOffset
+      let toAddress = lowest + endOffset
       var count = 0
-      var outOfRange = 0
-      for value in addresses:
-        if value >= fromAddress and value <= toAddress:
-          inc count
+      if not emptyInterval:
+        for value in addresses:
+          if value >= fromAddress and value <= toAddress:
+            inc count
       var bucket = newJObject()
       bucket["from_lba"] = newJString($fromAddress)
       bucket["to_lba"] = newJString($toAddress)
       bucket["count"] = newJInt(count)
       lbaBuckets.add bucket
-    # An address beyond the last bucket interval is kept explicit rather than
-    # clamped into it, so the counts conserve every observed address.
-    var tail = 0
-    let lastEnd = lowest + step * buckets - 1'u64
-    if highest > lastEnd:
-      for value in addresses:
-        if value > lastEnd:
-          inc tail
-    if tail > 0:
-      var beyond = newJObject()
-      beyond["from_lba"] = newJString($(lastEnd + 1'u64))
-      beyond["to_lba"] = newJString($highest)
-      beyond["count"] = newJInt(tail)
-      beyond["outside_bucket_range"] = newJBool(true)
-      lbaBuckets.add beyond
   else:
     doc["lba_bucket_basis"] = newJString(
       "the roster carried no observable address, so no address distribution " &

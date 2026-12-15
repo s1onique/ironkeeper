@@ -1,0 +1,45 @@
+subject: F03/F08 witness against the served corrected dashboard script
+date: 2026-12-15
+host: macOS JavaScriptCore (osascript -l JavaScript)
+served script: produced by /tmp/irk-page-probe (DashboardHtml) from corrected src/ironkeeper/service/dashboard.nim
+---
+ok   F03 the corrected interpretation renders without throwing
+ok   F03 the background-scan acquisition is rendered
+ok   F03 the unretrieved bytes are stated
+ok   F03 the captured/declared bytes are stated
+ok   F03 the event roster completeness is stated
+ok   F03 the background-scan events are visualized
+ok   F03 the pending-defect capability is rendered
+ok   F03 the pending-defect capability support is stated
+ok   F03 the unavailable pending-defect count is never zero
+ok   F03 the self-test established count is stated
+ok   F03 the self-test unused slots are stated
+ok   F03 the self-test correction arithmetic is stated
+ok   F03 the acquisition limitation distinction is rendered
+ok   F03 the acquisition limitation text is rendered
+ok   F03 the historical-decoder limitation is rendered distinctly
+ok   F03 the historical-decoder limitation text is rendered
+ok   F03 the current decoder limitation is rendered
+ok   F03 the remaining limitations are rendered
+ok   F03 the saturated temperature bound is rendered
+ok   F03 the preserved exception parameters are rendered
+ok   F03 the structured no-exception result wins over prose
+ok   F03 the prose outcome never fabricates a reported exception
+ok   F03 a reported exception renders as reported
+ok   F03 the unavailable temperature sentinel is rendered
+ok   F03 witness completes without throwing
+ok   F08 the evidence card renders without throwing
+ok   F08 the presented observation is the latest established verdict
+ok   F08 the presented observation does not adopt the full-surface verdict
+ok   F08 the earlier full-surface observation is surfaced
+ok   F08 the full-surface observation names its own job
+ok   F08 the latest adverse observation is surfaced
+ok   F08 the adverse observation names its own job
+ok   F08 the adverse reason is stated
+ok   F08 the evidence detail renders without throwing
+ok   F08 the detail surfaces the earlier full-surface observation
+ok   F08 the detail surfaces the latest adverse observation
+ok   F08 an absent full-surface observation is not invented
+ok   F08 an absent adverse observation is not invented
+ok   F08 witness completes without throwing
+checks=39 failures=0
