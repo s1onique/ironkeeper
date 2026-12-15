@@ -33,6 +33,23 @@ cd "$ROOT"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/irk-mutation-isolation.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
+# The repository the publication probe archives is resolved **once, here**, from
+# the checkout this gate is running in, and it must genuinely carry `.git`.
+#
+# The probe runs from a sandbox copy of the sources, which `git archive` produces
+# without any `.git`, so the probe cannot infer the repository from its own
+# location: the caller has to name one. A call site that named the sandbox made
+# every publication-boundary probe fail in its own archive step - before the
+# publication invariant was observed at all - and the gate then reported a
+# defect it had never looked for.
+REPO_ROOT="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "${REPO_ROOT:-}" ] || [ ! -d "$REPO_ROOT/.git" ]; then
+  echo "gate: FAIL mutation-isolation: the checkout this gate runs in carries no" \
+       "git metadata, so the publication probe has no repository to archive"
+  echo "gate: FAIL mutation-isolation"
+  exit 1
+fi
+
 PASSED=0
 FAILED=0
 
@@ -255,7 +272,7 @@ run_probe() {
   local out="$WORK/probe-$(echo "$label" | tr -c 'a-z0-9' '-').out"
   set +e
   bash "$SANDBOX/tools/mutation_publication_probe.sh" \
-    --repo "$ROOT" --runner "$SANDBOX/tools/gate_storage_non_vacuity.sh" \
+    --repo "$REPO_ROOT" --runner "$SANDBOX/tools/gate_storage_non_vacuity.sh" \
     "$@" > "$out" 2>&1
   local status=$?
   set -e
