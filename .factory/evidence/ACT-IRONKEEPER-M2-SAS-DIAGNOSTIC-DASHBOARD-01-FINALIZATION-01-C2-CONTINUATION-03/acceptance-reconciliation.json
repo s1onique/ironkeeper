@@ -1,0 +1,2195 @@
+{
+ "schema_version": 1,
+ "document": "successor acceptance reconciliation (append-only)",
+ "act": "ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-03",
+ "created_at": "2026-12-15T13:49:00Z",
+ "append_only_note": "This is a NEW record. It does not modify and must not be read as modifying the conserved historical matrices acceptance-results.json (AC01-AC46), acceptance-continuation.json (AC01-AC70) or acceptance-successor.json (RC01-RC38). Those files remain byte-identical snapshots of what had been observed when they were written.",
+ "entry_head": "da0543ff32ea161c8d5636c91826dbd7c9fd3e80",
+ "entry_tree": "c185543c138cb49eb37ddfca4c69c595fddfaed4",
+ "observed_head_at_creation": "da0543ff32ea161c8d5636c91826dbd7c9fd3e80",
+ "observed_tree_at_creation": "c185543c138cb49eb37ddfca4c69c595fddfaed4",
+ "no_double_counting_note": "Equivalent conditions are reconciled once. AC01-AC70 conditions whose status was not PASS are re-adjudicated under the Section 3 RC namespace rather than counted twice; AC01-AC46 identifiers carry no recoverable statement and are conserved by status only.",
+ "historical_conditions": [
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC01",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC02",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC03",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC04",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC05",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC06",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC07",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC08",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC09",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC10",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC11",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC12",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC13",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC14",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC15",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC16",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC17",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": "unit suite passes except the environment-only service-durability suite (6/284, reproduced identically on pristine entry); C01-C12 show operator selection and page surviving a 40-entry eviction storm"
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC18",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC19",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC20",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC21",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC22",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC23",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": "build reported embedded subject 588e9cc with qualified=1, dirty=0 under Nim 2.4.2 with IRK_BLKID=1"
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC24",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC25",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC26",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC27",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC28",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "FAIL",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": "pre-existing: fails identically at the pristine entry subject"
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC29",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC30",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC31",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC32",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC33",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "BLOCKED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC34",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "BLOCKED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": "native libblkid linkage observed (libblkid.so.1); detector-record applicability not re-established because no candidate was staged"
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC35",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "BLOCKED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC36",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC37",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC38",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC39",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC40",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC41",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": "no job submitted, 0 running workers, service NRestarts=0"
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC42",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PENDING_OPERATOR",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": "browser automation unavailable; UI01-UI22 checklist recorded in 05-browser-witness.md"
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC43",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "BLOCKED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": "deployment handoff documented in 08-delivery-and-conservation.md but cannot be completed without a staged candidate"
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC44",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC45",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "PASS",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": ""
+  },
+  {
+   "namespace": "AC_PARENT_01_46",
+   "condition_id": "AC46",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The conserved file records only a status per identifier; no statement of the condition was written down. The status is conserved verbatim and no meaning is invented for it.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-results.json",
+   "evidence_digest": "f17d38692362cfe91f2b70435a955cd75effc8784a40c1e05a488386e39f136b",
+   "disposition_in_this_act": "NOT_READJUDICATED",
+   "note": "worktrees /root/irk-c2-wt, /root/irk-c2-entry, /root/irk-c2-scan and logs /root/irk-c2-gates retained for review, not yet settled"
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC01_ENTRY_IDENTITY_RECONCILED",
+   "meaning": "AC01_ENTRY_IDENTITY_RECONCILED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "HEAD 588e9cc and tree f326123 both observed; ancestry of b048b40/0ee6313/0f6244f/146f349 proven; only the untracked evidence directory present."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC02_PREDECESSOR_EVIDENCE_CONSERVED",
+   "meaning": "AC02_PREDECESSOR_EVIDENCE_CONSERVED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "23 predecessor files present and unmodified; sha256 manifest recorded; no file recreated, stashed or normalised."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC03_EXISTING_CAMPAIGN_RESULTS_RECONCILED",
+   "meaning": "AC03_EXISTING_CAMPAIGN_RESULTS_RECONCILED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "campaign DONE_ALL; storage-non-vacuity PASS, requalification PASS, fault-injection PASS, schema-drift PASS, independent-check PASS, secret-scan env-failure then pinned PASS, mutation-isolation FAIL 8/4."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC04_NO_DUPLICATE_GATE_CAMPAIGN",
+   "meaning": "AC04_NO_DUPLICATE_GATE_CAMPAIGN",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "no gate, mutation sweep or qualification command was launched by this continuation; the three predecessor worktrees were read only."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC05_MUTATION_FAILURE_IDENTITIES_ESTABLISHED",
+   "meaning": "AC05_MUTATION_FAILURE_IDENTITIES_ESTABLISHED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "five entry failures and four successor failures recorded individually with probe name, expectation, observed diagnostic and exercised boundary."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC06_PINNED_ENVIRONMENT_REUSED",
+   "meaning": "AC06_PINNED_ENVIRONMENT_REUSED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "Nim 2.4.2 linux/amd64, check-jsonschema 0.31.2, gitleaks 8.30.1, IRK_DEPS_PATH=/opt/nimdeps/jschema/src observed; nothing provisioned."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC07_INCUMBENT_STATE_CONSERVED",
+   "meaning": "AC07_INCUMBENT_STATE_CONSERVED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "production executable 750e2255..., service not restarted (MainPID 1012017), detector record 9ca2dbe6..., both historical receipts byte-identical, maintenance authority unchanged."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC08_REAL_BOUNDED_READ_AUTHORITY_ESTABLISHED",
+   "meaning": "AC08_REAL_BOUNDED_READ_AUTHORITY_ESTABLISHED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "one open, fstat on the descriptor, limit+1 consumption, digest of accepted bytes, no readFile fallback, no pathname reopen; the eleven required properties are tabulated in 10-bounded-read-and-cache.md."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC09_SINGLE_READ_GROWTH_WITNESS_NON_VACUOUS",
+   "meaning": "AC09_SINGLE_READ_GROWTH_WITNESS_NON_VACUOUS",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "BR07 grows the object after the descriptor inspection and before the read through a test-build-only seam; reversed implementation fails BR07 twice."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC10_ACCEPTED_BYTES_AND_DIGEST_CONSERVED",
+   "meaning": "AC10_ACCEPTED_BYTES_AND_DIGEST_CONSERVED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "BR13 asserts the digest equals sha256 of the accepted bytes and the byte count equals the digest input."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC11_RECEIPT_CONTAINMENT_CONSERVED",
+   "meaning": "AC11_RECEIPT_CONTAINMENT_CONSERVED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "BR11 and BR12: the descriptor that is verified is the descriptor that is read, exactly one open, symlink semantics unchanged."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC12_CACHE_ACCOUNTING_CONSERVED",
+   "meaning": "AC12_CACHE_ACCOUNTING_CONSERVED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "CA01-CA04 and CA15 with derived residentBytes and one removal authority."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC13_REPUBLICATION_DOES_NOT_LEAK_ACCOUNTING",
+   "meaning": "AC13_REPUBLICATION_DOES_NOT_LEAK_ACCOUNTING",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "CA09 runs 40 publish/remove/republish cycles asserting the conservation after every step; the reversed build fails CA09."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC14_CACHE_EVICTION_CONSERVES_HISTORICAL_EVIDENCE",
+   "meaning": "AC14_CACHE_EVICTION_CONSERVES_HISTORICAL_EVIDENCE",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "CA10-CA14: entry and byte eviction, recently-used survival, historical selection after eviction, reconstruction by a fresh index."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC15_OBSERVATION_STATES_REMAIN_DISTINCT",
+   "meaning": "AC15_OBSERVATION_STATES_REMAIN_DISTINCT",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "SB01-SB14 through terminalReceipt, derivedInterpretationDocument and route: absent, unobservable, too_large, invalid, present are distinct in the HTTP message."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC16_DERIVED_BINDING_FAILS_CLOSED",
+   "meaning": "AC16_DERIVED_BINDING_FAILS_CLOSED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "SB05 and SB10: an oversized or unobservable receipt never establishes a derived binding."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC17_W1_REGRESSION_WITNESSES_GREEN",
+   "meaning": "AC17_W1_REGRESSION_WITNESSES_GREEN",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "ok service-bounded-evidence (104 checks, 19320 ms), exit 0, plus gate: PASS build-test on the same tree."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC18_UNKNOWN_PARTITION_MODES_REFUSED",
+   "meaning": "AC18_UNKNOWN_PARTITION_MODES_REFUSED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC19_HISTOGRAM_METADATA_CONSERVED",
+   "meaning": "AC19_HISTOGRAM_METADATA_CONSERVED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC20_GEOMETRY_NOT_SELF_ATTESTED",
+   "meaning": "AC20_GEOMETRY_NOT_SELF_ATTESTED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC21_EVENT_DERIVATION_TRUTHFUL",
+   "meaning": "AC21_EVENT_DERIVATION_TRUTHFUL",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC22_ORACLE_NEGATIVE_CONTROLS_NON_VACUOUS",
+   "meaning": "AC22_ORACLE_NEGATIVE_CONTROLS_NON_VACUOUS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC23_FRONTEND_NEGATIVE_CACHE_SAFE",
+   "meaning": "AC23_FRONTEND_NEGATIVE_CACHE_SAFE",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC24_FRONTEND_RECENCY_POLICY_TRUTHFUL",
+   "meaning": "AC24_FRONTEND_RECENCY_POLICY_TRUTHFUL",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC25_ASYNCHRONOUS_RESPONSE_ORDERING_ESTABLISHED",
+   "meaning": "AC25_ASYNCHRONOUS_RESPONSE_ORDERING_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC26_CROSS_DEVICE_RESPONSE_ISOLATION_ESTABLISHED",
+   "meaning": "AC26_CROSS_DEVICE_RESPONSE_ISOLATION_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC27_DERIVED_REFETCH_BOUNDARY_ESTABLISHED",
+   "meaning": "AC27_DERIVED_REFETCH_BOUNDARY_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC28_OPERATOR_STATE_CONSERVATION_ESTABLISHED",
+   "meaning": "AC28_OPERATOR_STATE_CONSERVATION_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC29_W2_REGRESSION_WITNESSES_GREEN",
+   "meaning": "AC29_W2_REGRESSION_WITNESSES_GREEN",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W2 was not executed by this continuation: the H18-H24 counterexamples were not reproduced against the oracle and the FL01-FL16 lifecycle witnesses were not run. Nothing is claimed about them."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC30_MUTATION_FAILURE_MATRIX_COMPLETE",
+   "meaning": "AC30_MUTATION_FAILURE_MATRIX_COMPLETE",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC31_FAILED_PROBES_CAUSALLY_CLASSIFIED",
+   "meaning": "AC31_FAILED_PROBES_CAUSALLY_CLASSIFIED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC32_EXECUTED_MUTATION_IDENTITY_ESTABLISHED",
+   "meaning": "AC32_EXECUTED_MUTATION_IDENTITY_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC33_REACHABLE_DEFECTS_CORRECTED",
+   "meaning": "AC33_REACHABLE_DEFECTS_CORRECTED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC34_FOCUSED_MUTATION_DISCRIMINATORS_ESTABLISHED",
+   "meaning": "AC34_FOCUSED_MUTATION_DISCRIMINATORS_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC35_MUTATION_SELECTION_CONSERVED",
+   "meaning": "AC35_MUTATION_SELECTION_CONSERVED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC36_RESTORATION_AND_PRIMARY_TREE_CONSERVED",
+   "meaning": "AC36_RESTORATION_AND_PRIMARY_TREE_CONSERVED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W3 was not executed. The shared cause of the four publication-boundary failures is identified in section 4 (the probe archives its sandbox from a repository it is not running in), but it was neither corrected nor verified by a focused RED/GREEN, so no condition here is claimed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC37_FINAL_SUBJECT_COMMITTED",
+   "meaning": "AC37_FINAL_SUBJECT_COMMITTED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC38_PRODUCT_AND_TEST_SUBTREES_CLEAN",
+   "meaning": "AC38_PRODUCT_AND_TEST_SUBTREES_CLEAN",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC39_REQUIRED_REVERSAL_WITNESSES_ESTABLISHED",
+   "meaning": "AC39_REQUIRED_REVERSAL_WITNESSES_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC40_PINNED_NATIVE_TOOLCHAIN_VERIFIED",
+   "meaning": "AC40_PINNED_NATIVE_TOOLCHAIN_VERIFIED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC41_BUILD_TEST_PASS",
+   "meaning": "AC41_BUILD_TEST_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC42_SCHEMA_DRIFT_PASS",
+   "meaning": "AC42_SCHEMA_DRIFT_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC43_INDEPENDENT_CHECK_PASS",
+   "meaning": "AC43_INDEPENDENT_CHECK_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC44_SECRET_SCAN_PASS",
+   "meaning": "AC44_SECRET_SCAN_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC45_MUTATION_ISOLATION_PASS",
+   "meaning": "AC45_MUTATION_ISOLATION_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC46_STORAGE_NON_VACUITY_PASS",
+   "meaning": "AC46_STORAGE_NON_VACUITY_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC47_REQUALIFICATION_DECISION_PASS",
+   "meaning": "AC47_REQUALIFICATION_DECISION_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC48_FAULT_INJECTION_PASS",
+   "meaning": "AC48_FAULT_INJECTION_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC49_ALL_GATE_RESULTS_SUBJECT_BOUND",
+   "meaning": "AC49_ALL_GATE_RESULTS_SUBJECT_BOUND",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC50_NO_UNSETTLED_GATE_MUTATIONS",
+   "meaning": "AC50_NO_UNSETTLED_GATE_MUTATIONS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W4 was not executed: the eight mandatory gates were not run at a final subject. gate_build_test passed once on the working tree bf25ed1+a0f5ae5, but a single gate on a working tree is not the subject-bound sweep the ACT requires, and R01-R04 reversal obligations were not closed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC51_ONE_EXACT_PRODUCTION_ARTIFACT_STAGED",
+   "meaning": "AC51_ONE_EXACT_PRODUCTION_ARTIFACT_STAGED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC52_NATIVE_LINKAGE_AND_SEAM_EXCLUSION_VERIFIED",
+   "meaning": "AC52_NATIVE_LINKAGE_AND_SEAM_EXCLUSION_VERIFIED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC53_DETECTOR_RECORD_APPLICABILITY_ESTABLISHED",
+   "meaning": "AC53_DETECTOR_RECORD_APPLICABILITY_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC54_FINAL_DECODER_INTERPRETATION_BOUND",
+   "meaning": "AC54_FINAL_DECODER_INTERPRETATION_BOUND",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC55_ISOLATED_CANDIDATE_ACTUALLY_RUNNING",
+   "meaning": "AC55_ISOLATED_CANDIDATE_ACTUALLY_RUNNING",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC56_RUNNING_ARTIFACT_IDENTITY_ESTABLISHED",
+   "meaning": "AC56_RUNNING_ARTIFACT_IDENTITY_ESTABLISHED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC57_LIVE_HTTP_CAMPAIGN_PASS",
+   "meaning": "AC57_LIVE_HTTP_CAMPAIGN_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC58_LIVE_RPC_CAMPAIGN_PASS",
+   "meaning": "AC58_LIVE_RPC_CAMPAIGN_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC59_HISTORICAL_EVENT_AND_HISTOGRAM_CONSERVATION_PASS",
+   "meaning": "AC59_HISTORICAL_EVENT_AND_HISTOGRAM_CONSERVATION_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC60_LARGE_RESPONSE_RETRIEVAL_CONSERVED",
+   "meaning": "AC60_LARGE_RESPONSE_RETRIEVAL_CONSERVED",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC61_ISOLATED_RESTART_CONSERVATION_PASS",
+   "meaning": "AC61_ISOLATED_RESTART_CONSERVATION_PASS",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC62_NO_UNAUTHORIZED_OPERATION_OR_REPLAY",
+   "meaning": "AC62_NO_UNAUTHORIZED_OPERATION_OR_REPLAY",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC63_BROWSER_ACCEPTANCE_PASS_OR_EXPLICIT_PENDING_OPERATOR",
+   "meaning": "AC63_BROWSER_ACCEPTANCE_PASS_OR_EXPLICIT_PENDING_OPERATOR",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "W5 was not executed: no production executable was built from a qualified subject, nothing was staged under /root/ironkeeper-staging/<commit>/, no isolated candidate was started and no HTTP/RPC campaign or restart-conservation observation was made."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC64_PREDECESSOR_EVIDENCE_CONSERVED",
+   "meaning": "AC64_PREDECESSOR_EVIDENCE_CONSERVED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "All 23 predecessor files are present and byte-identical; the continuation added 09, 10 and this matrix without editing historical captures."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC65_ACCEPTANCE_MATRIX_COMPLETE",
+   "meaning": "AC65_ACCEPTANCE_MATRIX_COMPLETE",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "All 70 conditions of this ACT are present with status, subject, evidence path, digest and reason; the predecessor AC01-AC46 matrix is retained separately in acceptance-results.json."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC66_EPIC_BOARD_RECONCILED",
+   "meaning": "AC66_EPIC_BOARD_RECONCILED",
+   "historical_disposition": "PASS",
+   "historical_subject": "a0f5ae53ccde5b35eaa67d84761ce0b49f8f2e6a",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "EPICS.md records the two implementation commits, F01-F03 corrected, the single gate result actually obtained, and that W2-W5 are not done and no artifact is staged."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC67_EVIDENCE_COMMITTED",
+   "meaning": "AC67_EVIDENCE_COMMITTED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "The continuation evidence, the acceptance matrix and the EPICS reconciliation are committed as an evidence-only descendant; the implementation and test subtrees are unchanged by that commit."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC68_INVOCATION_RESOURCES_SETTLED",
+   "meaning": "AC68_INVOCATION_RESOURCES_SETTLED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "The reversal tree and its binaries were removed; /root/irk-c2f-wt and /root/irk-c2f-logs are retained deliberately as the qualification worktree and its logs; the predecessor roots were not modified or removed; no background command was left unconsumed."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC69_DEPLOYMENT_AND_ROLLBACK_HANDOFF_READY",
+   "meaning": "AC69_DEPLOYMENT_AND_ROLLBACK_HANDOFF_READY",
+   "historical_disposition": "BLOCKED",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "SUPERSEDED_BY_RC_IN_SECTION_3",
+   "note": "No qualified successor exists, so no executable digest, rollback executable or operator procedure can be handed over. The prerequisite is W4/W5."
+  },
+  {
+   "namespace": "AC_CONTINUATION_01_70",
+   "condition_id": "AC70_PRODUCTION_AND_HISTORICAL_STATE_CONSERVED",
+   "meaning": "AC70_PRODUCTION_AND_HISTORICAL_STATE_CONSERVED",
+   "historical_disposition": "PASS",
+   "historical_subject": "bf25ed1499c3450dbe73d1a290ee4c2e5846fdee",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/acceptance-continuation.json",
+   "evidence_digest": "23f088e95fe5e50fa5e2ee905d66d3ef239d8fed1c27e462af51e42c78e405ae",
+   "disposition_in_this_act": "CONSERVED_AS_PASS_AT_ITS_SUBJECT",
+   "note": "Closing observation: executable 750e2255..., service MainPID 1012017 not restarted, detector record 9ca2dbe6..., both receipts byte-identical, maintenance authority 868c96cb..., worker roster unchanged; no physical operation, no replay, no profile activation."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC01",
+   "meaning": "entry and production identities reconciled",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC02",
+   "meaning": "historical evidence conserved",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC03",
+   "meaning": "outstanding authored evidence committed",
+   "meaning_note": "",
+   "historical_disposition": "NOT_MET",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC04",
+   "meaning": "hygiene ruling applied",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC05",
+   "meaning": "semantic receipt validity",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC06",
+   "meaning": "positive cache admission",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC07",
+   "meaning": "authoritative containment",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC08",
+   "meaning": "unparsed counts conserved",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC09",
+   "meaning": "exact git-root validation",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC10",
+   "meaning": "existing regression witnesses green",
+   "meaning_note": "",
+   "historical_disposition": "PARTIAL",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC11",
+   "meaning": "FL01-FL16 and L01-L16 established",
+   "meaning_note": "",
+   "historical_disposition": "PARTIAL",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC12",
+   "meaning": "R01-R04 qualified and restored",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC13",
+   "meaning": "acceptance reconciliation complete",
+   "meaning_note": "",
+   "historical_disposition": "BLOCKED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC14",
+   "meaning": "final implementation subject frozen",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC15",
+   "meaning": "authored committed-range hygiene clean",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC16",
+   "meaning": "pinned native toolchain verified",
+   "meaning_note": "",
+   "historical_disposition": "PARTIAL",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC17",
+   "meaning": "eight gates PASS",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC18",
+   "meaning": "mutation restoration and tree conservation",
+   "meaning_note": "",
+   "historical_disposition": "PARTIAL",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC19",
+   "meaning": "one qualified executable staged",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC20",
+   "meaning": "source, linkage and seam exclusion",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC21",
+   "meaning": "detector applicability",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC22",
+   "meaning": "corrected interpretation bound",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC23",
+   "meaning": "exact candidate served",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC24",
+   "meaning": "live HTTP campaign",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC25",
+   "meaning": "live RPC campaign",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC26",
+   "meaning": "historical event and histogram conservation",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC27",
+   "meaning": "large-response retrieval",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC28",
+   "meaning": "isolated restart conservation",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC29",
+   "meaning": "no unauthorized operations or replay",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC30",
+   "meaning": "browser PASS or PENDING_OPERATOR",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC31",
+   "meaning": "deployment and rollback handoff",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC32",
+   "meaning": "evidence committed and EPICS reconciled",
+   "meaning_note": "",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC33",
+   "meaning": "invocation resources settled",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC34",
+   "meaning": "production conservation verified",
+   "meaning_note": "",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC35",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The continuation-02 file recorded a status per identifier without a statement of the condition; the meaning is not invented.",
+   "historical_disposition": "ESTABLISHED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC36",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The continuation-02 file recorded a status per identifier without a statement of the condition; the meaning is not invented.",
+   "historical_disposition": "PARTIAL",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC37",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The continuation-02 file recorded a status per identifier without a statement of the condition; the meaning is not invented.",
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  },
+  {
+   "namespace": "RC_CONTINUATION_02_01_38",
+   "condition_id": "RC38",
+   "meaning": "HISTORICAL_DEFINITION_UNRECOVERED",
+   "meaning_note": "The continuation-02 file recorded a status per identifier without a statement of the condition; the meaning is not invented.",
+   "historical_disposition": "PARTIAL",
+   "historical_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+   "evidence_path": ".factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-02/acceptance-successor.json",
+   "evidence_digest": "ce29d0ee2708a37d4fb973195245633bedf4074256751d5a4c9ab8de98db8a6b",
+   "disposition_in_this_act": "SUPERSEDED_BY_SECTION_3_NAMESPACE",
+   "note": "Re-adjudicated in this ACT under the Section 3 RC01-RC34 namespace; the historical status is NOT transferred."
+  }
+ ],
+ "findings_F01_F16": {
+  "F01": {
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_note": "linked-worktree mutation runner is W3; no MR01-MR08 run",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F02": {
+   "historical_disposition": "REPRODUCED_CORRECTED",
+   "historical_note": "",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F03": {
+   "historical_disposition": "REPRODUCED_CORRECTED",
+   "historical_note": "",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F04": {
+   "historical_disposition": "REPRODUCED_CORRECTED",
+   "historical_note": "",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F05": {
+   "historical_disposition": "NOT_EXECUTED",
+   "historical_note": "H18-H24 and the _derived_hours converses were not executed",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F06": {
+   "historical_disposition": "REPRODUCED_CORRECTED",
+   "historical_note": "",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F07": {
+   "historical_disposition": "REPRODUCED_CORRECTED",
+   "historical_note": "",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F08": {
+   "historical_disposition": "REPRODUCED_CORRECTED",
+   "historical_note": "",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F09": {
+   "historical_disposition": "REPRODUCED_CORRECTED",
+   "historical_note": "",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F10": {
+   "historical_disposition": "BLOCKED",
+   "historical_note": "this matrix supersedes nothing; AC01-AC46 and AC01-AC70 are not reconciled and no double-count adjudication was performed",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F11": {
+   "historical_disposition": "REPRODUCED_CORRECTED",
+   "historical_note": "git diff --check ee87831..HEAD exits 0",
+   "disposition_in_this_act": "NOT_OPENED"
+  },
+  "F12": {
+   "priority": "P1",
+   "title": "semantic receipt validity",
+   "disposition_in_this_act": "CARRIED_TO_W1",
+   "note": "A syntactically valid JSON object is not a diagnostic receipt. To be established in W1 with RV10-RV18."
+  },
+  "F13": {
+   "priority": "P1",
+   "title": "positive frontend cache admission",
+   "disposition_in_this_act": "CARRIED_TO_W1",
+   "note": "Insertion guard may accept documents that merely lack a negative marker. FC01-FC12."
+  },
+  "F14": {
+   "priority": "P1",
+   "title": "authoritative evidence containment",
+   "disposition_in_this_act": "CARRIED_TO_W1",
+   "note": "Symlink escape of subsequently consumed evidence. SY09-SY14."
+  },
+  "F15": {
+   "priority": "P2",
+   "title": "independent unparsed-observation conservation",
+   "disposition_in_this_act": "REPRODUCED_AT_W0",
+   "note": "operating_time_unparsed is only type-checked, never compared to a derived count (H24b probe ACCEPTED). lba_unparsed IS reconciled at w2_witness.py:1804-1811."
+  },
+  "F16": {
+   "priority": "P2",
+   "title": "exact Git repository-root reconciliation",
+   "disposition_in_this_act": "CARRIED_TO_W1",
+   "note": "rev-parse --show-toplevel succeeds for any enclosing repo; the requested root is not reconciled. MR09-MR12."
+  }
+ },
+ "reversals_R01_R04": {
+  "R01": {
+   "meaning": "Event semantic conservation",
+   "evidence_authority": "01-event-oracle.md",
+   "definition_recovered": true,
+   "disposition": "CARRIED_TO_W2"
+  },
+  "R02": {
+   "meaning": "Independent histogram verification",
+   "evidence_authority": "02-histogram-oracle.md",
+   "definition_recovered": true,
+   "disposition": "CARRIED_TO_W2"
+  },
+  "R03": {
+   "meaning": "Bounded retrieval and aggregate receipt-cache conservation",
+   "evidence_authority": "03-bounded-retrieval.md",
+   "definition_recovered": true,
+   "disposition": "CARRIED_TO_W2"
+  },
+  "R04": {
+   "meaning": "Frontend freshness and negative-response retention",
+   "evidence_authority": "04-cache-correction.md",
+   "definition_recovered": true,
+   "disposition": "CARRIED_TO_W2"
+  }
+ },
+ "frontend_lifecycle_FL01_FL16": {
+  "FL01": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL02": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL03": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL04": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL05": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL06": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL07": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL08": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL09": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL10": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL11": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL12": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL13": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL14": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL15": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  },
+  "FL16": {
+   "disposition_in_this_act": "CARRIED_TO_W2"
+  }
+ },
+ "release_conditions_section3": {
+  "RC01": {
+   "meaning": "Entry and production identities reconciled",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC02": {
+   "meaning": "Historical evidence conserved",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC03": {
+   "meaning": "Outstanding authored evidence committed",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC04": {
+   "meaning": "Hygiene ruling correctly applied",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC05": {
+   "meaning": "F12 semantic receipt validity established",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC06": {
+   "meaning": "F13 positive cache admission established",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC07": {
+   "meaning": "F14 authoritative containment established",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC08": {
+   "meaning": "F15 unparsed counts independently conserved",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC09": {
+   "meaning": "F16 exact Git-root validation established",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC10": {
+   "meaning": "Existing regression witnesses remain green",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC11": {
+   "meaning": "FL01-FL16 and L01-L16 established",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC12": {
+   "meaning": "R01-R04 qualified and restored",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC13": {
+   "meaning": "Acceptance reconciliation complete",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC14": {
+   "meaning": "Final implementation subject committed and frozen",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC15": {
+   "meaning": "Authored committed-range hygiene clean",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC16": {
+   "meaning": "Pinned native toolchain verified",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC17": {
+   "meaning": "All eight gates PASS at final subject",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC18": {
+   "meaning": "Mutation restoration and tree conservation verified",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC19": {
+   "meaning": "Exactly one qualified native executable staged",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC20": {
+   "meaning": "Source, linkage and seam exclusion verified",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC21": {
+   "meaning": "Detector applicability established",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC22": {
+   "meaning": "Corrected interpretation regenerated and bound",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC23": {
+   "meaning": "Exact production candidate actually served",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC24": {
+   "meaning": "Live HTTP campaign PASS",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC25": {
+   "meaning": "Live Unix-socket RPC campaign PASS",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC26": {
+   "meaning": "Historical event and histogram conservation established",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC27": {
+   "meaning": "Large-response retrieval established",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC28": {
+   "meaning": "Isolated restart conservation PASS",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC29": {
+   "meaning": "No unauthorized operations or replay",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC30": {
+   "meaning": "Browser PASS or actionable PENDING_OPERATOR",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC31": {
+   "meaning": "Deployment and rollback handoff ready",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC32": {
+   "meaning": "Evidence committed and EPICS reconciled",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC33": {
+   "meaning": "Invocation resources settled",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  },
+  "RC34": {
+   "meaning": "Production conservation verified",
+   "status": "NOT_YET_OBSERVED",
+   "subject": null,
+   "evidence_ref": null,
+   "reason": "W0 has not adjudicated this condition; it is adjudicated at its own work item and recorded in acceptance-results.json at W8."
+  }
+ }
+}

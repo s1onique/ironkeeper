@@ -262,4 +262,3 @@ INCUMBENT_STATE_CONSERVED        PASS  (sections 4-7; read only)
 * The toolchain lives in an invocation-owned directory. A reusable
   qualification-toolchain location remains an operator decision and is not
   created here.
-

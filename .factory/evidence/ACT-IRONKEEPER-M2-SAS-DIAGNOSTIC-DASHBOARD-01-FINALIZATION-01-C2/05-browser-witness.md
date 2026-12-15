@@ -67,7 +67,7 @@ socket and port, and read-only RPC only. To accept it:
    `job-20261214T122710Z-0001` and the surface job
    `job-20261213T153619Z-0001`.
 4. Capture the five screenshots named in the ACT under
-   `evidence/` with the exact filenames `01-fleet-overview.png` … 
+   `evidence/` with the exact filenames `01-fleet-overview.png` …
    `05-background-scan-distribution.png`, taken from the running candidate.
 
 ## Operator acceptance checklist (UI01–UI22)
