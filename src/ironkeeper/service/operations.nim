@@ -14,7 +14,7 @@
 import std/[json, os, strutils, times]
 
 from ironkeeper/service/atomic import publishAtomic, readBounded, utcNow, textField,
-  observeFile, fokAbsent, fokPresent, fokUnobservable
+  observeFile, fokAbsent, fokPresent, fokTooLarge, fokUnobservable
 from ironkeeper/service/jobs import JobRecord, JobState, JobPaths,
   pathsOf, publishRecord, readRecord, readTerminal, publishTerminalOnce,
   isTerminal, isActive, newJobId, stateName, parseState, readProgress,
@@ -454,6 +454,12 @@ proc survivingSuccessorEvidence(paths: JobPaths, includeSubmission: bool):
       discard
     of fokPresent:
       return (true, candidate.label & " of the job survives")
+    of fokTooLarge:
+      # The artefact exists; it is only larger than this check will read. That
+      # is evidence that the job got further than its missing predecessor says,
+      # so it survives for the purpose of this reconciliation.
+      return (true, candidate.label & " of the job survives, though it is " &
+              "larger than the bound this check reads")
     of fokUnobservable:
       return (true, candidate.label & " of the job cannot be observed: " &
               observation.reason)
@@ -519,6 +525,10 @@ proc classifyRequestClaim*(stateDirectory, requestIdentity,
       "no submission intent, no worker identity, no custody identity and no " &
       "terminal receipt, and the record is published before anything is " &
       "submitted, so no worker of this request was ever started")
+  of fokTooLarge:
+    return (rcsUnresolved, "the record of the job " & ownedJobId &
+      " is larger than the bound this service reads, so it was not read; an " &
+      "unread record is not an absent record, so no worker is excluded")
   of fokUnobservable:
     return (rcsUnresolved, "the record of the job " & ownedJobId &
       " cannot be observed: " & recordObservation.reason & "; an unobservable " &
@@ -557,6 +567,10 @@ proc classifyRequestClaim*(stateDirectory, requestIdentity,
       "submission intent, no worker identity, no custody identity and no " &
       "terminal receipt, and the intent is published before systemd is asked, " &
       "so nothing was submitted")
+  of fokTooLarge:
+    return (rcsUnresolved, "the submission intent of the job " & ownedJobId &
+      " is larger than the bound this service reads, so it was not read; the " &
+      "outcome of the submission is therefore not established")
   of fokUnobservable:
     return (rcsUnresolved, "the submission intent of the job " & ownedJobId &
       " cannot be observed: " & intentObservation.reason & "; the outcome of " &

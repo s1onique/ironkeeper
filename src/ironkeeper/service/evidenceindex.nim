@@ -27,6 +27,8 @@
 import std/[json, os, strutils, tables, times]
 
 from ironkeeper/service/jobs import pathsOf
+from ironkeeper/service/atomic import observeFile, fokAbsent, fokPresent,
+  fokTooLarge, fokUnobservable
 from ironkeeper/storage/evidence import sha256Hex
 
 const
@@ -80,8 +82,10 @@ type
     identity: ReceiptIdentity
     digest: string
     bytes: int
-      ## The accepted byte count of this version, so the index can account for
-      ## what it retains without re-measuring the document.
+      ## The accepted byte count of this version. It is the **only** record of
+      ## what the index retains for this receipt, so the byte occupancy of the
+      ## index is the sum of this field over the entries and cannot drift away
+      ## from them.
     document: JsonNode
 
   EvidenceIndex* = ref object
@@ -92,13 +96,13 @@ type
     ## therefore rebuilds it from the durable receipts alone, and reconstructs
     ## the same selection because the receipts are the same.
     entries: Table[string, CachedReceipt]
-    residentBytes: int
-      ## The accepted bytes currently retained. It is kept equal to the sum of
-      ## the retained versions, so the byte budget is measured rather than
-      ## estimated from an entry count.
     touched: Table[string, uint64]
       ## The last-use stamp of each retained receipt, used only to choose an
       ## eviction candidate. The stamps are retention metadata, not evidence.
+      ##
+      ## Its keys are the keys of `entries` and nothing else: a stamp for a
+      ## receipt that is no longer retained is an orphan, and an orphan makes the
+      ## eviction order describe a history the index does not hold.
     clock: uint64
     readsThisRefresh*: int
       ## Receipts actually read and parsed during the last refresh.
@@ -112,10 +116,38 @@ type
 proc newEvidenceIndex*(): EvidenceIndex =
   ## A fresh index, empty of receipts.
   EvidenceIndex(entries: initTable[string, CachedReceipt](),
-                residentBytes: 0, touched: initTable[string, uint64](),
+                touched: initTable[string, uint64](),
                 clock: 0,
                 readsThisRefresh: 0, reusedThisRefresh: 0,
                 rebuildComplete: true, findings: @[])
+
+proc residentBytes*(index: EvidenceIndex): int =
+  ## The accepted bytes currently retained.
+  ##
+  ## The value is **derived** from the retained entries rather than maintained
+  ## beside them. A counter that is decremented by every removal path is a
+  ## counter that some path eventually forgets to decrement, and the drift then
+  ## shows up as an index that rejects evidence it has room for. Summing the
+  ## entries makes the conservation `occupied == sum(entry.acceptedBytes)` true
+  ## by construction.
+  result = 0
+  for _, entry in index.entries:
+    result += entry.bytes
+
+proc forgetReceipt(index: EvidenceIndex, jobId: string): bool =
+  ## Forget one retained receipt version, and forget everything retained
+  ## *about* it.
+  ##
+  ## This is the **single removal authority** of the index. Every path that
+  ## stops retaining a receipt - absence, unobservability, an invalid document,
+  ## an oversized document, a replacement and an eviction - goes through it, so
+  ## there is one place where the retained state is retired and no second,
+  ## partially independent implementation can leak a stamp or an entry.
+  ##
+  ## Returns whether anything was retained for `jobId`.
+  result = index.entries.hasKey(jobId) or index.touched.hasKey(jobId)
+  index.entries.del(jobId)
+  index.touched.del(jobId)
 
 proc beginRefresh*(index: EvidenceIndex) =
   ## Start one refresh: the per-refresh counters describe one pass, and the
@@ -162,43 +194,37 @@ proc receiptPath*(stateDirectory, jobId: string): string =
   pathsOf(stateDirectory, jobId).terminal
 
 proc readBoundedReceipt(path: string, limit: int):
-    tuple[ok, oversized, unobservable: bool, bytes: string] =
-  ## Read one receipt from the opened file, never holding more than `limit`
-  ## bytes. A file that reaches past the bound is reported as oversized without
-  ## being read whole, so a file that grew after the metadata was inspected
-  ## cannot defeat the bound. The bytes returned are exactly what the opened
-  ## file yielded, which the caller then reconciles against the file identity.
-  result = (false, false, false, "")
-  var file: File
-  if not open(file, path, fmRead):
+    tuple[ok, oversized, unobservable, absent: bool, bytes, digest: string] =
+  ## Read one receipt under the incumbent bounded observation.
+  ##
+  ## The reader is `atomic.observeFile`, not a second implementation: the path is
+  ## opened once, the opened descriptor is verified to be a regular file, at most
+  ## `limit + 1` bytes are consumed from that descriptor, and the digest the
+  ## index records is computed from exactly the bytes that were accepted.
+  ##
+  ## The four outcomes stay distinct because they are different statements:
+  ## the receipt was never published, the receipt could not be observed, the
+  ## receipt is larger than the bound, or the receipt's bytes were read.
+  result = (false, false, false, false, "", "")
+  let observed = observeFile(path, limit)
+  case observed.kind
+  of fokPresent:
+    result.ok = true
+    result.bytes = observed.text
+    result.digest = observed.digest
+  of fokAbsent:
+    result.absent = true
+  of fokTooLarge:
+    result.oversized = true
+  of fokUnobservable:
     result.unobservable = true
-    return
-  defer: close(file)
-  var buffer: array[65536, char]
-  var total = 0
-  while true:
-    let got = readBuffer(file, addr buffer[0], buffer.len)
-    if got <= 0:
-      break
-    if total + got > limit:
-      result.oversized = true
-      result.bytes = ""
-      return
-    let start = total
-    result.bytes.setLen(start + got)
-    copyMem(addr result.bytes[start], addr buffer[0], got)
-    total += got
-  result.ok = true
 
 proc unindexed(index: EvidenceIndex, jobId, finding, reason: string):
     tuple[ok: bool, node: JsonNode, reason: string] =
   ## Record why one receipt was not indexed, in the same terms the caller
   ## receives. The cached version is dropped: a version that could not be
   ## revalidated must not later be served as current.
-  if index.entries.hasKey(jobId):
-    index.residentBytes -= index.entries[jobId].bytes
-  index.entries.del(jobId)
-  index.touched.del(jobId)
+  discard index.forgetReceipt(jobId)
   index.rebuildComplete = false
   index.findings.add(finding)
   (false, newJNull(), reason)
@@ -222,9 +248,7 @@ proc evictToBounds(index: EvidenceIndex, keep: string) =
         oldestKey = key
     if oldestKey.len == 0:
       break
-    index.residentBytes -= index.entries[oldestKey].bytes
-    index.entries.del(oldestKey)
-    index.touched.del(oldestKey)
+    discard index.forgetReceipt(oldestKey)
 
 
 proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
@@ -241,7 +265,11 @@ proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
   let identity = receiptIdentity(path)
   case identity.presence
   of receiptAbsent:
-    index.entries.del(jobId)
+    # A receipt that is no longer there retires everything the index retained
+    # for it, through the single removal authority. Deleting the entry alone
+    # would leave its stamp behind and its bytes counted, so a
+    # disappearance-and-republication cycle would drift upwards for ever.
+    discard index.forgetReceipt(jobId)
     return (false, newJNull(), "no terminal receipt was published")
   of receiptUnobservable:
     return index.unindexed(jobId,
@@ -264,6 +292,11 @@ proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
         $EvidenceReceiptLimitBytes & "-byte bound, so it was not read",
       "the terminal receipt is larger than the bound")
   let read = readBoundedReceipt(path, EvidenceReceiptLimitBytes)
+  if read.absent:
+    return index.unindexed(jobId,
+      "the terminal receipt of " & jobId &
+        " disappeared while it was being read, so it was not indexed",
+      "no terminal receipt was published")
   if read.unobservable:
     return index.unindexed(jobId,
       "the terminal receipt of " & jobId &
@@ -294,13 +327,14 @@ proc receiptDocument*(index: EvidenceIndex, stateDirectory, jobId: string):
         " is not valid JSON, so it was not indexed",
       "the terminal receipt is not valid JSON")
   inc index.readsThisRefresh
-  if index.entries.hasKey(jobId):
-    index.residentBytes -= index.entries[jobId].bytes
+  # A replacement passes through the removal authority first, so the retained
+  # state of the previous version is retired before the new one is recorded. The
+  # digest is the one computed from exactly the bytes that were accepted.
+  discard index.forgetReceipt(jobId)
   inc index.clock
   index.touched[jobId] = index.clock
   index.entries[jobId] = CachedReceipt(identity: identity,
-    digest: sha256Hex(read.bytes), document: document, bytes: read.bytes.len)
-  index.residentBytes += read.bytes.len
+    digest: read.digest, document: document, bytes: read.bytes.len)
   index.evictToBounds(jobId)
   (true, document, "")
 
@@ -315,6 +349,11 @@ proc indexReport*(index: EvidenceIndex): JsonNode =
   result["entry_limit"] = newJInt(IndexedReceiptEntryLimit)
   result["resident_bytes"] = newJInt(index.residentBytes)
   result["byte_limit"] = newJInt(IndexedReceiptByteLimit)
+  # The number of retained last-use stamps. It is published because the eviction
+  # order is derived from them: a stamp that outlives its entry is an orphan, and
+  # an orphan is exactly what makes a cache appear fuller than it is. Publishing
+  # both counts lets a reader see the conservation instead of trusting it.
+  result["tracked_entries"] = newJInt(index.touched.len)
   result["receipts_read"] = newJInt(index.readsThisRefresh)
   result["receipts_reused"] = newJInt(index.reusedThisRefresh)
   result["reconstruction_complete"] = newJBool(index.rebuildComplete)

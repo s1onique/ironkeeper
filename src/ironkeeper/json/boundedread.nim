@@ -80,6 +80,21 @@ type
       ## The reason the open failed.
     message*: string
       ## A human-readable description of the failure.
+    failureErrno*: cint
+      ## The `errno` of the failed `open`, or 0.
+      ##
+      ## The value is what lets a caller separate **absence** from
+      ## unobservability: only `ENOENT` says the path names no file. A caller
+      ## that inferred absence from a boolean would answer "never published" to
+      ## a permission denial, and the two are different statements.
+    size*: int64
+      ## The size `fstat` reported for the opened descriptor, or -1.
+      ##
+      ## It is recorded so that the caller can reconcile the bytes actually
+      ## consumed against the object it read. A file that grew or shrank
+      ## between the open and the end of the read was mutated while it was
+      ## being observed, and that observation is not a consistent version of
+      ## anything.
 
   ReadFailure* = enum
     ## The reason a read did not complete.
@@ -109,12 +124,30 @@ proc readDocument*(descriptor: FileDescriptor, limit: int): ReadResult =
   ##
   ## A read error is reported as an error and is never confused with
   ## end-of-file. The caller classifies the failure.
+  ##
+  ## Three outcomes are distinct here, and separating them is the point:
+  ##
+  ##   * a **short read** is an ordinary read that returned fewer bytes than
+  ##     were asked for, and the loop simply asks again; the document is the
+  ##     bytes it yielded;
+  ##   * an **interrupted read** (`EINTR`) is not a failure at all: the kernel
+  ##     delivered a signal before any byte was transferred, so the loop retries
+  ##     instead of reporting a document that could not be read;
+  ##   * **end-of-file** (`read` returns 0) ends the document;
+  ##   * every other negative result is an **I/O error** and is reported as one.
+  ##
+  ## The buffer is `limit + 1` bytes, so an oversized document is refused
+  ## without ever holding more than one byte past the bound.
   var buffer = newString(limit + 1)
   var total = 0
   while total < buffer.len:
     let read = posix.read(cint(descriptor), addr buffer[total],
                            buffer.len - total)
     if read < 0:
+      if errno == EINTR:
+        # A signal arrived before any byte was transferred. Nothing was
+        # consumed, so the read is retried rather than reported as an error.
+        continue
       # A failed read is an error. It is not end-of-file.
       return ReadResult(ok: false, failure: rfCouldNotRead,
                         message: "the file could not be read")
@@ -163,17 +196,25 @@ proc openDocument*(path: string): OpenResult =
     raw = posix.open(path.cstring, openFlags())
   except CatchableError as e:
     return OpenResult(ok: false, failure: ofCouldNotOpen,
-                      message: e.msg)
+                      message: e.msg, failureErrno: 0, size: -1)
   if raw < 0:
+    # The `errno` of the failed open is preserved: it is what separates "the
+    # path names no file" from "the path could not be observed".
+    let failure = errno
     return OpenResult(ok: false, failure: ofCouldNotOpen,
-                      message: "the file could not be opened")
+                      message: "the file could not be opened",
+                      failureErrno: failure, size: -1)
   var info: Stat
   if posix.fstat(raw, info) != 0:
     discard posix.close(raw)
     return OpenResult(ok: false, failure: ofCouldNotOpen,
-                      message: "the opened file could not be inspected")
+                      message: "the opened file could not be inspected",
+                      failureErrno: 0, size: -1)
   if not S_ISREG(info.st_mode):
     discard posix.close(raw)
     return OpenResult(ok: false, failure: ofNotRegularFile,
-                      message: "the opened file is not a regular file")
-  OpenResult(ok: true, descriptor: FileDescriptor(raw))
+                      message: "the opened file is not a regular file",
+                      failureErrno: 0, size: -1)
+  OpenResult(ok: true, descriptor: FileDescriptor(raw),
+             failure: ofCouldNotOpen, message: "",
+             failureErrno: 0, size: int64(info.st_size))

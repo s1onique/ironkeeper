@@ -1234,14 +1234,21 @@ proc terminalReceipt*(state: ServiceState, jobId: string):
   case observed.kind
   of fokAbsent:
     (ok: false, reason: "no_terminal_receipt", body: "")
+  of fokTooLarge:
+    # An oversized receipt is **not** absence and **not** an unreadable one: the
+    # bytes exist and this service will not consume them, which is a statement
+    # about the retrieval bound rather than about the artefact.
+    (ok: false, reason: "receipt_too_large", body: "")
   of fokUnobservable:
-    if observed.reason.contains("exceeds the bound"):
-      (ok: false, reason: "receipt_too_large", body: "")
-    else:
-      (ok: false, reason: "no_terminal_receipt", body: "")
+    # The receipt may exist. Reporting it as missing would be a claim the
+    # observation did not establish, so the distinct reason is published.
+    (ok: false, reason: "receipt_unobservable", body: "")
   of fokPresent:
     if observed.text.len == 0:
-      (ok: false, reason: "no_terminal_receipt", body: "")
+      # A published receipt is never empty. A zero-byte object at that path is
+      # therefore an artefact this reader does not accept, and it is not
+      # reported as "no receipt was ever published".
+      (ok: false, reason: "receipt_empty", body: "")
     else:
       (ok: true, reason: "", body: observed.text)
 
@@ -1264,7 +1271,19 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
   # digest of the receipt it actually holds - not of a file it read without a
   # limit, and not of a size it checked before reading.
   let receiptRead = observeFile(paths.terminal, TerminalReceiptLimitBytes)
-  if receiptRead.kind != fokPresent or receiptRead.text.len == 0:
+  # A receipt that could not be read never establishes a binding. Only the bytes
+  # that were actually accepted may be digested, because an unreadable or
+  # oversized receipt has no bytes this service holds, and a derived document
+  # must not be bound to a receipt whose content was never established.
+  case receiptRead.kind
+  of fokPresent:
+    if receiptRead.text.len == 0:
+      return (ok: false, reason: "receipt_empty", document: newJNull())
+  of fokTooLarge:
+    return (ok: false, reason: "receipt_too_large", document: newJNull())
+  of fokUnobservable:
+    return (ok: false, reason: "receipt_unobservable", document: newJNull())
+  of fokAbsent:
     return (ok: false, reason: "no_terminal_receipt", document: newJNull())
   let receiptBytes = receiptRead.text
   let derivedPath = paths.root / DerivedInterpretationFile
@@ -1272,17 +1291,30 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
   if derivedRead.kind != fokPresent:
     var limitation = newJObject()
     limitation["available"] = newJBool(false)
-    if derivedRead.reason.contains("exceeds the bound"):
+    # The three reasons a reader cannot present an interpretation are kept
+    # apart, because they say different things about the artefact: nothing was
+    # produced, something was produced but could not be read, and something was
+    # produced that is larger than this service will read.
+    case derivedRead.kind
+    of fokTooLarge:
       limitation["state"] = newJString("too_large")
       limitation["reason"] = newJString("the stored corrected interpretation " &
         "is larger than the derived-document bound, so it is not presented; " &
         "the original terminal receipt remains available")
-    else:
+    of fokUnobservable:
+      limitation["state"] = newJString("unobservable")
+      limitation["reason"] = newJString("the stored corrected interpretation " &
+        "could not be observed, so it is not presented; this is not a claim " &
+        "that no interpretation was produced, and the original terminal " &
+        "receipt remains available")
+    of fokAbsent:
       limitation["state"] = newJString("absent")
       limitation["reason"] = newJString("no corrected offline interpretation " &
         "has been produced for this operation, so only the original terminal " &
         "receipt is available; the absence of an interpretation is not a " &
         "statement about the device")
+    of fokPresent:
+      discard
     limitation["original_receipt_available"] = newJBool(true)
     limitation["job_id"] = newJString(found.record.jobId)
     return (ok: true, reason: "derived_absent", document: limitation)

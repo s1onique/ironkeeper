@@ -13,6 +13,9 @@
 import std/[os, json, posix, strutils, times]
 
 from ironkeeper/json/strictjson import parseStrict
+from ironkeeper/json/boundedread import openDocument, closeDocument, readDocument,
+  ofCouldNotOpen, ofNotRegularFile, rfTooLarge
+from ironkeeper/util/sha256 import sha256
 
 const
   ProgressLimitBytes* = 64 * 1024
@@ -74,15 +77,37 @@ proc readBounded*(path: string, limit: int): tuple[ok: bool, text: string, reaso
   ## truncated JSON document is not a shorter document, it is a broken
   ## one, and silently reading part of it would report an artefact that
   ## was never published.
-  if not fileExists(path):
-    return (false, "", "the file " & path & " does not exist")
-  try:
-    if getFileSize(path) > limit.int64:
-      return (false, "", "the file " & path & " exceeds the bound of " &
-        $limit & " bytes")
-    (true, readFile(path), "")
-  except CatchableError, OSError:
-    (false, "", "the file " & path & " could not be read")
+  ##
+  ## ## The bound is on the bytes consumed, not on a size read beforehand
+  ##
+  ## A check of `stat` followed by a read of the pathname is not a bound. Two
+  ## separate operations on a name can address two different objects, and a file
+  ## can grow between them, so such a pair either reads an unbounded amount or
+  ## reads an object nobody inspected. This procedure therefore delegates to the
+  ## descriptor-based reader: the path is opened **once**, the opened descriptor
+  ## is verified to be a regular file with `fstat`, and at most `limit + 1` bytes
+  ## are consumed from *that* descriptor.
+  let opened = openDocument(path)
+  if not opened.ok:
+    if opened.failure == ofCouldNotOpen and opened.failureErrno == cint(ENOENT):
+      return (false, "", "the file " & path & " does not exist")
+    if opened.failure == ofNotRegularFile:
+      return (false, "", "the path " & path & " is not a regular file, so it is " &
+        "not an artefact this service published")
+    return (false, "", "the file " & path & " could not be read")
+  defer: closeDocument(opened.descriptor)
+  let read = readDocument(opened.descriptor, limit)
+  if read.failure == rfTooLarge:
+    return (false, "", "the file " & path & " exceeds the bound of " &
+      $limit & " bytes")
+  if not read.ok:
+    return (false, "", "the file " & path & " could not be read")
+  # The bytes consumed must be exactly the object the descriptor declared. A
+  # disagreement means the file was mutated while it was being read, so what was
+  # read is not a version of anything and is refused rather than returned.
+  if int64(read.text.len) != opened.size:
+    return (false, "", "the file " & path & " changed while it was being read")
+  (true, read.text, "")
 
 proc readJsonDocument*(path: string, limit: int):
                       tuple[ok: bool, node: JsonNode, reason: string] =
@@ -105,62 +130,126 @@ type
   FileObservationKind* = enum
     ## What one observation of a path established.
     fokAbsent
-      ## `stat` reported `ENOENT`: the path **does not exist**. This is the
+      ## `open` reported `ENOENT`: the path **does not exist**. This is the
       ## only kind that may support a conclusion about an artefact that was
       ## never published.
     fokPresent
       ## The path exists, is a regular file, and its bytes were read.
+    fokTooLarge
+      ## The path exists and is a regular file, but it holds more bytes than
+      ## the caller's bound. This is **its own state**: an oversized document is
+      ## neither absent nor unreadable, and it is certainly not invalid JSON -
+      ## nothing about its content was established at all.
     fokUnobservable
       ## The path could not be observed, or it exists but is not a regular
-      ## file, or its bytes could not be read. This is **not** absence: a
-      ## permission denied, an I/O error, a directory in the place of a
-      ## document and an over-long document all land here.
+      ## file, or its bytes could not be read, or it changed while it was being
+      ## read. This is **not** absence: a permission denied, an I/O error and a
+      ## directory in the place of a document all land here.
 
   FileObservation* = object
     ## The typed result of observing one path.
     ##
     ## The distinction this type carries is the whole point of it: `fileExists`
     ## answers a boolean, and a boolean cannot separate "the document was never
-    ## published" from "the document cannot be seen" or from "the object at that
-    ## path is not a document". A decision that may consume an operator's
-    ## authorisation needs the distinction, so it is made here once.
+    ## published" from "the document cannot be seen", from "the object at that
+    ## path is not a document" or from "the document is larger than I will
+    ## read". A decision that may consume an operator's authorisation needs the
+    ## distinction, so it is made here once.
     kind*: FileObservationKind
     text*: string
       ## The bytes that were read. Valid only for `fokPresent`.
     reason*: string
       ## Why the observation is what it is, when it is not `fokPresent`.
+    acceptedBytes*: int
+      ## How many bytes were accepted. Zero unless `kind == fokPresent`.
+    digest*: string
+      ## The SHA-256 digest of exactly the accepted bytes, or the empty string.
+      ##
+      ## A digest is an integrity check over the bytes that were accepted, and
+      ## it is computed from those bytes rather than from a second read of the
+      ## path: re-reading the name could yield a different object, and then the
+      ## digest would describe something nobody observed.
+
+when defined(ironkeeperTestSeams):
+  type PreReadObserver* = proc (path: string) {.closure.}
+    ## An observer invoked after a descriptor has been opened and inspected and
+    ## before its first byte is consumed.
+    ##
+    ## The write-then-observe sequence is the deterministic reproduction of an
+    ## in-place growth that a "check the size, then read the name" reader cannot
+    ## see: the object the descriptor names grows between the metadata
+    ## inspection and the read. It exists only in a test-enabled compilation
+    ## unit, so a production build has no seam through which an observation can
+    ## be perturbed.
+
+  var preReadObserver: PreReadObserver = nil
+
+  proc setPreReadObserver*(observer: PreReadObserver) =
+    ## Install the pre-read observer. Pass nil to remove it.
+    preReadObserver = observer
 
 proc observeFile*(path: string, limit: int): FileObservation =
-  ## Observe one path as absence, evidence, or an unobservable object.
+  ## Observe one path as absence, evidence, an oversized object, or an
+  ## unobservable object.
   ##
-  ## The absence decision is taken from the `errno` of `stat` itself, so it
-  ## requires `ENOENT` and nothing else. Every other failure - `EACCES`,
-  ## `ENOTDIR`, `ELOOP`, an I/O error - is `fokUnobservable`, and so is an
-  ## object that exists but is not a regular file. The bytes of a present
-  ## document are then read under the same bound `readBounded` applies.
-  result = FileObservation(kind: fokUnobservable, text: "", reason: "")
+  ## ## One descriptor, verified before it is read
+  ##
+  ## The path is opened **once** with non-blocking, close-on-exec flags, and the
+  ## *opened descriptor* is verified with `fstat`. The absence decision is taken
+  ## from the `errno` of that same `open`, so it requires `ENOENT` and nothing
+  ## else: `EACCES`, `ENOTDIR`, `ELOOP` and an I/O error are `fokUnobservable`,
+  ## as is an object that exists but is not a regular file.
+  ##
+  ## ## The bound is on the bytes consumed
+  ##
+  ## At most `limit + 1` bytes are read from the descriptor; the extra byte is
+  ## the overflow discriminator. A size check before a read would not be a bound,
+  ## because the file can grow between the two operations.
+  ##
+  ## ## An inconsistent observation is refused
+  ##
+  ## When the bytes consumed disagree with the size the descriptor declared, the
+  ## object was mutated while it was being observed. The observation is then
+  ## `fokUnobservable` rather than a successful read of a version that never
+  ## existed as a whole.
+  result = FileObservation(kind: fokUnobservable, text: "", reason: "",
+                           acceptedBytes: 0, digest: "")
   if path.len == 0:
     result.reason = "no path was named, so nothing was observed"
     return
-  var information: Stat
-  if posix.stat(path.cstring, information) != 0:
-    let failure = osLastError()
-    if failure == OSErrorCode(ENOENT):
+  let opened = openDocument(path)
+  if not opened.ok:
+    if opened.failure == ofCouldNotOpen and opened.failureErrno == cint(ENOENT):
       result.kind = fokAbsent
       result.reason = "the path " & path & " does not exist"
       return
-    result.reason = "the path " & path & " could not be observed: " &
-      osErrorMsg(failure)
+    if opened.failure == ofNotRegularFile:
+      result.reason = "the path " & path & " is not a regular file, so it is not " &
+        "an artefact this service published"
+      return
+    result.reason = "the path " & path & " could not be observed"
     return
-  if not S_ISREG(information.st_mode):
-    result.reason = "the path " & path & " is not a regular file, so it is not " &
-      "an artefact this service published"
+  defer: closeDocument(opened.descriptor)
+  when defined(ironkeeperTestSeams):
+    if not preReadObserver.isNil:
+      preReadObserver(path)
+  let read = readDocument(opened.descriptor, limit)
+  if read.failure == rfTooLarge:
+    result.kind = fokTooLarge
+    result.reason = "the path " & path & " exceeds the bound of " &
+      $limit & " bytes"
     return
-  let read = readBounded(path, limit)
   if not read.ok:
-    result.reason = read.reason
+    result.reason = "the path " & path & " could not be read"
     return
-  result = FileObservation(kind: fokPresent, text: read.text, reason: "")
+  if int64(read.text.len) != opened.size:
+    result.reason = "the path " & path &
+      " changed while it was being observed, so the observation is not a " &
+      "consistent version of it"
+    return
+  result = FileObservation(kind: fokPresent, text: read.text, reason: "",
+                           acceptedBytes: read.text.len)
+  result.digest = sha256(read.text.toOpenArrayByte(0, read.text.len - 1))
 
 proc utcNow*(): string =
   ## The current instant as an RFC 3339 UTC timestamp.

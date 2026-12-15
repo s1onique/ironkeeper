@@ -15,6 +15,7 @@ import diagnostic_visualization_tests
 import outputbounds_tests
 import qualification_tests
 import schemapolicy_tests
+import service_bounded_evidence_tests
 import service_jobs_tests
 import service_diagnostic_tests
 import service_diagnostic_submission_tests
@@ -52,6 +53,7 @@ proc main(): int =
   failures += outputbounds_tests.runSuite()
   failures += qualification_tests.runSuite()
   failures += schemapolicy_tests.runSuite()
+  failures += service_bounded_evidence_tests.runSuite()
   failures += service_jobs_tests.runSuite()
   failures += service_diagnostic_tests.runSuite()
   failures += service_diagnostic_submission_tests.runSuite()
