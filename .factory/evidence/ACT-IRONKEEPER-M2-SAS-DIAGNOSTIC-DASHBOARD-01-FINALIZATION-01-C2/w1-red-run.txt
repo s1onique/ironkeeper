@@ -1,0 +1,13 @@
+baseline (unmodified document) :: accepted
+
+R01 - the event oracle on a semantically altered event
+ACCEPTED  R01 index/lba preserved; sense_key, asc, ascq, unresolved replaced :: (no failure reported)
+
+R02(a) - overlapping intervals that double-count and omit
+ACCEPTED  R02(a) address 10 counted twice, address 20 omitted, total 2 :: (no failure reported)
+
+R02(b) - the observation total removed
+ACCEPTED  R02(b) lba_observations removed entirely                 :: (no failure reported)
+
+oracle under test: /tmp/irk-w1/entry_oracle.py (entry)
+RESULT: RED - 3 witness(es) not refused for the intended reason: R01 index/lba preserved; sense_key, asc, ascq, unresolved replaced; R02(a) address 10 counted twice, address 20 omitted, total 2; R02(b) lba_observations removed entirely

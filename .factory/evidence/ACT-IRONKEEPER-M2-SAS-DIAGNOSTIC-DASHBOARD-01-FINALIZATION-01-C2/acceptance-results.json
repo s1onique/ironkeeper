@@ -1,0 +1,90 @@
+{
+  "act": "ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2",
+  "observed_at": "2026-12-15",
+  "entry_head": "b048b40d75fdb6da0ac6febadb6185ecebadc5ef",
+  "implementation_subject": "588e9ccfc51c36ccff0eb5ea90fc2b44ef480e8d",
+  "implementation_tree": "f3261238ad571e103b63c390ba457c2846fbc85e",
+  "terminal_disposition": "NONE_ESTABLISHED",
+  "disposition_note": "D1 and D2 are not permitted (mandatory gate AC28 fails and two gates have no terminal result). D3 does not apply (no unfixed product defect from this ACT remains). D4 does not apply literally (the blocked gates have not failed to produce a verdict; one is still executing). The ACT is incomplete.",
+  "toolchain": {
+    "nim": "2.4.2",
+    "nim_path": "/root/irk-c2f-tools/nimroot/nim/nim-2.4.2/bin/nim",
+    "jschema": "/opt/nimdeps/jschema/src",
+    "check_jsonschema": "0.31.2",
+    "gitleaks": "8.30.1",
+    "host": "192.168.50.201",
+    "arch": "x86_64",
+    "memory_manager": "orc",
+    "irk_blkid": "1"
+  },
+  "gates": [
+    {"gate": "gate_build_test.sh", "result": "PASS", "note": "first invocation invalid (IRK_DEPS_PATH pointed at package root, not src); preserved as build_test.INVALID-deps-path.log and re-run once correctly"},
+    {"gate": "gate_schema_drift.sh", "result": "PASS"},
+    {"gate": "gate_independent_check.sh", "result": "PASS"},
+    {"gate": "gate_secret_scan.sh", "result": "PASS", "note": "supervised run failed only because the gate tests [ ! -x \"gitleaks\" ] with a bare name; passed with the documented absolute GITLEAKS path, no leaks found"},
+    {"gate": "gate_mutation_isolation.sh", "result": "FAIL", "note": "4 publication-boundary probes; the same probes also fail at pristine entry b048b40 (mutation_entry.log), so pre-existing and not caused by this ACT"},
+    {"gate": "gate_storage_non_vacuity.sh", "result": "NOT_EXECUTED", "note": "still running at last observation; no terminal verdict"},
+    {"gate": "gate_requalification_decision.sh", "result": "NOT_EXECUTED", "note": "queued behind the storage gate"},
+    {"gate": "gate_fault_injection.sh", "result": "NOT_EXECUTED", "note": "queued behind the storage gate"}
+  ],
+  "artifact_observed_not_staged": {
+    "path": "/root/irk-c2-wt/build/ironkeeper",
+    "size": 4156456,
+    "sha256": "39835d89268ee0685b7b48e6d08b817c82372a2e2862f783188a635b79eed0d9",
+    "elf": "64-bit LSB pie executable, x86-64, dynamically linked",
+    "libblkid": "libblkid.so.1",
+    "staged": false,
+    "note": "provenance observed only; NOT staged and NOT characterized as a qualified release candidate"
+  },
+  "conservation": {
+    "deployed_executable": "/usr/local/bin/ironkeeper",
+    "deployed_sha256": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+    "deployed_sha256_matches_authority": true,
+    "service_active_state": "active",
+    "service_sub_state": "running",
+    "service_exec_start": "/usr/local/bin/ironkeeper serve --config /etc/ironkeeper/ironkeeper.json",
+    "service_active_enter_timestamp": "2026-12-14 15:26:03 MSK",
+    "service_nrestarts": 0,
+    "historical_surface_receipt": "/var/lib/ironkeeper/jobs/job-20261213T153619Z-0001/terminal.json",
+    "historical_surface_receipt_sha256": "09a383002d8bbe065682d30dc50ea845093190fc45382a251d780d643255f36a",
+    "historical_surface_receipt_matches_authority": true,
+    "historical_diagnostic_receipt": "/var/lib/ironkeeper/jobs/job-20261214T122710Z-0001/terminal.json",
+    "historical_diagnostic_receipt_sha256": "61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f",
+    "historical_diagnostic_receipt_matches_authority": true,
+    "maintenance_authority": "/etc/ironkeeper/maintenance-scope.json",
+    "maintenance_authority_sha256": "868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781",
+    "running_job_workers": 0,
+    "no_unauthorized_production_operation": true,
+    "note": "no production restart, job submission, worker replay, registry mutation, maintenance-authority change or historical receipt modification was performed by this ACT"
+  },
+  "acceptance": {
+    "AC01": "PASS", "AC02": "PASS", "AC03": "PASS", "AC04": "PASS",
+    "AC05": "PASS", "AC06": "PASS", "AC07": "PASS", "AC08": "PASS",
+    "AC09": "PASS", "AC10": "PASS", "AC11": "PASS", "AC12": "PASS",
+    "AC13": "PASS", "AC14": "PASS", "AC15": "PASS", "AC16": "PASS",
+    "AC17": "PASS", "AC18": "PASS", "AC19": "PASS", "AC20": "PASS",
+    "AC21": "PASS", "AC22": "PASS", "AC23": "PASS", "AC24": "PASS",
+    "AC25": "PASS", "AC26": "PASS", "AC27": "PASS", "AC28": "FAIL",
+    "AC29": "NOT_EXECUTED", "AC30": "NOT_EXECUTED", "AC31": "NOT_EXECUTED",
+    "AC32": "NOT_EXECUTED", "AC33": "BLOCKED", "AC34": "BLOCKED",
+    "AC35": "BLOCKED", "AC36": "NOT_EXECUTED", "AC37": "NOT_EXECUTED",
+    "AC38": "NOT_EXECUTED", "AC39": "NOT_EXECUTED", "AC40": "NOT_EXECUTED",
+    "AC41": "PASS", "AC42": "PENDING_OPERATOR", "AC43": "BLOCKED",
+    "AC44": "PASS", "AC45": "PASS", "AC46": "NOT_EXECUTED"
+  },
+  "acceptance_notes": {
+    "AC17": "unit suite passes except the environment-only service-durability suite (6/284, reproduced identically on pristine entry); C01-C12 show operator selection and page surviving a 40-entry eviction storm",
+    "AC23": "build reported embedded subject 588e9cc with qualified=1, dirty=0 under Nim 2.4.2 with IRK_BLKID=1",
+    "AC28": "pre-existing: fails identically at the pristine entry subject",
+    "AC34": "native libblkid linkage observed (libblkid.so.1); detector-record applicability not re-established because no candidate was staged",
+    "AC41": "no job submitted, 0 running workers, service NRestarts=0",
+    "AC42": "browser automation unavailable; UI01-UI22 checklist recorded in 05-browser-witness.md",
+    "AC43": "deployment handoff documented in 08-delivery-and-conservation.md but cannot be completed without a staged candidate",
+    "AC46": "worktrees /root/irk-c2-wt, /root/irk-c2-entry, /root/irk-c2-scan and logs /root/irk-c2-gates retained for review, not yet settled"
+  },
+  "browser": {
+    "status": "PENDING_OPERATOR",
+    "blocker": "no browser automation (node/jsc/deno/bun/playwright absent; JXA is a JS engine, not a browser); Safari present but not automated; no browser installation permitted on the hypervisor",
+    "screenshots": "none produced"
+  }
+}

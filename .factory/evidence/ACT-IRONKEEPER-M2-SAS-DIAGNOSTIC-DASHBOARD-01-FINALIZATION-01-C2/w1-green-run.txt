@@ -1,0 +1,13 @@
+baseline (unmodified document) :: accepted
+
+R01 - the event oracle on a semantically altered event
+REFUSED   R01 index/lba preserved; sense_key, asc, ascq, unresolved replaced :: served event 0 carries sense_key=0 where the receipt holds 3 | served event 0 carries asc=0 where the receipt 
+
+R02(a) - overlapping intervals that double-count and omit
+REFUSED   R02(a) address 10 counted twice, address 20 omitted, total 2 :: the LBA distribution publishes the interval 10..10 more than once | the LBA distribution interval 1 (10..10) o
+
+R02(b) - the observation total removed
+REFUSED   R02(b) lba_observations removed entirely                 :: the LBA distribution publishes no lba_observations total; a conservation total must never silently default | t
+
+oracle under test: /Volumes/UserData/Users/chistyakov/Projects/SPbNIX/ironkeeper/tests/operational/w2_witness.py (corrected)
+RESULT: GREEN - the baseline is accepted and every corruption is refused for its intended reason

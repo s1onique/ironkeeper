@@ -1,0 +1,18 @@
+# B04, B09, B10, B14 against production observeFile + derivedInterpretationDocument
+# fixture: real ServiceState over a disposable state directory
+# entry/corrected: this run is the corrected working tree of b048b40
+
+witness root: /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-ulnPbd/irk-b-remainder-1797315692
+PASS B04 a receipt inside the bound is read whole
+PASS B04 a receipt that grew past the bound is refused rather than truncated
+PASS B09 an oversized derived artifact is stated as too_large
+PASS B09 the original receipt is still offered beside it
+PASS B09 absent and too_large remain distinct states
+PASS B10 an unobservable receipt refuses the binding instead of serving it
+PASS B10 no derived document is fabricated while the receipt cannot be read
+PASS B14 the historical receipt is served before eviction
+PASS B14 the aggregate cache stayed inside its bound
+PASS B14 the historical receipt is still selectable after eviction
+
+checks executed: 10, failed: 0
+witness root retained at /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-ulnPbd/irk-b-remainder-1797315692

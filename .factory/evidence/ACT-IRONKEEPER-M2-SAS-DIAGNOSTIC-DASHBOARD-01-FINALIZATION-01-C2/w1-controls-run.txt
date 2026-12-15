@@ -1,0 +1,42 @@
+---- event semantic and partition controls ----
+PASS the basis document itself is accepted
+PASS E01 a changed sense key is refused for its intended reason :: served event 0 carries sense_key=4 where the receipt holds 3
+PASS E02 a changed ASC is refused for its intended reason :: served event 0 carries asc=18 where the receipt holds 17
+PASS E03 a changed ASCQ is refused for its intended reason :: served event 0 carries ascq=5 where the receipt holds 4
+PASS E04 a changed unresolved state is refused for its intended reason :: served event 0 carries unresolved=False where the receipt holds True
+PASS E05 a changed recovery state is refused for its intended reason :: served event 0 carries recovered=False where the receipt holds True
+PASS E06 a changed reassignment observation is refused for its intended reason :: served event 0 carries reassign_status='reassigned_altered' where the receipt holds 'recovered_via_rewrite_in_place'
+PASS E07 a changed operating time is refused for its intended reason :: served event 0 carries accumulated_power_on_minutes='2015132' where the receipt holds '2015131' | served event 0 derives '33585'/'32' from 2015131 minutes and the convention requires '33585'/'31'
+PASS E08 a changed exact LBA is refused for its intended reason :: the served roster is not the roster's own | served event 0 carries lba='1424035' where the receipt holds '1424034'
+PASS E09 a missing mandatory member is refused for its intended reason :: served event 0 omits required field(s) sense_key | served event 0 carries sense_key=missing where the receipt holds 3
+PASS E10 a null substituted for an observed zero is refused for its intended reason :: served event 0 carries asc=None where the receipt holds 0 | served event 0 carries ascq=4 where the receipt holds 0
+PASS E11 an altered event ordering is refused for its intended reason :: the served roster is not the roster's own | served event 0 carries index=2 where the receipt holds 1 | served event 0 carries lba='1434007' where the receipt holds '1424034' | served event 0 carries accumulated_power_on_minutes='2015094' where the receipt hold
+PASS E12 a duplicated event is refused for its intended reason :: the served roster is not the roster's own | served event 1 carries index=1 where the receipt holds 2 | served event 1 carries lba='1424034' where the receipt holds '1434007' | served event 1 carries accumulated_power_on_minutes='2015131' where the receipt hold
+PASS E13 an omitted event is refused for its intended reason :: the served roster reconstructs 40 of 41 events | the served roster is not the roster's own
+PASS E14 an event altered across a pagination boundary is refused for its intended reason :: served event 50 carries sense_key=7 where the receipt holds 3
+PASS E15 integer precision loss in an address is refused for its intended reason :: the served roster is not the roster's own | served event 0 carries lba='9007199254740992' where the receipt holds '9007199254740993'
+PASS H01 a duplicated interval is refused for its intended reason :: the LBA distribution publishes the interval 1424034..1457276 more than once | the LBA distribution interval 1 (1424034..1457276) overlaps the previous interval ending at 1457276 | the LBA distribution has a gap between 1457276 and 1490520 | the LBA distributio
+PASS H02 an overlapping interval is refused for its intended reason :: the LBA distribution interval 1 (1457276..1490519) overlaps the previous interval ending at 1457276 | the LBA distribution publishes the partition [1424034..1457276, 1457276..1490519, 1490520..1523763, 1523764..1557006, 1557007..1590249, 1590250..1623493, 1623
+PASS H03 a gap in the partition is refused for its intended reason :: the LBA distribution has a gap between 1457276 and 1457278 | the LBA distribution publishes the partition [1424034..1457276, 1457278..1490519, 1490520..1523763, 1523764..1557006, 1557007..1590249, 1590250..1623493, 1623494..1656736, 1656737..1689979, 1689980..
+PASS H04 an omitted observation is refused for its intended reason :: the LBA distribution interval 0 (1424034..1457276) reports 3 observations and the receipt holds 4
+PASS H05 a duplicated observation assignment is refused for its intended reason :: the LBA distribution interval 0 (1424034..1457276) reports 5 observations and the receipt holds 4 | the LBA distribution interval 1 (1457277..1490519) reports 2 observations and the receipt holds 3
+PASS H06 a missing observation total is refused for its intended reason :: the LBA distribution publishes no lba_observations total; a conservation total must never silently default
+PASS H07 an incorrect published total is refused for its intended reason :: the LBA distribution claims 42 observed addresses while the receipt holds 41
+PASS H08 an incorrect final boundary is refused for its intended reason :: the LBA distribution publishes the partition [1424034..1457276, 1457277..1490519, 1490520..1523763, 1523764..1557006, 1557007..1590249, 1590250..1623493, 1623494..1656736, 1656737..1689979, 1689980..1723223, 1723224..1756466, 1756467..1789709, 1789710..1822955
+PASS H09/H11 a one-address domain partitioned as one interval is accepted
+PASS H09 a degenerate domain padded with a duplicate interval is refused for its intended reason :: the LBA distribution publishes the interval 777..777 more than once | the LBA distribution interval 1 (777..777) overlaps the previous interval ending at 777 | the LBA distribution publishes the partition [777..777, 777..777] and the convention requires [777..
+PASS H10 a narrow domain partitioned into non-empty intervals is accepted
+PASS H10 a narrow domain padded with overlapping empty intervals is refused for its intended reason :: the LBA distribution publishes the interval 10..10 more than once | the LBA distribution interval 1 (10..10) overlaps the previous interval ending at 10 | the LBA distribution has a gap between 10 and 12 | the LBA distribution has a gap between 12 and 14 | the
+PASS H12 the maximum representable address is partitioned exactly is accepted
+PASS H12 a final boundary rounded through a float is refused for its intended reason :: the LBA distribution publishes the partition [0..1537228672809129300, 1537228672809129301..3074457345618258601, 3074457345618258602..4611686018427387902, 4611686018427387903..6148914691236517204, 6148914691236517205..7686143364045646505, 7686143364045646506..9
+PASS H13 a geometry claim with no published domain is refused for its intended reason :: the LBA distribution claims medium geometry without publishing the domain boundaries
+PASS H14 an established geometry partitioned over its domain is accepted
+PASS H14 a geometry partition that omits the domain end is refused for its intended reason :: the LBA distribution publishes the partition [0..151911, 151912..303824, 303825..455737, 455738..607650, 607651..759563, 759564..911476, 911477..1063388, 1063389..1215301, 1215302..1367214, 1367215..1519127, 1519128..1671040] and the convention requires [0..15
+PASS H15 an out-of-range address is reported, not clamped is accepted
+PASS H15 an out-of-range address left unaccounted is refused for its intended reason :: the LBA distribution claims medium geometry without accounting for out-of-range observations
+PASS H15 a miscounted out-of-range observation is refused for its intended reason :: the LBA distribution reports 2 out-of-range addresses while 1 lie outside the domain 0..11
+PASS H16 an operating-time distribution mismatch is refused for its intended reason :: the operating-time distribution interval 0 (2013651..2013773) reports 3 observations and the receipt holds 4
+PASS H17 a count-conserving but incorrect partition is refused for its intended reason :: the LBA distribution publishes the partition [1424034..1457275, 1457276..1490519, 1490520..1523763, 1523764..1557006, 1557007..1590249, 1590250..1623493, 1623494..1656736, 1656737..1689979, 1689980..1723223, 1723224..1756466, 1756467..1789709, 1789710..1822954
+
+controls executed: 38, failed: 0
+RESULT: GREEN - the full event and partition control matrix passes

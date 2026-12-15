@@ -1,0 +1,32 @@
+# C01-C12 frontend cache witnesses
+# entry subject: unknown
+# corrected: working tree of b048b40d75fdb6da0ac6febadb6185ecebadc5ef
+# runtime: osascript -l JavaScript (JXA), DOM shim frontend_shim.js
+
+===== ENTRY (RED) =====
+NOTE mode=entry diagCacheLimit=absent diagDerivedTtlMs=absent
+PASS C01 original reused after 1h=true
+PASS C02-RED entry serves unavailable interpretation after 1h=true (refetch path never reached)
+PASS C04-RED entry still serves superseded interpretation after 1h=true
+PASS C05-RED entry kept first artifact identity=true
+PASS C06 successor-served=true
+PASS C07-RED entry has no limit: entries=5 (unbounded by construction)
+PASS C08-RED entry never evicts, so no post-eviction path exists to check
+PASS C09 selected-interpretation-conserved=true
+PASS C10 selected-page-conserved=true
+PASS C11 other-device-isolated=true
+PASS C12-RED entry stores whatever it is handed, including null (key-present=true)
+
+===== CORRECTED (GREEN) =====
+NOTE mode=corrected diagCacheLimit=24 diagDerivedTtlMs=4000
+PASS C01 original reused after 1h=true
+PASS C02 negative-retained=false published-artifact-served=true
+PASS C04 after-ttl=re-fetch successor=served
+PASS C05 changed-artifact-re-read=true
+PASS C06 successor-served=true
+PASS C07 entries=24 order=24 limit=24
+PASS C08 evicted=true after-refetch=true
+PASS C09 selected-interpretation-conserved=true
+PASS C10 selected-page-conserved=true
+PASS C11 other-device-isolated=true
+PASS C12 null-retained=false unbound-retained=false

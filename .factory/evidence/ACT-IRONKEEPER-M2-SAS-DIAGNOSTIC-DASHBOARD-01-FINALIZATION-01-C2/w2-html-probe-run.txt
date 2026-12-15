@@ -1,0 +1,2 @@
+# served-document probe (renders DashboardHtml from the production module)
+# usage: nim c --path:src --path:.deps/jschema -o:/tmp/html_probe w2-html-probe.nim && /tmp/html_probe out.html

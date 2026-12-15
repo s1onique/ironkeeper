@@ -1,0 +1,16 @@
+witness root: /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-ovjTAz/irk-b-witness-1797315504
+PASS B01 an absent receipt is absent, not an unreadable one
+PASS B02 an unobservable receipt fails closed rather than absent
+PASS B03 an oversized receipt is refused in named terms
+PASS B05 an unchanged receipt is reused without a re-read
+PASS B06 a replaced receipt is re-read and its new roster served
+PASS B07 the replaced receipt was re-read, so its digest was recomputed from the accepted bytes
+PASS B08 a malformed receipt is refused, not parsed partially
+PASS B11 the entry count is bounded
+PASS B12 the resident bytes are bounded
+PASS B11/B12 every receipt was still served while it was read
+PASS B13 an evicted receipt is re-read correctly after eviction
+PASS B15 a 2,048-event receipt is retrievable whole
+
+checks executed: 12, failed: 0
+witness root retained at /private/var/folders/0g/mpt_55f524ndzxymkp20wjfc0000gn/T/clinemm-sandbox-temp-ovjTAz/irk-b-witness-1797315504

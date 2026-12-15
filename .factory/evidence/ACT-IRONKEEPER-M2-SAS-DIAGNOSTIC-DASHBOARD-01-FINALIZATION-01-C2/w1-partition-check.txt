@@ -1,0 +1,9 @@
+pair     10 interval(s) conserved 2 address(es) OK
+single    1 interval(s) conserved 2 address(es) OK
+narrow    4 interval(s) conserved 3 address(es) OK
+maximum  12 interval(s) conserved 2 address(es) OK
+even     12 interval(s) conserved 2 address(es) OK
+one       1 interval(s) conserved 1 address(es) OK
+spread   12 interval(s) conserved 41 address(es) OK
+
+RESULT: GREEN - the production partition is the independently derived partition for all 7 rosters
