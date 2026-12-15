@@ -26,6 +26,11 @@ from ironkeeper/service/evidenceindex import newEvidenceIndex, beginRefresh,
   receiptDocument, receiptPath, residentBytes, indexReport, EvidenceIndex,
   EvidenceReceiptLimitBytes, IndexedReceiptEntryLimit, IndexedReceiptByteLimit
 from ironkeeper/json/boundedread import setOpenObserver
+from ironkeeper/service/state import ServiceConfig, initState, attachJobs,
+  terminalReceipt, derivedInterpretationDocument
+from ironkeeper/service/http import route
+from ironkeeper/service/jobs import JobRecord, jsCompleted, publishRecord,
+  pathsOf, TerminalReceiptLimitBytes
 from ironkeeper/util/sha256 import sha256
 
 const WorkingLimit = 4096
@@ -536,6 +541,107 @@ proc runByteBudgetWitnesses(t: TestSuite, work: string) =
   t.check("CA15 the retained bytes are not negative",
           finalReport["resident_bytes"].getInt >= 0)
 
+proc runServiceBoundaryWitnesses(t: TestSuite, work: string) =
+  ## The same observation states, taken through the **service retrieval
+  ## boundary** rather than through the helpers: `terminalReceipt` and
+  ## `derivedInterpretationDocument` are what the HTTP and RPC routes call.
+  let directory = work / "state-service"
+  createDir(directory)
+  let jobId = "job-20261215T000000Z-0001"
+  doAssert publishRecord(directory, JobRecord(jobId: jobId, state: jsCompleted))
+  var service = initState(ServiceConfig(stateDirectory: directory))
+  attachJobs(service)
+  let paths = pathsOf(directory, jobId)
+
+  # --- absent ---------------------------------------------------------------
+  let absent = service.terminalReceipt(jobId)
+  t.check("SB01 an absent receipt is not served", not absent.ok)
+  t.checkEq("SB01 an absent receipt is named absent", absent.reason,
+            "no_terminal_receipt")
+
+  # --- empty ----------------------------------------------------------------
+  writeFile(paths.terminal, "")
+  t.checkEq("SB02 an empty receipt is not reported as never published",
+            service.terminalReceipt(jobId).reason, "receipt_empty")
+
+  # --- unobservable ---------------------------------------------------------
+  removeFile(paths.terminal)
+  createDir(paths.terminal)
+  t.checkEq("SB03 an unobservable receipt is not reported as absent",
+            service.terminalReceipt(jobId).reason, "receipt_unobservable")
+  removeDir(paths.terminal)
+
+  # --- too large ------------------------------------------------------------
+  writeFile(paths.terminal, "{\"padding\": \"" &
+    "z".repeat(TerminalReceiptLimitBytes) & "\"}")
+  t.checkEq("SB04 an oversized receipt is named too large",
+            service.terminalReceipt(jobId).reason, "receipt_too_large")
+  t.checkEq("SB05 an oversized receipt never establishes a derived binding",
+            service.derivedInterpretationDocument(jobId).reason,
+            "receipt_too_large")
+
+  # --- present --------------------------------------------------------------
+  writeFile(paths.terminal, "{\"job_id\": \"x\", \"verdict\": \"incomplete\"}\n")
+  t.check("SB06 a present receipt is served", service.terminalReceipt(jobId).ok)
+  let derivedAbsent = service.derivedInterpretationDocument(jobId)
+  t.checkEq("SB07 an unpublished interpretation is reported as absent",
+            derivedAbsent.document["state"].getStr, "absent")
+
+  # --- an unobservable interpretation is not an absent one ------------------
+  let derivedPath = paths.root / "interpretation.json"
+  createDir(derivedPath)
+  t.checkEq("SB08 an unobservable interpretation is not reported as absent",
+            service.derivedInterpretationDocument(jobId).document["state"].getStr,
+            "unobservable")
+  removeDir(derivedPath)
+
+  # --- a malformed interpretation is not an absent one ---------------------
+  writeFile(derivedPath, "{\"broken\": ")
+  t.checkEq("SB09 a malformed interpretation is not reported as absent",
+            service.derivedInterpretationDocument(jobId).document["state"].getStr,
+            "malformed")
+
+  # --- an unobservable receipt never establishes a binding -----------------
+  removeFile(paths.terminal)
+  createDir(paths.terminal)
+  t.checkEq("SB10 an unobservable receipt never establishes a derived binding",
+            service.derivedInterpretationDocument(jobId).reason,
+            "receipt_unobservable")
+  removeDir(paths.terminal)
+
+  # --- the same states, at the HTTP route that renders them ----------------
+  # `route` is the function the listener calls for every dashboard request, so
+  # these are the responses an operator's browser would receive.
+  writeFile(paths.terminal, "{\"padding\": \"" &
+    "z".repeat(TerminalReceiptLimitBytes) & "\"}")
+  let oversizedReceipt = route(service, "/api/v1/diagnostics/" & jobId & "/receipt")
+  t.checkEq("SB11 the receipt route refuses an oversized receipt", 
+            oversizedReceipt.status, 404)
+  t.checkContains("SB11 the receipt route names the oversized state",
+                  oversizedReceipt.body, "receipt_too_large")
+  let oversizedDerived =
+    route(service, "/api/v1/diagnostics/" & jobId & "/interpretation")
+  t.checkEq("SB12 the interpretation route refuses an unreadable receipt",
+            oversizedDerived.status, 404)
+  t.checkContains("SB12 the interpretation route names the unreadable receipt",
+                  oversizedDerived.body, "receipt_too_large")
+
+  removeReceipt(directory, jobId)
+  let absentReceipt = route(service, "/api/v1/diagnostics/" & jobId & "/receipt")
+  t.checkEq("SB13 the receipt route refuses an absent receipt",
+            absentReceipt.status, 404)
+  t.checkContains("SB13 the receipt route names the absence",
+                  absentReceipt.body, "no_terminal_receipt")
+
+  # A successful receipt projection is served byte for byte, so a reader can
+  # compare the bounded dashboard excerpt with the evidence it summarised.
+  let receiptBody = "{\"job_id\": \"" & jobId & "\", \"verdict\": \"incomplete\"}\n"
+  writeFile(paths.terminal, receiptBody)
+  let servedReceipt = route(service, "/api/v1/diagnostics/" & jobId & "/receipt")
+  t.checkEq("SB14 a present receipt is served with 200", servedReceipt.status, 200)
+  t.checkEq("SB14 the served receipt is the preserved bytes", servedReceipt.body,
+            receiptBody)
+
 proc runSuite*(): int =
   ## The suite of bounded-observation and index-accounting witnesses.
   var t = newTestSuite("service-bounded-evidence")
@@ -543,6 +649,7 @@ proc runSuite*(): int =
   runObservationWitnesses(t, work)
   runIndexWitnesses(t, work)
   runByteBudgetWitnesses(t, work)
+  runServiceBoundaryWitnesses(t, work)
   t.finish()
 
 when isMainModule:
