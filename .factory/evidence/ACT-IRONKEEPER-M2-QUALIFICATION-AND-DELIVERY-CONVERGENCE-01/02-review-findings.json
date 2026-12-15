@@ -1,0 +1,134 @@
+{
+  "schema_version": "1",
+  "act": "ACT-IRONKEEPER-M2-QUALIFICATION-AND-DELIVERY-CONVERGENCE-01",
+  "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+  "disposition_vocabulary": [
+    "REPRODUCED_CORRECTED",
+    "DISPROVEN_BY_PRODUCTION_BOUNDARY",
+    "PREEXISTING_CONTRACT_ALREADY_ESTABLISHES_PROPERTY",
+    "UNRESOLVED"
+  ],
+  "findings": [
+    {
+      "id": "F17",
+      "title": "Semantic diagnostic receipt validity",
+      "disposition": "REPRODUCED_CORRECTED",
+      "exercised_boundary": "diagnosticReceiptFailure() consumption path in src/ironkeeper/service/state.nim and the schema/semantic authority that admits a receipt as diagnostic evidence",
+      "observed": "Required-member presence alone admitted a receipt with a null schema version, null subject, null plan, null observations, null assessment, an empty execution object, and contradictory job_id/service_job_id. Presence is not semantic validity, so the defect was real rather than hypothetical.",
+      "correction": "Added kind and contradiction checks to diagnosticReceiptFailure(): member kinds are checked, and job_id must not contradict service_job_id. No competing diagnostic receipt schema was created; the earliest authoritative acceptance boundary was tightened in place.",
+      "witness": "tests/unit/service_evidence_finalization_tests.nim",
+      "non_vacuity": "RED 18 failures / 217 assertions before the correction, GREEN 217 / 217 after. The witness fails without the fix.",
+      "controls": [
+        "correct historical diagnostic receipt accepted",
+        "required members present but structurally invalid refused",
+        "required members present but null where forbidden refused",
+        "contradictory job identifiers refused",
+        "wrong job identity refused",
+        "wrong operation identity refused",
+        "historically valid receipt not retroactively rejected"
+      ],
+      "preserved_distinction": "malformed historical bytes remain retrievable as raw evidence without acquiring diagnostic authority"
+    },
+    {
+      "id": "F18",
+      "title": "Frontend cache identity binding",
+      "disposition": "REPRODUCED_CORRECTED",
+      "exercised_boundary": "served dashboard script: diagCacheAdmissible() and both diagCachePut() call sites in src/ironkeeper/service/dashboard.nim",
+      "observed": "A binding accepting source_receipt_sha256: \"aa11\" and a job identity not matching the requested cache key entered the positive cache. A nonempty digest is not a valid SHA-256 identity, and a correctly shaped digest is not by itself proof of binding.",
+      "correction": "Added diagDigestShape (exactly 64 lowercase hex characters) and bound cache admission to the actual request identity and the returned document identity at both diagCachePut() call sites.",
+      "witness": "FC01-FC16 in .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-03/w1-f13-cache-witness.js",
+      "non_vacuity": "Reversing the correction fails exactly FC13, FC14 and FC15; all FC01-FC16 pass with it.",
+      "controls": [
+        "valid binding for the requested job admitted",
+        "wrong job identity refused",
+        "malformed digest refused",
+        "correctly shaped digest conflicting with independently available source identity refused",
+        "validly bound interpretation for a different job refused",
+        "original projection identifying a different job refused",
+        "negative response followed by a valid response yields the valid response only"
+      ],
+      "conserved": [
+        "derived TTL",
+        "negative-response non-retention",
+        "LRU limits",
+        "refresh-generation protection",
+        "terminal precedence",
+        "device selection",
+        "FL01-FL16"
+      ],
+      "no_overclaim": "the frontend does not claim independent cryptographic verification; it binds admission to the request and returned identity while the server remains the validating authority"
+    },
+    {
+      "id": "F19",
+      "title": "Derived interpretation containment",
+      "disposition": "REPRODUCED_CORRECTED",
+      "exercised_boundary": "derivedInterpretationDocument() path resolution in src/ironkeeper/service/state.nim and the production interpretation route",
+      "observed": "The exact counterexample held: a legitimate original receipt inside the invocation-owned state root, a correctly bound derived interpretation outside it, and the expected local interpretation path a symlink to the external file. The external document could establish authoritative interpretation evidence.",
+      "correction": "Added linkEscape detection on the derived interpretation path so a symlink escaping the invocation-owned root is refused before the document can acquire authority.",
+      "witness": "derived interpretation containment tests in the service test suite; GREEN 220 / 220",
+      "non_vacuity": "the counterexample is refused after the correction and admitted before it",
+      "converse": "a valid contained regular file is still served",
+      "conserved": [
+        "raw-byte and digest conservation",
+        "bounded reads"
+      ],
+      "scope_bound": "the broader filesystem-security architecture was not reopened; only the reproduced defect was corrected"
+    },
+    {
+      "id": "F20",
+      "title": "SY14 request-claim witness",
+      "disposition": "PREEXISTING_CONTRACT_ALREADY_ESTABLISHES_PROPERTY",
+      "exercised_boundary": "production request-claim recovery and reconciliation (witnessOrphanedClaimReclaim) in the service durability path",
+      "observed": "The assertion checked fileExists(paths.terminal & \".claim\"), which demonstrates terminal publication-claim presence, not request-claim recovery. The label was therefore misleading, but the underlying property is already established by the incumbent durability witness: an unobservable surviving successor cannot cause an acknowledged or unresolved request claim to be reclaimed.",
+      "correction": "SY14 was relabelled to \"terminal publication claim\" and now exercises the republish refusal, so the assertion states what it actually establishes. The claim-recovery implementation was not modified, because no defect was reproduced in it.",
+      "witness": "tests/unit/service_durability_tests.nim (SY series), owner function witnessOrphanedClaimReclaim",
+      "required_observation": [
+        "an actual request claim exists",
+        "successor evidence unobservable or represented by the relevant dangling path",
+        "production recovery/reconciliation executed",
+        "the request claim is preserved",
+        "no second worker is launched",
+        "the refusal or unresolved state remains truthful"
+      ]
+    },
+    {
+      "id": "F21",
+      "title": "R03 reversal evidence conservation",
+      "disposition": "PREEXISTING_CONTRACT_ALREADY_ESTABLISHES_PROPERTY",
+      "exercised_boundary": "bounded retrieval, source receipt digest binding, report-member conservation, aggregate receipt-cache accounting, evidence-preserving eviction and subsequent retrieval",
+      "observed": "The latest R03 reversal established the digest-binding and report-member portions only. The remaining portions (bounded retrieval, aggregate receipt-cache accounting, evidence-preserving eviction and subsequent retrieval) are already established by the incumbent BR and CA witnesses.",
+      "correction": "none required; the incumbent witnesses were recovered rather than re-created, and the historical reversal campaign was not repeated",
+      "witness": "tests/unit/service_bounded_evidence_tests.nim (BR01-BR15, CA01-CA15), re-executed by gate_build_test on the final subject",
+      "non_vacuity": "carried by the incumbent witnesses' own reversal evidence",
+      "applicability": "established through the incumbent requalification/dependency authority; the file is unchanged between the predecessor subject and the final subject"
+    },
+    {
+      "id": "F22",
+      "title": "Authored evidence hygiene",
+      "disposition": "REPRODUCED_CORRECTED",
+      "exercised_boundary": "authored witness source, not immutable captured evidence",
+      "observed": "A trailing blank line was present at line 172 of .factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2-CONTINUATION-03/w1-f13-cache-witness.js",
+      "correction": "Removed the single extra blank line; git diff --check is clean for the affected range",
+      "conserved": [
+        "raw captured logs",
+        "receipt bytes"
+      ],
+      "note": "no recorded source digest was rewritten; historical observations were left untouched"
+    }
+  ],
+  "closure": {
+    "F17_F22_ADJUDICATED": true,
+    "REQUIRED_CORRECTIONS_VERIFIED": true,
+    "NO_PARALLEL_AUTHORITY_INTRODUCED": true,
+    "EXISTING_FRONTEND_PROPERTIES_CONSERVED": true,
+    "AUTHORED_HYGIENE_CLEAN": true,
+    "dispositions": {
+      "REPRODUCED_CORRECTED": ["F17", "F18", "F19", "F22"],
+      "DISPROVEN_BY_PRODUCTION_BOUNDARY": [],
+      "PREEXISTING_CONTRACT_ALREADY_ESTABLISHES_PROPERTY": ["F20", "F21"],
+      "UNRESOLVED": []
+    },
+    "unresolved_findings": 0,
+    "generalized_follow_up_review": "not commissioned"
+  }
+}

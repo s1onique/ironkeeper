@@ -2906,3 +2906,80 @@ decoder or tests: Seagate SCSI Commands Reference Manual Rev. J (100293068)
 * **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-SAS-DIAGNOSTIC-DASHBOARD-01-FINALIZATION-01-C2/09-continuation-reconciliation.md`,
   `…/10-bounded-read-and-cache.md`, `…/acceptance-continuation.json`.
 
+
+## ACT-IRONKEEPER-M2-QUALIFICATION-AND-DELIVERY-CONVERGENCE-01
+
+**Disposition: `IRONKEEPER_DIAGNOSTIC_DASHBOARD_READY_FOR_OPERATOR_ACCEPTANCE`**
+
+Entry `4d6b66c6e8e804a214557c7f5ccacdd736188051` / tree
+`91c393aee8fb180b477231dd8785300f211d0142`; final subject
+`ed9d1adca508b9cab1fb87384a984d79229a2792` (src `025a0e8f`, tests `90c7c10f`,
+schemas `05ceda8c` conserved, tools `7a672273`), six files.
+
+* **Predecessor campaign settled.** `gate_storage_non_vacuity` in
+  `/root/irk-w4-campaign-4d6b66c` reached `CAMPAIGN_DONE` with exit 0 after 58 m
+  32 s and 27 mutations retired. Its predecessor disposition `UNOBSERVED` was
+  wrong: the gate executed and passed. No duplicate campaign was launched.
+* **Mutation isolation — root cause found.** `cleanup()` in
+  `gate_storage_non_vacuity.sh` decided ownership **by location** (a hardcoded
+  `/tmp/*`, `/var/folders/*` allow-list) while the tree came from `mktemp -d`,
+  which honours `$TMPDIR`. A run whose `$TMPDIR` was `/root/irk-w4b-tmp` left its
+  tree behind **on a normal, uninterrupted exit** — established by A/B with only
+  `$TMPDIR` differing (`A_LEFT=0`, `B_LEFT=1`). That single fact falsified every
+  process-lifecycle hypothesis. `gate_mutation_isolation.sh:386` also printed a
+  fixed "an injected interruption reached the primary tree" for any `FAILED>0`,
+  and the oracle scanned all of `$TMPDIR` instead of the run's subtree.
+  Corrected by provenance-based removal plus verification, `restore; cleanup ||
+  exit 1`, a run-owned `$TMPDIR`, a narrowed oracle, labelled verdicts and a new
+  `cleanup-failure` control. MI01 reproduced 11/1, corrected 13/0, MI11 reversal
+  reproduced 11/2, MI10 roster conserved (0 removed, 1 added).
+* **F17–F22 adjudicated.** F17 REPRODUCED_CORRECTED (kind/contradiction checks in
+  `diagnosticReceiptFailure`; RED 18/217 → GREEN 217/217). F18
+  REPRODUCED_CORRECTED (`diagDigestShape` 64-lowercase-hex plus request/job
+  binding at both `diagCachePut` sites; reversal fails exactly FC13–FC15). F19
+  REPRODUCED_CORRECTED (`linkEscape` on the derived interpretation path; 220/220).
+  F20 PREEXISTING_CONTRACT (`witnessOrphanedClaimReclaim`; SY14 relabelled to
+  "terminal publication claim" and now exercises republish refusal). F21
+  PREEXISTING_CONTRACT (BR01–BR15, CA01–CA15 conserved and re-executed). F22
+  REPRODUCED_CORRECTED (trailing blank line removed, `git diff --check` clean).
+* **Eight gates established PASS by execution** at `ed9d1ad` in
+  `/root/irk-w3-campaign-ed9d1ad`: required 8, pass 8, failed 0, unobserved 0,
+  waived 0; mutation 13/0; `clean_after yes`, `tmp_leftovers 0`.
+* **Staged candidate.** `/root/ironkeeper-staging/ed9d1adca508b9cab1fb87384a984d79229a2792/ironkeeper`
+  sha256 `4b15eea8a0b28bb10f168aa8b58ce78e20311f7f10bae647c41936fb9f3c29f3`,
+  4 207 952 bytes, ELF64, build ID `a1579d86…`, production variant, embedded
+  `ed9d1ad`, libblkid 2.41.5, no writing interfaces, 0 test seams against a
+  detecting control of 1 in the testing build. Detector record `9ca2dbe6…`
+  (7 entries) reconciled as applicable and not repeated. Corrected
+  interpretation `4b18a53e…` derived from an immutable copy; the original
+  `61cbc4a2…` is unchanged.
+* **Actually served.** PID 2147832, PPID 1, `/proc/<pid>/exe` = `4b15eea8…`,
+  isolated state root `/root/irk-w5/state`, port 19187. Live HTTP 15/15, live
+  RPC 14/14 (55-byte request → 1 026-byte document, 0.30 s), restart
+  conservation PASS (same digests, 4 jobs, no new job).
+* **Operator handoff.** `ssh -N -L 19187:127.0.0.1:19187 root@192.168.50.201`
+  then `http://127.0.0.1:19187/` — verified from the operator workstation
+  (HTTP 200, 86 202-byte document, CSP meta present). Stop with `kill 2147832`.
+* **Browser disposition.** `BROWSER_ACCEPTANCE_PENDING_OPERATOR`. No real
+  browser is automatable here and JSC is not a browser, so no UI01–UI22 claim and
+  no screenshot is made. This is the permitted handoff state because the
+  qualified candidate is running and accessible.
+* **Large-response evidence.** Conserved by reference with applicability
+  established by code identity (pagination path byte-unchanged; `state.nim` adds
+  only `diagnosticReceiptFailure` and `derivedInterpretationDocument`; `http.nim`
+  untouched) plus a live bounded-pagination probe (page size 50, out-of-range
+  pages return an empty slice). Limitation recorded: the 2,048-event roster was
+  not re-served, because its fixture root no longer exists and fabricating one
+  would manufacture evidence.
+* **Production conservation.** Unchanged all the way through:
+  `/usr/local/bin/ironkeeper` `750e2255…62b9e1`, `MainPID=1012017`,
+  `NRestarts=0`, both historical receipts byte-identical, detector record and
+  maintenance authority unchanged, 4 jobs, 0 active workers. Nothing restarted,
+  replaced, admitted or submitted.
+* **Still pending, deliberately.** Production deployment awaits operator
+  approval; physical commissioning and the remaining SAS fleet are untouched;
+  `GO_OWNERSHIP_SAFETY` is **not** claimed. Source qualification is not
+  physical-device acceptance.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-QUALIFICATION-AND-DELIVERY-CONVERGENCE-01/`
+  (`00`–`07`, `acceptance-results.json`, `MANIFEST.sha256`).
+

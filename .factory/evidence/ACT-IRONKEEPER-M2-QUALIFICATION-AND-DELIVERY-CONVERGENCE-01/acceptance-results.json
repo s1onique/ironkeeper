@@ -1,0 +1,70 @@
+{
+  "schema_version": "1",
+  "act": "ACT-IRONKEEPER-M2-QUALIFICATION-AND-DELIVERY-CONVERGENCE-01",
+  "submitted_at": "2026-12-15",
+  "terminal_disposition": "IRONKEEPER_DIAGNOSTIC_DASHBOARD_READY_FOR_OPERATOR_ACCEPTANCE",
+  "entry_commit": "4d6b66c6e8e804a214557c7f5ccacdd736188051",
+  "entry_tree": "91c393aee8fb180b477231dd8785300f211d0142",
+  "final_commit": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+  "final_tree": "2aa5a4eb",
+  "staged_executable": {
+    "path": "/root/ironkeeper-staging/ed9d1adca508b9cab1fb87384a984d79229a2792/ironkeeper",
+    "sha256": "4b15eea8a0b28bb10f168aa8b58ce78e20311f7f10bae647c41936fb9f3c29f3",
+    "size_bytes": 4207952,
+    "source_commit": "ed9d1adca508b9cab1fb87384a984d79229a2792"
+  },
+  "corrections": {
+    "mutation_isolated": "PASS",
+    "gates_executed_pass": 8,
+    "gates_required": 8
+  },
+  "serving": {
+    "pid": 2147832,
+    "http_port": 19187,
+    "operator_url": "http://127.0.0.1:19187/",
+    "tunnel": "ssh -N -L 19187:127.0.0.1:19187 root@192.168.50.201",
+    "stop": "kill 2147832",
+    "http_checks": "15/15 PASS",
+    "rpc_checks": "14/14 PASS",
+    "restart_conservation": "PASS"
+  },
+  "browser_disposition": "BROWSER_ACCEPTANCE_PENDING_OPERATOR",
+  "dc": [
+    {"id": "DC01", "condition": "Entry authority reconciled", "status": "SATISFIED", "evidence": "00-entry-and-conservation.md"},
+    {"id": "DC02", "condition": "Existing qualification campaign settled", "status": "SATISFIED", "evidence": "00-entry-and-conservation.md#2"},
+    {"id": "DC03", "condition": "Mutation failure causally established", "status": "SATISFIED", "evidence": "01-mutation-isolation-causal-account.md#2"},
+    {"id": "DC04", "condition": "Mutation correction non-vacuous", "status": "SATISFIED", "evidence": "01-mutation-isolation-causal-account.md#4-#5 (MI11 reversal)"},
+    {"id": "DC05", "condition": "Mutation selection and primary tree conserved", "status": "SATISFIED", "evidence": "MI06, MI10"},
+    {"id": "DC06", "condition": "F17-F22 adjudicated", "status": "SATISFIED", "evidence": "02-review-findings.json"},
+    {"id": "DC07", "condition": "Required bounded corrections verified", "status": "SATISFIED", "evidence": "02-review-findings.json (non_vacuity)"},
+    {"id": "DC08", "condition": "Applicable predecessor evidence conserved", "status": "SATISFIED", "evidence": "F20, F21 carry-forward with applicability"},
+    {"id": "DC09", "condition": "Final implementation subject committed", "status": "SATISFIED", "evidence": "03-final-subject-and-gates.json"},
+    {"id": "DC10", "condition": "Requalification decisions established", "status": "SATISFIED", "evidence": "03-final-subject-and-gates.json#requalification_decisions"},
+    {"id": "DC11", "condition": "Eight mandatory gates established PASS", "status": "SATISFIED", "evidence": "03-final-subject-and-gates.json#aggregate (8/8 executed)"},
+    {"id": "DC12", "condition": "Exact production executable staged", "status": "SATISFIED", "evidence": "04-staged-artifact.md"},
+    {"id": "DC13", "condition": "Build identity, linkage and seam exclusion verified", "status": "SATISFIED", "evidence": "04-staged-artifact.md#2 with detecting control"},
+    {"id": "DC14", "condition": "Detector qualification applicability established", "status": "SATISFIED", "evidence": "04-staged-artifact.md#3"},
+    {"id": "DC15", "condition": "Corrected interpretation bound to original receipt", "status": "SATISFIED", "evidence": "04-staged-artifact.md#4"},
+    {"id": "DC16", "condition": "Exact staged executable actually serving", "status": "SATISFIED", "evidence": "05-served-candidate.md#1"},
+    {"id": "DC17", "condition": "Live HTTP and RPC campaign PASS", "status": "SATISFIED", "evidence": "05-served-candidate.md#3-#4"},
+    {"id": "DC18", "condition": "Large-response evidence conserved", "status": "SATISFIED_WITH_RECORDED_LIMITATION", "evidence": "05-served-candidate.md#6", "limitation": "2,048-event roster not re-served: incumbent fixture state root no longer exists; applicability established by byte-unchanged pagination path plus live bounded-pagination probe. No fabrication, no physical diagnostic."},
+    {"id": "DC19", "condition": "Isolated restart conservation PASS", "status": "SATISFIED", "evidence": "05-served-candidate.md#5"},
+    {"id": "DC20", "condition": "Operator-accessible candidate URL established", "status": "SATISFIED", "evidence": "05-served-candidate.md#7 (HTTP 200 through verified tunnel)"},
+    {"id": "DC21", "condition": "Browser disposition truthful", "status": "SATISFIED", "evidence": "06-browser-acceptance.md (BROWSER_ACCEPTANCE_PENDING_OPERATOR with accessible qualified candidate)"},
+    {"id": "DC22", "condition": "Production state conserved", "status": "SATISFIED", "evidence": "07-delivery-and-resource-settlement.md#3"},
+    {"id": "DC23", "condition": "Evidence and EPICS committed", "status": "SATISFIED", "evidence": "commit on act/ironkeeper-device-ownership-safety-01"},
+    {"id": "DC24", "condition": "Resources and background results settled", "status": "SATISFIED", "evidence": "07-delivery-and-resource-settlement.md#5-#6 (0 outstanding)"}
+  ],
+  "dc_summary": {
+    "total": 24,
+    "satisfied": 24,
+    "waived": 0,
+    "with_recorded_limitation": 1
+  },
+  "not_claimed": [
+    "REAL_BROWSER_INTERACTION_QUALIFIED",
+    "physical device acceptance",
+    "GO_OWNERSHIP_SAFETY",
+    "production deployment"
+  ]
+}

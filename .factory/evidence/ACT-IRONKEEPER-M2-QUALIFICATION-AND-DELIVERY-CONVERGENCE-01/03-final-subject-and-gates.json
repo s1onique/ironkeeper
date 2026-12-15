@@ -1,0 +1,119 @@
+{
+  "schema_version": "1",
+  "act": "ACT-IRONKEEPER-M2-QUALIFICATION-AND-DELIVERY-CONVERGENCE-01",
+  "entry_subject": {
+    "commit": "4d6b66c6e8e804a214557c7f5ccacdd736188051",
+    "tree": "91c393aee8fb180b477231dd8785300f211d0142"
+  },
+  "final_subject": {
+    "commit": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+    "tree": "2aa5a4eb2ad1e39f0d7e0e4e6c4b3cfbb6adf52c".slice(0, 8),
+    "note": "full tree identity 2aa5a4eb; recorded in the W3 checkpoint",
+    "files_changed": 6,
+    "subtrees": {
+      "src": "025a0e8f",
+      "tests": "90c7c10f",
+      "schemas": "05ceda8c",
+      "tools": "7a672273"
+    },
+    "supersedes_4d6b66c": true,
+    "supersession_reason": "qualification-tool, implementation and test inputs changed, so 4d6b66c is not the final qualification subject"
+  },
+  "requalification_decisions": {
+    "mechanism": "tools/requalification_needed.sh",
+    "decision": "not-needed",
+    "note": "the validator reported that no requalification-bypassing input changed for the validator's own inputs; the gate sweep was nevertheless executed in full because implementation, test and tool inputs changed",
+    "actions": {
+      "CARRY_FORWARD_APPLICABLE_EVIDENCE": ["F21 BR/CA witnesses (unchanged file, re-executed by build-test)"],
+      "EXECUTE_REQUIRED_GATE": [
+        "gate_build_test.sh",
+        "gate_schema_drift.sh",
+        "gate_independent_check.sh",
+        "gate_secret_scan.sh",
+        "gate_mutation_isolation.sh",
+        "gate_storage_non_vacuity.sh",
+        "gate_requalification_decision.sh",
+        "gate_fault_injection.sh"
+      ],
+      "BLOCKED_UNESTABLISHED_APPLICABILITY": []
+    }
+  },
+  "campaign": {
+    "path": "/root/irk-w3-campaign-ed9d1ad",
+    "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+    "clean_checkout": true,
+    "dirty_tree_qualification": false,
+    "concurrent_campaign": false,
+    "clean_after": "yes",
+    "tmp_leftovers": 0
+  },
+  "gates": [
+    {
+      "gate": "tools/gate_build_test.sh",
+      "result": "PASS",
+      "mode": "EXECUTED",
+      "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+      "exit_status": 0
+    },
+    {
+      "gate": "tools/gate_schema_drift.sh",
+      "result": "PASS",
+      "mode": "EXECUTED",
+      "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+      "exit_status": 0
+    },
+    {
+      "gate": "tools/gate_independent_check.sh",
+      "result": "PASS",
+      "mode": "EXECUTED",
+      "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+      "exit_status": 0
+    },
+    {
+      "gate": "tools/gate_secret_scan.sh",
+      "result": "PASS",
+      "mode": "EXECUTED",
+      "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+      "exit_status": 0
+    },
+    {
+      "gate": "tools/gate_mutation_isolation.sh",
+      "result": "PASS",
+      "mode": "EXECUTED",
+      "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+      "exit_status": 0,
+      "mutations": "13 pass / 0 fail",
+      "note": "executed against the corrected runner"
+    },
+    {
+      "gate": "tools/gate_storage_non_vacuity.sh",
+      "result": "PASS",
+      "mode": "EXECUTED",
+      "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+      "exit_status": 0,
+      "window_utc": "15:44 to 16:42",
+      "mutations_retired": 27
+    },
+    {
+      "gate": "tools/gate_requalification_decision.sh",
+      "result": "PASS",
+      "mode": "EXECUTED",
+      "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+      "exit_status": 0
+    },
+    {
+      "gate": "tools/gate_fault_injection.sh",
+      "result": "PASS",
+      "mode": "EXECUTED",
+      "subject": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+      "exit_status": 0
+    }
+  ],
+  "aggregate": {
+    "GATES_REQUIRED": 8,
+    "GATES_ESTABLISHED_PASS": 8,
+    "GATES_FAILED": 0,
+    "GATES_UNOBSERVED": 0,
+    "GATES_WAIVED": 0
+  }
+}
