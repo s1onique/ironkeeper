@@ -88,11 +88,30 @@ fi
 # A linked worktree keeps `.git` as a file, not a directory, and the caller may be
 # a metadata-free sandbox naming the source authority explicitly. Git decides
 # whether the named root is a repository and whether it has a resolvable commit.
-if [ -z "$REPO" ] || \
+#
+# F16: a successful `--show-toplevel` does not prove the discovered root **is** the
+# root the caller named. Git answers with the *enclosing* repository for any
+# directory nested inside one, so `--repo <valid repo>/sub` (or a probe living in
+# such a subdirectory) would archive the enclosing repository and report it under
+# the requested subject. The **requested** root - `--repo` when given, `$ROOT`
+# otherwise - and the top level Git discovers from it are therefore compared in
+# canonical form: `pwd -P` resolves symbolic links and `..`, and Git reports a
+# resolved path, so a legitimate canonical equivalent (`/tmp/x` vs `/private/tmp/x`)
+# still matches while a genuinely nested directory does not.
+REQUESTED_ROOT="${REPO:-$ROOT}"
+canonical_path() { ( cd "$1" 2>/dev/null && pwd -P ) || true; }
+CANON_REQUESTED="$(canonical_path "$REQUESTED_ROOT")"
+CANON_TOP="$(canonical_path "$(git -C "$REQUESTED_ROOT" rev-parse \
+  --show-toplevel 2>/dev/null || true)")"
+if [ -z "$REPO" ] || [ -z "$CANON_REQUESTED" ] || [ -z "$CANON_TOP" ] || \
+        [ "$CANON_REQUESTED" != "$CANON_TOP" ] || \
         ! git -C "$REPO" rev-parse --show-toplevel >/dev/null 2>&1 || \
         ! git -C "$REPO" rev-parse --verify 'HEAD^{commit}' >/dev/null 2>&1; then
-  echo "FAIL publication-probe: no git repository to take the sources from" >&2
-  echo "    | pass --repo <path> to name the repository this probe archives" >&2
+  echo "FAIL publication-probe: the requested root is not the root of the" >&2
+  echo "    | repository it discovers (requested: ${REQUESTED_ROOT:-none}," >&2
+  echo "    | discovered: $(git -C "${REQUESTED_ROOT:-/nonexistent}" rev-parse \
+  --show-toplevel 2>/dev/null || echo none))" >&2
+  echo "    | pass --repo <path> naming the repository root this probe archives" >&2
   exit 1
 fi
 # MR07: when the caller names the source subject it expects, an actually different

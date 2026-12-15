@@ -1190,6 +1190,109 @@ func includesIndex(indices: seq[int], index: int): bool =
       return true
   false
 
+const
+  DiagnosticReceiptIdentityMembers = ["schema_version", "subject", "observed_at"]
+    ## The identity members a diagnostic receipt states about itself.
+  DiagnosticReceiptReportMembers = ["plan", "observations", "assessment",
+    "evidence_bytes", "evidence_complete"]
+    ## The report members the diagnostic projection reads. A document that is a
+    ## JSON object but carries none of these is not a diagnostic report, however
+    ## well-formed it is.
+
+func diagnosticReceiptFailure(node: JsonNode, jobId: string): string =
+  ## Why a document is **not** the diagnostic receipt of `jobId`, or the empty
+  ## string when it is.
+  ##
+  ## Retrieval and validity are different statements. `terminalReceipt` answers
+  ## "were the preserved bytes retrieved"; this answers "are those bytes the
+  ## diagnostic receipt of the job that was asked for". A syntactically valid
+  ## JSON object is not a diagnostic receipt: an empty object, an unrelated
+  ## document, another job's receipt or a *surface* receipt are all well-formed
+  ## and none of them may establish a diagnostic interpretation as if it were
+  ## the evidence for this operation.
+  ##
+  ## The vocabulary is the incumbent one - `DiagnosticOperationName` is the
+  ## operation name the classifier in `disposition` already recognises, and the
+  ## members named here are the members the operation actually publishes (taken
+  ## from the historical receipt, not invented).
+  if node.isNil or node.kind != JObject:
+    return "the bytes are not a document this service can read"
+  # ---- the operation and the report type -----------------------------------
+  # A diagnostic report is recognised by the operation name the incumbent
+  # classifier uses and by the `execution` block it publishes. A surface
+  # receipt has neither, so presenting one as diagnostic evidence is refused
+  # rather than projected.
+  let operation = textField(node, "operation")
+  if operation != DiagnosticOperationName:
+    return "the document names the operation \"" & operation & "\" and a " &
+      "diagnostic receipt names \"" & DiagnosticOperationName & "\""
+  if not node.hasKey("execution") or node["execution"].kind != JObject:
+    return "the document publishes no execution block, so it is not a " &
+      "diagnostic report"
+  # ---- the requested job ---------------------------------------------------
+  # A receipt that belongs to another job is another operation's evidence. The
+  # identity is taken from the receipt itself, never from the request.
+  var statedJob = textField(node, "job_id")
+  if statedJob.len == 0:
+    statedJob = textField(node, "service_job_id")
+  if statedJob.len == 0:
+    return "the document states no job identity, so it cannot be attributed " &
+      "to the requested job"
+  if statedJob != jobId:
+    return "the document belongs to the job " & statedJob & " and the request " &
+      "names " & jobId & ", so it is another operation's evidence"
+  # ---- the identity and report members the projection reads ----------------
+  var missing: seq[string] = @[]
+  for member in DiagnosticReceiptIdentityMembers:
+    if not node.hasKey(member):
+      missing.add member
+  for member in DiagnosticReceiptReportMembers:
+    if not node.hasKey(member):
+      missing.add member
+  if missing.len > 0:
+    return "the document omits the mandatory member(s) " & missing.join(", ") &
+      ", so it is not a complete diagnostic receipt"
+  ""
+
+proc linkEscape(stateDirectory, path: string): string =
+  ## The first component of `path` at or below `stateDirectory` that is a
+  ## symbolic link, or the empty string when every component is a real entry.
+  ##
+  ## A symbolic link is not a published artefact: it is a namespace entry that
+  ## can name bytes this service never wrote, including bytes outside the state
+  ## root. The enforced trust model says the state root is operator-controlled
+  ## and publication is immutable, and it does **not** claim resistance to an
+  ## adversarial concurrent namespace race. Under exactly that model there is one
+  ## containment fact the service can and must establish: the authoritative
+  ## evidence it reads is reached through real components only.
+  ##
+  ## The question is asked with `followSymlink = false`, so a link is reported as
+  ## a link rather than being followed. A component that cannot be observed ends
+  ## the walk: absence is the reader's statement to make, not this function's.
+  if path.len == 0 or stateDirectory.len == 0:
+    return ""
+  var root = stateDirectory
+  while root.len > 1 and root[^1] == '/':
+    root = root[0 ..< root.len - 1]
+  if not path.startsWith(root):
+    return path
+  var relative = path[root.len .. ^1]
+  while relative.len > 0 and relative[0] == '/':
+    relative = relative[1 .. ^1]
+  var current = root
+  for part in relative.split('/'):
+    if part.len == 0:
+      continue
+    current = current / part
+    var info: FileInfo
+    try:
+      info = getFileInfo(current, followSymlink = false)
+    except OSError:
+      return ""
+    if info.kind == pcLinkToFile or info.kind == pcLinkToDir:
+      return current
+  ""
+
 proc diagnosticDocument*(state: ServiceState, jobId: string, page: int):
     tuple[ok: bool, reason: string, document: JsonNode] =
   ## The bounded diagnostic detail of one operation.
@@ -1201,9 +1304,23 @@ proc diagnosticDocument*(state: ServiceState, jobId: string, page: int):
   let found = state.findJob(jobId)
   if not found.ok:
     return (ok: false, reason: "no_job", document: newJNull())
+  # F14: the authoritative receipt must be reached through real components. A
+  # symbolic link is a namespace entry, not a published artefact, so evidence
+  # reached through one is refused rather than projected.
+  if linkEscape(state.config.stateDirectory,
+                pathsOf(state.config.stateDirectory,
+                        found.record.jobId).terminal).len > 0:
+    return (ok: false, reason: "receipt_not_contained", document: newJNull())
   let receipt = readTerminal(state.config.stateDirectory, found.record.jobId)
   if not receipt.ok:
     return (ok: false, reason: "no_terminal_receipt", document: newJNull())
+  # F12: the bytes that were retrieved must also **be** the diagnostic receipt of
+  # this job. A syntactically valid JSON object is not one: an empty object, an
+  # unrelated document, another job's receipt or a surface receipt would
+  # otherwise be projected as this operation's diagnostic evidence.
+  let invalid = diagnosticReceiptFailure(receipt.node, found.record.jobId)
+  if invalid.len > 0:
+    return (ok: false, reason: "not_a_diagnostic_receipt", document: newJNull())
   var document = diagnosticDetail(receipt.node, page)
   document["job_id"] = newJString(found.record.jobId)
   document["operation"] = newJString(found.record.operation)
@@ -1225,6 +1342,11 @@ proc terminalReceipt*(state: ServiceState, jobId: string):
   if not found.ok:
     return (ok: false, reason: "no_job", body: "")
   let paths = pathsOf(state.config.stateDirectory, found.record.jobId)
+  # F14: this boundary hands back the service's **own** preserved receipt. Bytes
+  # reached through a symbolic link are not that receipt, so they are refused
+  # here rather than presented as the preserved evidence itself.
+  if linkEscape(state.config.stateDirectory, paths.terminal).len > 0:
+    return (ok: false, reason: "receipt_not_contained", body: "")
   # The retrieval goes through the incumbent bounded observation, so the bound
   # applies to the bytes actually read rather than to a size taken before the
   # read: a file that grows between the check and the read would otherwise be
@@ -1266,6 +1388,11 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
   if not found.ok:
     return (ok: false, reason: "no_job", document: newJNull())
   let paths = pathsOf(state.config.stateDirectory, found.record.jobId)
+  # F14: an interpretation may only be bound to a receipt reached through real
+  # components. Bytes reached through a symbolic link are not this service's
+  # evidence, so no binding is established from them.
+  if linkEscape(state.config.stateDirectory, paths.terminal).len > 0:
+    return (ok: false, reason: "receipt_not_contained", document: newJNull())
   # The binding is computed from exactly the bytes that were accepted under the
   # bound, so the digest this service compares with the derived document is the
   # digest of the receipt it actually holds - not of a file it read without a
@@ -1310,6 +1437,14 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
     # A receipt is a document with members. Structural depth beyond this belongs to
     # the semantic layer; what is refused here is the absence of a document at all.
     return (ok: false, reason: "receipt_invalid", document: newJNull())
+  # F12: being a JSON object is not being a diagnostic receipt. The interpretation
+  # is bound to the receipt of *this* diagnostic operation, so the bytes must
+  # carry that operation's identity and report - an empty object, an unrelated
+  # object, another job's receipt or a surface receipt are all refused here
+  # rather than bound as if they were this operation's evidence.
+  let notDiagnostic = diagnosticReceiptFailure(receiptNode, found.record.jobId)
+  if notDiagnostic.len > 0:
+    return (ok: false, reason: "receipt_not_diagnostic", document: newJNull())
   let derivedPath = paths.root / DerivedInterpretationFile
   let derivedRead = observeFile(derivedPath, DerivedDocumentLimitBytes)
   if derivedRead.kind != fokPresent:

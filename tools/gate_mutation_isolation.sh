@@ -47,11 +47,24 @@ REPO_ROOT="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)"
 # directory, so a `-d` test wrongly rejects a perfectly normal checkout. Git is
 # the authority on whether a directory is a repository and on whether it has a
 # resolvable commit, so both questions are asked of Git instead.
-if [ -z "${REPO_ROOT:-}" ] || \
+#
+# F16: a successful `--show-toplevel` does not prove the discovered root **is**
+# the root this gate runs in. Git answers with the *enclosing* repository for any
+# directory nested inside one, so a checkout extracted under another repository's
+# tree would silently archive that other repository. The two paths are therefore
+# compared in canonical form - `pwd -P` resolves symbolic links and `..`, and Git
+# reports a resolved path - so a legitimate canonical equivalent (`/tmp/x` vs
+# `/private/tmp/x`) still matches while a genuinely nested directory does not.
+canonical_path() { ( cd "$1" 2>/dev/null && pwd -P ) || true; }
+CANON_ROOT="$(canonical_path "$ROOT")"
+CANON_REPO="$(canonical_path "${REPO_ROOT:-}")"
+if [ -z "${REPO_ROOT:-}" ] || [ -z "$CANON_ROOT" ] || [ -z "$CANON_REPO" ] || \
+        [ "$CANON_ROOT" != "$CANON_REPO" ] || \
         ! git -C "$REPO_ROOT" rev-parse --show-toplevel >/dev/null 2>&1 || \
         ! git -C "$REPO_ROOT" rev-parse --verify 'HEAD^{commit}' >/dev/null 2>&1; then
-  echo "gate: FAIL mutation-isolation: the checkout this gate runs in carries no" \
-       "git metadata, so the publication probe has no repository to archive"
+  echo "gate: FAIL mutation-isolation: the checkout this gate runs in is not the"
+  echo "    | root of the repository it discovers (found: ${REPO_ROOT:-none}), so"
+  echo "    | the publication probe has no repository to archive"
   echo "gate: FAIL mutation-isolation"
   exit 1
 fi

@@ -28,7 +28,7 @@ from ironkeeper/service/jobs import JobRecord, JobState, jsCompleted, jsRefused,
   jsRunning, jsFailed, jsCancelled, publishRecord, publishTerminalOnce, pathsOf
 from ironkeeper/service/inventory import DeviceObservation, InventorySnapshot
 from ironkeeper/service/state import ServiceConfig, ServiceState, devicesDocument,
-  derivedInterpretationDocument, diagnosticDocument
+  derivedInterpretationDocument, diagnosticDocument, terminalReceipt
 from ironkeeper/service/diagnostic_view import evidenceMeasurements
 from ironkeeper/service/derivedevidence import bindDerived
 from ironkeeper/service/evidenceindex import newEvidenceIndex, beginRefresh,
@@ -105,14 +105,27 @@ proc refusedReceipt(operation = "sas_diagnostics"): JsonNode =
      "operation": operation, "command_evidence": []}
 
 proc diagnosticReceipt(observations, capabilities, evidence: JsonNode,
-                       issuedCommands: int): JsonNode =
+                       issuedCommands: int,
+                       jobId = "job-20261214T122710Z-0001"): JsonNode =
   ## A diagnostic receipt with the incumbent shapes.
+  ##
+  ## The members below are the ones the historical receipt of
+  ## `job-20261214T122710Z-0001` actually carries: the identity members
+  ## (`schema_version`, `job_id`, `subject`, `observed_at`) and the report members
+  ## (`plan`, `observations`, `assessment`, `evidence_bytes`,
+  ## `evidence_complete`) that F12 requires before these bytes may be treated as
+  ## a diagnostic receipt of the requested job.
   %*{"schema_version": 1, "operation": "sas_diagnostics",
+     "job_id": jobId,
      "observed_at": "2026-12-14T12:27:10Z",
+     "subject": {"device_key": "8:144", "wwn": Wwn, "serial": Serial},
      "execution": {"state": "completed"},
+     "plan": {"questions": []},
      "assessment": {"completeness": "partial",
                     "issued_commands": issuedCommands},
      "observations": observations, "capabilities": capabilities,
+     "evidence_bytes": {"captured_bytes": "1024", "declared_bytes": "49172"},
+     "evidence_complete": false,
      "command_evidence": evidence}
 
 proc observedObservation(name, value: string): JsonNode =
@@ -1125,6 +1138,207 @@ proc witnessReceiptCacheReReadsInPlaceRewrite(t: TestSuite) =
             report["receipts_reused"].getInt, 0)
 
 
+proc witnessSemanticReceiptValidity(t: TestSuite) =
+  ## F12 / RV10-RV18: a syntactically valid JSON object is not necessarily a
+  ## diagnostic receipt.
+  ##
+  ## Every case is driven through the **production** presentation paths -
+  ## `diagnosticDocument` and `derivedInterpretationDocument` - so the witnesses
+  ## observe the gate an operator reaches, not a reimplementation of it.
+  let jobId = "job-20261214T122710Z-0001"
+  let records = @[record(jobId, "sas_diagnostics", jsCompleted)]
+
+  proc published(document: JsonNode): string =
+    ## One isolated state directory holding exactly `document` as the terminal
+    ## receipt of the historical diagnostic job.
+    result = uniqueTempDir("irk-f12")
+    doAssert publishRecord(result, record(jobId, "sas_diagnostics", jsCompleted))
+    doAssert publishTerminalOnce(result, jobId, document).ok
+
+  proc rawPublished(text: string): string =
+    ## The same, for bytes that are not a JSON document at all.
+    result = uniqueTempDir("irk-f12")
+    doAssert publishRecord(result, record(jobId, "sas_diagnostics", jsCompleted))
+    let paths = pathsOf(result, jobId)
+    writeFile(paths.terminal, text)
+
+  # ---- RV10: an empty object ------------------------------------------------
+  block:
+    let directory = published(%*{})
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV10 an empty object is not a diagnostic receipt", not detail.ok)
+    t.checkEq("RV10 the refusal is the semantic one", detail.reason,
+              "not_a_diagnostic_receipt")
+
+  # ---- RV11: an unrelated object -------------------------------------------
+  block:
+    let directory = published(%*{"hello": "world", "count": 3})
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV11 an unrelated object is not a diagnostic receipt", not detail.ok)
+    t.checkEq("RV11 the refusal is the semantic one", detail.reason,
+              "not_a_diagnostic_receipt")
+
+  # ---- RV12: a diagnostic receipt of another job ---------------------------
+  block:
+    var other = diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)
+    other["job_id"] = %*"job-20261214T000000Z-0002"
+    let directory = published(other)
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV12 another job's receipt is not this job's evidence", not detail.ok)
+    t.checkEq("RV12 the refusal is the semantic one", detail.reason,
+              "not_a_diagnostic_receipt")
+    let derived = stateOf(directory, @[], records).derivedInterpretationDocument(jobId)
+    t.checkEq("RV12 the interpretation is not bound to another job's receipt",
+              derived.reason, "receipt_not_diagnostic")
+
+  # ---- RV13: a surface receipt presented as diagnostic evidence ------------
+  block:
+    let directory = published(surfaceReceipt(Capacity, Capacity,
+                                             "SURFACE_ATTESTED"))
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV13 a surface receipt is not diagnostic evidence", not detail.ok)
+    t.checkEq("RV13 the refusal is the semantic one", detail.reason,
+              "not_a_diagnostic_receipt")
+
+
+  # ---- RV14: a missing mandatory identity/report member --------------------
+  block:
+    var incomplete = diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)
+    incomplete.delete("evidence_complete")
+    let directory = published(incomplete)
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV14 a receipt missing a mandatory member is refused", not detail.ok)
+    t.checkEq("RV14 the refusal is the semantic one", detail.reason,
+              "not_a_diagnostic_receipt")
+
+  # ---- RV15: a malformed receipt (raw bytes that are not JSON) ------------
+  block:
+    let directory = rawPublished("{\"operation\": \"sas_diagnostics\", ")
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV15 malformed bytes are not a diagnostic receipt", not detail.ok)
+    # The raw retrieval boundary stays separate: the preserved bytes remain
+    # retrievable exactly as they were captured, they are simply not accepted as
+    # diagnostic evidence.
+    let receipt = stateOf(directory, @[], records).terminalReceipt(jobId)
+    t.check("RV15 the malformed bytes remain forensically retrievable", receipt.ok)
+    t.checkEq("RV15 the retrieved bytes are the stored bytes",
+              receipt.body, "{\"operation\": \"sas_diagnostics\", ")
+
+  # ---- RV16/RV17: a valid historical diagnostic receipt -------------------
+  block:
+    let directory = published(
+      diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1))
+    defer: removeDir(directory)
+    let state = stateOf(directory, @[], records)
+    let detail = state.diagnosticDocument(jobId, 0)
+    t.check("RV16 a valid diagnostic receipt is served", detail.ok)
+    t.check("RV16 the served detail is available",
+            detail.document["available"].getBool)
+    # RV17: a correctly bound interpretation of that receipt is accepted.
+    let digest = digestOf(directory, jobId)
+    let paths = pathsOf(directory, jobId)
+    writeFile(paths.root / "interpretation.json",
+              $(derivedDocument(jobId, digest)))
+    let derived = state.derivedInterpretationDocument(jobId)
+    t.check("RV17 a correctly bound interpretation is served", derived.ok)
+    t.checkEq("RV17 the interpretation is bound", derived.document["state"].getStr,
+              "bound")
+    t.checkEq("RV17 the binding names the receipt digest",
+              derived.document["binding"]["source_receipt_sha256"].getStr, digest)
+
+  # ---- RV18: a mismatched interpretation digest ---------------------------
+  block:
+    let directory = published(
+      diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1))
+    defer: removeDir(directory)
+    let paths = pathsOf(directory, jobId)
+    writeFile(paths.root / "interpretation.json",
+      $(derivedDocument(jobId,
+        "1111111111111111111111111111111111111111111111111111111111111111")))
+    let derived = stateOf(directory, @[], records).derivedInterpretationDocument(jobId)
+    t.checkEq("RV18 a mismatched interpretation digest is refused",
+              derived.reason, "derived_refused")
+    t.check("RV18 the refusal names the other receipt",
+            derived.document["reason"].getStr.contains("another receipt"))
+
+
+proc witnessEvidenceContainment(t: TestSuite) =
+  ## F14 / SY09-SY14: authoritative evidence containment.
+  ##
+  ## The enforced trust model is that the state root is operator-controlled and
+  ## publication is immutable, and that resistance to an adversarial concurrent
+  ## namespace race is NOT claimed. Under that model the question is narrower and
+  ## answerable: may bytes reached **through a symbolic link** establish an
+  ## authoritative receipt? They may not - a link is not a published artefact.
+  let jobId = "job-20261214T122710Z-0001"
+  let records = @[record(jobId, "sas_diagnostics", jsCompleted)]
+  let directory = uniqueTempDir("irk-f14")
+  let outside = uniqueTempDir("irk-f14-out")
+  defer:
+    removeDir(directory)
+    removeDir(outside)
+
+  proc validReceiptAt(path: string) =
+    writeFile(path, $(diagnosticReceipt(%*[observedObservation("a", "1")],
+                                        %*[], %*[], 1)) & "\n")
+
+  doAssert publishRecord(directory, record(jobId, "sas_diagnostics", jsCompleted))
+  doAssert publishTerminalOnce(directory, jobId,
+    diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+  let paths = pathsOf(directory, jobId)
+
+  # SY12 - a legitimately contained receipt is served.
+  t.check("SY12 a contained receipt is served",
+          stateOf(directory, @[], records).diagnosticDocument(jobId, 0).ok)
+
+  # SY13 - a legitimate atomic replacement (rename over the path) stays served.
+  validReceiptAt(paths.terminal & ".replacement")
+  moveFile(paths.terminal & ".replacement", paths.terminal)
+  t.check("SY13 an atomically replaced contained receipt is served",
+          stateOf(directory, @[], records).diagnosticDocument(jobId, 0).ok)
+
+  # SY09 - the final component is a symlink to an external receipt.
+  removeFile(paths.terminal)
+  validReceiptAt(outside / "external.json")
+  createSymlink(outside / "external.json", paths.terminal)
+  let viaLink = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+  t.check("SY09 a final-component symlink to an external receipt is refused",
+          not viaLink.ok)
+  t.check("SY09 the derived interpretation is not bound through the link",
+          not stateOf(directory, @[], records)
+                .derivedInterpretationDocument(jobId).ok)
+
+  # SY11 - a dangling successor symlink is not positive proof of absence.
+  removeFile(paths.terminal)
+  createSymlink(outside / "does-not-exist.json", paths.terminal)
+  let dangling = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+  t.check("SY11 a dangling successor symlink is not served as evidence",
+          not dangling.ok)
+  t.check("SY11 the dangling successor is not reported as a published absence",
+          dangling.reason != "no_terminal_receipt")
+  # SY14 - and it does not let the request claim be reclaimed.
+  t.check("SY14 the request claim survives an unobservable successor",
+          fileExists(paths.terminal & ".claim"))
+
+  # SY10 - an intermediate directory component is a symlink out of the root.
+  removeFile(paths.terminal)
+  removeFile(paths.terminal & ".claim")
+  createDir(outside / "escaped")
+  validReceiptAt(outside / "escaped" / "terminal.json")
+  writeFile(outside / "escaped" / "job.json", "{}")
+  removeDir(paths.root)
+  createSymlink(outside / "escaped", paths.root)
+  let viaDirectory = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+  t.check("SY10 an intermediate-directory symlink escape is refused",
+          not viaDirectory.ok)
+
+
 proc runSuite*(): int =
   var t = newTestSuite("service-evidence-finalization")
   witnessHistoricalSurfaceThenRefusal(t)
@@ -1161,5 +1375,7 @@ proc runSuite*(): int =
   witnessHistoricalLimitsAreNotCurrent(t)
   witnessSelectionIdentityUniqueness(t)
   witnessReceiptCacheReReadsInPlaceRewrite(t)
+  witnessSemanticReceiptValidity(t)
+  witnessEvidenceContainment(t)
   t.finish()
 

@@ -1,0 +1,17 @@
+PASS L01 newer response applied and cached; older stale generation ignored
+PASS L02 newer interpretation applied and cached; older ignored
+PASS L03 device A projection confined to A's panel; B remains selected
+PASS L04 transient selection dropped on replacement; nothing inherited
+PASS L05 stable selection and its detail survive a compatible refresh
+PASS L06 chosen interpretation preserved across a re-mount: /api/v1/diagnostics/J-L06/interpretation
+PASS L07 chosen page preserved across a re-mount: /api/v1/diagnostics/J-L07/events/3
+PASS L08 stale derived entry expires and is refetched after TTL
+PASS L09 negative answer not retained; later valid answer is served
+PASS L10 hit moved A to the most-recently-used end
+PASS L11 reuse inside the window did not extend it
+PASS L12 cache=24 order=24; six oldest evicted
+PASS L13 evicted page 2 refetched: /api/v1/diagnostics/J-L13/events/2
+PASS L14 second refresh dropped while one was in flight (3/3 requests)
+PASS L15 watchdog advanced the generation; late answer not applied
+PASS L16 completed job rendered terminal, not active progress
+SUMMARY passed=16 total=16

@@ -1630,7 +1630,7 @@ def partition_failures(distributions, addresses, label="the LBA distribution",
     return failures
 
 
-def time_partition_failures(distributions, minutes,
+def time_partition_failures(distributions, minutes, unparsed=None,
                            label="the operating-time distribution"):
     """The reasons a published operating-time partition is not the required one.
 
@@ -1663,13 +1663,22 @@ def time_partition_failures(distributions, minutes,
     # count of zero: a document that omits it has not stated how many observed
     # minutes it could not read, and a checker that defaults it to zero would
     # accept a roster whose coverage it never established.
-    unparsed = distributions.get("operating_time_unparsed", _MISSING)
-    if unparsed is _MISSING:
+    reported_unparsed = distributions.get("operating_time_unparsed", _MISSING)
+    if reported_unparsed is _MISSING:
         failures.append("%s publishes no operating_time_unparsed count" % label)
-    elif isinstance(unparsed, bool) or not isinstance(unparsed, int) or \
-            unparsed < 0:
+    elif isinstance(reported_unparsed, bool) or \
+            not isinstance(reported_unparsed, int) or reported_unparsed < 0:
         failures.append("%s declares operating_time_unparsed %r, which is not a "
-                        "non-negative integer" % (label, unparsed))
+                        "non-negative integer" % (label, reported_unparsed))
+    elif unparsed is not None and reported_unparsed != unparsed:
+        # H24b/H24d: a non-negative integer is not enough. The published count
+        # must be the number of observations the receipt actually could not
+        # parse, derived here from the roster. Without this comparison a
+        # document can publish any non-negative integer - most damagingly zero -
+        # and the coverage it failed to account for is silently accepted.
+        failures.append("%s reports %r unparseable minute observations while "
+                        "the receipt holds %d"
+                        % (label, reported_unparsed, unparsed))
     buckets = distributions.get("operating_time_buckets")
     if not isinstance(buckets, list):
         failures.append("%s publishes no operating_time_buckets array" % label)
@@ -1810,11 +1819,15 @@ def roster_failures(detail, receipt, page_size, served_full=None, geometry=None)
                         "the receipt holds %d"
                         % (reported_unparsed, unparsed))
     minutes = []
+    unparsed_minutes = 0
     for row in roster:
         value = _parse_address(row.get("accumulated_power_on_minutes"))
-        if value is not None:
+        if value is None:
+            unparsed_minutes += 1
+        else:
             minutes.append(value)
-    failures.extend(time_partition_failures(distributions, minutes))
+    failures.extend(time_partition_failures(distributions, minutes,
+                                            unparsed=unparsed_minutes))
     return failures
 
 
@@ -1937,8 +1950,11 @@ def _basis_document(roster, page_size=50):
         distributions["lba_buckets"] = []
     # The operating-time metadata production always publishes. A basis that omits
     # it would now be (correctly) refused, so the oracle's own basis states it.
+    # The unparsed count is the number of observations the roster could not
+    # parse, derived here exactly as production derives it - a constant zero
+    # would be a basis that its own independent comparison must refuse.
     distributions["operating_time_partition_mode"] = "observed_range"
-    distributions["operating_time_unparsed"] = 0
+    distributions["operating_time_unparsed"] = len(roster) - len(minutes)
     if minutes:
         intervals = expected_partition(min(minutes), max(minutes))
         distributions["operating_time_bucket_count"] = len(intervals)

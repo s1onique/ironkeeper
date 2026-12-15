@@ -302,6 +302,33 @@ function diagCacheGet(key){
  var used=diagCacheOrder.indexOf(key);
  if(used>=0){diagCacheOrder.splice(used,1);diagCacheOrder.push(key)}
  return entry.doc}
+function diagCacheAdmissible(doc,derived){
+ /* F13: an entry is admitted only when the response POSITIVELY establishes
+    itself. A missing member is not a positive statement. A null response, an
+    empty object, a document that merely omits an explicit negative marker, or a
+    document whose success and refusal members contradict each other all describe
+    this attempt rather than the evidence, so none of them is retained. Caching
+    one would make a single failed fetch permanent, because an original
+    projection is never expired. */
+ if(!doc||typeof doc!=="object"){return false}
+ /* The positive contract of an original projection is that the service states
+    it is available. Absence of the member is not availability. */
+ if(doc.available!==true){return false}
+ if(derived){
+  /* A derived interpretation is additionally cacheable only when it is BOUND and
+     names the receipt digest it is bound to: that is the positive binding
+     contract the presentation relies on. */
+  if(doc.state!=="bound"){return false}
+  if(!doc.binding||typeof doc.binding!=="object"){return false}
+  if(typeof doc.binding.source_receipt_sha256!=="string"||
+     doc.binding.source_receipt_sha256.length===0){return false}}
+ else{
+  /* A contradictory document - one that states availability beside a refusal,
+     a malformed marker or an absence marker - has not established that it
+     describes the evidence. */
+  if(doc.state==="refused"||doc.state==="malformed"||doc.state==="absent"||
+     doc.state==="too_large"||doc.state==="unobservable"){return false}}
+ return true}
 function diagCachePut(key,doc,derived){
  /* A refused, absent, malformed or unbound answer describes this attempt, not
     the evidence, so it is presented but never retained: caching it would make
@@ -309,10 +336,9 @@ function diagCachePut(key,doc,derived){
     original projection has no expiry, so a transient negative answer retained as
     an original would never be displaced by the answer that arrives once the
     evidence exists - the negative would become permanent. An original is
-    therefore cacheable only when it is an available projection, and a derived
-    interpretation additionally has to be a bound one. */
- if(!doc||doc.available===false){diagCacheForget(key);return}
- if(derived&&doc.state!=="bound"){diagCacheForget(key);return}
+    therefore cacheable only when it positively states its availability, and a
+    derived interpretation additionally has to be a positively bound one. */
+ if(!diagCacheAdmissible(doc,derived)){diagCacheForget(key);return}
  diagCache[key]={doc:doc,derived:!!derived,at:Date.now()};
  var at=diagCacheOrder.indexOf(key);
  if(at>=0){diagCacheOrder.splice(at,1)}
