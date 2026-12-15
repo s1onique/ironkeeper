@@ -953,7 +953,18 @@ proc runServiceBoundaryWitnesses(t: TestSuite, work: string) =
             "receipt_too_large")
 
   # --- present --------------------------------------------------------------
-  writeFile(paths.terminal, "{\"job_id\": \"x\", \"verdict\": \"incomplete\"}\n")
+  # F12: a receipt that establishes a derived document must be a *diagnostic*
+  # receipt, not merely a JSON object. The fixture states the operation, its
+  # execution block, the identity members and the report members the projection
+  # reads, and it names the job actually requested, so the states exercised below
+  # are the derived-document states and not a receipt-validity refusal.
+  writeFile(paths.terminal, "{\"schema_version\": 1, " &
+    "\"operation\": \"sas_diagnostics\", \"job_id\": \"" & jobId & "\", " &
+    "\"subject\": {\"wwn\": \"naa.6000\"}, " &
+    "\"observed_at\": \"2026-12-15T01:00:00Z\", " &
+    "\"execution\": {\"state\": \"completed\"}, " &
+    "\"plan\": {}, \"observations\": [], \"assessment\": {}, " &
+    "\"evidence_bytes\": 0, \"evidence_complete\": false}\n")
   t.check("SB06 a present receipt is served", service.terminalReceipt(jobId).ok)
   let derivedAbsent = service.derivedInterpretationDocument(jobId)
   t.checkEq("SB07 an unpublished interpretation is reported as absent",
@@ -1095,9 +1106,13 @@ proc runForensicVersusParsedWitnesses(t: TestSuite, work: string) =
   # The converse of RV07. The binding is verified against authority the service
   # holds - the digest of the exact receipt bytes - not against anything the derived
   # document asserts about its own provenance.
-  let boundReceipt = "{\"job_id\": \"" & jobId &
-    "\", \"verdict\": \"incomplete\", \"observed_at\": " &
-    "\"2026-12-15T01:00:00Z\"}\n"
+  let boundReceipt = "{\"schema_version\": 1, " &
+    "\"operation\": \"sas_diagnostics\", \"job_id\": \"" & jobId & "\", " &
+    "\"subject\": {\"wwn\": \"naa.6000\"}, " &
+    "\"observed_at\": \"2026-12-15T01:00:00Z\", " &
+    "\"execution\": {\"state\": \"completed\"}, " &
+    "\"plan\": {}, \"observations\": [], \"assessment\": {}, " &
+    "\"evidence_bytes\": 0, \"evidence_complete\": false}\n"
   writeFile(paths.terminal, boundReceipt)
   var interpretation = newJObject()
   interpretation["origin"] = newJString("offline_reinterpretation")
