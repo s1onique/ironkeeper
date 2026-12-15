@@ -1385,7 +1385,19 @@ def _event_failures(served, expected, position):
                                 _show(expected.get(name, _MISSING))))
     # The derived members are checked against an independent derivation.
     derived = _derived_hours(expected.get("accumulated_power_on_minutes"))
-    if derived is not None:
+    if derived is None:
+        # The source minute count is absent, non-numeric or otherwise not
+        # derivable, so no derived hours can be established at all. A served event
+        # that nevertheless asserts derived members is publishing a fabrication,
+        # and absence of the source must never be read as agreement with whatever
+        # the projection happened to print.
+        for name in ("accumulated_power_on_hours",
+                     "accumulated_power_on_remainder_minutes"):
+            if name in served:
+                problems.append("served event %d asserts %s=%s although the "
+                                "receipt holds no derivable minute count"
+                                % (position, name, _show(served[name])))
+    else:
         served_hours = served.get("accumulated_power_on_hours", _MISSING)
         served_rest = served.get("accumulated_power_on_remainder_minutes",
                                  _MISSING)
@@ -1441,7 +1453,8 @@ def _brief(intervals):
     return "[" + ", ".join("%d..%d" % pair for pair in intervals) + "]"
 
 
-def partition_failures(distributions, addresses, label="the LBA distribution"):
+def partition_failures(distributions, addresses, label="the LBA distribution",
+                       geometry=None):
     """The reasons a published partition is not the required partition.
 
     Two equalities are required, and neither is available by counting inside the
@@ -1486,6 +1499,10 @@ def partition_failures(distributions, addresses, label="the LBA distribution"):
     if observed is not _MISSING and observed != len(addresses):
         failures.append("%s claims %r observed addresses while the receipt holds "
                         "%d" % (label, observed, len(addresses)))
+    # H24 is already established by the existing independent control in
+    # roster_failures, which reconciles lba_unparsed against the addresses the
+    # receipt actually could not parse. Adding a second check here would duplicate
+    # that invariant without proving anything further, so none is added.
     if not addresses:
         if published:
             failures.append("%s publishes %d interval(s) for an addressless "
@@ -1510,17 +1527,45 @@ def partition_failures(distributions, addresses, label="the LBA distribution"):
                 failures.append("%s has a gap between %d and %d"
                                 % (label, previous, low))
     # ---- the partition the documented convention requires -------------------
+    # H18: the partition-mode vocabulary is CLOSED. An unrecognised mode is not
+    # evidence of the observed-range convention; accepting it would let a document
+    # pick a partition no documented convention authorises simply by naming a mode
+    # nobody defines. The mode is validated before it is used to choose a branch.
+    documented_lba_modes = ("medium_geometry", "observed_range")
     mode = distributions.get("lba_partition_mode", _MISSING)
     if mode is _MISSING:
         failures.append("%s does not state which partition mode it is in"
                         % label)
         mode = "observed_range"
+    elif mode not in documented_lba_modes:
+        failures.append("%s states the unknown LBA partition mode %r; the "
+                        "convention defines only %s"
+                        % (label, mode, ", ".join(documented_lba_modes)))
+        mode = "observed_range"
     if mode == "medium_geometry":
+        # H20: a document under verification may not establish its own geometry.
+        # Self-asserted boundaries are not independent authority - a document could
+        # declare a geometry, partition to that same declaration, and be accepted
+        # purely for being internally consistent. Geometry is therefore supplied by
+        # the caller from independent historical evidence, and a geometry-based
+        # partition is refused outright when no such evidence is available.
+        if geometry is None:
+            failures.append("%s claims a medium-geometry partition and no "
+                            "independently established geometry is available to "
+                            "verify it" % label)
+            return failures
+        geometry_low, geometry_high = geometry
         domain_low = _parse_address(distributions.get("lba_domain_from"))
         domain_high = _parse_address(distributions.get("lba_domain_to"))
         if domain_low is None or domain_high is None:
             failures.append("%s claims medium geometry without publishing the "
                             "domain boundaries" % label)
+            return failures
+        if (domain_low, domain_high) != (geometry_low, geometry_high):
+            failures.append("%s asserts the domain %d..%d while the independent "
+                            "geometry is %d..%d"
+                            % (label, domain_low, domain_high,
+                               geometry_low, geometry_high))
             return failures
         inside = [value for value in addresses
                   if domain_low <= value <= domain_high]
@@ -1556,8 +1601,18 @@ def partition_failures(distributions, addresses, label="the LBA distribution"):
     if published and published[-1][1] != domain_high:
         failures.append("%s final interval ends at %d and its domain ends at %d"
                         % (label, published[-1][1], domain_high))
+    # H19: the interval count is mandatory metadata, not an optional convenience.
+    # A document that publishes intervals but omits their count has not stated what
+    # it claims to have published, and a checker that only compares the value when
+    # it happens to be present cannot tell that omission from a correct document.
     declared = distributions.get("bucket_count", _MISSING)
-    if declared is not _MISSING and declared != len(published):
+    if declared is _MISSING:
+        failures.append("%s publishes no bucket_count, so it does not state how "
+                        "many intervals it claims" % label)
+    elif not isinstance(declared, int) or isinstance(declared, bool):
+        failures.append("%s declares bucket_count %r, which is not an integer"
+                        % (label, declared))
+    elif declared != len(published):
         failures.append("%s declares %r intervals and publishes %d"
                         % (label, declared, len(published)))
     # ---- the assignment the published partition performs --------------------
@@ -1592,6 +1647,29 @@ def time_partition_failures(distributions, minutes,
     elif observed != len(minutes):
         failures.append("%s claims %r observed minutes while the receipt holds %d"
                         % (label, observed, len(minutes)))
+    # H21: the operating-time partition-mode vocabulary is closed as well.
+    # Accumulated power-on minutes are not an address space, so no medium geometry
+    # can authorise a minute partition: the only documented mode is the observed
+    # range. An unrecognised mode is refused rather than treated as that default.
+    time_mode = distributions.get("operating_time_partition_mode", _MISSING)
+    if time_mode is _MISSING:
+        failures.append("%s does not state which operating-time partition mode it "
+                        "is in" % label)
+    elif time_mode != "observed_range":
+        failures.append("%s states the operating-time partition mode %r; the "
+                        "convention defines only observed_range for accumulated "
+                        "minutes" % (label, time_mode))
+    # H23: the unparsed-minute count is mandatory. Absence of a count is not a
+    # count of zero: a document that omits it has not stated how many observed
+    # minutes it could not read, and a checker that defaults it to zero would
+    # accept a roster whose coverage it never established.
+    unparsed = distributions.get("operating_time_unparsed", _MISSING)
+    if unparsed is _MISSING:
+        failures.append("%s publishes no operating_time_unparsed count" % label)
+    elif isinstance(unparsed, bool) or not isinstance(unparsed, int) or \
+            unparsed < 0:
+        failures.append("%s declares operating_time_unparsed %r, which is not a "
+                        "non-negative integer" % (label, unparsed))
     buckets = distributions.get("operating_time_buckets")
     if not isinstance(buckets, list):
         failures.append("%s publishes no operating_time_buckets array" % label)
@@ -1611,6 +1689,20 @@ def time_partition_failures(distributions, minutes,
                             % (label, position))
             return failures
         published.append((low, high, count))
+    # H22: the interval count is mandatory metadata for the minute partition as
+    # well, and it must agree with the intervals actually published. Production
+    # emits this field even for an empty roster, so its absence is a malformed
+    # document rather than an empty distribution.
+    declared_count = distributions.get("operating_time_bucket_count", _MISSING)
+    if declared_count is _MISSING:
+        failures.append("%s publishes no operating_time_bucket_count, so it does "
+                        "not state how many minute intervals it claims" % label)
+    elif isinstance(declared_count, bool) or not isinstance(declared_count, int):
+        failures.append("%s declares operating_time_bucket_count %r, which is not "
+                        "an integer" % (label, declared_count))
+    elif declared_count != len(published):
+        failures.append("%s declares %r minute intervals and publishes %d"
+                        % (label, declared_count, len(published)))
     if not minutes:
         if published:
             failures.append("%s publishes %d interval(s) for an empty minute "
@@ -1650,7 +1742,7 @@ def time_partition_failures(distributions, minutes,
     return failures
 
 
-def roster_failures(detail, receipt, page_size, served_full=None):
+def roster_failures(detail, receipt, page_size, served_full=None, geometry=None):
     """The reasons the served event roster is not the receipt's own roster.
 
     The oracle reconstructs the **whole** roster, not its first page: a shortened
@@ -1707,7 +1799,8 @@ def roster_failures(detail, receipt, page_size, served_full=None):
             unparsed += 1
         else:
             addresses.append(value)
-    failures.extend(partition_failures(distributions, addresses))
+    failures.extend(partition_failures(distributions, addresses,
+                                      geometry=geometry))
     reported_unparsed = distributions.get("lba_unparsed", _MISSING)
     if reported_unparsed is _MISSING:
         failures.append("the distribution publishes no lba_unparsed count, so an "
@@ -1842,6 +1935,10 @@ def _basis_document(roster, page_size=50):
     else:
         distributions["bucket_count"] = 0
         distributions["lba_buckets"] = []
+    # The operating-time metadata production always publishes. A basis that omits
+    # it would now be (correctly) refused, so the oracle's own basis states it.
+    distributions["operating_time_partition_mode"] = "observed_range"
+    distributions["operating_time_unparsed"] = 0
     if minutes:
         intervals = expected_partition(min(minutes), max(minutes))
         distributions["operating_time_bucket_count"] = len(intervals)
@@ -2104,8 +2201,10 @@ def event_and_partition_controls(receipt, page_size):
                                      for row in roster) if value is not None]
     claims = json.loads(json.dumps(basis))
     claims["distributions"]["lba_partition_mode"] = "medium_geometry"
+    geometry_span = (0, max(max(addresses), 11)) if addresses else (0, 11)
     refused("H13 a geometry claim with no published domain",
-            corrupt(lambda document: None, claims),
+            roster_failures(claims, receipt, page_size,
+                            geometry=geometry_span),
             "without publishing the domain boundaries")
 
     # H14: established geometry - the declared partition must cover its domain.
@@ -2124,11 +2223,13 @@ def event_and_partition_controls(receipt, page_size):
              "count": sum(1 for value in addresses if first <= value <= last)}
             for first, last in intervals]
         accepted("H14 an established geometry partitioned over its domain",
-                 corrupt(lambda document: None, geometry))
+                 roster_failures(geometry, receipt, page_size,
+                                 geometry=(low, high)))
         broken = json.loads(json.dumps(geometry))
         broken["distributions"]["lba_buckets"].pop()
         refused("H14 a geometry partition that omits the domain end",
-                corrupt(lambda document: None, broken),
+                roster_failures(broken, receipt, page_size,
+                                geometry=(low, high)),
                 "publishes the partition")
 
     # H15: an address outside the established geometry stays out of range and is
@@ -2147,15 +2248,17 @@ def event_and_partition_controls(receipt, page_size):
         for first, last in intervals]
     beyond_basis["distributions"]["lba_out_of_range"] = 1
     accepted("H15 an out-of-range address is reported, not clamped",
-             roster_failures(beyond_basis, beyond, page_size))
+             roster_failures(beyond_basis, beyond, page_size,
+                             geometry=(0, 11)))
     silent = json.loads(json.dumps(beyond_basis))
     silent["distributions"].pop("lba_out_of_range", None)
     refused("H15 an out-of-range address left unaccounted",
-            roster_failures(silent, beyond, page_size), "without accounting")
+            roster_failures(silent, beyond, page_size, geometry=(0, 11)),
+            "without accounting")
     miscounted = json.loads(json.dumps(beyond_basis))
     miscounted["distributions"]["lba_out_of_range"] = 2
     refused("H15 a miscounted out-of-range observation",
-            roster_failures(miscounted, beyond, page_size),
+            roster_failures(miscounted, beyond, page_size, geometry=(0, 11)),
             "out-of-range addresses")
 
     # H16: the operating-time distribution is a partition too.

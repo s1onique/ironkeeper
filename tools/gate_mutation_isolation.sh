@@ -43,7 +43,13 @@ trap 'rm -rf "$WORK"' EXIT
 # publication invariant was observed at all - and the gate then reported a
 # defect it had never looked for.
 REPO_ROOT="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)"
-if [ -z "${REPO_ROOT:-}" ] || [ ! -d "$REPO_ROOT/.git" ]; then
+# A linked worktree stores `.git` as a **file** pointing at the real metadata
+# directory, so a `-d` test wrongly rejects a perfectly normal checkout. Git is
+# the authority on whether a directory is a repository and on whether it has a
+# resolvable commit, so both questions are asked of Git instead.
+if [ -z "${REPO_ROOT:-}" ] || \
+        ! git -C "$REPO_ROOT" rev-parse --show-toplevel >/dev/null 2>&1 || \
+        ! git -C "$REPO_ROOT" rev-parse --verify 'HEAD^{commit}' >/dev/null 2>&1; then
   echo "gate: FAIL mutation-isolation: the checkout this gate runs in carries no" \
        "git metadata, so the publication probe has no repository to archive"
   echo "gate: FAIL mutation-isolation"

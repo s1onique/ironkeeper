@@ -85,10 +85,28 @@ mkdir -p "$SANDBOX"
 if [ -z "$REPO" ]; then
   REPO="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)"
 fi
-if [ -z "$REPO" ] || [ ! -d "$REPO/.git" ]; then
+# A linked worktree keeps `.git` as a file, not a directory, and the caller may be
+# a metadata-free sandbox naming the source authority explicitly. Git decides
+# whether the named root is a repository and whether it has a resolvable commit.
+if [ -z "$REPO" ] || \
+        ! git -C "$REPO" rev-parse --show-toplevel >/dev/null 2>&1 || \
+        ! git -C "$REPO" rev-parse --verify 'HEAD^{commit}' >/dev/null 2>&1; then
   echo "FAIL publication-probe: no git repository to take the sources from" >&2
   echo "    | pass --repo <path> to name the repository this probe archives" >&2
   exit 1
+fi
+# MR07: when the caller names the source subject it expects, an actually different
+# repository subject must be refused rather than silently archived. Archiving some
+# other commit and reporting it under the requested subject would attach every
+# later verdict to the wrong source. An unnamed expectation is not an expectation,
+# so this applies only when a subject is supplied at all.
+if [ -n "${IRK_SOURCE_COMMIT:-}" ]; then
+  ACTUAL_SUBJECT="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || true)"
+  if [ "$ACTUAL_SUBJECT" != "$IRK_SOURCE_COMMIT" ]; then
+    echo "FAIL publication-probe: the repository is at $ACTUAL_SUBJECT and the" >&2
+    echo "    | caller named $IRK_SOURCE_COMMIT as the source subject" >&2
+    exit 1
+  fi
 fi
 git -C "$REPO" archive HEAD | tar x -C "$SANDBOX"
 if [ "$ROOT" != "$SANDBOX" ]; then
