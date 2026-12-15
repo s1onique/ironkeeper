@@ -302,7 +302,16 @@ function diagCacheGet(key){
  var used=diagCacheOrder.indexOf(key);
  if(used>=0){diagCacheOrder.splice(used,1);diagCacheOrder.push(key)}
  return entry.doc}
-function diagCacheAdmissible(doc,derived){
+function diagDigestShape(value){
+ /* A SHA-256 identity has exactly one shape: sixty-four lowercase hexadecimal
+    characters. A nonempty string is not a digest, so "aa11" does not name a
+    receipt. This is a **shape** test and nothing more: the frontend holds no
+    copy of the receipt bytes, so it does not and must not claim to have
+    verified the digest cryptographically. The server remains the authority for
+    that binding; what the frontend must establish is that the response it
+    retains is the response for the job it asked about. */
+ return typeof value==="string"&&/^[0-9a-f]{64}$/.test(value)}
+function diagCacheAdmissible(doc,derived,jobId){
  /* F13: an entry is admitted only when the response POSITIVELY establishes
     itself. A missing member is not a positive statement. A null response, an
     empty object, a document that merely omits an explicit negative marker, or a
@@ -314,31 +323,39 @@ function diagCacheAdmissible(doc,derived){
  /* The positive contract of an original projection is that the service states
     it is available. Absence of the member is not availability. */
  if(doc.available!==true){return false}
+ /* F18: admission is bound to the **request**. A document that does not name
+    the job that was asked for is not this request's evidence, whatever else it
+    asserts, so it is never retained under this request's key. */
+ var requested=(jobId===undefined||jobId===null)?"":String(jobId);
+ if(requested.length===0){return false}
  if(derived){
-  /* A derived interpretation is additionally cacheable only when it is BOUND and
-     names the receipt digest it is bound to: that is the positive binding
-     contract the presentation relies on. */
+  /* A derived interpretation is additionally cacheable only when it is BOUND,
+     names the requested job, and names a receipt digest of the published
+     shape: that is the positive binding contract the presentation relies on. */
   if(doc.state!=="bound"){return false}
   if(!doc.binding||typeof doc.binding!=="object"){return false}
-  if(typeof doc.binding.source_receipt_sha256!=="string"||
-     doc.binding.source_receipt_sha256.length===0){return false}}
+  if(String(doc.binding.job_id===undefined?"":doc.binding.job_id)!==requested){
+   return false}
+  if(!diagDigestShape(doc.binding.source_receipt_sha256)){return false}}
  else{
   /* A contradictory document - one that states availability beside a refusal,
      a malformed marker or an absence marker - has not established that it
      describes the evidence. */
   if(doc.state==="refused"||doc.state==="malformed"||doc.state==="absent"||
-     doc.state==="too_large"||doc.state==="unobservable"){return false}}
+     doc.state==="too_large"||doc.state==="unobservable"){return false}
+  if(String(doc.job_id===undefined?"":doc.job_id)!==requested){return false}}
  return true}
-function diagCachePut(key,doc,derived){
+function diagCachePut(key,doc,derived,jobId){
  /* A refused, absent, malformed or unbound answer describes this attempt, not
     the evidence, so it is presented but never retained: caching it would make
     one failed fetch permanent. The guard applies to BOTH cache classes. An
     original projection has no expiry, so a transient negative answer retained as
     an original would never be displaced by the answer that arrives once the
     evidence exists - the negative would become permanent. An original is
-    therefore cacheable only when it positively states its availability, and a
-    derived interpretation additionally has to be a positively bound one. */
- if(!diagCacheAdmissible(doc,derived)){diagCacheForget(key);return}
+    therefore cacheable only when it positively states its availability AND
+    identifies the requested job, and a derived interpretation additionally has
+    to be a positively bound one for that same job. */
+ if(!diagCacheAdmissible(doc,derived,jobId)){diagCacheForget(key);return}
  diagCache[key]={doc:doc,derived:!!derived,at:Date.now()};
  var at=diagCacheOrder.indexOf(key);
  if(at>=0){diagCacheOrder.splice(at,1)}
@@ -723,7 +740,7 @@ function openCorrectedInterpretation(jobId){
  if(cached){present(cached);return}
  fetchJson("/api/v1/diagnostics/"+encodeURIComponent(jobId)+"/interpretation")
   .then(function(doc){if(ui.interpGen!==generation){return}
-   diagCachePut(key,doc,true);present(doc)}).catch(function(error){
+   diagCachePut(key,doc,true,jobId);present(doc)}).catch(function(error){
    if(ui.interpGen!==generation){return}
    target.textContent="";target.appendChild(close);
    target.appendChild(el("p","note",
@@ -1341,7 +1358,7 @@ function appendDiagnosticPanel(parent,jobId){
     (page>0?"/events/"+page:""));
   fetchJson(url).then(function(doc){
    if(ui.detailGen[id]!==generation){return}
-   diagCachePut(key,doc,chosen==="derived");
+   diagCachePut(key,doc,chosen==="derived",jobId);
    present(doc)}).catch(function(error){
    if(ui.detailGen[id]!==generation){return}
    body.textContent="";

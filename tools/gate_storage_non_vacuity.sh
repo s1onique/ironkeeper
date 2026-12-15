@@ -165,24 +165,58 @@ cleanup() {
   ## touch the primary tree, the shipped binaries or another invocation's
   ## files. The trap that runs this is installed before the temporary
   ## directory exists, so an early failure cannot leave one behind.
-  if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
-    case "$WORK" in
-      /tmp/*|/var/folders/*|/private/var/folders/*)
-        rm -rf "$WORK"
-        ;;
-      *)
-        # A temporary directory outside the known locations is not removed:
-        ## an unexpected path is not ours to delete.
-        ;;
-    esac
+  if [ -z "${WORK:-}" ] || [ ! -d "$WORK" ]; then
+    return 0
   fi
+  ## Ownership is settled by provenance, not by location.
+  ##
+  ## `WORK` is the directory `mktemp -d` minted for **this** invocation, so it
+  ## is this invocation's to remove wherever it lives. The predecessor settled
+  ## it by matching `$WORK` against a list of known temporary roots
+  ## (`/tmp/*`, `/var/folders/*`). `mktemp -d` honours `$TMPDIR`, and the
+  ## qualification campaign exports `TMPDIR` to its own directory, so the
+  ## minted path matched no arm of that list and was deliberately not removed.
+  ## The disposable copy - the only place a mutation is ever written - then
+  ## survived **every** run, interrupted or not, and the interrupted-cleanup
+  ## witness reported a leftover the interruption had nothing to do with.
+  ## A location allow-list cannot decide ownership: the one fact that matters
+  ## is that this invocation created the directory, and `mktemp -d` is it.
+  ##
+  ## A path that is not the minted directory is still never removed: the
+  ## `tmp.` shape `mktemp -d` produces is verified, and a symbolic link is
+  ## refused rather than followed.
+  case "$(basename "$WORK")" in
+    tmp.*) ;;
+    *)
+      echo "gate: FAIL disposable-cleanup: this is not the path the invocation" >&2
+      echo "    | minted, so it is not removed: $WORK" >&2
+      echo "::error title=non-vacuity disposable-cleanup::the disposable path was not minted by this invocation"
+      return 1
+      ;;
+  esac
+  if [ -L "$WORK" ]; then
+    echo "gate: FAIL disposable-cleanup: the minted path was replaced by a" >&2
+    echo "    | symbolic link, so it is not followed: $WORK" >&2
+    echo "::error title=non-vacuity disposable-cleanup::the disposable path was replaced by a symbolic link"
+    return 1
+  fi
+  rm -rf -- "$WORK" 2>/dev/null || true
+  if [ -e "$WORK" ]; then
+    echo "gate: FAIL disposable-cleanup: the disposable tree survived removal: $WORK" >&2
+    echo "::error title=non-vacuity disposable-cleanup::the disposable tree survived removal"
+    return 1
+  fi
+  return 0
 }
 
 # The cleanup runs on an ordinary exit, on a failure and on an interrupt. A
 # cancelled run therefore cannot leave a weakened implementation anywhere,
 ## because the weakened implementation only ever existed in the disposable
-## copy, and the copy is removed.
-trap 'restore; cleanup' EXIT
+## copy, and the copy is removed. A cleanup that does not settle the copy is a
+## failure rather than a detail: `exit 1` from the exit trap turns an otherwise
+## successful run into a failed one, so a disposable tree that survives removal
+## can never be reported as a PASS.
+trap 'restore; cleanup || exit 1' EXIT
 trap 'restore; cleanup; exit 130' INT
 trap 'restore; cleanup; exit 143' TERM
 

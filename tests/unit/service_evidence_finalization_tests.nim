@@ -1216,6 +1216,62 @@ proc witnessSemanticReceiptValidity(t: TestSuite) =
     t.checkEq("RV14 the refusal is the semantic one", detail.reason,
               "not_a_diagnostic_receipt")
 
+  # ---- RV19: mandatory members that are present but null -------------------
+  ## Presence is not validity. A document that carries every mandatory key and
+  ## sets it to `null` is not the diagnostic receipt of this job: a projection
+  ## built from it would present an absence as an established measurement. Each
+  ## case below is driven through `diagnosticDocument`, so the witness observes
+  ## the boundary an operator reaches.
+  proc withNullMember(member: string): JsonNode =
+    result = diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)
+    result[member] = newJNull()
+
+  for member in ["schema_version", "subject", "observed_at", "plan",
+                 "observations", "assessment", "evidence_bytes"]:
+    let directory = published(withNullMember(member))
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV19 a receipt whose " & member & " is null is refused",
+            not detail.ok)
+    t.checkEq("RV19 the refusal of a null " & member & " is the semantic one",
+              detail.reason, "not_a_diagnostic_receipt")
+
+  # ---- RV20: an execution block that states nothing ------------------------
+  block:
+    var emptyExecution = diagnosticReceipt(%*[observedObservation("a", "1")],
+                                           %*[], %*[], 1)
+    emptyExecution["execution"] = %*{}
+    let directory = published(emptyExecution)
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV20 an empty execution block is not a diagnostic execution",
+            not detail.ok)
+    t.checkEq("RV20 the refusal is the semantic one", detail.reason,
+              "not_a_diagnostic_receipt")
+
+  # ---- RV21: two contradictory job identities ------------------------------
+  block:
+    var contradictory = diagnosticReceipt(%*[observedObservation("a", "1")],
+                                          %*[], %*[], 1)
+    contradictory["service_job_id"] = %*"job-20261214T000000Z-0002"
+    let directory = published(contradictory)
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV21 a document that states two different job identities is refused",
+            not detail.ok)
+    t.checkEq("RV21 the refusal is the semantic one", detail.reason,
+              "not_a_diagnostic_receipt")
+
+  # ---- RV22: the historical receipt is not retroactively rejected ----------
+  ## The control for RV19-RV21: a receipt of exactly the incumbent shape, with
+  ## no invented member and no stricter requirement, must still be served.
+  block:
+    let directory = published(
+      diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1))
+    defer: removeDir(directory)
+    let detail = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
+    t.check("RV22 a historically shaped receipt is still served", detail.ok)
+
   # ---- RV15: a malformed receipt (raw bytes that are not JSON) ------------
   block:
     let directory = rawPublished("{\"operation\": \"sas_diagnostics\", ")
@@ -1322,9 +1378,29 @@ proc witnessEvidenceContainment(t: TestSuite) =
           not dangling.ok)
   t.check("SY11 the dangling successor is not reported as a published absence",
           dangling.reason != "no_terminal_receipt")
-  # SY14 - and it does not let the request claim be reclaimed.
-  t.check("SY14 the request claim survives an unobservable successor",
+  # SY14 - the **terminal publication claim** survives an unobservable successor.
+  ## This witness observes publication custody, not request-claim recovery. The
+  ## file below is the `O_CREAT|O_EXCL` custodian `publishTerminalOnce` takes,
+  ## and it is what makes a published receipt immutable.
+  ##
+  ## Request-claim recovery is a different property with a different owner: the
+  ## incumbent durability witness `witnessOrphanedClaimReclaim` (W3, in
+  ## `service_durability_tests`) drives `classifyRequestClaim`,
+  ## `claimIsOrphaned` and `reclaimOrphanedClaim` over an unobservable record and
+  ## an unobservable submission intent, and establishes there that an
+  ## unobservable successor preserves an unresolved request claim while the
+  ## pre-submission states are reclaimed. The predecessor's label here claimed
+  ## that property at a boundary that observed nothing of it.
+  t.check("SY14 the terminal publication claim is present after publication",
           fileExists(paths.terminal & ".claim"))
+  # The claim is exercised rather than merely observed: a second publisher must
+  # be refused by the surviving claim instead of overwriting the receipt.
+  let republish = publishTerminalOnce(directory, jobId,
+    diagnosticReceipt(%*[observedObservation("b", "2")], %*[], %*[], 1))
+  t.check("SY14 the surviving publication claim refuses a second publisher",
+          not republish.ok)
+  t.check("SY14 the refusal states that the receipt is immutable",
+          republish.reason.contains("immutable"))
 
   # SY10 - an intermediate directory component is a symlink out of the root.
   removeFile(paths.terminal)
@@ -1337,6 +1413,49 @@ proc witnessEvidenceContainment(t: TestSuite) =
   let viaDirectory = stateOf(directory, @[], records).diagnosticDocument(jobId, 0)
   t.check("SY10 an intermediate-directory symlink escape is refused",
           not viaDirectory.ok)
+
+  # ---- SY15: a derived interpretation reached through a link ---------------
+  ## F19: the interpretation route must not establish authoritative
+  ## interpretation evidence from a document it reaches through a symbolic
+  ## link. The original receipt stays legitimately contained; only the derived
+  ## document is external. The converse is exercised first, so the refusal is
+  ## shown to be about the link rather than about the derived document.
+  block:
+    let root = uniqueTempDir("irk-f19")
+    let externalDir = uniqueTempDir("irk-f19-out")
+    defer:
+      removeDir(root)
+      removeDir(externalDir)
+    doAssert publishRecord(root, record(jobId, "sas_diagnostics", jsCompleted))
+    doAssert publishTerminalOnce(root, jobId,
+      diagnosticReceipt(%*[observedObservation("a", "1")], %*[], %*[], 1)).ok
+    let containedPaths = pathsOf(root, jobId)
+    let boundDigest = digestOf(root, jobId)
+    let serving = "0123456789abcdef0123456789abcdef01234567"
+    let boundDocument = $(derivedDocument(jobId, boundDigest, commit = serving,
+                                          timestamp = "2026-12-14T13:00:00Z"))
+    # The converse: the same correctly bound document, contained.
+    writeFile(containedPaths.root / "interpretation.json", boundDocument)
+    let contained = stateOf(root, @[], records).derivedInterpretationDocument(jobId)
+    t.check("SY15 a contained derived interpretation is served",
+            contained.ok and contained.document.hasKey("available") and
+            contained.document["available"].getBool)
+    t.check("SY15 the contained interpretation binding is verified",
+            contained.document.hasKey("binding") and
+            contained.document["binding"]["receipt_binding_verified"].getBool)
+    # The counterexample: the same bytes outside the root, reached by a link.
+    writeFile(externalDir / "interpretation.json", boundDocument)
+    removeFile(containedPaths.root / "interpretation.json")
+    createSymlink(externalDir / "interpretation.json",
+                  containedPaths.root / "interpretation.json")
+    let viaLink = stateOf(root, @[], records).derivedInterpretationDocument(jobId)
+    let established = viaLink.ok and viaLink.document.hasKey("available") and
+                      viaLink.document["available"].getBool and
+                      viaLink.document.hasKey("binding") and
+                      viaLink.document["binding"].hasKey("receipt_binding_verified") and
+                      viaLink.document["binding"]["receipt_binding_verified"].getBool
+    t.check("SY15 an external derived interpretation establishes no evidence",
+            not established)
 
 
 proc runSuite*(): int =

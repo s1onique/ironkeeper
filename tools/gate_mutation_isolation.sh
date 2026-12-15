@@ -79,6 +79,7 @@ pass() {
 
 fail() {
   echo "FAIL $1"
+  FAILED_LABELS="${FAILED_LABELS:-}$1 "
   shift
   while [ "$#" -gt 0 ]; do
     echo "    | $1"
@@ -174,8 +175,18 @@ BEFORE="$(tree_digest "$SANDBOX")"
 # The runner is started and then interrupted with SIGTERM while a mutation
 # is in flight. The runner's own trap removes the disposable copy, so the
 # weakened implementation exists only in a directory that no longer exists.
+#
+# The run is given a temporary root of **this gate's own**, so a disposable
+# tree it leaves behind is attributable to this invocation and to nothing
+# else. The predecessor let the run inherit `$TMPDIR` and then scanned all of
+# `$TMPDIR` for the disposable layout, so it also matched the orphans of
+# earlier, unrelated runs: the witness could report a leftover this gate had
+# not created. `mktemp -d` honours `$TMPDIR` and the runner mints its copy
+# there, so a root of our own still observes every place the run can write.
+RUN_TMP="$WORK/run-tmp"
+mkdir -p "$RUN_TMP"
 set +e
-env NIM="$WORK/bin/nim-slow" GATE_LOG_DIR="$WORK/logs" \
+env NIM="$WORK/bin/nim-slow" GATE_LOG_DIR="$WORK/logs" TMPDIR="$RUN_TMP" \
   IRK_MUTATION_MARKER="$WORK/mutation-in-flight" \
   bash "$SANDBOX/tools/gate_storage_non_vacuity.sh" \
   > "$WORK/interrupted.out" 2>&1 &
@@ -239,18 +250,21 @@ echo "=== the disposable tree is removed by the interrupted run ==="
 
 # The runner's temporary directory is its own; an interrupted run must not
 # leave a weakened copy of the source tree behind in the temporary area.
-# A leftover is identified by the temporary directories that hold the
-# `source/src` layout that the runner creates.
+#
+# The root scanned here is the one this gate handed to the run, so anything
+# found in it was minted during this invocation. The predecessor scanned the
+# whole of `$TMPDIR` for a `source/src` layout, which also matched leftovers
+# of earlier runs - the witness could not tell its own orphan from someone
+# else's, and could therefore fail for a reason it had not created.
 LEFTOVER=""
-for d in "${TMPDIR:-/tmp}"/tmp.*; do
-  [ -d "$d/source/src" ] || continue
-  LEFTOVER="$d"
-  break
+for d in "$RUN_TMP"/tmp.*; do
+  [ -d "$d" ] || continue
+  LEFTOVER="${LEFTOVER}${LEFTOVER:+ }$d"
 done
 if [ -n "$LEFTOVER" ]; then
-  fail "interrupted-cleanup: a disposable source tree was left behind: $LEFTOVER"
+  fail "interrupted-cleanup: a disposable tree was left behind: $LEFTOVER"
 else
-  pass "interrupted-cleanup: no disposable source tree was left behind"
+  pass "interrupted-cleanup: no disposable tree was left behind"
 fi
 
 echo
@@ -367,6 +381,58 @@ else
 fi
 
 echo
+echo "=== a disposable tree that cannot be removed cannot pass silently ==="
+
+# A removal that fails must be reported and must not yield a verdict. The `rm`
+# the runner reaches is replaced on `PATH` by one that refuses, so the removal
+# genuinely fails; the run is driven down its fast refusal path so that nothing
+# but the cleanup runs. The predecessor swallowed this case: `cleanup` declined
+# to remove the directory and said nothing, so a surviving weakened copy was
+# indistinguishable from a settled one.
+NOFAIL_BIN="$WORK/nofail-bin"
+mkdir -p "$NOFAIL_BIN"
+cat > "$NOFAIL_BIN/rm" <<'EOF'
+#!/bin/sh
+# Refuses every removal, so the disposable tree survives.
+exit 1
+EOF
+chmod +x "$NOFAIL_BIN/rm"
+
+CLEAN_TMP="$WORK/cleanup-tmp"
+mkdir -p "$CLEAN_TMP"
+set +e
+env PATH="$NOFAIL_BIN:$PATH" TMPDIR="$CLEAN_TMP" GATE_LOG_DIR="$WORK/logs" \
+  IRK_NONVACUITY_PHASES=not-a-phase-of-this-gate \
+  bash "$SANDBOX/tools/gate_storage_non_vacuity.sh" \
+  > "$WORK/cleanup-failure.out" 2>&1
+CLEAN_STATUS=$?
+set -e
+
+CLEAN_SURVIVOR=""
+for d in "$CLEAN_TMP"/tmp.*; do
+  [ -d "$d" ] || continue
+  CLEAN_SURVIVOR="$d"
+  break
+done
+
+if [ "$CLEAN_STATUS" -eq 0 ]; then
+  fail "cleanup-failure: a run whose disposable tree survived removal exited 0" \
+    "exit status ${CLEAN_STATUS}"
+elif grep -q 'gate: PASS storage-non-vacuity' "$WORK/cleanup-failure.out"; then
+  fail "cleanup-failure: a run whose disposable tree survived removal published a PASS"
+  tail -5 "$WORK/cleanup-failure.out" | sed 's/^/    | /'
+elif ! grep -q 'disposable tree survived removal' "$WORK/cleanup-failure.out"; then
+  fail "cleanup-failure: the surviving disposable tree was not reported" \
+    "the run failed for some other reason, so this control proves nothing"
+  tail -5 "$WORK/cleanup-failure.out" | sed 's/^/    | /'
+elif [ -z "$CLEAN_SURVIVOR" ]; then
+  fail "cleanup-failure: the control produced no surviving tree" \
+    "so the witness would have passed without exercising a removal failure"
+else
+  pass "cleanup-failure: a disposable tree that survived removal failed the run"
+fi
+
+echo
 echo "=== an abandoned run must not publish a PASS ==="
 
 # A run that is abandoned does not reach the verdict. The runner's verdict
@@ -383,7 +449,12 @@ echo
 echo "=== summary ==="
 echo "passed: ${PASSED}  failed: ${FAILED}"
 if [ "$FAILED" -gt 0 ]; then
-  echo "RESULT: FAIL — an injected interruption reached the primary tree"
+  # The verdict names the witnesses that actually failed. The predecessor
+  # printed "an injected interruption reached the primary tree" for every
+  # non-zero tally, including the interrupted-cleanup leftover, where the
+  # primary tree had just been observed to be byte-identical: a verdict that
+  # named a property the gate had reported to hold.
+  echo "RESULT: FAIL — ${FAILED} interruption witness(es) failed:${FAILED_LABELS:- (unlabelled)}"
   exit 1
 fi
 echo "RESULT: PASS — every injected interruption was contained"

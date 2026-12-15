@@ -1252,6 +1252,57 @@ func diagnosticReceiptFailure(node: JsonNode, jobId: string): string =
   if missing.len > 0:
     return "the document omits the mandatory member(s) " & missing.join(", ") &
       ", so it is not a complete diagnostic receipt"
+  # ---- the mandatory members must also be **valid** ------------------------
+  # Presence alone is not validity. A document that carries every mandatory key
+  # and sets it to `null` establishes nothing, and a projection built from it
+  # would publish an absence as an established measurement: a null `observations`
+  # would present "the acquisition observed nothing" for a document that never
+  # made that statement.
+  #
+  # The kinds checked below are the ones the incumbent evidence actually
+  # publishes, so no shape is invented and the historical receipt is not
+  # retroactively rejected: the historical receipt of `job-20261214T122710Z-0001`
+  # states `schema_version` as an integer, `subject` as a ten-member object,
+  # `observed_at` as a timestamp string, `plan` as an **array**, `observations`
+  # as an array, `assessment` as an object, `evidence_bytes` as an **integer**
+  # and `evidence_complete` as a boolean, while the fixtures publish `plan` as an
+  # object and `evidence_bytes` as an object. A member is therefore accepted in
+  # either published shape and refused when it is null, empty or of a kind
+  # neither shape uses.
+  if node["schema_version"].kind != JInt:
+    return "the document does not state an integer schema_version"
+  if node["subject"].kind != JObject or node["subject"].len == 0:
+    return "the document states no subject"
+  if node["observed_at"].kind != JString or
+     node["observed_at"].getStr.len == 0:
+    return "the document states no observation instant"
+  if node["plan"].kind notin {JObject, JArray}:
+    return "the document publishes no plan"
+  if node["observations"].kind != JArray:
+    return "the document publishes no observation list"
+  if node["assessment"].kind != JObject:
+    return "the document publishes no assessment"
+  if node["evidence_bytes"].kind notin {JInt, JObject}:
+    return "the document publishes no captured-byte count"
+  if node["evidence_complete"].kind != JBool:
+    return "the document does not state whether its evidence is complete"
+  # ---- the execution block must state an execution -------------------------
+  # An empty execution object is the shape of a report that carries the member
+  # without making the statement the member exists to make.
+  if not node["execution"].hasKey("state") or
+     textField(node["execution"], "state").len == 0:
+    return "the execution block states no execution state"
+  # ---- two contradictory job identities ------------------------------------
+  # A document that names one job in `job_id` and another in `service_job_id`
+  # does not establish which operation it is the evidence of, so it is refused
+  # rather than attributed to whichever member was read first.
+  let statedJobId = textField(node, "job_id")
+  let statedServiceJobId = textField(node, "service_job_id")
+  if statedJobId.len > 0 and statedServiceJobId.len > 0 and
+     statedJobId != statedServiceJobId:
+    return "the document states job_id \"" & statedJobId & "\" and " &
+      "service_job_id \"" & statedServiceJobId & "\", so it does not " &
+      "establish which operation it is the evidence of"
   ""
 
 proc linkEscape(stateDirectory, path: string): string =
@@ -1446,6 +1497,27 @@ proc derivedInterpretationDocument*(state: ServiceState, jobId: string):
   if notDiagnostic.len > 0:
     return (ok: false, reason: "receipt_not_diagnostic", document: newJNull())
   let derivedPath = paths.root / DerivedInterpretationFile
+  # F19: the derived interpretation is this service's own artefact, so it must be
+  # reached through real components exactly as the receipt is. A symbolic link is
+  # a namespace entry that can name bytes this service never wrote, including
+  # bytes outside the state root, so a document reached through one establishes
+  # no interpretation - the same rule the receipt already obeys.
+  #
+  # The receipt check above does not cover this: a link at the *interpretation*
+  # path left the receipt legitimately contained and was, in the predecessor,
+  # bound as if the service had published it.
+  if linkEscape(state.config.stateDirectory, derivedPath).len > 0:
+    var limitation = newJObject()
+    limitation["available"] = newJBool(false)
+    limitation["state"] = newJString("not_contained")
+    limitation["reason"] = newJString("the stored corrected interpretation is " &
+      "reached through a symbolic link, so it is not presented; a link is not " &
+      "an artefact this service published, this is not a statement that no " &
+      "interpretation was produced, and the original terminal receipt remains " &
+      "available")
+    limitation["original_receipt_available"] = newJBool(true)
+    limitation["job_id"] = newJString(found.record.jobId)
+    return (ok: true, reason: "derived_not_contained", document: limitation)
   let derivedRead = observeFile(derivedPath, DerivedDocumentLimitBytes)
   if derivedRead.kind != fokPresent:
     var limitation = newJObject()
