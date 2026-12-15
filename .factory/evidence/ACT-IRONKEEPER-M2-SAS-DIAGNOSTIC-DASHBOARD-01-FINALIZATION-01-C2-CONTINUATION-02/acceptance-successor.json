@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "document": "successor acceptance matrix (append-only)",
+  "append_only_note": "This file is a NEW record. It does not modify, and must not be read as modifying, the predecessor acceptance-results.json or acceptance-continuation.json, which remain untouched historical snapshots of what had been observed when they were written.",
+  "entry_subject": "ee87831746c9fe2ea585090cfbeadb5606891e65",
+  "entry_tree": "c1a545e77276f9901d9c5c0987b487add28d29e6",
+  "correction_subject": "6fc80c2891b5aa5854591728ba3aaa43182c6cfd",
+  "correction_tree": "64e0a76b140270fce017605c69a833efd2768e9a",
+  "correction_parent": "ee87831746c9fe2ea585090cfbeadb5606891e65",
+  "observed_on": "root@192.168.50.201, Nim 2.4.2, ORC, IRK_DEPS_PATH=/opt/nimdeps/jschema/src",
+  "findings": {
+    "F01": {"disposition": "NOT_EXECUTED", "note": "linked-worktree mutation runner is W3; no MR01-MR08 run"},
+    "F02": {"disposition": "REPRODUCED_CORRECTED", "witnesses": "BR16-BR22 green", "reversal": "7/123 fail: BR17 BR18 BR20", "restored_digest": "2c659bc68164f659269509a13ddcc8c4eb80e902023123e89cc7b6a62cc89771"},
+    "F03": {"disposition": "REPRODUCED_CORRECTED", "witnesses": "SY01-SY08 green (SY08 via service-durability 300 checks)", "reversal": "1/180 fail: SY02; 1/180 fail: SY04", "restored_digest": "5c387df327dec59ac93893b55f894fe83d0a243548d14742572f44ceb6452e8b", "limitation": "SY03 is green but does not independently discriminate containment; the containment question is enforced by SY04"},
+    "F04": {"disposition": "REPRODUCED_CORRECTED", "witnesses": "RV01-RV09 green", "reversal": "4/172 fail: RV07 x3, RV03", "restored_digest": "6ba81a19d77f1f160550b72506761348aef721b6067201ecda3958c884c239f4"},
+    "F05": {"disposition": "NOT_EXECUTED", "note": "H18-H24 and the _derived_hours converses were not executed"},
+    "F06": {"disposition": "REPRODUCED_CORRECTED", "witnesses": "11/11 JXA cache checks green", "reversal": "3/11 fail against the entry source"},
+    "F07": {"disposition": "REPRODUCED_CORRECTED", "witnesses": "as F06", "reversal": "as F06"},
+    "F08": {"disposition": "REPRODUCED_CORRECTED", "witnesses": "BR23-BR27 green", "reversal": "8/137 fail: BR23 BR24 BR26 BR27 (BR25 correctly still passes)", "restored_digest": "cab8a427f131a7dde604c7441ffffe1abaeef57711e9884cdbf2876c6404a557"},
+    "F09": {"disposition": "REPRODUCED_CORRECTED", "witnesses": "F09-01..F09-05 green", "reversal": "1/156 fail: F09-05", "restored_digest": "8348ee4b8af4c2b7015b62d73e82a596c3cdee1b9766e8fe4224a3b4f4209a65"},
+    "F10": {"disposition": "BLOCKED", "note": "this matrix supersedes nothing; AC01-AC46 and AC01-AC70 are not reconciled and no double-count adjudication was performed"},
+    "F11": {"disposition": "REPRODUCED_CORRECTED", "note": "git diff --check ee87831..HEAD exits 0"}
+  },
+  "predecessor_conditions": "AC01-AC46 (predecessor) and AC01-AC70 (continuation) were NOT re-adjudicated in this ACT. Their historical files are conserved unchanged and their outcomes are not transferred to the correction subject.",
+  "release_conditions": {
+    "RC01": "ESTABLISHED", "RC02": "ESTABLISHED", "RC03": "NOT_MET",
+    "RC04": "ESTABLISHED", "RC05": "ESTABLISHED", "RC06": "ESTABLISHED",
+    "RC07": "ESTABLISHED", "RC08": "ESTABLISHED", "RC09": "NOT_EXECUTED",
+    "RC10": "PARTIAL", "RC11": "PARTIAL", "RC12": "NOT_EXECUTED",
+    "RC13": "BLOCKED", "RC14": "NOT_EXECUTED", "RC15": "NOT_EXECUTED",
+    "RC16": "PARTIAL", "RC17": "ESTABLISHED", "RC18": "PARTIAL",
+    "RC19": "ESTABLISHED", "RC20": "NOT_EXECUTED", "RC21": "NOT_EXECUTED",
+    "RC22": "NOT_EXECUTED", "RC23": "NOT_EXECUTED", "RC24": "NOT_EXECUTED",
+    "RC25": "NOT_EXECUTED", "RC26": "NOT_EXECUTED", "RC27": "NOT_EXECUTED",
+    "RC28": "NOT_EXECUTED", "RC29": "NOT_EXECUTED", "RC30": "NOT_EXECUTED",
+    "RC31": "NOT_EXECUTED", "RC32": "ESTABLISHED", "RC33": "NOT_EXECUTED",
+    "RC34": "NOT_EXECUTED", "RC35": "ESTABLISHED", "RC36": "PARTIAL",
+    "RC37": "NOT_EXECUTED", "RC38": "PARTIAL"
+  },
+  "terminal_disposition": "IRONKEEPER_DIAGNOSTIC_DASHBOARD_CORRECTION_INCOMPLETE"
+}
