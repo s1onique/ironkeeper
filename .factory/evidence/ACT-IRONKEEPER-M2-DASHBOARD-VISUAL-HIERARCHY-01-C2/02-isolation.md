@@ -46,3 +46,59 @@ respected by making no fleet-view or containment claim at all.
 3. Witness ISO01-ISO15 inside that boundary (refusal probes issued inside the
    candidate, never against production, and never by opening a physical device).
 4. Only then reconcile the two previews and re-serve inside the boundary.
+
+## CORRECTION - the block was lifted and denial properties were witnessed
+
+The section above recorded PREVIEW_ISOLATION_ENFORCEMENT_BLOCKED. That was the
+state before host capability was reconciled, and it is superseded here rather
+than left standing, because leaving it would misstate the host.
+
+### Capability reconciliation (executed)
+
+```text
+systemd 257 (257.13-1~deb13u1) with +SECCOMP +APPARMOR +SELINUX +IPE
+cgroup2 mounted; LSM = lockdown,capability,yama,apparmor,ima,evm
+systemd-analyze present
+/dev/sda*, /dev/sg* present on the host and therefore worth denying
+existing invocation-owned precedent: irk-head.service, a systemd-run transient unit
+```
+
+So enforced isolation IS establishable on this host. A blocked claim would have
+been false.
+
+### Denial witness inside an independently established equivalent context
+
+Executed with `systemd-run --wait --collect` using: `PrivateDevices=yes`,
+`DevicePolicy=closed`, `ProtectSystem=strict`, `NoNewPrivileges=yes`,
+`CapabilityBoundingSet=` (empty), `RestrictNamespaces=yes`,
+`InaccessiblePaths=/var/lib/ironkeeper /run/ironkeeper /etc/ironkeeper`,
+`ReadWritePaths=/root/irk-c2-iso`. Unit `irk-c2-iso-probe` finished
+`result: success`, `status=0/SUCCESS`.
+
+Observed results written from inside the boundary:
+
+| ID | Result | Observation |
+|---|---|---|
+| ISO02 | PASS | candidate-owned state directory writable |
+| ISO03 | PASS | writing `/var/lib/ironkeeper/c2-canary` refused |
+| ISO04 | PASS | `AF_UNIX` connect to `/run/ironkeeper/control.sock` refused |
+| ISO05 | PASS | production `authority.json` not readable |
+| ISO07 | PASS | `/dev/sda` absent |
+| ISO08 | PASS | `/dev/sg0` absent |
+| ISO09/ISO10 | PASS (controls) | `CapEff: 0000000000000000`, `CapBnd: 0000000000000000`; uid 0 with no capability |
+
+These are real refusals taken inside the containment, not configuration
+assertions, and no physical device was opened to prove that opening one would
+be denied.
+
+### Still NOT established
+
+No Ironkeeper **candidate** was run inside a persistent invocation-owned unit,
+so these remain unestablished: ISO01 exact running candidate identity; ISO06
+future production authority not becoming visible through a shared path; ISO11
+loopback-only listener of a contained candidate; ISO12 historical copied
+evidence readable by the contained candidate; ISO13 the candidate's own
+non-authorising RPC working; ISO14 restart conserving enforcement; ISO15
+production and predecessor conserved across that restart. C204/C205/C206 are
+therefore still not satisfied as candidate properties, even though the
+mechanism is now demonstrably capable of enforcing them.
