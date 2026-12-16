@@ -1,0 +1,1944 @@
+{
+  "schema_version": 1,
+  "available": true,
+  "subject": {
+    "device_key": "8:144",
+    "registration": "18",
+    "kernel_name": "sdj",
+    "wwn": "naa.5000c50059ad07db",
+    "serial": "6XS362L10000B2399EB6",
+    "vendor": "IBM-ESXS",
+    "model": "ST9900805SS",
+    "firmware": "B55E",
+    "capacity_bytes": "900185481216",
+    "transport": "sas"
+  },
+  "observed_at": "2026-12-14T12:27:10Z",
+  "plan": [
+    "supported_pages",
+    "supported_subpages",
+    "write_error_counters",
+    "read_error_counters",
+    "verify_error_counters",
+    "non_medium_errors",
+    "temperature",
+    "lifetime_cycles",
+    "self_test_results",
+    "background_scan",
+    "pending_defects",
+    "protocol_port",
+    "vendor_page_2f"
+  ],
+  "capabilities": [
+    {
+      "page": "0x00/0x00",
+      "command": "LOG SENSE 0x00/0x00",
+      "cdb": "4d00400000000000fc00",
+      "evidence_id": "cmd-1",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 252,
+      "available_length": 24,
+      "raw_bytes": 24,
+      "evidence_ref": "scsi:LOG SENSE 0x00/0x00:24B",
+      "timestamp": "2026-12-14T12:27:10Z",
+      "decoder": "irk-scsi-log-v1",
+      "advertisement": {
+        "honoured": true,
+        "complete": true,
+        "outcome": "observed",
+        "declared_length": 20,
+        "available_length": 20,
+        "pairs": 20
+      }
+    },
+    {
+      "page": "0x00/0xFF",
+      "command": "LOG SENSE 0x00/0xFF",
+      "cdb": "4d0040ff00000003fc00",
+      "evidence_id": "cmd-2",
+      "support": "observed_unsupported",
+      "outcome": "device_rejected",
+      "evidence": "the device rejected the subpage code field of this request, which is CDB byte 3 (sense_key=0x05 asc=0x24 ascq=0x00)",
+      "sense_class": "invalid_field",
+      "sense": "sense_key=0x05 asc=0x24 ascq=0x00",
+      "command_rejected": false,
+      "field_rejected": "subpage code",
+      "requested_length": 1020,
+      "available_length": 0,
+      "raw_bytes": 0,
+      "evidence_ref": "scsi:LOG SENSE 0x00/0xFF:0B",
+      "timestamp": "2026-12-14T12:27:10Z",
+      "decoder": "irk-scsi-log-v1",
+      "advertisement": {
+        "honoured": false,
+        "complete": false,
+        "outcome": "not_attempted",
+        "declared_length": 0,
+        "available_length": 0,
+        "pairs": 0
+      }
+    },
+    {
+      "page": "0x02/0x00",
+      "command": "LOG SENSE 0x02/0x00",
+      "cdb": "4d004200000000010000",
+      "evidence_id": "cmd-3",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 256,
+      "available_length": 80,
+      "raw_bytes": 80,
+      "evidence_ref": "scsi:LOG SENSE 0x02/0x00:80B",
+      "timestamp": "2026-12-14T12:27:10Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x03/0x00",
+      "command": "LOG SENSE 0x03/0x00",
+      "cdb": "4d004300000000010000",
+      "evidence_id": "cmd-4",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 256,
+      "available_length": 88,
+      "raw_bytes": 88,
+      "evidence_ref": "scsi:LOG SENSE 0x03/0x00:88B",
+      "timestamp": "2026-12-14T12:27:10Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x05/0x00",
+      "command": "LOG SENSE 0x05/0x00",
+      "cdb": "4d004500000000010000",
+      "evidence_id": "cmd-5",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 256,
+      "available_length": 64,
+      "raw_bytes": 64,
+      "evidence_ref": "scsi:LOG SENSE 0x05/0x00:64B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x06/0x00",
+      "command": "LOG SENSE 0x06/0x00",
+      "cdb": "4d004600000000010000",
+      "evidence_id": "cmd-6",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 256,
+      "available_length": 20,
+      "raw_bytes": 20,
+      "evidence_ref": "scsi:LOG SENSE 0x06/0x00:20B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x0D/0x00",
+      "command": "LOG SENSE 0x0D/0x00",
+      "cdb": "4d004d00000000010000",
+      "evidence_id": "cmd-7",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 256,
+      "available_length": 16,
+      "raw_bytes": 16,
+      "evidence_ref": "scsi:LOG SENSE 0x0D/0x00:16B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x0E/0x00",
+      "command": "LOG SENSE 0x0E/0x00",
+      "cdb": "4d004e00000000010000",
+      "evidence_id": "cmd-8",
+      "support": "observed_unsupported",
+      "outcome": "device_rejected",
+      "evidence": "the device rejected bit 5 of CDB byte 2, which lies in the page code field (sense_key=0x05 asc=0x24 ascq=0x00)",
+      "sense_class": "invalid_field",
+      "sense": "sense_key=0x05 asc=0x24 ascq=0x00",
+      "command_rejected": false,
+      "field_rejected": "page code",
+      "requested_length": 256,
+      "available_length": 0,
+      "raw_bytes": 0,
+      "evidence_ref": "scsi:LOG SENSE 0x0E/0x00:0B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x10/0x00",
+      "command": "LOG SENSE 0x10/0x00",
+      "cdb": "4d005000000000040000",
+      "evidence_id": "cmd-9",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 1024,
+      "available_length": 404,
+      "raw_bytes": 404,
+      "evidence_ref": "scsi:LOG SENSE 0x10/0x00:404B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x15/0x00",
+      "command": "LOG SENSE 0x15/0x00",
+      "cdb": "4d005500000000040000",
+      "evidence_id": "cmd-10",
+      "support": "observed_supported",
+      "outcome": "truncated",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 1024,
+      "available_length": 1024,
+      "raw_bytes": 1024,
+      "evidence_ref": "scsi:LOG SENSE 0x15/0x00:1024B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1",
+      "detail": "parameter 0x002A runs past the end of the page"
+    },
+    {
+      "page": "0x15/0x01",
+      "command": "LOG SENSE 0x15/0x01",
+      "cdb": "4d005501000000040000",
+      "evidence_id": "cmd-11",
+      "support": "observed_unsupported",
+      "outcome": "device_rejected",
+      "evidence": "the device rejected the subpage code field of this request, which is CDB byte 3 (sense_key=0x05 asc=0x24 ascq=0x00)",
+      "sense_class": "invalid_field",
+      "sense": "sense_key=0x05 asc=0x24 ascq=0x00",
+      "command_rejected": false,
+      "field_rejected": "subpage code",
+      "requested_length": 1024,
+      "available_length": 0,
+      "raw_bytes": 0,
+      "evidence_ref": "scsi:LOG SENSE 0x15/0x01:0B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x18/0x00",
+      "command": "LOG SENSE 0x18/0x00",
+      "cdb": "4d005800000000040000",
+      "evidence_id": "cmd-12",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 1024,
+      "available_length": 220,
+      "raw_bytes": 220,
+      "evidence_ref": "scsi:LOG SENSE 0x18/0x00:220B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1"
+    },
+    {
+      "page": "0x2F/0x00",
+      "command": "LOG SENSE 0x2F/0x00",
+      "cdb": "4d006f00000000040000",
+      "evidence_id": "cmd-13",
+      "support": "observed_supported",
+      "outcome": "observed",
+      "evidence": "",
+      "sense_class": "none",
+      "sense": "sense_key=unknown asc=unknown ascq=unknown",
+      "command_rejected": false,
+      "requested_length": 1024,
+      "available_length": 16,
+      "raw_bytes": 16,
+      "evidence_ref": "scsi:LOG SENSE 0x2F/0x00:16B",
+      "timestamp": "2026-12-14T12:27:11Z",
+      "decoder": "irk-scsi-log-v1"
+    }
+  ],
+  "observations": [
+    {
+      "name": "scsi.pending_defect_count",
+      "status": "unavailable",
+      "value": "",
+      "unit": "defects",
+      "source": "/dev/sdj",
+      "source_field": "0x15/0x01 parameter 0x0000 via cmd-11",
+      "collected_at": "2026-12-14T12:27:11Z",
+      "reason": "the device rejected the subpage code field of this request, which is CDB byte 3 (sense_key=0x05 asc=0x24 ascq=0x00)"
+    },
+    {
+      "name": "scsi.background_scan_status",
+      "status": "observed",
+      "value": "waiting_bms_interval_timer",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x15/0x00 status parameter via cmd-10",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.background_power_on_minutes",
+      "status": "observed",
+      "value": "2081448",
+      "unit": "minutes",
+      "source": "/dev/sdj",
+      "source_field": "0x15/0x00 accumulated power on time via cmd-10",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.background_power_on_hours",
+      "status": "derived",
+      "value": "34690",
+      "unit": "hours",
+      "source": "/dev/sdj",
+      "source_field": "0x15/0x00 accumulated power on time divided by 60 via cmd-10",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.write_errors.corrected_total",
+      "status": "observed",
+      "value": "0",
+      "unit": "errors",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-3",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.write_errors.uncorrected_total",
+      "status": "observed",
+      "value": "0",
+      "unit": "errors",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-3",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.write_errors.bytes_processed",
+      "status": "observed",
+      "value": "85837179589912",
+      "unit": "bytes",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-3",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.write_errors.correction_invocations",
+      "status": "observed",
+      "value": "0",
+      "unit": "invocations",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-3",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.read_errors.corrected_total",
+      "status": "observed",
+      "value": "1950544535",
+      "unit": "errors",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-4",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.read_errors.uncorrected_total",
+      "status": "observed",
+      "value": "0",
+      "unit": "errors",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-4",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.read_errors.bytes_processed",
+      "status": "observed",
+      "value": "1433037704762096",
+      "unit": "bytes",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-4",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.read_errors.correction_invocations",
+      "status": "observed",
+      "value": "0",
+      "unit": "invocations",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-4",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.verify_errors.corrected_total",
+      "status": "observed",
+      "value": "796988762",
+      "unit": "errors",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-5",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.verify_errors.uncorrected_total",
+      "status": "observed",
+      "value": "0",
+      "unit": "errors",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-5",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.verify_errors.bytes_processed",
+      "status": "observed",
+      "value": "305229452611080",
+      "unit": "bytes",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-5",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.verify_errors.correction_invocations",
+      "status": "observed",
+      "value": "1",
+      "unit": "invocations",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-5",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.non_medium_errors",
+      "status": "observed",
+      "value": "55887",
+      "unit": "errors",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-6",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.temperature_current",
+      "status": "observed",
+      "value": "29",
+      "unit": "celsius",
+      "source": "/dev/sdj",
+      "source_field": "gauge via cmd-7",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.start_stop_count",
+      "status": "unavailable",
+      "value": "",
+      "unit": "",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-8",
+      "collected_at": "2026-12-14T12:27:11Z",
+      "reason": "the device did not report this counter"
+    },
+    {
+      "name": "scsi.load_unload_count",
+      "status": "unavailable",
+      "value": "",
+      "unit": "",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-8",
+      "collected_at": "2026-12-14T12:27:11Z",
+      "reason": "the device did not report this counter"
+    },
+    {
+      "name": "scsi.specified_start_stop_cycles",
+      "status": "unavailable",
+      "value": "",
+      "unit": "",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-8",
+      "collected_at": "2026-12-14T12:27:11Z",
+      "reason": "the device did not report this counter"
+    },
+    {
+      "name": "scsi.specified_load_unload_cycles",
+      "status": "unavailable",
+      "value": "",
+      "unit": "",
+      "source": "/dev/sdj",
+      "source_field": "monotonic via cmd-8",
+      "collected_at": "2026-12-14T12:27:11Z",
+      "reason": "the device did not report this counter"
+    },
+    {
+      "name": "scsi.self_test_entries",
+      "status": "observed",
+      "value": "20",
+      "unit": "entries",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_1.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_2.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_3.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_4.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_5.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_6.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_7.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_8.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_9.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_10.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_11.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_12.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_13.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_14.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_15.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_16.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_17.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_18.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_19.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.self_test_20.result",
+      "status": "observed",
+      "value": "completed",
+      "unit": "state",
+      "source": "/dev/sdj",
+      "source_field": "0x10/0x00 result code 0 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.capability.00_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x00/0x00 via cmd-1",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.capability.00_FF",
+      "status": "unsupported",
+      "value": "observed_unsupported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x00/0xFF via cmd-2",
+      "collected_at": "2026-12-14T12:27:10Z",
+      "reason": "the device rejected the subpage code field of this request, which is CDB byte 3 (sense_key=0x05 asc=0x24 ascq=0x00)"
+    },
+    {
+      "name": "scsi.capability.02_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x02/0x00 via cmd-3",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.capability.03_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x03/0x00 via cmd-4",
+      "collected_at": "2026-12-14T12:27:10Z"
+    },
+    {
+      "name": "scsi.capability.05_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x05/0x00 via cmd-5",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.capability.06_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x06/0x00 via cmd-6",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.capability.0D_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x0D/0x00 via cmd-7",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.capability.0E_00",
+      "status": "unsupported",
+      "value": "observed_unsupported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x0E/0x00 via cmd-8",
+      "collected_at": "2026-12-14T12:27:11Z",
+      "reason": "the device rejected bit 5 of CDB byte 2, which lies in the page code field (sense_key=0x05 asc=0x24 ascq=0x00)"
+    },
+    {
+      "name": "scsi.capability.10_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x10/0x00 via cmd-9",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.capability.15_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x15/0x00 via cmd-10",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.capability.15_01",
+      "status": "unsupported",
+      "value": "observed_unsupported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x15/0x01 via cmd-11",
+      "collected_at": "2026-12-14T12:27:11Z",
+      "reason": "the device rejected the subpage code field of this request, which is CDB byte 3 (sense_key=0x05 asc=0x24 ascq=0x00)"
+    },
+    {
+      "name": "scsi.capability.18_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x18/0x00 via cmd-12",
+      "collected_at": "2026-12-14T12:27:11Z"
+    },
+    {
+      "name": "scsi.capability.2F_00",
+      "status": "observed",
+      "value": "observed_supported",
+      "unit": "capability",
+      "source": "/dev/sdj",
+      "source_field": "LOG SENSE 0x2F/0x00 via cmd-13",
+      "collected_at": "2026-12-14T12:27:11Z"
+    }
+  ],
+  "pending_defects": {
+    "outcome": "device_rejected",
+    "count_observed": false,
+    "count": "",
+    "agreement": "",
+    "records_complete": false,
+    "truncated": false,
+    "detail": "the device rejected the subpage code field of this request, which is CDB byte 3 (sense_key=0x05 asc=0x24 ascq=0x00)",
+    "records": []
+  },
+  "self_test_history": [
+    {
+      "index": 1,
+      "test": "background_long",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "34063",
+      "in_progress": false,
+      "lba_first_failure": "",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 2,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 3,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 4,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 5,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 6,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 7,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 8,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 9,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 10,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 11,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 12,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 13,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 14,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 15,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 16,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 17,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 18,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 19,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    },
+    {
+      "index": 20,
+      "test": "default",
+      "result": "completed",
+      "segment": 0,
+      "power_on_hours": "0",
+      "in_progress": false,
+      "lba_first_failure": "0",
+      "sense_key": 0,
+      "asc": 0,
+      "ascq": 0
+    }
+  ],
+  "error_counters": [
+    {
+      "direction": "write",
+      "outcome": "observed",
+      "corrected_total": {
+        "present": true,
+        "value": "0",
+        "unit": "errors",
+        "kind": "monotonic"
+      },
+      "uncorrected_total": {
+        "present": true,
+        "value": "0",
+        "unit": "errors",
+        "kind": "monotonic"
+      },
+      "bytes_processed": {
+        "present": true,
+        "value": "85837179589912",
+        "unit": "bytes",
+        "kind": "monotonic"
+      },
+      "correction_invocations": {
+        "present": true,
+        "value": "0",
+        "unit": "invocations",
+        "kind": "monotonic"
+      }
+    },
+    {
+      "direction": "read",
+      "outcome": "observed",
+      "corrected_total": {
+        "present": true,
+        "value": "1950544535",
+        "unit": "errors",
+        "kind": "monotonic"
+      },
+      "uncorrected_total": {
+        "present": true,
+        "value": "0",
+        "unit": "errors",
+        "kind": "monotonic"
+      },
+      "bytes_processed": {
+        "present": true,
+        "value": "1433037704762096",
+        "unit": "bytes",
+        "kind": "monotonic"
+      },
+      "correction_invocations": {
+        "present": true,
+        "value": "0",
+        "unit": "invocations",
+        "kind": "monotonic"
+      }
+    },
+    {
+      "direction": "verify",
+      "outcome": "observed",
+      "corrected_total": {
+        "present": true,
+        "value": "796988762",
+        "unit": "errors",
+        "kind": "monotonic"
+      },
+      "uncorrected_total": {
+        "present": true,
+        "value": "0",
+        "unit": "errors",
+        "kind": "monotonic"
+      },
+      "bytes_processed": {
+        "present": true,
+        "value": "305229452611080",
+        "unit": "bytes",
+        "kind": "monotonic"
+      },
+      "correction_invocations": {
+        "present": true,
+        "value": "1",
+        "unit": "invocations",
+        "kind": "monotonic"
+      }
+    }
+  ],
+  "non_medium_errors": {
+    "present": true,
+    "value": "55887",
+    "unit": "errors",
+    "kind": "monotonic"
+  },
+  "temperature": {
+    "present": true,
+    "value": "29",
+    "unit": "celsius",
+    "kind": "gauge"
+  },
+  "lifetime": {
+    "manufactured_year": "",
+    "manufactured_week": "",
+    "start_stop": {
+      "present": false,
+      "value": "",
+      "unit": "",
+      "kind": "monotonic"
+    },
+    "load_unload": {
+      "present": false,
+      "value": "",
+      "unit": "",
+      "kind": "monotonic"
+    },
+    "specified_start_stop": {
+      "present": false,
+      "value": "",
+      "unit": "",
+      "kind": "monotonic"
+    },
+    "specified_load_unload": {
+      "present": false,
+      "value": "",
+      "unit": "",
+      "kind": "monotonic"
+    }
+  },
+  "limitations": [
+    "the protocol-specific port page is preserved as an inventory of parameter codes and bytes; per-PHY counters are observed through sysfs and are never decoded from those bytes",
+    "this decoder does not read the informational exceptions log page, so no informational-exception observation is claimed by this document"
+  ],
+  "evidence_bytes": 1956,
+  "evidence_complete": true,
+  "assessment": {
+    "planned_commands": 13,
+    "issued_commands": 13,
+    "executed_commands": 13,
+    "answered_commands": 10,
+    "refused_commands": 0,
+    "unattempted_commands": 0,
+    "observed_pages": 10,
+    "unsupported_pages": 3,
+    "command_unsupported": 0,
+    "failed_pages": 0,
+    "enumeration_problems": 1,
+    "contradictory_pages": 0,
+    "pending_defects": "device_rejected",
+    "background_scan": "malformed",
+    "missing_measurements": [
+      "background_scan"
+    ],
+    "completeness": "partial",
+    "detail": "the diagnostic operation planned 13 question(s), issued 13, answered 10, was refused 0 and left 0 unattempted; it established 10 observed page(s), 3 unsupported page(s), 0 unsupported command(s) and 0 failed transfer(s); 1 enumeration(s) did not establish a complete advertisement and 0 probe(s) contradicted one; it establishes no surface coverage and no media acceptance"
+  },
+  "provenance": {
+    "original": "terminal_receipt",
+    "original_statement": "the members copied below are the receipt's own statements, published verbatim",
+    "derived": "service_projection",
+    "derived_statement": "the acquisition summary, the event page and the distributions are derived by the service from the receipt's decoded roster",
+    "observed_at": "2026-12-14T12:27:10Z"
+  },
+  "acquisition": {
+    "available": true,
+    "outcome": "malformed",
+    "status": "waiting_bms_interval_timer",
+    "events_complete": false,
+    "acquisition_scope": "captured_bytes / declared_bytes describe how much of the background-scan results page was retrieved; they are not surface coverage and never state how much of the medium has been read",
+    "evidence_state": "malformed",
+    "evidence_reason": "the background-scan page was acquired but did not decode, so it establishes no event roster; any byte counts beside it are an acquisition fact, not a decoded one",
+    "acquisition_complete": false,
+    "event_count": 41,
+    "page_size": 50,
+    "page_count": 1,
+    "accumulated_power_on_minutes": "2081448",
+    "accumulated_power_on_hours": "34690",
+    "accumulated_power_on_remainder_minutes": "48"
+  },
+  "surface_coverage_distinction": "acquisition completeness states how much of the background-scan results page was retrieved and decoded; it is not a statement about how much of the medium has been read, and no surface coverage is inferred from it",
+  "events": {
+    "page": 0,
+    "page_size": 50,
+    "returned": 41,
+    "page_count": 1,
+    "event_count": 41,
+    "events": [
+      {
+        "index": 1,
+        "lba": "1424034",
+        "accumulated_power_on_minutes": "2015131",
+        "accumulated_power_on_hours": "33585",
+        "accumulated_power_on_remainder_minutes": "31",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 2,
+        "lba": "1427710",
+        "accumulated_power_on_minutes": "2015141",
+        "accumulated_power_on_hours": "33585",
+        "accumulated_power_on_remainder_minutes": "41",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 3,
+        "lba": "1438188",
+        "accumulated_power_on_minutes": "2015175",
+        "accumulated_power_on_hours": "33586",
+        "accumulated_power_on_remainder_minutes": "15",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 4,
+        "lba": "1466493",
+        "accumulated_power_on_minutes": "2015266",
+        "accumulated_power_on_hours": "33587",
+        "accumulated_power_on_remainder_minutes": "46",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 5,
+        "lba": "1475089",
+        "accumulated_power_on_minutes": "2015295",
+        "accumulated_power_on_hours": "33588",
+        "accumulated_power_on_remainder_minutes": "15",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 6,
+        "lba": "1475088",
+        "accumulated_power_on_minutes": "2015295",
+        "accumulated_power_on_hours": "33588",
+        "accumulated_power_on_remainder_minutes": "15",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 7,
+        "lba": "1430016",
+        "accumulated_power_on_minutes": "2015351",
+        "accumulated_power_on_hours": "33589",
+        "accumulated_power_on_remainder_minutes": "11",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 8,
+        "lba": "1438187",
+        "accumulated_power_on_minutes": "2015377",
+        "accumulated_power_on_hours": "33589",
+        "accumulated_power_on_remainder_minutes": "37",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 9,
+        "lba": "1459346",
+        "accumulated_power_on_minutes": "2015444",
+        "accumulated_power_on_hours": "33590",
+        "accumulated_power_on_remainder_minutes": "44",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 10,
+        "lba": "1459457",
+        "accumulated_power_on_minutes": "2015444",
+        "accumulated_power_on_hours": "33590",
+        "accumulated_power_on_remainder_minutes": "44",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 11,
+        "lba": "1461202",
+        "accumulated_power_on_minutes": "2015449",
+        "accumulated_power_on_hours": "33590",
+        "accumulated_power_on_remainder_minutes": "49",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 12,
+        "lba": "1461204",
+        "accumulated_power_on_minutes": "2015449",
+        "accumulated_power_on_hours": "33590",
+        "accumulated_power_on_remainder_minutes": "49",
+        "sense_key": 1,
+        "asc": 24,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 13,
+        "lba": "1476848",
+        "accumulated_power_on_minutes": "2015500",
+        "accumulated_power_on_hours": "33591",
+        "accumulated_power_on_remainder_minutes": "40",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 14,
+        "lba": "1476849",
+        "accumulated_power_on_minutes": "2015501",
+        "accumulated_power_on_hours": "33591",
+        "accumulated_power_on_remainder_minutes": "41",
+        "sense_key": 1,
+        "asc": 24,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 15,
+        "lba": "1419382",
+        "accumulated_power_on_minutes": "2015523",
+        "accumulated_power_on_hours": "33592",
+        "accumulated_power_on_remainder_minutes": "3",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 16,
+        "lba": "1431793",
+        "accumulated_power_on_minutes": "2015563",
+        "accumulated_power_on_hours": "33592",
+        "accumulated_power_on_remainder_minutes": "43",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 17,
+        "lba": "1466403",
+        "accumulated_power_on_minutes": "2015668",
+        "accumulated_power_on_hours": "33594",
+        "accumulated_power_on_remainder_minutes": "28",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 18,
+        "lba": "1476850",
+        "accumulated_power_on_minutes": "2015700",
+        "accumulated_power_on_hours": "33595",
+        "accumulated_power_on_remainder_minutes": "0",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 19,
+        "lba": "1422256",
+        "accumulated_power_on_minutes": "2015735",
+        "accumulated_power_on_hours": "33595",
+        "accumulated_power_on_remainder_minutes": "35",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 20,
+        "lba": "1461076",
+        "accumulated_power_on_minutes": "2015853",
+        "accumulated_power_on_hours": "33597",
+        "accumulated_power_on_remainder_minutes": "33",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 21,
+        "lba": "1420855",
+        "accumulated_power_on_minutes": "2015930",
+        "accumulated_power_on_hours": "33598",
+        "accumulated_power_on_remainder_minutes": "50",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 22,
+        "lba": "1452324",
+        "accumulated_power_on_minutes": "2016027",
+        "accumulated_power_on_hours": "33600",
+        "accumulated_power_on_remainder_minutes": "27",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 23,
+        "lba": "1461071",
+        "accumulated_power_on_minutes": "2016051",
+        "accumulated_power_on_hours": "33600",
+        "accumulated_power_on_remainder_minutes": "51",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 24,
+        "lba": "1461073",
+        "accumulated_power_on_minutes": "2016051",
+        "accumulated_power_on_hours": "33600",
+        "accumulated_power_on_remainder_minutes": "51",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 25,
+        "lba": "1452327",
+        "accumulated_power_on_minutes": "2016224",
+        "accumulated_power_on_hours": "33603",
+        "accumulated_power_on_remainder_minutes": "44",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 26,
+        "lba": "1478286",
+        "accumulated_power_on_minutes": "2016305",
+        "accumulated_power_on_hours": "33605",
+        "accumulated_power_on_remainder_minutes": "5",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 27,
+        "lba": "1446550",
+        "accumulated_power_on_minutes": "2016411",
+        "accumulated_power_on_hours": "33606",
+        "accumulated_power_on_remainder_minutes": "51",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 28,
+        "lba": "1457591",
+        "accumulated_power_on_minutes": "2016445",
+        "accumulated_power_on_hours": "33607",
+        "accumulated_power_on_remainder_minutes": "25",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 29,
+        "lba": "1468191",
+        "accumulated_power_on_minutes": "2016477",
+        "accumulated_power_on_hours": "33607",
+        "accumulated_power_on_remainder_minutes": "57",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 30,
+        "lba": "1433116",
+        "accumulated_power_on_minutes": "2016567",
+        "accumulated_power_on_hours": "33609",
+        "accumulated_power_on_remainder_minutes": "27",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 31,
+        "lba": "1450521",
+        "accumulated_power_on_minutes": "2016622",
+        "accumulated_power_on_hours": "33610",
+        "accumulated_power_on_remainder_minutes": "22",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 32,
+        "lba": "1461220",
+        "accumulated_power_on_minutes": "2016652",
+        "accumulated_power_on_hours": "33610",
+        "accumulated_power_on_remainder_minutes": "52",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 33,
+        "lba": "1461222",
+        "accumulated_power_on_minutes": "2016653",
+        "accumulated_power_on_hours": "33610",
+        "accumulated_power_on_remainder_minutes": "53",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 34,
+        "lba": "1461192",
+        "accumulated_power_on_minutes": "2016653",
+        "accumulated_power_on_hours": "33610",
+        "accumulated_power_on_remainder_minutes": "53",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 35,
+        "lba": "1461218",
+        "accumulated_power_on_minutes": "2016653",
+        "accumulated_power_on_hours": "33610",
+        "accumulated_power_on_remainder_minutes": "53",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 36,
+        "lba": "1478636",
+        "accumulated_power_on_minutes": "2016709",
+        "accumulated_power_on_hours": "33611",
+        "accumulated_power_on_remainder_minutes": "49",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 37,
+        "lba": "1439858",
+        "accumulated_power_on_minutes": "2016792",
+        "accumulated_power_on_hours": "33613",
+        "accumulated_power_on_remainder_minutes": "12",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 38,
+        "lba": "1443696",
+        "accumulated_power_on_minutes": "2017012",
+        "accumulated_power_on_hours": "33616",
+        "accumulated_power_on_remainder_minutes": "52",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 39,
+        "lba": "1468215",
+        "accumulated_power_on_minutes": "2017088",
+        "accumulated_power_on_hours": "33618",
+        "accumulated_power_on_remainder_minutes": "8",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 40,
+        "lba": "1475106",
+        "accumulated_power_on_minutes": "2017111",
+        "accumulated_power_on_hours": "33618",
+        "accumulated_power_on_remainder_minutes": "31",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      },
+      {
+        "index": 41,
+        "lba": "1425213",
+        "accumulated_power_on_minutes": "2017158",
+        "accumulated_power_on_hours": "33619",
+        "accumulated_power_on_remainder_minutes": "18",
+        "sense_key": 1,
+        "asc": 23,
+        "ascq": 1,
+        "reassign_status": "recovered_via_rewrite_in_place",
+        "recovered": true,
+        "unresolved": false
+      }
+    ]
+  },
+  "distributions": {
+    "available": true,
+    "roster_size": 41,
+    "bucket_count": 12,
+    "partition_convention": "inclusive fixed-width integer intervals over the observed domain; the nominal bucket count is capped by the domain width so every interval holds at least one integer, the boundary offsets are floor(i*span/count) for i in 0..count-1, interval i is [boundary[i], boundary[i+1]-1] and the final interval ends at the domain maximum, so the intervals are non-empty, disjoint, strictly increasing and cover the domain exactly once",
+    "source": "the same decoded roster the event table pages through",
+    "lba_partition_mode": "observed_range",
+    "lba_bucket_basis": "inclusive fixed-width address intervals partitioning the observed address range 1419382 .. 1478636 into 12 non-empty intervals: every observed address belongs to exactly one of them, no interval is duplicated or overlapping, and the intervals describe where the observed events fall within this roster, not a fraction of the medium",
+    "lba_range_from": "1419382",
+    "lba_range_to": "1478636",
+    "lba_buckets": [
+      {
+        "from_lba": "1419382",
+        "to_lba": "1424318",
+        "count": 4
+      },
+      {
+        "from_lba": "1424319",
+        "to_lba": "1429256",
+        "count": 2
+      },
+      {
+        "from_lba": "1429257",
+        "to_lba": "1434194",
+        "count": 3
+      },
+      {
+        "from_lba": "1434195",
+        "to_lba": "1439132",
+        "count": 2
+      },
+      {
+        "from_lba": "1439133",
+        "to_lba": "1444070",
+        "count": 2
+      },
+      {
+        "from_lba": "1444071",
+        "to_lba": "1449008",
+        "count": 1
+      },
+      {
+        "from_lba": "1449009",
+        "to_lba": "1453945",
+        "count": 3
+      },
+      {
+        "from_lba": "1453946",
+        "to_lba": "1458883",
+        "count": 1
+      },
+      {
+        "from_lba": "1458884",
+        "to_lba": "1463821",
+        "count": 11
+      },
+      {
+        "from_lba": "1463822",
+        "to_lba": "1468759",
+        "count": 4
+      },
+      {
+        "from_lba": "1468760",
+        "to_lba": "1473697",
+        "count": 0
+      },
+      {
+        "from_lba": "1473698",
+        "to_lba": "1478636",
+        "count": 8
+      }
+    ],
+    "lba_observations": 41,
+    "lba_unparsed": 0,
+    "operating_time_bucket_count": 12,
+    "operating_time_partition_mode": "observed_range",
+    "operating_time_bucket_basis": "inclusive fixed-width minute intervals partitioning the observed accumulated power-on range 2015131 .. 2017158 minutes into 12 non-empty intervals; hours are a published derivation of an interval start and never a calendar instant",
+    "operating_time_buckets": [
+      {
+        "from_minutes": "2015131",
+        "to_minutes": "2015298",
+        "from_hours": "33585",
+        "from_remainder_minutes": "31",
+        "count": 6
+      },
+      {
+        "from_minutes": "2015299",
+        "to_minutes": "2015467",
+        "from_hours": "33588",
+        "from_remainder_minutes": "19",
+        "count": 6
+      },
+      {
+        "from_minutes": "2015468",
+        "to_minutes": "2015636",
+        "from_hours": "33591",
+        "from_remainder_minutes": "8",
+        "count": 4
+      },
+      {
+        "from_minutes": "2015637",
+        "to_minutes": "2015805",
+        "from_hours": "33593",
+        "from_remainder_minutes": "57",
+        "count": 3
+      },
+      {
+        "from_minutes": "2015806",
+        "to_minutes": "2015974",
+        "from_hours": "33596",
+        "from_remainder_minutes": "46",
+        "count": 2
+      },
+      {
+        "from_minutes": "2015975",
+        "to_minutes": "2016143",
+        "from_hours": "33599",
+        "from_remainder_minutes": "35",
+        "count": 3
+      },
+      {
+        "from_minutes": "2016144",
+        "to_minutes": "2016312",
+        "from_hours": "33602",
+        "from_remainder_minutes": "24",
+        "count": 2
+      },
+      {
+        "from_minutes": "2016313",
+        "to_minutes": "2016481",
+        "from_hours": "33605",
+        "from_remainder_minutes": "13",
+        "count": 3
+      },
+      {
+        "from_minutes": "2016482",
+        "to_minutes": "2016650",
+        "from_hours": "33608",
+        "from_remainder_minutes": "2",
+        "count": 2
+      },
+      {
+        "from_minutes": "2016651",
+        "to_minutes": "2016819",
+        "from_hours": "33610",
+        "from_remainder_minutes": "51",
+        "count": 6
+      },
+      {
+        "from_minutes": "2016820",
+        "to_minutes": "2016988",
+        "from_hours": "33613",
+        "from_remainder_minutes": "40",
+        "count": 0
+      },
+      {
+        "from_minutes": "2016989",
+        "to_minutes": "2017158",
+        "from_hours": "33616",
+        "from_remainder_minutes": "29",
+        "count": 4
+      }
+    ],
+    "operating_time_observations": 41,
+    "operating_time_unparsed": 0
+  },
+  "job_id": "job-20261214T122710Z-0001",
+  "operation": "sas_diagnostics",
+  "execution_state": "completed",
+  "device_key": "8:144",
+  "page": 0
+}

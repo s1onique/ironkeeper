@@ -1,0 +1,695 @@
+{
+  "schema_version": 1,
+  "origin": "offline_reinterpretation",
+  "offline": true,
+  "note": "Offline reinterpretation of captured bytes with the corrected decoders. It issues no command, opens no device and reads no surface. It does not replace, rewrite or upgrade the original terminal receipt, and it is not a newly executed operation in the production job registry.",
+  "original": {
+    "receipt_path": "/root/irk-w4/copy/terminal.original.json",
+    "receipt_sha256": "61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f",
+    "job_id": "job-20261214T122710Z-0001",
+    "service_job_id": "job-20261214T122710Z-0001",
+    "operation": "sas_diagnostics",
+    "observed_at": "2026-12-14T12:27:10Z",
+    "schema_version": 1,
+    "modified": false
+  },
+  "decoder": {
+    "identity": "irk-scsi-diagnostic-offline-v1",
+    "implementation_commit": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+    "implementation_commit_established": true,
+    "interpretation_timestamp": "2026-12-15T16:44:19Z",
+    "interpretation_timestamp_established": true,
+    "origin": "offline_reinterpretation"
+  },
+  "execution_disposition": "completed",
+  "corrected_observations": {
+    "self_test": {
+      "source_command": "cmd-9",
+      "page": "0x10/0x00",
+      "outcome": "observed",
+      "slots": 20,
+      "established": 1,
+      "unused_slots": 19,
+      "malformed_slots": 0,
+      "complete": true,
+      "truncated": false,
+      "detail": "the page allocates 20 slot(s): 1 established test(s) and 19 unused slot(s)",
+      "tests": [
+        {
+          "index": 1,
+          "state": "established",
+          "test": "background_long",
+          "result": "completed",
+          "result_class": "completed",
+          "power_on_hours": "34063",
+          "in_progress": false,
+          "lba_first_failure": "",
+          "sense_key": 0,
+          "asc": 0,
+          "ascq": 0
+        }
+      ],
+      "slots_roster": [
+        {
+          "index": 1,
+          "state": "established"
+        },
+        {
+          "index": 2,
+          "state": "unused"
+        },
+        {
+          "index": 3,
+          "state": "unused"
+        },
+        {
+          "index": 4,
+          "state": "unused"
+        },
+        {
+          "index": 5,
+          "state": "unused"
+        },
+        {
+          "index": 6,
+          "state": "unused"
+        },
+        {
+          "index": 7,
+          "state": "unused"
+        },
+        {
+          "index": 8,
+          "state": "unused"
+        },
+        {
+          "index": 9,
+          "state": "unused"
+        },
+        {
+          "index": 10,
+          "state": "unused"
+        },
+        {
+          "index": 11,
+          "state": "unused"
+        },
+        {
+          "index": 12,
+          "state": "unused"
+        },
+        {
+          "index": 13,
+          "state": "unused"
+        },
+        {
+          "index": 14,
+          "state": "unused"
+        },
+        {
+          "index": 15,
+          "state": "unused"
+        },
+        {
+          "index": 16,
+          "state": "unused"
+        },
+        {
+          "index": 17,
+          "state": "unused"
+        },
+        {
+          "index": 18,
+          "state": "unused"
+        },
+        {
+          "index": 19,
+          "state": "unused"
+        },
+        {
+          "index": 20,
+          "state": "unused"
+        }
+      ]
+    },
+    "background_scan": {
+      "source_command": "cmd-10",
+      "page": "0x15/0x00",
+      "outcome": "truncated",
+      "status": "waiting_bms_interval_timer",
+      "declared_payload_bytes": 49168,
+      "declared_total_bytes": 49172,
+      "captured_bytes": 1024,
+      "unretrieved_bytes": 48148,
+      "events": 41,
+      "events_complete": false,
+      "truncated": true,
+      "detail": "the response is truncated inside parameter 0x002A: its declared data was not fully retrieved",
+      "event_records": [
+        {
+          "index": 1,
+          "lba": "1424034",
+          "accumulated_power_on_minutes": "2015131",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 2,
+          "lba": "1427710",
+          "accumulated_power_on_minutes": "2015141",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 3,
+          "lba": "1438188",
+          "accumulated_power_on_minutes": "2015175",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 4,
+          "lba": "1466493",
+          "accumulated_power_on_minutes": "2015266",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 5,
+          "lba": "1475089",
+          "accumulated_power_on_minutes": "2015295",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 6,
+          "lba": "1475088",
+          "accumulated_power_on_minutes": "2015295",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 7,
+          "lba": "1430016",
+          "accumulated_power_on_minutes": "2015351",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 8,
+          "lba": "1438187",
+          "accumulated_power_on_minutes": "2015377",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 9,
+          "lba": "1459346",
+          "accumulated_power_on_minutes": "2015444",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 10,
+          "lba": "1459457",
+          "accumulated_power_on_minutes": "2015444",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 11,
+          "lba": "1461202",
+          "accumulated_power_on_minutes": "2015449",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 12,
+          "lba": "1461204",
+          "accumulated_power_on_minutes": "2015449",
+          "sense_key": 1,
+          "asc": 24,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 13,
+          "lba": "1476848",
+          "accumulated_power_on_minutes": "2015500",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 14,
+          "lba": "1476849",
+          "accumulated_power_on_minutes": "2015501",
+          "sense_key": 1,
+          "asc": 24,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 15,
+          "lba": "1419382",
+          "accumulated_power_on_minutes": "2015523",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 16,
+          "lba": "1431793",
+          "accumulated_power_on_minutes": "2015563",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 17,
+          "lba": "1466403",
+          "accumulated_power_on_minutes": "2015668",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 18,
+          "lba": "1476850",
+          "accumulated_power_on_minutes": "2015700",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 19,
+          "lba": "1422256",
+          "accumulated_power_on_minutes": "2015735",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 20,
+          "lba": "1461076",
+          "accumulated_power_on_minutes": "2015853",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 21,
+          "lba": "1420855",
+          "accumulated_power_on_minutes": "2015930",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 22,
+          "lba": "1452324",
+          "accumulated_power_on_minutes": "2016027",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 23,
+          "lba": "1461071",
+          "accumulated_power_on_minutes": "2016051",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 24,
+          "lba": "1461073",
+          "accumulated_power_on_minutes": "2016051",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 25,
+          "lba": "1452327",
+          "accumulated_power_on_minutes": "2016224",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 26,
+          "lba": "1478286",
+          "accumulated_power_on_minutes": "2016305",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 27,
+          "lba": "1446550",
+          "accumulated_power_on_minutes": "2016411",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 28,
+          "lba": "1457591",
+          "accumulated_power_on_minutes": "2016445",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 29,
+          "lba": "1468191",
+          "accumulated_power_on_minutes": "2016477",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 30,
+          "lba": "1433116",
+          "accumulated_power_on_minutes": "2016567",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 31,
+          "lba": "1450521",
+          "accumulated_power_on_minutes": "2016622",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 32,
+          "lba": "1461220",
+          "accumulated_power_on_minutes": "2016652",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 33,
+          "lba": "1461222",
+          "accumulated_power_on_minutes": "2016653",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 34,
+          "lba": "1461192",
+          "accumulated_power_on_minutes": "2016653",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 35,
+          "lba": "1461218",
+          "accumulated_power_on_minutes": "2016653",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 36,
+          "lba": "1478636",
+          "accumulated_power_on_minutes": "2016709",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 37,
+          "lba": "1439858",
+          "accumulated_power_on_minutes": "2016792",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 38,
+          "lba": "1443696",
+          "accumulated_power_on_minutes": "2017012",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 39,
+          "lba": "1468215",
+          "accumulated_power_on_minutes": "2017088",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 40,
+          "lba": "1475106",
+          "accumulated_power_on_minutes": "2017111",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        },
+        {
+          "index": 41,
+          "lba": "1425213",
+          "accumulated_power_on_minutes": "2017158",
+          "sense_key": 1,
+          "asc": 23,
+          "ascq": 1,
+          "reassign_status": "recovered_via_rewrite_in_place",
+          "recovered": true,
+          "unresolved": false
+        }
+      ]
+    },
+    "pending_defects": {
+      "source_command": "cmd-11",
+      "page": "0x15/0x01",
+      "outcome": "device_rejected",
+      "support": "observed_unsupported",
+      "count_observed": false,
+      "count": "",
+      "detail": "the original response carried no bytes; the pending-defect measurement remains unavailable and is never a zero count"
+    },
+    "informational_exceptions": {
+      "source_command": "cmd-13",
+      "page": "0x2F/0x00",
+      "canonical_name": "informational_exceptions",
+      "legacy_name": "vendor_page_2f",
+      "outcome": "observed",
+      "parameter_present": true,
+      "asc": "0x00",
+      "ascq": "0x00",
+      "ascq_meaning_established": false,
+      "temperature": "29",
+      "temperature_unit": "celsius",
+      "temperature_raw_encoding": 29,
+      "temperature_at_or_below_zero": false,
+      "temperature_unavailable": false,
+      "no_exception_reported": true,
+      "reported_exception": false,
+      "detail": "",
+      "parameters": [
+        {
+          "code": 0,
+          "control": 3,
+          "length": 8,
+          "data_hex": "00001d4443000000"
+        }
+      ]
+    }
+  },
+  "correction": {
+    "self_test_rows_originally_reported": 20,
+    "self_test_established_corrected": 1,
+    "self_test_unused_slots_corrected": 19
+  },
+  "acquisition_limitations": [
+    "the background-scan acquisition retrieved a prefix: the original acquisition captured 1024 of 49172 declared bytes, so 48148 bytes were never retrieved and no offline reading can supply them; the preserved events are the acquired page's roster and not the whole device history",
+    "the device conclusively rejected the 0x15/0x01 command and the receipt records the capability as unsupported (source command cmd-11); the pending-defect count is unavailable, and an unavailable count is never a zero count"
+  ],
+  "historical_decoder_limitations": [
+    "the protocol-specific port page is preserved as an inventory of parameter codes and bytes; per-PHY counters are observed through sysfs and are never decoded from those bytes",
+    "this decoder does not read the informational exceptions log page, so no informational-exception observation is claimed by this document"
+  ],
+  "inherited_limitations": [
+    "the background-scan acquisition retrieved a prefix: the original acquisition captured 1024 of 49172 declared bytes, so 48148 bytes were never retrieved and no offline reading can supply them; the preserved events are the acquired page's roster and not the whole device history",
+    "the device conclusively rejected the 0x15/0x01 command and the receipt records the capability as unsupported (source command cmd-11); the pending-defect count is unavailable, and an unavailable count is never a zero count",
+    "the protocol-specific port page is preserved as an inventory of parameter codes and bytes; per-PHY counters are observed through sysfs and are never decoded from those bytes",
+    "this decoder does not read the informational exceptions log page, so no informational-exception observation is claimed by this document"
+  ],
+  "decoder_limitations": [
+    "the background-scan roster published here is the event roster of the acquired page at the instant it was read; a complete roster of that page is not the device's whole lifetime scan history, and an acquired prefix is not a statement that the device recorded no further events",
+    "the informational-exceptions reading is an observation of that page at that instant; a zero ASC means no informational exception was reported then - whatever the qualifier byte contains, because its meaning is unspecified beside a zero ASC - and it is not a media-health pass",
+    "the protocol-specific port page is presented as an inventory of parameter codes and preserved raw bytes; per-PHY counters are observed through sysfs and are never decoded from those bytes",
+    "this reinterpretation establishes no surface coverage, no storage admission and no media verdict",
+    "the original terminal receipt is unmodified; this document is a separate offline reading of its captured bytes"
+  ],
+  "remaining_limitations": [
+    "the background-scan acquisition retrieved a prefix: the original acquisition captured 1024 of 49172 declared bytes, so 48148 bytes were never retrieved and no offline reading can supply them; the preserved events are the acquired page's roster and not the whole device history",
+    "the device conclusively rejected the 0x15/0x01 command and the receipt records the capability as unsupported (source command cmd-11); the pending-defect count is unavailable, and an unavailable count is never a zero count",
+    "the background-scan roster published here is the event roster of the acquired page at the instant it was read; a complete roster of that page is not the device's whole lifetime scan history, and an acquired prefix is not a statement that the device recorded no further events",
+    "the informational-exceptions reading is an observation of that page at that instant; a zero ASC means no informational exception was reported then - whatever the qualifier byte contains, because its meaning is unspecified beside a zero ASC - and it is not a media-health pass",
+    "the protocol-specific port page is presented as an inventory of parameter codes and preserved raw bytes; per-PHY counters are observed through sysfs and are never decoded from those bytes",
+    "this reinterpretation establishes no surface coverage, no storage admission and no media verdict",
+    "the original terminal receipt is unmodified; this document is a separate offline reading of its captured bytes"
+  ],
+  "available": true,
+  "state": "bound",
+  "binding": {
+    "job_id": "job-20261214T122710Z-0001",
+    "source_receipt_sha256": "61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f",
+    "service_identity": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+    "service_identity_established": true,
+    "service_identity_statement": "the implementation serving this dashboard; it does not establish which implementation produced the derived interpretation",
+    "decoder_identity": "irk-scsi-diagnostic-offline-v1",
+    "decoder_asserted_commit": "ed9d1adca508b9cab1fb87384a984d79229a2792",
+    "decoder_asserted_commit_established": true,
+    "decoder_assertion_agrees_with_service": true,
+    "receipt_binding_verified": true,
+    "interpretation_timestamp": "2026-12-15T16:44:19Z",
+    "interpretation_timestamp_established": true,
+    "acquisition_timestamp": "2026-12-14T12:27:10Z",
+    "acquisition_timestamp_established": true,
+    "chronology_established": true,
+    "chronology_consistent": true,
+    "original_receipt_available": true
+  }
+}

@@ -153,6 +153,13 @@ function bytes(n){n=Number(n);if(!isFinite(n)||n<=0){return ""}
  var u=["B","KiB","MiB","GiB","TiB"],i=0;
  while(n>=1024&&i<u.length-1){n=n/1024;i++}
  return (Math.round(n*10)/10)+" "+u[i]}
+function exactBytesText(value){
+ /* The exact decimal string is the established value, so it is shown as
+    itself. A unit-scaled figure is offered *beside* it and never in place of
+    it: the scaled figure is a presentation rounding, not the measurement. */
+ if(!known(value)){return null}
+ var text=String(value),approx=bytes(text);
+ return approx?text+" ("+approx+")":text}
 function pct(bp){bp=Number(bp);if(!isFinite(bp)){return "unavailable"}
  return (Math.floor(bp/100)+"."+String(bp%100).padStart(2,"0"))+"%"}
 function deviceClass(d){
@@ -271,7 +278,75 @@ function cachedDetail(jobId,choice,page){
    device, the transport filter, the evidence filter and the expanded detail
    sections survive because they live here and are re-applied on every render. */
 var ui={transport:"all",evidence:"all",sort:"priority",view:"grid",selected:"",
- open:{},diagPage:{},diagChoice:{},detailGen:{},selectedSignature:"",tab:"overview"};
+ open:{},diagPage:{},diagChoice:{},detailGen:{},selectedSignature:"",tab:"overview",
+ surfaceGen:0,opener:null};
+/* ---- the immutable original receipt, read on demand ----------------------
+   The compact projection carries the measurements a card renders. It does
+   **not** carry every field of the receipt: `direct_io`, `bytes_requested`
+   and the checkpoint publication are published by the receipt alone. A field
+   the projection omits is therefore not a field the receipt lacks, and the
+   Surface tab reads the original receipt through the existing bounded
+   endpoint instead of asserting its absence.
+   A published receipt is immutable, so each job is fetched once per session;
+   the map is bounded like the diagnostic cache and admits an entry only when
+   the response positively names the job it was requested for. */
+var receiptCache={},receiptCacheOrder=[],receiptCacheLimit=8;
+function receiptNamesJob(doc,jobId){
+ if(!doc||typeof doc!=="object"){return false}
+ var requested=String(jobId);
+ return String(doc.campaign_id===undefined?"":doc.campaign_id)===requested||
+  String(doc.service_job_id===undefined?"":doc.service_job_id)===requested}
+function receiptCacheForget(key){
+ if(Object.prototype.hasOwnProperty.call(receiptCache,key)){delete receiptCache[key]}
+ var at=receiptCacheOrder.indexOf(key);
+ if(at>=0){receiptCacheOrder.splice(at,1)}}
+function receiptCacheGet(jobId){
+ var key=String(jobId),entry=receiptCache[key];
+ if(!entry){return null}
+ return receiptNamesJob(entry,jobId)?entry:null}
+function receiptCachePut(jobId,doc){
+ /* A response that does not name the requested job is the answer to another
+    request and is never retained under this job's key. */
+ var key=String(jobId);
+ if(!receiptNamesJob(doc,jobId)){receiptCacheForget(key);return}
+ receiptCache[key]=doc;
+ var at=receiptCacheOrder.indexOf(key);
+ if(at>=0){receiptCacheOrder.splice(at,1)}
+ receiptCacheOrder.push(key);
+ while(receiptCacheOrder.length>receiptCacheLimit){
+  receiptCacheForget(receiptCacheOrder[0])}}
+function objectOf(parent,key){
+ return (parent&&typeof parent==="object"&&parent[key]&&
+  typeof parent[key]==="object")?parent[key]:{}}
+function receiptExact(obj,key){
+ /* An exact decimal string stays a string: a 64-bit byte count is past the
+    range a JavaScript Number represents without loss, so it is never handed
+    to `Number()` for display. The member is read from the object itself; a
+    scalar is a value, not a nested document. */
+ if(!obj||typeof obj!=="object"){return null}
+ var v=obj[key];
+ if(v===undefined||v===null){return null}
+ var text=String(v);
+ return text.length>0?text:null}
+function directIoText(value){
+ /* Three states and no collapse: `true` is direct I/O, `false` is an
+    established *negative* (buffered), and an absent member is unavailable.
+    Rendering both as "unavailable" would hide a real setting, and rendering
+    `false` as unavailable would lose it entirely. */
+ if(value===true){return "direct I/O"}
+ if(value===false){return "buffered - direct I/O is disabled"}
+ return null}
+function readerErrorText(value){
+ /* A count of zero is a value: it states that no reader error occurred. It is
+    not the same fact as an absent count, which states that the count was never
+    established. */
+ if(value===undefined||value===null){return null}
+ var text=String(value);
+ return text.length>0?text:null}
+function publicationDigestOf(doc){
+ var pub=objectOf(doc,"checkpoint_publication");
+ if(!known(pub.publication_sha256)){return ""}
+ return String(pub.publication_sha256)}
 function pctText(bp){var n=Number(bp);
  if(!isFinite(n)){return ""}
  return (Math.floor(n/100)+"."+String(Math.abs(n%100)).padStart(2,"0"))+"%"}
@@ -349,6 +424,54 @@ function bindFilters(){
    ui[k]=controlValue(b);
    syncFilters();renderDevices()})});
  syncFilters()}
+/* ---- exact capacity arithmetic ------------------------------------------
+   A byte count is an integer that routinely exceeds 2^53 - a single 900 GB disk
+   is already 9.0e11 and a fleet is larger - so capacity is never accumulated in
+   a JavaScript Number. The total is kept as an exact decimal string and the
+   displayed TiB figure is derived from that string by integer division, so no
+   floating-point value stands between the published counts and the total. */
+function exactCountText(value){
+ /* Only an established non-negative integer in decimal representation is a
+    capacity. A fraction, a sign, an exponent, an empty string or a non-numeric
+    value is not a byte count and never enters the sum. */
+ if(value===undefined||value===null){return ""}
+ var text=String(value);
+ return /^[0-9]+$/.test(text)?text:""}
+function exactAddText(a,b){
+ if(!/^[0-9]+$/.test(a)||!/^[0-9]+$/.test(b)){return ""}
+ var i=a.length-1,j=b.length-1,carry=0,out="";
+ while(i>=0||j>=0||carry>0){
+  var da=i>=0?Number(a.charAt(i)):0;
+  var db=j>=0?Number(b.charAt(j)):0;
+  var sum=da+db+carry;
+  out=String(sum%10)+out;
+  carry=sum>=10?1:0;
+  i-=1;j-=1}
+ return out.replace(/^0+(?=\d)/,"")}
+function halveText(text){
+ /* Schoolbook division by two with the remainder carried: exact, and
+    independent of any floating-point representation. */
+ var out="",carry=0;
+ for(var i=0;i<text.length;i+=1){
+  var current=carry*10+Number(text.charAt(i));
+  out+=String(Math.floor(current/2));
+  carry=current%2}
+ return {quotient:out.replace(/^0+(?=\d)/,""),remainder:carry}}
+function exactTiBHundredths(totalText){
+ /* floor(total / 2^40 * 100), computed by halving the scaled decimal string
+    forty times. Truncation is deliberate: the displayed figure never claims more
+    capacity than the exact total contains. */
+ var scaled=totalText+"00";
+ for(var i=0;i<40;i+=1){scaled=halveText(scaled).quotient}
+ return scaled}
+function tibTextFromHundredths(hundredths){
+ /* Pure string formatting of the exact hundredths: the rounded figure is never
+    produced by converting the total to a Number. */
+ var h=String(hundredths).replace(/^0+(?=\d)/,"");
+ var whole=h.length>2?h.slice(0,h.length-2):"0";
+ var fraction=h.length>2?h.slice(-2):("00"+h).slice(-2);
+ if(whole.length>=2){fraction=fraction.charAt(0)}
+ return whole+"."+fraction}
 function renderFleet(fleet){
  lastFleet=fleet||{};
  var box=document.getElementById("fleet");box.textContent="";
@@ -358,16 +481,23 @@ function renderFleet(fleet){
     inventory published. A device whose capacity was not established is not
     silently counted as zero - it is excluded and the count of excluded
     devices is stated, so the figure never claims a completeness it lacks. */
- var rawBytes=0,withCapacity=0,withoutCapacity=0;
+ var rawTotal="0",withCapacity=0,withoutCapacity=0,invalidCapacity=0;
  lastDevices.forEach(function(d){
-  var c=Number(d.capacity_bytes);
-  if(known(d.capacity_bytes)&&isFinite(c)&&c>0){rawBytes+=c;withCapacity++}
-  else{withoutCapacity++}});
- var tib=rawBytes/1099511627776,tb=rawBytes/1e12;
+  var exact=exactCountText(d.capacity_bytes);
+  if(exact===""){if(known(d.capacity_bytes)){invalidCapacity++}
+   else{withoutCapacity++}
+   return}
+  if(exact==="0"){withoutCapacity++;return}
+  var sum=exactAddText(rawTotal,exact);
+  if(sum===""){invalidCapacity++;return}
+  rawTotal=sum;withCapacity++});
  var capacityTitle="raw detected capacity over "+withCapacity+" of "+
-  lastDevices.length+" devices; binary TiB (1 TiB = 1024^4 bytes). Decimal "+
-  "would be "+tb.toFixed(2)+" TB. This is not usable pool capacity."+
-  (withoutCapacity>0?" "+withoutCapacity+" device(s) published no capacity.":"");
+  lastDevices.length+" devices, accumulated exactly ("+rawTotal+
+  " bytes); binary TiB (1 TiB = 1024^4 bytes), truncated to the displayed "+
+  "precision. This is not usable pool capacity."+
+  (withoutCapacity>0?" "+withoutCapacity+" device(s) published no capacity.":"")+
+  (invalidCapacity>0?" "+invalidCapacity+" device(s) published a capacity that "+
+   "is not a non-negative integer and was excluded.":"");
  var rows=[
   ["","devices",fleet&&fleet.device_count],
   ["sas","SAS",t.sas],["sata","SATA",t.sata],["nvme","NVMe",t.nvme],
@@ -383,9 +513,14 @@ function renderFleet(fleet){
  if(withCapacity>0){
   var cap=el("div","metric");cap.setAttribute("title",capacityTitle);
   var n=el("span","n");
-  n.appendChild(document.createTextNode(tib>=10?tib.toFixed(1):tib.toFixed(2)));
+  n.appendChild(document.createTextNode(tibTextFromHundredths(
+   exactTiBHundredths(rawTotal))));
   n.appendChild(el("span","u"," TiB"));
-  cap.appendChild(n);cap.appendChild(el("span","l","raw capacity"));
+  cap.appendChild(n);
+  /* The population is stated where the figure is read, not only in a tooltip: a
+     total over part of the fleet must never look like a total over all of it. */
+  cap.appendChild(el("span","l","raw capacity - observed for "+withCapacity+
+   " of "+lastDevices.length+" devices"));
   box.appendChild(cap)}}
 /* The operator-facing vocabulary of the evidence enums. Translation happens
    here, at the presentation boundary and nowhere else: the projection keeps
@@ -714,8 +849,13 @@ function deviceCard(d){
    (attentionReasonText(d)||"Requires attention")))}
  var foot=el("div","foot");
  if(known(d.job_id)){
-  var open=el("span","link",humanLabel(d.operation)||d.operation||"operation");
-  open.setAttribute("role","button");open.setAttribute("tabindex","-1");
+  /* A real button: the navigation to the running operation is operable from the
+     keyboard, not only by pointer. It names the device by its stable identity so
+     the focus lifecycle can find it again. */
+  var open=el("button","open",humanLabel(d.operation)||d.operation||"operation");
+  open.setAttribute("type","button");
+  open.setAttribute("data-device-key",selectKeyOf(d));
+  open.setAttribute("aria-label","open the operation running on this device");
   open.addEventListener("click",function(event){
    if(event&&event.stopPropagation){event.stopPropagation()}
    focusOperation(d.job_id)});
@@ -725,6 +865,9 @@ function deviceCard(d){
  else{foot.appendChild(el("span"))}
  var details=el("button","open","View details");
  details.setAttribute("type","button");
+ /* The control names the device by its stable identity, so the focus lifecycle
+    can restore *this* control rather than a card that cannot take focus. */
+ details.setAttribute("data-device-key",selectKeyOf(d));
  details.addEventListener("click",function(event){
   if(event&&event.stopPropagation){event.stopPropagation()}
   selectDevice(selectKeyOf(d))});
@@ -749,6 +892,7 @@ function renderList(devices,box){
   var nameCell=el("td","dev");
   var btn=el("button","open",known(d.kernel_name)?d.kernel_name:"device");
   btn.setAttribute("type","button");
+  btn.setAttribute("data-device-key",selectKeyOf(d));
   btn.addEventListener("click",function(){selectDevice(selectKeyOf(d))});
   nameCell.appendChild(btn);tr.appendChild(nameCell);
   var protoCell=el("td");
@@ -786,6 +930,7 @@ function renderAttention(){
   var cta=el("div","cta");
   var b=el("button","open","View details");
   b.setAttribute("type","button");
+  b.setAttribute("data-device-key",selectKeyOf(d));
   b.addEventListener("click",function(){selectDevice(selectKeyOf(d))});
   cta.appendChild(b);a.appendChild(cta);
   box.appendChild(a)})}
@@ -1195,6 +1340,11 @@ function renderDiagnosticPanel(box,doc,jobId,page,load){
   Math.max(pageCount,1)+" - "+String(events.returned||0)+" of "+
   String(events.event_count||0)+" events"));
  var prev=el("button","chip","previous"),next=el("button","chip","next");
+ /* A periodic refresh replaces this report. The two controls carry a focus key
+    so a keyboard operator who was on "next" is put back on "next" instead of
+    being dropped to the top of the document. */
+ prev.setAttribute("data-focus-key","events-prev");
+ next.setAttribute("data-focus-key","events-next");
  prev.disabled=shownPage<=0;next.disabled=shownPage+1>=pageCount;
  prev.addEventListener("click",function(){load(Math.max(shownPage-1,0))});
  next.addEventListener("click",function(){
@@ -1562,17 +1712,41 @@ function activateDetailTab(name){
  if(typeof ui.activateDetailTab==="function"){ui.activateDetailTab(name)}}
 function closeDetail(){
  var previous=ui.selected;
- ui.selected="";ui.selectedSignature="";
+ var opener=ui.opener;
+ ui.selected="";ui.selectedSignature="";ui.opener=null;
  var box=document.getElementById("detail");
  if(box){box.classList.add("hidden");box.textContent=""}
  var shell=document.getElementById("shell");
  if(shell){shell.classList.remove("two")}
  renderDevices();
- /* Focus returns to the card the operator opened, so closing the region does
-    not dump focus at the top of the document. */
- var id="device-"+String(previous||"").replace(/[^A-Za-z0-9_-]/g,"-");
- var target=document.getElementById(id);
- if(!target&&document.querySelector){target=document.querySelector("#devices .card")}
+ restoreDetailFocus(previous,opener)}
+function deviceControlSelector(key){
+ return '[data-device-key="'+String(key||"").replace(/["\\]/g,"")+'"]'}
+function stillConnected(node){
+ /* Focusing a detached node silently leaves focus on the document body, so a
+    target is usable only while it is still part of the document. */
+ var current=node;
+ while(current){if(current===document.body){return true}current=current.parentNode}
+ return false}
+function restoreDetailFocus(previous,opener){
+ /* Restoration order, and nothing else:
+      1. the exact control that opened the region, if it is still attached and
+         still names the device that was open;
+      2. that device's control in the current view, found by its **stable
+         identity** - never by kernel name, which a replacement disk can
+         inherit;
+      3. one documented focusable fallback: the first filter control, which is a
+         real button and is always present.
+    A card is never a target. It is a div, so `focus()` on it silently leaves
+    focus on the body: that was the defect, not a fallback. */
+ var key=String(previous||"");
+ var target=null;
+ if(opener&&stillConnected(opener)&&
+    String(opener.getAttribute("data-device-key")||"")===key){target=opener}
+ if(!target&&key.length>0&&document.querySelector){
+  target=document.querySelector(deviceControlSelector(key))}
+ if(!target&&document.querySelector){
+  target=document.querySelector("#filters .chip")}
  if(target&&target.focus){target.focus()}}
 function showDevice(d){
  var box=document.getElementById("detail");
@@ -1601,24 +1775,36 @@ function showDevice(d){
  box.appendChild(tablist);
  var host=el("div");
  box.appendChild(host);
- var buttons={};
+ var buttons={},panels={};
+ /* Every tab's panel container exists for as long as the detail region does, so
+    no tab's `aria-controls` ever names a missing element. A panel that is not
+    selected stays empty and hidden: the association is satisfied by the
+    container, never by preloading evidence the operator did not ask for. */
+ tabs.forEach(function(entry){
+  var panel=el("div");
+  panel.setAttribute("role","tabpanel");
+  panel.setAttribute("aria-labelledby",tabButtonId(entry[0]));
+  panel.id=tabPanelId(entry[0]);
+  panel.hidden=true;
+  panel.tabIndex=-1;
+  panels[entry[0]]=panel;
+  host.appendChild(panel)});
  function selectTab(name){
-  if(!buttons[name]){name="overview"}
+  if(!buttons[name]||!panels[name]){name="overview"}
   ui.tab=name;
   Object.keys(buttons).forEach(function(key){
    var on=key===name;
    buttons[key].setAttribute("aria-selected",on?"true":"false");
    buttons[key].tabIndex=on?0:-1});
-  host.textContent="";
-  var panel=el("div");
-  panel.setAttribute("role","tabpanel");
-  panel.setAttribute("aria-labelledby",tabButtonId(name));
-  panel.id=tabPanelId(name);
-  panel.tabIndex=0;
+  Object.keys(panels).forEach(function(key){
+   var on=key===name;
+   panels[key].hidden=!on;
+   panels[key].tabIndex=on?0:-1});
+  var panel=panels[name];
+  panel.textContent="";
   var entry=null;
   for(var i=0;i<tabs.length;i++){if(tabs[i][0]===name){entry=tabs[i]}}
-  if(entry){entry[2](panel,d)}
-  host.appendChild(panel)}
+  if(entry){entry[2](panel,d)}}
  ui.activateDetailTab=selectTab;
  function moveTo(event,index){
   var next=null,key=event.key;
@@ -1638,16 +1824,51 @@ function showDevice(d){
   b.setAttribute("role","tab");
   b.id=tabButtonId(name);
   b.setAttribute("aria-controls",tabPanelId(name));
+  b.setAttribute("data-focus-key","tab:"+name);
   b.addEventListener("click",function(){selectTab(name)});
   b.addEventListener("keydown",function(event){moveTo(event,index)});
   buttons[name]=b;
   tablist.appendChild(b)});
  selectTab(ui.tab||"overview")}
-function diagnosticCompleteness(collection){
- if(!establishedOf(collection)){return null}
- var scan=measurementOf(selectedOf(collection)).background_scan||{};
- if(known(scan.evidence_state)){return humanLabel(scan.evidence_state)}
+function diagnosticEvidenceState(chosen){
+ /* Evidence completeness is a fact about **retrieval and retention**: how much
+    of what the acquisition produced was captured. It is not the
+    background-scan evidence state, which describes one page of one result and
+    is presented on its own row. Presentation keeps the two apart because a
+    truncated background page says nothing about whether the diagnostic
+    commands were issued and answered. */
+ if(!chosen||chosen.establishes_evidence!==true){return null}
+ var m=measurementOf(chosen);
+ var scan=m.background_scan||{};
+ var counts=chosen.evidence_counts||{};
+ var retained=Number(scan.captured_bytes),declared=Number(scan.declared_total_bytes);
+ if(isFinite(retained)&&isFinite(declared)&&declared>0&&retained<declared){
+  return "Partial evidence"}
+ var issued=Number(counts.issued_commands),captured=Number(counts.captured_responses);
+ if(isFinite(issued)&&isFinite(captured)&&issued>0&&captured<issued){
+  return "Partial evidence"}
  return "Established"}
+function questionRosterText(chosen){
+ /* The logical questions the profile asked and the transport commands that
+    carried them are different counts, so the roster states both rather than
+    collapsing them into one figure. */
+ if(!chosen||chosen.establishes_evidence!==true){return null}
+ var counts=chosen.evidence_counts||{};
+ var issued=known(counts.issued_commands)?String(counts.issued_commands):"";
+ var answered=known(counts.established_measurements)?
+  String(counts.established_measurements):"";
+ var captured=known(counts.captured_responses)?
+  String(counts.captured_responses):"";
+ if(!known(issued)||!known(answered)){return null}
+ return answered+" measured of "+issued+" issued"+
+  (known(captured)?" ("+captured+" response(s) captured)":"")}
+function backgroundScanText(chosen){
+ /* The background-scan evidence state, presented as what it is: the state of
+    one captured results page. Traffic to this row must never be read as the
+    media verdict or as general diagnostic completeness. */
+ if(!chosen||chosen.establishes_evidence!==true){return null}
+ var scan=measurementOf(chosen).background_scan||{};
+ return known(scan.evidence_state)?humanLabel(scan.evidence_state):null}
 function appendDeviceOperations(parent,d){
  /* The history is the service's validated association, not a number
     comparison: an operation recorded against another disk that has since
@@ -1699,7 +1920,25 @@ function buildOverview(panel,d){
     " \u2192 ":"")+m.non_medium_errors):null]);
  rows.push(["Pending-defect count",
   (m.pending_defect_count_observed===true)?m.pending_defect_count:null]);
- rows.push(["Diagnostic evidence completeness",diagnosticCompleteness(diagnostic)]);
+ var diagnosticChosen=selectedOf(diagnostic);
+ /* The dimensions below are separate facts and are never collapsed:
+      * the execution disposition states how the operation ended;
+      * the diagnostic evidence state states how much of the acquisition was
+        retained;
+      * the question roster states the logical questions and the commands that
+        carried them;
+      * the background-scan state describes one captured results page;
+      * the media verdict states what the surface reading supports.
+    A truncated background page is not "the diagnostic is incomplete", and the
+    background-scan state is not a media verdict. */
+ rows.push(["Execution disposition",(diagnosticChosen&&
+  known(diagnosticChosen.execution_state))?
+  humanLabel(diagnosticChosen.execution_state):null]);
+ rows.push(["Diagnostic evidence",diagnosticEvidenceState(diagnosticChosen)]);
+ rows.push(["Question roster",questionRosterText(diagnosticChosen)]);
+ rows.push(["Background-scan acquisition",backgroundScanText(diagnosticChosen)]);
+ rows.push(["Evidence origin",(established||establishedOf(diagnostic))?
+  "Historical observation":null]);
  rows.push(["Current operation",known(d.job_id)?
   (humanLabel(d.operation)||d.operation):null]);
  rows.push(["Primary attention reason",(d.needs_attention===true)?
@@ -1744,16 +1983,14 @@ function buildSurface(panel,d){
  var m=measurementOf(chosen);
  panel.appendChild(kvTable([
   ["execution",humanLabel(chosen.execution_state)],
-  ["requested bytes",m.capacity_bytes],
-  ["covered bytes",m.bytes_read],
-  ["capacity",m.capacity_bytes],
+  ["covered bytes",known(m.bytes_read)?exactBytesText(m.bytes_read):null],
+  ["capacity",known(m.capacity_bytes)?exactBytesText(m.capacity_bytes):null],
   ["coverage",known(m.coverage_basis_points)?pctText(m.coverage_basis_points):null],
   ["coverage complete",m.coverage_complete===true?"yes":
    (m.coverage_complete===false?"no":null)],
   ["duration",known(m.duration_ms)?durationText(m.duration_ms):null],
   ["throughput",known(m.bytes_per_second)?bytes(m.bytes_per_second)+"/s":null],
   ["transfers",m.transfers],
-  ["direct I/O",null],
   ["thermal minimum",known(m.thermal_min_celsius)?
    m.thermal_min_celsius+" \u00b0C":null],
   ["thermal maximum",known(m.thermal_max_celsius)?
@@ -1761,7 +1998,6 @@ function buildSurface(panel,d){
   ["thermal observations",m.thermal_observations],
   ["thermal approved limit",known(m.thermal_approved_limit_celsius)?
    m.thermal_approved_limit_celsius+" \u00b0C":null],
-  ["reader errors",null],
   ["grown defects",known(m.grown_defects)?
    (m.grown_defects+(known(m.grown_defects_relation)?
     " ("+m.grown_defects_relation+")":"")):null],
@@ -1770,22 +2006,104 @@ function buildSurface(panel,d){
     m.non_medium_errors):null],
   ["media verdict",known(chosen.media_verdict)?humanLabel(chosen.media_verdict):null],
   ["observed",chosen.observed_at]]));
- panel.appendChild(el("p","note","A direct I/O mode is not published by this "+
-  "receipt, so it is stated as unavailable rather than assumed."));
- panel.appendChild(el("p","note","A reader-error count is not published by this "+
-  "receipt. Unchanged SMART counters do not establish an absent reader-error "+
-  "count."));
+ /* Coverage and the verdict are two independent facts and are never merged
+    into one figure: a full coverage bar is a complete read, not a clean bill
+    of health. */
+ panel.appendChild(el("p","note","Coverage describes how much of the surface "+
+  "was read; the media verdict describes what that reading supports. Full "+
+  "coverage does not change the verdict."));
+ panel.appendChild(el("h3",null,"Original receipt"));
+ /* The compact projection deliberately carries only the measurements a card
+    renders. `direct_io`, the requested extent and the checkpoint publication
+    are published by the receipt alone, so they are read from the immutable
+    original receipt rather than reported as absent evidence. */
+ panel.appendChild(el("p","note","The compact projection does not carry every "+
+  "field of the receipt. The values below are read from the immutable original "+
+  "receipt through the existing bounded endpoint. A field the projection omits "+
+  "is not a field the receipt lacks."));
+ var receiptHost=el("div","surface-receipt");
+ panel.appendChild(receiptHost);
+ mountSurfaceReceipt(receiptHost,chosen.job_id);
  panel.appendChild(el("h3",null,"Reason codes"));
  var adverse=chosen.adverse||[];
  if(adverse.length===0){panel.appendChild(el("p","note",
   "the receipt states no adverse reason code"))}
  else{var ul=el("ul","reasons");
   adverse.forEach(function(r){ul.appendChild(el("li",null,humanText(r)))});
-  panel.appendChild(ul)}
- panel.appendChild(el("h3",null,"Checkpoint durability"));
- panel.appendChild(el("p","note","Durability is limited by what this receipt "+
-  "contract records; the receipt publishes no durable-coverage figure, so none "+
-  "is shown."))}
+  panel.appendChild(ul)}}
+function renderSurfaceReceipt(host,doc,jobId){
+ /* Every value is read from the receipt itself. A member the receipt does not
+    publish is stated as unavailable; it is never filled from a different
+    document, from an unchanged SMART counter or from the device capacity. */
+ if(!receiptNamesJob(doc,jobId)){
+  host.appendChild(el("p","note","the response does not identify "+jobId+
+   " as the operation it describes, so it is not presented against this device"));
+  return}
+ var coverage=objectOf(doc,"coverage");
+ var checkpoint=objectOf(doc,"checkpoint_publication");
+ var requested=receiptExact(coverage,"bytes_requested");
+ var capacity=receiptExact(coverage,"capacity_bytes");
+ var covered=receiptExact(checkpoint,"covered_bytes");
+ var digest=publicationDigestOf(doc);
+ var readerErrors=(coverage===null)?null:coverage.reader_errors;
+ host.appendChild(kvTable([
+  ["requested bytes",known(requested)?exactBytesText(requested):null],
+  ["capacity stated by the receipt",known(capacity)?exactBytesText(capacity):null],
+  ["direct I/O",directIoText(coverage.direct_io)],
+  ["reader errors",readerErrorText(readerErrors)],
+  ["checkpoint covered bytes",known(covered)?exactBytesText(covered):null],
+  ["checkpoint coverage source",known(checkpoint.coverage_source)?
+   String(checkpoint.coverage_source):null],
+  ["checkpoint publication digest",known(digest)?digest:null],
+  ["receipt verdict",known(doc.verdict)?String(doc.verdict):null],
+  ["receipt stage",known(doc.stage)?String(doc.stage):null]]));
+ /* The requested extent and the device capacity are independent facts. A
+    request smaller than the capacity is shown as the request it was. */
+ if(known(requested)&&known(capacity)&&requested!==capacity){
+  host.appendChild(el("p","note","The operation requested "+exactBytesText(requested)+
+   " of a "+exactBytesText(capacity)+" device. The requested extent is shown as "+
+   "itself; it is not replaced by the capacity."))}
+ /* A checkpoint publication without its digest is an unverified claim of
+    durability, not an established one, and no digest is reconstructed for it. */
+ if(!known(digest)){
+  host.appendChild(el("p","note","The receipt records a checkpoint publication "+
+   "without publishing its digest, so acknowledged durability is not established "+
+   "from it."))}
+ if(coverage.direct_io!==true&&coverage.direct_io!==false){
+  host.appendChild(el("p","note","This receipt states no direct-I/O mode, so the "+
+   "mode is unavailable rather than assumed."))}}
+function mountSurfaceReceipt(host,jobId){
+ /* The receipt is immutable once published, so it is fetched once. A late
+    answer for a previous selection is rejected by the generation guard: a
+    response that arrives after the operator selected another device can never
+    be rendered against the current one. */
+ var generation=(ui.surfaceGen||0)+1;
+ ui.surfaceGen=generation;
+ function present(doc){
+  if(ui.surfaceGen!==generation){return}
+  host.textContent="";
+  renderSurfaceReceipt(host,doc,jobId)}
+ var cached=receiptCacheGet(jobId);
+ if(cached){present(cached);return}
+ host.appendChild(el("p","note","reading the original receipt\u2026"));
+ fetchJson("/api/v1/diagnostics/"+encodeURIComponent(jobId)+"/receipt")
+  .then(function(doc){
+   if(ui.surfaceGen!==generation){return}
+   receiptCachePut(jobId,doc);
+   present(doc)})
+  .catch(function(error){
+   if(ui.surfaceGen!==generation){return}
+   host.textContent="";
+   host.appendChild(el("p","note","the original receipt could not be read: "+
+    (error&&error.message?error.message:"unknown error")+
+    ". The values above are the compact projection; the receipt-backed values "+
+    "are not shown."));
+   var retry=el("button","chip","retry the original receipt");
+   retry.setAttribute("type","button");
+   retry.addEventListener("click",function(){
+    host.textContent="";
+    mountSurfaceReceipt(host,jobId)});
+   host.appendChild(retry)})}
 function mountCorrected(box,jobId){
  /* The corrected interpretation is derived evidence. It is fetched through the
     existing bounded endpoint and the existing positive-admission cache, and a
@@ -1858,6 +2176,14 @@ function buildDiagnostics(panel,d){
  var corrected=el("div","corrected");
  panel.appendChild(corrected);
  mountCorrected(corrected,jobId);
+ /* The full diagnostic report is mounted **here**. It carries the capability
+    matrix, the lifetime telemetry, the self-test history, the informational
+    exceptions, the background-scan history, the address and operating-time
+    distributions, the bounded event table and the complete original receipt.
+    Its former invocation disappeared with the detail redesign, which left
+    these capabilities built but unreachable from every tab: the panel existed
+    and nothing opened it. */
+ appendDiagnosticPanel(panel,jobId);
  var back=el("button","open","View original acquisition evidence");
  back.setAttribute("type","button");
  back.addEventListener("click",function(){activateDetailTab("evidence")});
@@ -1911,6 +2237,12 @@ function buildEvidence(panel,d){
   "/api/v1/diagnostics/<job>/events/<page>). The dashboard never fetches an "+
   "unbounded document and never renders device-supplied text as markup."))}
 function selectDevice(key){
+ var active=document.activeElement;
+ /* The invoking control is remembered together with the identity it names. A
+    control that names a different device is not this device's opener, so it is
+    not restored as if it were. */
+ ui.opener=(active&&active.getAttribute&&
+  String(active.getAttribute("data-device-key")||"")===String(key))?active:null;
  ui.selected=key;
  var match=null;
  lastDevices.forEach(function(d){if(selectKeyOf(d)===key){match=d}});
@@ -2075,6 +2407,20 @@ function refreshStatus(s,error){
  if(ha&&s.active_job_count!==undefined&&s.active_job_count!==null){
   ha.textContent=String(s.active_job_count)}}
 var refreshGeneration=0,refreshing=false,refreshWatchdog=null;
+function focusSignature(){
+ /* What the operator was on, expressed as the control's stable focus key. An
+    element without a key contributes nothing: the refresh then leaves focus
+    where the browser puts it rather than guessing at an equivalent. */
+ var active=document.activeElement;
+ if(!active||!active.getAttribute){return ""}
+ var key=active.getAttribute("data-focus-key");
+ return key===null?"":String(key)}
+function restoreFocusSignature(signature){
+ if(!signature||signature.length===0||!document.querySelector){return}
+ /* Only a control that exists in the **current** view can be restored. A key
+    with no surviving equivalent is not invented: focus stays where it is. */
+ var target=document.querySelector('[data-focus-key="'+signature+'"]');
+ if(target&&target.focus){target.focus()}}
 function refresh(){
  /* ---- single flight ------------------------------------------------------
     A refresh that begins while one is still in flight is dropped. Without
@@ -2082,6 +2428,10 @@ function refresh(){
     overwrite the newer observation with an older one. */
  if(refreshing){return}
  var generation=++refreshGeneration;
+ /* The refresh replaces the inventory and, when a device is open, the detail
+    region too. What the operator was on is expressed as a focus key before the
+    rebuild and re-applied after it. */
+ var signature=focusSignature();
  refreshing=true;
  /* A request that never settles must not freeze the dashboard for ever: the
     watchdog abandons it and advances the generation, so a late answer of an
@@ -2103,7 +2453,7 @@ function refresh(){
    (jobs.jobs||[]).forEach(function(j){views.push(j)});
    indexPresentations(views);
    refreshStatus(status,null);renderDevices(devices);renderJobs(jobs);
-   renderDetail()},
+   renderDetail();restoreFocusSignature(signature)},
    function(){
     if(generation!==refreshGeneration){return}
     clearTimeout(refreshWatchdog);refreshWatchdog=null;refreshing=false;
