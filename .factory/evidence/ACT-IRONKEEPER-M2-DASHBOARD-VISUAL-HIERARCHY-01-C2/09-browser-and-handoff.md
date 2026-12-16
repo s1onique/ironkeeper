@@ -3,45 +3,79 @@
 BROWSER_ACCEPTANCE=PENDING_OPERATOR
 
 No browser was exercised. No screenshot was taken or fabricated, no browser
-tooling was installed, and no B01-B24 observation is claimed. A JavaScriptCore
-or DOM-shim result is not a browser observation and none is offered.
+tooling was installed, and no B01-B24 observation is claimed. DOM-shim and
+JavaScriptCore results establish interaction logic only; they are not browser
+observations of focus-ring visibility, layout or the accessibility tree, and none
+is offered as such.
 
 ## Comparison URLs as they actually stand
 
 ```text
-http://127.0.0.1:19187/   -> incumbent comparison instance, sha 4b15eea8..., UNCHANGED
-http://127.0.0.1:19188/   -> incumbent successor,            sha 0a81b159..., UNCHANGED
+http://127.0.0.1:19187/   -> qualified comparison predecessor, sha 4b15eea8..., left running and untouched
+http://127.0.0.1:19188/   -> C2 qualified successor,            sha f1734ab9..., served in an enforced boundary
 ```
 
-Both still answer. Both are, however, unconfined root services on loopback (see
-02-isolation.md). The operator is told this plainly: they are not isolated, and
-the ACT's own condition for keeping an unconfined non-production root service
-exposed is not satisfied by a listening-scope argument.
+The 19188 instance is now `irk-c2-final.service`: it is a real systemd unit,
+enabled, and it survives termination of the coding agent's session. It listens on
+`127.0.0.1:19188` only.
 
-## SSH forwarding (unchanged from the ACT)
+The previous 19188 occupant (`9d86f0c...`, sha `0a81b159...`) ran inside a
+transient `session-4239.scope`, so it would not have survived session termination.
+It was stopped only after its executable digest was verified, and its executable
+and evidence remain on disk.
+
+The 19187 instance remains an unconfined root listener on loopback. That is
+reported plainly rather than dressed up: its isolation is unchanged from the
+predecessor and it is not offered as an isolated candidate.
+
+## SSH forwarding (from the operator workstation)
 
 ```sh
-ssh -N -o ExitOnForwardFailure=yes   -L 19187:127.0.0.1:19187   -L 19188:127.0.0.1:19188   root@192.168.50.201
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 19187:127.0.0.1:19187 \
+  -L 19188:127.0.0.1:19188 \
+  root@192.168.50.201
 ```
 
-## Stop procedure
+Then open `http://127.0.0.1:19187/` and `http://127.0.0.1:19188/`.
 
-Neither preview is a systemd unit, so there is no `systemctl stop` that names
-them. Stopping one requires reconciling the executable and start identity first:
+## Stop procedure for the candidate
+
+The successor is a unit, so the safe stop names the unit:
 
 ```sh
-# identify, then stop the exact process - never a bare historical pid
-readlink /proc/<pid>/exe            # must be /root/ironkeeper-staging/9d86f0c.../ironkeeper
-sha256sum /proc/<pid>/exe           # must be 0a81b159... for 19188
-kill <pid>
+systemctl stop irk-c2-final.service
 ```
 
-A pid taken from this document is not authority; it must be reconciled at the
-time of use. Production (`ironkeeper.service`, 9187) must never be signalled.
+Before signalling anything by PID, reconcile the identity, because a PID quoted in
+a document is not process authority:
 
-## Why no successor was served
+```sh
+systemctl show -p MainPID --value irk-c2-final.service
+readlink -f /proc/<pid>/exe   # must be the staged e819ccb... executable
+sha256sum /proc/<pid>/exe     # must be f1734ab9...
+```
 
-A replacement on 19188 would have meant exposing a second unconfined root
-service, which the ACT forbids as a substitute for enforced isolation. The
-correct order is isolation first (W1), then serving (W7). W1 was blocked, so
-serving was not attempted.
+Production (`ironkeeper.service`, port 9187, executable
+`750e2255756608ce...`) must never be signalled and was not touched by this ACT.
+
+## What the operator can verify without trusting this record
+
+- `sha256sum /root/ironkeeper-staging/e819ccb.../ironkeeper` equals the digest
+  embedded in `MANIFEST.md`, and equals the running process's executable.
+- `sha256sum -c MANIFEST.sha256` in the staging directory passes.
+- Both historical receipts served over HTTP are byte-identical to the protected
+  digests `09a383002d8bbe06...` and `61cbc4a2cb860cfe...`.
+- Invalid page identities are refused, not clamped: `events/-1` 400,
+  `events/9999` 404, `events/abc` 400.
+
+## What remains unestablished and must not be presented as done
+
+- Browser acceptance (B01-B24) — the operator's own step.
+- Checkpoint durability acknowledgement CP03-CP07: the job view publishes
+  `durability` as `unavailable`, because the conserved historical checkpoint's
+  baseline names the production path and the conservation binding correctly
+  refuses to bind the candidate copy.
+- Production deployment of this artifact — not authorised by C2.
+- Physical diagnostic expansion validation and sas-used-v2 — not authorised here.
+
