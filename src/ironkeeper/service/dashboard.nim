@@ -378,7 +378,9 @@ function surfaceCoverageConsistent(doc){
     skipping them. Presence is therefore validated first, and only a member that
     is genuinely absent is exempt from the checks below. */
  var quantities=[["capacity_bytes",capacity],["bytes_read",read],
-  ["coverage_basis_points",basis]];
+  ["coverage_basis_points",basis],
+  ["bytes_requested",exactIntegerText(coverage.bytes_requested)],
+  ["transfers",exactIntegerText(coverage.transfers)]];
  for(var q=0;q<quantities.length;q+=1){
   var raw=coverage[quantities[q][0]];
   if(raw!==undefined&&raw!==null&&quantities[q][1]===""){return false}}
@@ -396,12 +398,19 @@ function surfaceCoverageConsistent(doc){
  if(capacity!==""&&read!==""&&basis!==""){
   var expected=basisPointExpectation(read,capacity);
   if(expected!==null&&!exactDecimalEqual(basis,expected)){return false}}
- /* A receipt that claims the whole surface must state counts that agree with
-    the claim. A completion flag beside a prefix of the capacity, or beside less
-    than the full basis-point maximum, is the receipt contradicting itself.
-    Agreement is decided by magnitude, so "0010" and "10" agree. */
+ /* A receipt that claims the whole surface must state the measurement that
+    claim is made of. The flag is not evidence by itself: beside a capacity and
+    no covered-byte count, beside a count of transfers only, or beside a null
+    read, it has measured no coverage at all - and presence of *some* quantity is
+    not presence of the one that establishes completion. Both published counts
+    are therefore required, they must agree, and a zero capacity establishes no
+    ratio to be complete over: 10000 basis points of nothing is vacuous, not
+    full coverage. Agreement is decided by magnitude, so "0010" and "10"
+    agree. */
  if(coverage.complete===true){
-  if(capacity!==""&&read!==""&&!exactDecimalEqual(read,capacity)){return false}
+  if(capacity===""||read===""){return false}
+  if(!exactDecimalEqual(read,capacity)){return false}
+  if(exactDecimalEqual(capacity,"0")){return false}
   if(basis!==""&&!exactDecimalEqual(basis,"10000")){return false}}
  return true}
 function surfaceEvidenceEstablished(doc){

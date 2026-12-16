@@ -18,12 +18,26 @@ python3 "$ROOT/tests/operational/dashboard_witness/extract_dashboard_asset.py" "
 {
   cat "$ROOT/tests/operational/dashboard_witness/frontend_shim.js"
   cat "$WORK/dashboard.js"
-  printf 'var __surfaceReceipt = '
-  cat "$RECEIPT"
-  printf ';\n'
+  # The historical fixture is injected as `null` when it is absent. An absent
+  # fixture must be judged by the witness that is supposed to exercise it, so
+  # RC20 fails *explicitly* ("compatibility not exercised") instead of the
+  # runner aborting on an unrelated `cat` error before any witness ran. The
+  # absence control therefore discriminates RC20 rather than the file system.
+  if [ -f "$RECEIPT" ]; then
+    printf 'var __surfaceReceipt = '
+    cat "$RECEIPT"
+    printf ';\n'
+  else
+    printf 'var __surfaceReceipt = null;\n'
+  fi
   cat "$ROOT/tests/operational/dashboard_witness/surface_witness.js"
 } > "$WORK/run.js"
-"$JSC" "$WORK/run.js" > "$OUT" 2>&1; status=$?; cat "$OUT"
+# The engine status is CAPTURED, not propagated. Under `set -e` a bare
+# failing invocation aborted the entry point here, so a crashed engine was
+# refused by an unexplained exit instead of by the runner verdict that
+# judges it (WR09). The status is handed to the runner, which decides.
+if "$JSC" "$WORK/run.js" > "$OUT" 2>&1; then status=0; else status=$?; fi
+cat "$OUT"
 # The transcript is judged by the strict runner against an INDEPENDENT declared
 # roster, never by the permissive summary greps this script used to carry. Those
 # greps admitted `passed: 0 failed: 0`, an incomplete population, duplicate

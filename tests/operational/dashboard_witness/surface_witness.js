@@ -561,14 +561,24 @@ record("RC17", exactAddText("9007199254740993", "7") === "9007199254741000" &&
 /* ---- RC12/RC18: the original is immutable, and a partial population is
    disclosed rather than presented as a whole-fleet total. ------------------ */
 var rcBefore = JSON.stringify(__surfaceReceipt);
+/* An absent fixture is an absence, not a crash: `JSON.parse("null")` is null, and
+   dereferencing it aborted the whole transcript with an unrelated TypeError
+   before RC20 could report that compatibility had not been exercised. The copy
+   witness therefore states the absence as its own failure, so an absent fixture
+   discriminates the witnesses that own it instead of the engine. */
 var rcCopy = JSON.parse(rcBefore);
-rcCopy.campaign_id = OTHER_JOB;
-receiptCachePut(OTHER_JOB, rcCopy);
-receiptCacheGet(OTHER_JOB);
-receiptCacheForget(OTHER_JOB);
-record("RC12", JSON.stringify(__surfaceReceipt) === rcBefore,
-  "cache churn left the served original byte-identical (" +
-  rcBefore.length + " characters)");
+var rcCopySupplied = rcCopy !== null && typeof rcCopy === "object";
+if (rcCopySupplied) {
+  rcCopy.campaign_id = OTHER_JOB;
+  receiptCachePut(OTHER_JOB, rcCopy);
+  receiptCacheGet(OTHER_JOB);
+  receiptCacheForget(OTHER_JOB);
+}
+record("RC12", rcCopySupplied && JSON.stringify(__surfaceReceipt) === rcBefore,
+  rcCopySupplied
+    ? "cache churn left the served original byte-identical (" +
+      rcBefore.length + " characters)"
+    : "the served historical fixture was absent, so no original could be conserved");
 /* One device publishes a capacity, one publishes none, one publishes a value
    that is not a non-negative integer. The rendered figure must state the
    population it covers instead of reading as a total over all three. */

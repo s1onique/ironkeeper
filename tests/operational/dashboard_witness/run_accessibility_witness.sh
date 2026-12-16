@@ -15,7 +15,12 @@ python3 "$ROOT/tests/operational/dashboard_witness/extract_dashboard_asset.py" "
   cat "$WORK/dashboard.js"
   cat "$ROOT/tests/operational/dashboard_witness/accessibility_witness.js"
 } > "$WORK/run.js"
-"$JSC" "$WORK/run.js" > "$OUT" 2>&1; status=$?; cat "$OUT"
+# The engine status is CAPTURED, not propagated. Under `set -e` a bare
+# failing invocation aborted the entry point here, so a crashed engine was
+# refused by an unexplained exit instead of by the runner verdict that
+# judges it (WR09). The status is handed to the runner, which decides.
+if "$JSC" "$WORK/run.js" > "$OUT" 2>&1; then status=0; else status=$?; fi
+cat "$OUT"
 # The transcript is judged by the strict runner against an INDEPENDENT declared
 # roster, never by the permissive summary greps this script used to carry. Those
 # greps admitted `passed: 0 failed: 0`, an incomplete population, duplicate

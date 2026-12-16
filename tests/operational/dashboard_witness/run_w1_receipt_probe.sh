@@ -26,6 +26,6 @@ fi
 total=$(grep -c '^W1-CASE ' "$OUT" || true)
 mismatches=$(grep -c 'MISMATCH' "$OUT" || true)
 echo "W1-PROBE-CASES=$total MISMATCHES=$mismatches"
-[ "$total" -eq 6 ] || { echo "W1-PROBE-INCOMPLETE: expected 6 cases, observed $total"; exit 2; }
+[ "$total" -eq 13 ] || { echo "W1-PROBE-INCOMPLETE: expected 13 cases, observed $total"; exit 2; }
 [ "$mismatches" -eq 0 ] || { echo "W1-PROBE-FAIL"; exit 1; }
 echo "W1-PROBE-PASS"

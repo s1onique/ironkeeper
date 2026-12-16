@@ -24,6 +24,9 @@ run_case() {
   # run_case <case-id> <declared-verdict> <manifest-ids> <transcript> <exec-status> [expect-fail]
   local id="$1" declared="$2" manifest_ids="$3" transcript="$4" exec_status="$5"
   local expect_fail="${6:-}"
+  # The expected CAUSE of a declared refusal. Every negative case below expects
+  # the runner's own code for that defect, which defaults to the case's identity.
+  local expect_code="${7:-$id}"
   printf '%s\n' $manifest_ids > "$WORK/$id.manifest"
   printf '%s' "$transcript" > "$WORK/$id.out"
   if [ -n "$expect_fail" ]; then
@@ -35,13 +38,22 @@ run_case() {
       --exec-status "$exec_status" > "$WORK/$id.log" 2>&1
   fi
   local rc=$?
-  local observed=REFUSE
+  local observed=REFUSE reason=NONE
   [ "$rc" -eq 0 ] && observed=ACCEPT
-  if [ "$observed" = "$declared" ]; then
-    printf 'PASS %s declared=%s observed=%s\n' "$id" "$declared" "$observed"
+  # A refusal is established by the REASON the inner runner states, not by a
+  # non-zero exit: a crash, a missing file or a typo also exits non-zero, and a
+  # control judged that way cannot tell a refusal from an accident. A declared
+  # refusal therefore requires the runner's own code for that defect.
+  if [ -n "$expect_code" ] && grep -q "^  ${expect_code}:" "$WORK/$id.log" 2>/dev/null; then
+    reason=CAUSAL
+  elif [ -n "$expect_code" ]; then
+    reason=UNEXPLAINED
+  fi
+  if [ "$observed" = "$declared" ] && { [ "$declared" = "ACCEPT" ] || [ "$reason" = "CAUSAL" ]; }; then
+    printf 'PASS %s declared=%s observed=%s reason=%s\n' "$id" "$declared" "$observed" "$reason"
     PASSED=$((PASSED + 1))
   else
-    printf 'FAIL %s declared=%s observed=%s\n' "$id" "$declared" "$observed"
+    printf 'FAIL %s declared=%s observed=%s reason=%s\n' "$id" "$declared" "$observed" "$reason"
     sed 's/^/    /' "$WORK/$id.log" | head -3
     FAILED=$((FAILED + 1))
   fi

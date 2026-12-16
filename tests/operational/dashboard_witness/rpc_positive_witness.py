@@ -22,6 +22,7 @@ import sys
 
 passed = 0
 failed = 0
+CORRELATIONS = []
 
 
 def witness(ident, statement, ok, detail=""):
@@ -66,6 +67,11 @@ def call(path, payload, expect_json=True):
             # data" while the response itself was complete.
             document, _ = decoder.raw_decode(data.decode())
             connection.close()
+            if isinstance(payload, dict) and isinstance(document, dict):
+                wanted = payload.get("id")
+                CORRELATIONS.append((str(payload.get("method")), wanted,
+                                     document.get("id"),
+                                     document.get("id") == wanted))
             return document
         except ValueError:
             continue
@@ -84,6 +90,47 @@ def envelope(method, params, ident):
     return document
 
 
+def framing_contract(path):
+    """Whether the transport matches the framing the control plane declares.
+
+    The contract is one request per line and one response per line. The
+    predecessor observed a "second document" and worked around it by decoding
+    only the first, which hides a framing disagreement instead of deciding it.
+    One request is therefore sent and the channel is read until one complete
+    document has arrived; a further document inside the response window is a
+    contract disagreement and is reported as one, not tolerated.
+    """
+    connection = socket.socket(socket.AF_UNIX)
+    connection.settimeout(10)
+    connection.connect(path)
+    ident = 777
+    connection.sendall((json.dumps(envelope("system.status", None, ident))
+                        + "\n").encode())
+    decoder = json.JSONDecoder()
+    data = b""
+    while True:
+        chunk = connection.recv(65536)
+        if not chunk:
+            return False, "the channel closed before a complete response arrived"
+        data += chunk
+        try:
+            document, _consumed = decoder.raw_decode(data.decode())
+        except ValueError:
+            continue
+        break
+    if not isinstance(document, dict) or document.get("id") != ident:
+        return False, "the response does not answer the request id"
+    connection.settimeout(2)
+    try:
+        extra = connection.recv(65536)
+    except socket.timeout:
+        extra = b""
+    connection.close()
+    if extra.strip():
+        return False, "a second document followed the response: %r" % extra[:120]
+    return True, "one document, correlated by id, and no second frame"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True)
@@ -91,6 +138,10 @@ def main():
     parser.add_argument("--originals", default="")
     args = parser.parse_args()
 
+    framing_ok, framing_detail = framing_contract(args.socket)
+    witness("RPC00", "one request framing yields exactly one correlated "
+            "response document and no second document",
+            framing_ok, framing_detail)
     status = call(args.socket, envelope("system.status", None, 1))
     witness("RPC01", "system.status answers a result",
             "result" in status and status["result"].get("status") == "running")
@@ -109,6 +160,7 @@ def main():
     family_of = {
         "job-20261213T153619Z-0001": "media_qualification",
         "job-20261214T122710Z-0001": "sas_diagnostics",
+        "job-20260101T000000Z-2048": "sas_diagnostics",
     }
     def is_family(receipt, family):
         """Whether a returned document belongs to `family`.
@@ -178,6 +230,12 @@ def main():
             "error" in malformed and malformed["error"].get("code") == -32700,
             str((malformed.get("error") or {}).get("code")))
 
+    if not CORRELATIONS:
+        witness("RPC-ID", "every response was correlated to its request id",
+                False, "no correlation was recorded")
+    for method, wanted, observed, agrees in CORRELATIONS:
+        witness("RPC-ID", "%s answered the id it was asked for (%r)"
+                % (method, wanted), agrees, "observed=%r" % (observed,))
     print("passed: %d" % passed)
     print("failed: %d" % failed)
     return 1 if failed else 0

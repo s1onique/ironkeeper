@@ -35,7 +35,36 @@ var cases = [
                coverage_basis_points: "10000", complete: true }), true],
   ["S06", "capacity \"10\", read \"10\", basis points \"010000\"",
     envelope({ capacity_bytes: "10", bytes_read: "10",
-               coverage_basis_points: "010000", complete: true }), true]
+               coverage_basis_points: "010000", complete: true }), true],
+  /* ---- the five residual counterexamples ----------------------------------
+     Each one is a receipt that claims the whole surface while the quantity a
+     completion claim is made of is absent, malformed or vacuous. Presence of
+     *some* quantity is not evidence of complete coverage, so every case below
+     must be refused: a completion claim has to be carried by the measurement
+     that establishes it. */
+  ["S07", "complete flag with capacity only",
+    envelope({ capacity_bytes: "900185481216", complete: true }), false],
+  ["S08", "complete flag with zero transfers only",
+    envelope({ transfers: "0", complete: true }), false],
+  ["S09", "zero capacity, zero bytes read, 10000 basis points, complete flag",
+    envelope({ capacity_bytes: "0", bytes_read: "0",
+               coverage_basis_points: "10000", complete: true }), false],
+  ["S10", "complete flag with null bytes read",
+    envelope({ capacity_bytes: "100", bytes_read: null,
+               coverage_basis_points: "10000", complete: true }), false],
+  ["S11", "valid capacity/read counts with malformed bytes_requested",
+    envelope({ capacity_bytes: "100", bytes_read: "100",
+               coverage_basis_points: "10000", bytes_requested: "abc",
+               complete: true }), false],
+  /* ---- the incumbent positives the correction must not disturb ----------- */
+  ["S12", "valid complete receipt with bytes_requested and transfers",
+    envelope({ capacity_bytes: "100", bytes_read: "100",
+               coverage_basis_points: "10000", bytes_requested: "100",
+               transfers: "4", complete: true }), true],
+  ["S13", "valid partial coverage, complete false, 5000 basis points",
+    envelope({ capacity_bytes: "100", bytes_read: "50",
+               coverage_basis_points: "5000", bytes_requested: "100",
+               transfers: "2", complete: false }), true]
 ];
 
 var failed = 0;

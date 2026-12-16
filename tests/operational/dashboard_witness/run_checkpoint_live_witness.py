@@ -20,6 +20,7 @@ Usage:
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -122,6 +123,167 @@ def witness(ident, statement, ok, detail=""):
                                 " [%s]" % detail if detail else ""))
 
 
+def observe_ssh(host, command):
+    """(ok, stdout, detail): whether an observation was actually acquired.
+
+    A command that could not be run is not a command that reported "unchanged".
+    """
+    result = ssh(host, command)
+    if result.returncode != 0:
+        return False, "", "observation failed (exit %d): %s" % (
+            result.returncode,
+            (result.stderr or "").strip().replace("\n", " ")[:160])
+    return True, result.stdout, ""
+
+
+HEX_DIGITS = "0123456789abcdef"
+
+
+def is_digest(text):
+    return (isinstance(text, str) and len(text) == 64
+            and all(character in HEX_DIGITS for character in text))
+
+
+def publication_digest_of(document):
+    """The digest the terminal receipt acknowledged, read from its own document."""
+    if not isinstance(document, dict):
+        return None
+    terminal = document.get("terminal")
+    if not isinstance(terminal, dict):
+        return None
+    publication = terminal.get("checkpoint_publication")
+    if not isinstance(publication, dict):
+        return None
+    return publication.get("publication_digest")
+
+
+def digests_agree(independent, acknowledged):
+    """Whether an independently computed digest is the acknowledged identity.
+
+    A 64-character string is not an agreement: the digest computed from the
+    publication bytes must be the digest the receipt bound, or the
+    acknowledgement is unverified rather than verified.
+    """
+    return (is_digest(independent) and is_digest(acknowledged)
+            and independent == acknowledged)
+
+
+def acknowledgement_conserved(before, after, expected_names):
+    """Whether every case was observed twice and its projection is unchanged.
+
+    An empty observation set satisfies "all names agree" vacuously, so the set of
+    names must be exactly the declared case population on both sides before any
+    equality can mean anything.
+    """
+    if not before or not after:
+        return False, "no complete observation"
+    expected = set(expected_names)
+    if set(before) != expected or set(after) != expected:
+        return False, ("observed %r / %r, expected %r"
+                       % (sorted(before), sorted(after), sorted(expected)))
+    changed = [name for name in expected_names if before.get(name) != after.get(name)]
+    return (not changed), ("changed: %s" % ", ".join(changed))
+
+
+def publication_bytes_stable(acquired, recomputed, published):
+    """Whether recomputed digests establish that the bytes were not rewritten."""
+    if not acquired:
+        return False, "the publication bytes were not observable"
+    if not isinstance(recomputed, dict) or not published:
+        return False, "no digest population was observed"
+    if set(recomputed) != set(published):
+        return False, "the digest population differs from the published one"
+    changed = [name for name in published
+               if recomputed.get(name) != published.get(name)]
+    return (not changed), ("rewritten: %s" % ", ".join(changed))
+
+
+def historical_preserved(before, after, acquired, evidence_before, evidence_after):
+    """Whether the historical projection and the production evidence survived.
+
+    Two failed reads are equal to each other, so preservation requires both
+    observations to have been acquired and to have produced a document.
+    """
+    if not (isinstance(before, dict) and before):
+        return False, "the historical projection was not read before the campaign"
+    if not (isinstance(after, dict) and after):
+        return False, "the historical projection was not read after the campaign"
+    if before != after:
+        return False, "the historical projection changed"
+    if not acquired or not evidence_before.strip() or not evidence_after.strip():
+        return False, "the production evidence was not observed on both sides"
+    if evidence_before != evidence_after:
+        return False, "the production evidence changed"
+    return True, ""
+
+
+VOLATILE_MEMBERS = ("device", "telemetry", "progress", "progress_published",
+                    "updated_at")
+REQUIRED_HISTORICAL_MEMBERS = ("job_id", "state", "checkpoint", "terminal",
+                               "authority", "executable")
+
+
+def stable_projection(document):
+    """(ok, projection, detail): the historical job's own recorded state.
+
+    The served document also carries live observations - the device, telemetry
+    and the progress clock - which are re-read on every request; comparing whole
+    documents across a restart therefore reports a difference that has nothing to
+    do with the historical job. The members that record the job are compared, and
+    they must be present: a projection that names none of them establishes
+    nothing, and two such projections are equal only to each other.
+    """
+    if not isinstance(document, dict) or not document:
+        return False, None, "the historical job was not observed"
+    missing = [member for member in REQUIRED_HISTORICAL_MEMBERS
+               if document.get(member) in (None, "", {}, [])]
+    if missing:
+        return False, None, ("the historical projection lacks %s"
+                             % ", ".join(missing))
+    keep = {key: value for key, value in document.items()
+            if key not in VOLATILE_MEMBERS}
+    return True, keep, ""
+
+
+RECEIPT_READER = r'''
+import hashlib, json, os, sys
+state, job = sys.argv[1], sys.argv[2]
+directory = os.path.join(state, "jobs", job)
+try:
+    with open(os.path.join(directory, "terminal.json"), "r", encoding="utf-8") as handle:
+        terminal = json.load(handle)
+    publication = terminal.get("checkpoint_publication") or {}
+    with open(os.path.join(directory, "checkpoint.json"), "rb") as handle:
+        independent = hashlib.sha256(handle.read()).hexdigest()
+except (OSError, ValueError) as problem:
+    print(json.dumps({"error": str(problem)}))
+    raise SystemExit(0)
+print(json.dumps({"acknowledged": publication.get("publication_digest"),
+                  "independent": independent}))
+'''
+
+
+def publication_identity(host, state, job):
+    """(ok, acknowledged, independent, detail) for one durable publication.
+
+    The acknowledgement lives in the terminal receipt, which the service does not
+    project; the digest is therefore read from the receipt itself and recomputed
+    from the publication bytes on the host, so both sides of the comparison are
+    observations of that job's own artefacts rather than of a rendering of them.
+    """
+    result = ssh(host, "python3 - %s %s" % (state, job), stdin_text=RECEIPT_READER)
+    if result.returncode != 0 or not result.stdout.strip():
+        return False, None, None, ("the publication artefacts were not observable"
+                                   " (exit %d)" % result.returncode)
+    try:
+        parsed = json.loads(result.stdout.strip().splitlines()[-1])
+    except ValueError:
+        return False, None, None, "the publication artefacts were not parsable"
+    if parsed.get("error"):
+        return False, None, None, str(parsed["error"])
+    return True, parsed.get("acknowledged"), parsed.get("independent"), ""
+
+
 def build_fixtures(host, state):
     spec = [{"job": name, "covered": covered, "digest": mode,
              "acknowledged": acknowledged, "checkpoint_job": None}
@@ -139,9 +301,26 @@ def build_fixtures(host, state):
 
 
 def restart(host, service):
-    result = ssh(host, "systemctl restart %s && systemctl is-active %s"
-                 % (service, service))
-    return result.returncode == 0 and "active" in result.stdout
+    """Restart the candidate and establish that it came back, or say why not.
+
+    `systemctl restart` reports the *request*, and a single `is-active` sample
+    reports whatever that moment happened to hold. The unit is therefore polled
+    to `active`, and a restart that never reaches it is reported with the last
+    observed state instead of a bare False.
+    """
+    ok, out, detail = observe_ssh(host, "systemctl restart %s" % service)
+    if not ok:
+        return False, detail
+    deadline = time.time() + 60
+    last = "not sampled"
+    while time.time() < deadline:
+        ok_state, state, state_detail = observe_ssh(
+            host, "systemctl is-active %s" % service)
+        last = state.strip() if ok_state else state_detail
+        if ok_state and last == "active":
+            return True, "active"
+        time.sleep(0.5)
+    return False, "the unit did not reach active within 60s (last: %s)" % last
 
 
 def get(base, path):
@@ -168,8 +347,16 @@ LABELS = {"job-synthetic-cp01": "CP01", "job-synthetic-cp03": "CP03",
           "job-synthetic-cp06": "CP06", "job-synthetic-cp07": "CP07"}
 
 
-def wait_ready(base, attempts=20):
-    for _ in range(attempts):
+def wait_ready(base, seconds=60):
+    """Wait until the candidate answers its own listing, or report that it did not.
+
+    The first request after a restart is refused while the unit is still coming
+    back, and the tunnel needs a moment to exist. A fixed attempt count expired
+    while the service was still starting, which reported a candidate that was in
+    fact serving as unavailable; the budget is therefore a deadline.
+    """
+    deadline = time.time() + seconds
+    while time.time() < deadline:
         if get(base, "/api/v1/jobs")[0] == 200:
             return True
         time.sleep(0.5)
@@ -208,11 +395,30 @@ def main():
     try:
         time.sleep(2)
         before = projection(base, TEMPLATE)
-        production = ssh(arguments.ssh, evidence).stdout
+        historical_before_status, historical_before = get(
+            base, "/api/v1/jobs/" + TEMPLATE)
+        production_ok, production, production_detail = observe_ssh(
+            arguments.ssh, evidence)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import candidate_containment
+        # The target is verified BEFORE a fixture is written or the unit is
+        # restarted: a production or unowned target is refused here, not
+        # discovered by the damage it caused.
+        containment = candidate_containment.problems(
+            arguments.ssh, arguments.service, arguments.state, 19188)
+        witness("CP00c",
+                "the campaign target is the authorized isolated candidate",
+                not containment, "; ".join(containment))
+        if containment:
+            print("refused before any fixture was written or the unit restarted")
+            return 2
         digests = build_fixtures(arguments.ssh, arguments.state)
 
+        restart_ok, restart_detail = restart(arguments.ssh, arguments.service)
         witness("CP00", "the isolated candidate restarted and serves",
-                restart(arguments.ssh, arguments.service) and wait_ready(base))
+                restart_ok and wait_ready(base),
+                restart_detail if not restart_ok
+                else "the candidate did not answer within the readiness deadline")
         observed = observe(base)
         for name, _, _, _, want_status, want_available in CASES:
             value = observed.get(name)
@@ -230,11 +436,17 @@ def main():
                 cp03[0] is True and cp03[3] == "2048"
                 and isinstance(cp03[4], int),
                 "covered_bytes=%r sequence=%r" % (cp03[3], cp03[4]))
+        cp03_status, cp03_document = get(base, "/api/v1/jobs/job-synthetic-cp03")
+        identity_ok, cp03_acknowledged, cp03_independent, identity_detail = (
+            publication_identity(arguments.ssh, arguments.state,
+                                 "job-synthetic-cp03"))
         witness("CP02b",
-                "an independent digest of the publication bytes was computed and "
-                "is the identity the receipt acknowledged",
-                len(digests.get("job-synthetic-cp03", "")) == 64,
-                digests.get("job-synthetic-cp03", ""))
+                "the receipt acknowledges the digest independently computed from "
+                "the publication bytes",
+                cp03_status == 200 and identity_ok
+                and digests_agree(cp03_independent, cp03_acknowledged),
+                "independent=%r acknowledged=%r %s"
+                % (cp03_independent, cp03_acknowledged, identity_detail))
         invalid = observed.get("job-synthetic-cp05") or (None, None, "", None, None)
         absent = observed.get("job-synthetic-cp01") or (None, None, "", None, None)
         witness("CP05b",
@@ -246,27 +458,54 @@ def main():
         witness("CP00b", "the isolated candidate restarted a second time",
                 restart(arguments.ssh, arguments.service) and wait_ready(base))
         after = observe(base)
+        conserved, conserved_detail = acknowledgement_conserved(
+            observed, after, [name for name, *_ in CASES])
         witness("CP-R1",
-                "every acknowledgement state is identical after the restart",
-                all(after.get(name, (None, None))[:2] == observed.get(name, (None, None))[:2]
-                    for name in observed),
-                "%r" % ({name: after.get(name, (None, None))[:2]
-                         for name in observed},))
-        rehash = ("python3 -c \"import hashlib,json;print(json.dumps({"
-                  "n: hashlib.sha256(open('/var/lib/irk-c2-final/state/jobs/'+n+"
-                  "'/checkpoint.json','rb').read()).hexdigest() for n in %r}))\""
-                  % (sorted(digests),))
+                "every case was observed before and after the restart and its "
+                "availability, durability, covered bytes and publication sequence "
+                "are identical",
+                conserved, conserved_detail)
+        rehash_command = (
+            "python3 -c \"import hashlib,json;print(json.dumps({"
+            "n: hashlib.sha256(open(%r+'/jobs/'+n+'/checkpoint.json','rb')"
+            ".read()).hexdigest() for n in %r}))\""
+            % (arguments.state, sorted(digests)))
+        rehash_ok, rehash_out, rehash_detail = observe_ssh(
+            arguments.ssh, rehash_command)
+        recomputed = None
+        if rehash_ok and rehash_out.strip():
+            try:
+                recomputed = json.loads(rehash_out)
+            except ValueError:
+                recomputed = None
+        stable, stable_detail = publication_bytes_stable(
+            rehash_ok, recomputed, digests)
         witness("CP-R2",
-                "the publication bytes were not rewritten: every independently "
-                "computed digest is stable across the restart",
-                json.loads(ssh(arguments.ssh, rehash).stdout or "{}") == digests,
-                "")
+                "the publication bytes were not rewritten: every digest recomputed "
+                "in the candidate's own state path equals the digest computed at "
+                "publication",
+                stable, stable_detail or rehash_detail)
+        state_ok = (arguments.state.startswith("/var/lib/irk-")
+                    and "ironkeeper" not in arguments.state)
+        witness("CP-R2b",
+                "the digest recomputation used a candidate-owned state path",
+                state_ok, "state=%r" % arguments.state)
+        historical_after_status, historical_after = get(
+            base, "/api/v1/jobs/" + TEMPLATE)
+        before_ok, before_stable, before_detail = stable_projection(historical_before)
+        after_ok, after_stable, after_detail = stable_projection(historical_after)
+        evidence_ok, evidence_after, evidence_detail = observe_ssh(
+            arguments.ssh, evidence)
+        preserved, preserved_detail = historical_preserved(
+            before_stable if before_ok else None,
+            after_stable if after_ok else None,
+            evidence_ok, production, evidence_after)
         witness("CP08",
-                "the historical candidate projection is unchanged and production "
-                "evidence is untouched",
-                projection(base, TEMPLATE) == before
-                and ssh(arguments.ssh, evidence).stdout == production,
-                "")
+                "the historical job's own recorded projection is unchanged and "
+                "production evidence is untouched, with the stable members "
+                "required and both observations acquired",
+                before_ok and after_ok and preserved,
+                before_detail or after_detail or preserved_detail or evidence_detail)
         print("passed: %d  failed: %d" % (passed, failed))
         return 0 if failed == 0 else 1
     finally:
