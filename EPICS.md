@@ -3194,3 +3194,33 @@ section records the final subject; it does not claim M2 closure.
   remains **unauthorised**; physical operations remain **unauthorised**;
   `sas-used-v2` remains **inactive**.
 
+
+## ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01 (2026-12-16)
+
+IRK-19 continuation. Bounded corrections delivered and re-verified at their
+focused witnesses: F21/F22 canonical decimal equality and exact basis-point ratio
+with authoritative receipt admission; F24/F29 strict inner reversal authority plus
+qualification of the five actual shell entry points; F25 exact event typing and
+mandatory field presence in the pagination oracle; F31 asserted recovery witnesses
+at the ingestion and service boundaries; CP01-CP08 observed live through the served
+checkpoint projection with restart conservation.
+
+- Implementation subject (frozen): `91e69ec7ee386b90b8c4c25e4668bc7e88f37290`,
+  tree `5759671a237b1deb2af575e293a242e8562ea46a`.
+- Terminal disposition: `IRONKEEPER_DASHBOARD_SERVING_CONTRACT_INCOMPLETE` (D2).
+  The eight native gates, the successor build and the successor staging were NOT
+  executed at this subject, so D1 is not claimed and no PASS is asserted for them.
+- Acceptance ledger: 33 conditions retained (19 PASS, 13 NOT_EXECUTED,
+  1 PENDING_OPERATOR, 0 FAIL, 0 BLOCKED) — `.factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01/W6-closure.md`.
+- Preview unchanged: `127.0.0.1:19188` still serves `e0e8ecde…` built from
+  `e48c3f2a89`; production was not restarted, upgraded or replaced.
+- Operator acceptance (C229) remains operator-owned; the three screenshots are
+  partial evidence, not a browser PASS.
+
+Next unfinished product work (not started by this ACT, in order):
+1. Length-aware physical SAS diagnostic acquisition.
+2. Capability-aware `sas-used-v2`.
+3. Per-device maintenance authority.
+4. Bounded concurrent disk qualification.
+5. Remaining seven SAS disks.
+6. M2 closure.
