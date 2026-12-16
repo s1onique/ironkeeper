@@ -499,6 +499,25 @@ proc backgroundScanPage*(report: JsonNode, page: int): JsonNode =
   doc["returned"] = newJInt(0)
   doc["page_count"] = newJInt(0)
   doc["event_count"] = newJInt(0)
+  # ---- acquisition completeness is not the length of the roster -------------
+  #
+  # An empty array states that no event was observed in the retained evidence. It
+  # does not state that the acquisition was complete, and a complete acquisition
+  # of an empty roster is a third, different fact. The completeness is therefore
+  # read from the receipt's own acquisition summary and from nothing else, so no
+  # consumer can infer the completeness of the history from the array length.
+  var completeness = "unknown"
+  if report.kind == JObject:
+    let acquisition = backgroundScanSummary(report)
+    if acquisition.kind == JObject and acquisition.hasKey("acquisition_complete") and
+       acquisition["acquisition_complete"].kind == JBool:
+      completeness = if acquisition["acquisition_complete"].getBool:
+        "complete" else: "partial"
+  doc["acquisition_completeness"] = newJString(completeness)
+  # `page_valid` is the route's decision, stated by the authority that knows the
+  # roster: a page the roster cannot represent is not published as an empty
+  # success. It defaults to false and is raised only where the page is real.
+  doc["page_valid"] = newJBool(false)
   if report.isNil or report.kind != JObject or
      not report.hasKey("background_scan") or
      report["background_scan"].kind != JObject or
@@ -506,6 +525,9 @@ proc backgroundScanPage*(report: JsonNode, page: int): JsonNode =
      report["background_scan"]["events"].kind != JArray:
     doc["events"] = newJArray()
     doc["roster_state"] = newJString("absent")
+    # No roster was established, so the acquisition is unknown. An absent roster
+    # is never described as a complete history of nothing.
+    doc["acquisition_completeness"] = newJString("unknown")
     doc["reason"] = newJString(
       "the report carries no background-scan event roster")
     return doc
@@ -523,17 +545,23 @@ proc backgroundScanPage*(report: JsonNode, page: int): JsonNode =
     doc["events"] = events
     doc["returned"] = newJInt(0)
     if page != 0:
+      doc["page_valid"] = newJBool(false)
       doc["reason"] = newJString("the requested page is outside the bounded roster")
     else:
+      # The canonical empty representation, and nothing more is claimed from it:
+      # an empty roster does not state that the acquisition was complete.
+      doc["page_valid"] = newJBool(true)
       doc["reason"] = newJString(
-        "the roster was acquired completely and held no event, so page 0 is an " &
-        "established empty page")
+        "the roster held no event, and page 0 is its canonical empty " &
+        "representation")
     return doc
   doc["roster_state"] = newJString("present")
   if page < 0 or page >= pageCount:
     doc["events"] = events
+    doc["page_valid"] = newJBool(false)
     doc["reason"] = newJString("the requested page is outside the bounded roster")
     return doc
+  doc["page_valid"] = newJBool(true)
   let first = page * BackgroundScanPageSize
   let last = min(first + BackgroundScanPageSize, eventCount)
   for index in first ..< last:

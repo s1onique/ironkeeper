@@ -1,0 +1,12 @@
+# The declared witness population of arithmetic_witness.js.
+# Authored from the witness declarations, never from observed output:
+# a missing identity here must fail the run rather than go unnoticed.
+N01
+N02
+N03
+N04
+N05
+N06
+N07
+N08
+N09

@@ -217,6 +217,12 @@ proc readSubmission*(jobDirectory: string):
   if not read.ok:
     return (false, SubmissionRecord(), read.reason)
   let node = read.node
+  # A record that is not a document cannot be read as one, and saying so is
+  # different from saying that no record exists.
+  if node.kind != JObject:
+    return (false, SubmissionRecord(),
+      "the submission record is not a document, so it is malformed rather " &
+      "than absent")
   var record = SubmissionRecord()
   record.jobId = textField(node, "job_id")
   if record.jobId.len == 0:
@@ -225,6 +231,22 @@ proc readSubmission*(jobDirectory: string):
   record.requestIdentity = textField(node, "request_identity")
   if node.hasKey("request"):
     record.request = node["request"]
+  # ---- every nested member is validated before it is read -------------------
+  #
+  # The record is durable evidence, so a member that is missing or has the wrong
+  # shape is a **malformed** record: it is reported as such, naming the member
+  # that failed, instead of terminating the reader with a key error. Absence of a
+  # member is never read as an absent submission, because the file exists and
+  # names a job - a fact an "absent" answer would contradict.
+  for key in ["manifest", "authority", "executable", "source", "submission"]:
+    if not node.hasKey(key):
+      return (false, SubmissionRecord(),
+        "the submission record carries no " & key & " member, so it is " &
+        "malformed rather than absent")
+    if node[key].kind != JObject:
+      return (false, SubmissionRecord(),
+        "the submission record member " & key & " is not a document, so the " &
+        "record is malformed rather than absent")
   record.manifestPath = textField(node["manifest"], "path")
   record.manifestDigest = textField(node["manifest"], "digest")
   record.evidenceSnapshot = textField(node, "evidence_snapshot")

@@ -49,6 +49,23 @@ def extract(root: pathlib.Path) -> str:
         "{{TRANSPORT_BADGE_CLASSES}}",
         json.dumps(table, sort_keys=True, separators=(",", ":")))
 
+    # The surface-operation vocabulary the document admits a receipt by. It is
+    # read from the module that owns it rather than restated here, so the
+    # witness population judges family membership with the same closed
+    # vocabulary the served document carries.
+    state_source = (root / "src/ironkeeper/service/state.nim").read_text(
+        encoding="utf-8")
+    vocabulary = re.search(
+        r"SurfaceOperationNames\* = \[([^\]]*)\]", state_source)
+    if vocabulary is None:
+        sys.exit("the surface operation vocabulary could not be read from state.nim")
+    names = re.findall(r'"([^"]+)"', vocabulary.group(1))
+    if not names:
+        sys.exit("the surface operation vocabulary is empty")
+    document = document.replace(
+        "{{SURFACE_OPERATION_NAMES}}",
+        json.dumps(names, separators=(",", ":")))
+
     script = re.search(r"<script>(.*)</script>", document, re.S)
     if script is None:
         sys.exit("the embedded document carries no script block")

@@ -297,11 +297,79 @@ receiptCachePut(JOB, wrongFamily);
 record("RC04", receiptCacheGet(JOB) === null,
   "a diagnostic receipt admitted as surface=" + (receiptCacheGet(JOB) !== null));
 clearReceipts();
-receiptCachePut(JOB, { available: false });
-record("RC05", receiptCacheGet(JOB) === null, "an invalid positive response is refused");
+/* RC05 - the identity is CORRECT and the receipt semantics are not. The
+   previous witness inserted `{ available: false }`, a document with no
+   identifier at all, so it proved only that a nameless document is refused and
+   left the identity-only document - the actual defect - untested. Refusing the
+   nameless case is necessary and not sufficient. */
+receiptCachePut(JOB, { campaign_id: JOB });
+record("RC05", receiptCacheGet(JOB) === null,
+  "an identity-only document with the correct job is refused");
 receiptCachePut(JOB, fixtureReceipt(JOB));
 record("RC06", receiptCacheGet(JOB) !== null,
-  "a valid response is admitted after an invalid one");
+  "a valid response is admitted after a semantically invalid one");
+
+/* ---- the surface-family population --------------------------------------
+   Every document below carries the CORRECT job identity, so a refusal cannot
+   come from failing the identity test while the property under test goes
+   unexercised. The admission decision is made by the real cache insertion path
+   (`receiptCachePut`), not by a reimplementation of the rule. */
+clearReceipts();
+function rcSurfaceAdmits(receipt) {
+  receiptCacheForget(JOB);
+  receiptCachePut(JOB, receipt);
+  return receiptCacheGet(JOB) !== null;
+}
+var rcFamily = [
+  ["unknown operation family",
+    { campaign_id: JOB, operation: "not_a_surface_operation" }, false],
+  ["no operation member and no surface assessment",
+    { campaign_id: JOB, stage: "TERMINAL", verdict: "INCOMPLETE" }, false],
+  ["a diagnostic operation presented as surface evidence",
+    { campaign_id: JOB, operation: "sas_diagnostics" }, false],
+  ["an operation family that is not a scalar name",
+    { campaign_id: JOB, operation: ["surface_read"] }, false],
+  ["coverage contradicts itself: bytes read exceed capacity",
+    { campaign_id: JOB, stage: "TERMINAL", verdict: "INCOMPLETE",
+      coverage: { capacity_bytes: "100", bytes_read: "200", complete: true } },
+    false],
+  ["coverage contradicts itself: basis points above 10000",
+    { campaign_id: JOB, stage: "TERMINAL", verdict: "INCOMPLETE",
+      coverage: { coverage_basis_points: "10001", complete: true } }, false],
+  ["exact coverage above the safe integer range, self-consistent",
+    { campaign_id: JOB, stage: "TERMINAL", verdict: "INCOMPLETE",
+      coverage: { capacity_bytes: "900185481216", bytes_read: "900185481216",
+        coverage_basis_points: "10000", complete: true } }, true],
+  ["the published surface_read family",
+    { campaign_id: JOB, operation: "surface_read", stage: "TERMINAL",
+      verdict: "INCOMPLETE",
+      coverage: { capacity_bytes: "10", bytes_read: "10", complete: true } }, true],
+  ["the published media_qualification family",
+    { campaign_id: JOB, operation: "media_qualification", stage: "TERMINAL",
+      verdict: "INCOMPLETE",
+      coverage: { capacity_bytes: "10", bytes_read: "10", complete: true } }, true]
+];
+var rcFamilyBad = [];
+rcFamily.forEach(function (rcCase) {
+  var admitted = rcSurfaceAdmits(rcCase[1]);
+  if (admitted !== rcCase[2]) {
+    rcFamilyBad.push(rcCase[0] + " => admitted=" + admitted);
+  }
+});
+record("RC19", rcFamilyBad.length === 0,
+  rcFamilyBad.length === 0
+    ? "surface family admission agrees on " + rcFamily.length + " documents"
+    : rcFamilyBad.join("; "));
+
+/* The two receipts that must be admitted are the ones the dashboard actually
+   renders: the conserved historical acquisition (which publishes no `operation`
+   member at all and is admitted by the historical compatibility rule) and a
+   synthetic receipt shaped by the production composer. */
+clearReceipts();
+record("RC20", (historical === null || rcSurfaceAdmits(historical)) &&
+  rcSurfaceAdmits(fixtureReceipt(JOB)),
+  "the conserved historical receipt and a supported synthetic receipt are admitted");
+clearReceipts();
 record("RC07", receiptExact({ bytes_requested: 0 }, "bytes_requested") === "0",
   "an established zero is a value");
 record("RC08", receiptExact({}, "bytes_requested") === null,
@@ -322,17 +390,71 @@ record("RC10b", receiptCacheGet("jobRC-0") !== null, "an evicted entry can be re
 clearReceipts();
 record("RC13", exactCountText(9007199254740991) === "9007199254740991",
   "the maximum safe integer is exact");
-record("RC14", exactCountText(9007199254740993) !== "9007199254740993",
-  "an unsafe Number is not presented as the exact value: " +
-  exactCountText(9007199254740993));
+/* RC14 - the exact-integer admission rule, exercised on BOTH presentation
+   boundaries that publish an exact integer: capacity arithmetic
+   (`exactCountText`) and the receipt's byte counts (`receiptExact`). The two
+   must agree case for case, so one rule is proven rather than two behaviours.
+
+   This witness previously asserted INEQUALITY between the rendered text and the
+   literal `9007199254740993`. That literal is not the value: JavaScript already
+   denotes 9007199254740992 for it, so the assertion passed precisely when the
+   function published the corrupted value as an exact one - a witness that
+   accepted the violation it was written to detect. The property is REFUSAL, and
+   every expected value below is stated from the language's own semantics of the
+   input, never read back from the function under test. */
+var rc14Cases = [
+  ["number zero", 0, "0"],
+  ["string zero", "0", "0"],
+  ["maximum safe integer", 9007199254740991, "9007199254740991"],
+  ["unsafe number", 9007199254740992, ""],
+  ["corrupted by the Number representation", JSON.parse("9007199254740993"), ""],
+  ["exact decimal string above the safe range", "9007199254740993",
+    "9007199254740993"],
+  ["unsigned 64-bit maximum", "18446744073709551615", "18446744073709551615"],
+  ["negative", -1, ""],
+  ["fractional number", 1.5, ""],
+  ["not a number", NaN, ""],
+  ["infinite", Infinity, ""],
+  ["boolean", true, ""],
+  ["exponent notation", "1e9", ""],
+  ["fractional string", "12.5", ""],
+  ["empty string", "", ""],
+  ["null", null, ""],
+  ["undefined", undefined, ""],
+  ["non-digit characters", "12a", ""],
+  ["leading sign", "+5", ""]
+];
+var rc14Bad = [];
+for (var rc14i = 0; rc14i < rc14Cases.length; rc14i += 1) {
+  var rc14c = rc14Cases[rc14i];
+  var rc14Capacity = exactCountText(rc14c[1]);
+  var rc14Receipt = receiptExact({ v: rc14c[1] }, "v");
+  var rc14Wanted = rc14c[2] === "" ? null : rc14c[2];
+  if (rc14Capacity !== rc14c[2]) {
+    rc14Bad.push("capacity " + rc14c[0] + " => " + JSON.stringify(rc14Capacity));
+  }
+  if (rc14Receipt !== rc14Wanted) {
+    rc14Bad.push("receipt " + rc14c[0] + " => " + JSON.stringify(rc14Receipt));
+  }
+}
+/* The premise of the unsafe cases: the corrupted input really is corrupted.
+   Stated from the language, so a runtime that preserved the digit would make
+   this witness fail loudly instead of passing vacuously. */
+var rc14Premise = JSON.parse("9007199254740993") === 9007199254740992;
+record("RC14", rc14Premise && rc14Bad.length === 0,
+  rc14Bad.length === 0
+    ? "both boundaries admit exactly " + rc14Cases.length + " input classes"
+    : "admitted-vs-refused mismatch: " + rc14Bad.join("; "));
 record("RC15", exactCountText("9007199254740993") === "9007199254740993",
   "an exact decimal string above the safe range survives");
 record("RC16", exactCountText("12a") === "" && exactCountText("-5") === "" &&
   exactCountText("1.5") === "" && exactCountText("") === "",
   "invalid decimal representations are refused");
-record("RC17", exactAddText("9007199254740993", "7") === "9007199254741000",
-  "exact sum above the safe range: " +
-  exactAddText("9007199254740993", "7"));
+record("RC17", exactAddText("9007199254740993", "7") === "9007199254741000" &&
+  exactAddText(exactAddText("9007199254740991", "9007199254740991"), "3") ===
+    "18014398509481985",
+  "exact sums above the safe range, one term of which is a two-device sum: " +
+  exactAddText(exactAddText("9007199254740991", "9007199254740991"), "3"));
 
 /* ---- RC12/RC18: the original is immutable, and a partial population is
    disclosed rather than presented as a whole-fleet total. ------------------ */
@@ -373,6 +495,101 @@ record("RC18", rcFleetText.indexOf("observed for 1 of 3 devices") >= 0 &&
   "population in label=" + (rcFleetText.indexOf("observed for 1 of 3 devices") >= 0) +
   " exclusion in title=" + (rcFleetTitle.indexOf("not a non-negative integer") >= 0));
 lastDevices = rcSavedDevices;
+
+/* ---- F22: semantic invalidity beside a correct family and identity -------
+   Every document below carries the requested job identity, and RC22-RC24 also
+   carry a known surface operation, so identity AND family both match. What each
+   one lacks is semantic validity, and admission has to refuse on that ground
+   alone. These exercise the production `receiptCachePut` path, not a copy of
+   the rule. */
+function f22Doc(coverage) {
+  var doc = fixtureReceipt(JOB);
+  /* A KNOWN surface operation, so family membership is explicit and the
+     historical fallback is not what refuses these documents. Each refusal is
+     then attributable to the semantic guard actually under test. */
+  doc.operation = "surface_read";
+  doc.coverage = coverage;
+  return doc;
+}
+clearReceipts();
+receiptCachePut(JOB, { operation: "surface_read", campaign_id: JOB });
+record("RC21", receiptCacheGet(JOB) === null,
+  "a known surface operation with only an identifier is refused");
+clearReceipts();
+receiptCachePut(JOB, f22Doc([{ bytes_read: "1", capacity_bytes: "100" }]));
+record("RC22", receiptCacheGet(JOB) === null,
+  "an array-shaped coverage document is refused");
+clearReceipts();
+receiptCachePut(JOB, f22Doc({ complete: true, capacity_bytes: "100",
+  bytes_read: "1", coverage_basis_points: "10000" }));
+record("RC23", receiptCacheGet(JOB) === null,
+  "complete=true beside 1 of 100 bytes is refused");
+clearReceipts();
+receiptCachePut(JOB, f22Doc({ complete: false, capacity_bytes: "100",
+  bytes_read: "200", coverage_basis_points: "10001" }));
+record("RC24", receiptCacheGet(JOB) === null,
+  "complete=false beside 200 of 100 bytes and 10001 basis points is refused");
+/* Refusing contradiction must not refuse honest partial coverage: a receipt that
+   contradicts nothing stays admissible, so the rule discriminates rather than
+   rejecting every partial observation. */
+clearReceipts();
+receiptCachePut(JOB, f22Doc({ complete: false, capacity_bytes: "100",
+  bytes_read: "50", coverage_basis_points: "5000" }));
+record("RC25", receiptCacheGet(JOB) !== null,
+  "a truthful partial coverage document is admitted");
+
+/* ---- F21: exact decimal comparison on canonical magnitudes ---------------
+   The comparison must compare quantities, not spellings: a padded decimal names
+   the same value and must not be called greater merely because it is longer. No
+   step routes a digit string through Number, so a 64-bit count keeps its exact
+   digits. */
+record("RC26", exactDecimalGreater("0010", "10") === false &&
+  exactDecimalGreater("10", "0010") === false,
+  "a padded decimal is not greater than its unpadded equal");
+record("RC27", exactDecimalGreater("9", "0010") === false &&
+  exactDecimalGreater("0010", "9") === true,
+  "9 is not greater than 0010, and 0010 is greater than 9");
+record("RC28", exactDecimalGreater("100", "99") === true &&
+  exactDecimalGreater("000", "0") === false,
+  "length decides magnitudes, and a padded zero equals zero");
+record("RC29",
+  exactDecimalGreater("9007199254740993", "9007199254740992") === true &&
+  exactDecimalGreater("18446744073709551615", "18446744073709551615") === false &&
+  exactIntegerText("9007199254740993") === "9007199254740993",
+  "past 2^53 the exact text still decides, and uint64 max equals itself");
+record("RC30",
+  exactIntegerText("0") === "0" && exactIntegerText(0) === "0" &&
+  exactIntegerText(9007199254740991) === "9007199254740991" &&
+  exactIntegerText(true) === "" && exactIntegerText(1.5) === "" &&
+  exactIntegerText(-1) === "" && exactIntegerText(" 1") === "" &&
+  exactIntegerText("+1") === "" && exactIntegerText("1e3") === "" &&
+  exactIntegerText({}) === "" && exactIntegerText([]) === "" &&
+  exactIntegerText(Infinity) === "" && exactIntegerText(NaN) === "",
+  "exact integers and an established zero admitted, everything else refused");
+
+/* ---- F22: the two guards that need a witness of their own ---------------
+   NV-R03 (closed-vocabulary membership) and NV-R04 (the basis-point ceiling)
+   discriminated against NOTHING until these two documents existed: every
+   document in the earlier population was already refused by a neighbouring
+   guard, so neither rule was independently witnessed. Each document below is
+   refused by exactly one of them. */
+clearReceipts();
+var rc31Doc = f22Doc({ complete: false, capacity_bytes: "100",
+  bytes_read: "50", coverage_basis_points: "5000" });
+/* An invented family beside otherwise valid coverage: only the closed
+   vocabulary refuses it, so NV-R03 has a population to break. */
+rc31Doc.operation = "surface_telemetry";
+receiptCachePut(JOB, rc31Doc);
+record("RC31", receiptCacheGet(JOB) === null,
+  "an invented operation family is not surface evidence");
+/* Basis points above the maximum, with bytes_read within capacity and NO
+   completion claim: only the basis-point ceiling refuses it, so NV-R04 has a
+   population to break. */
+clearReceipts();
+receiptCachePut(JOB, f22Doc({ complete: false, capacity_bytes: "100",
+  bytes_read: "50", coverage_basis_points: "10001" }));
+record("RC32", receiptCacheGet(JOB) === null,
+  "basis points above the maximum are refused without a completion claim");
 
 /* ---- summary ------------------------------------------------------------ */
 var failed = results.filter(function (item) { return !item.ok; });

@@ -25,6 +25,16 @@ import sys
 
 SUMMARY_PASSED = re.compile(r"^passed: (\d+)$")
 SUMMARY_FAILED = re.compile(r"^failed: (\d+)$")
+# The incumbent witness footers publish both counts on ONE line:
+#     `passed: 34  failed: 0`
+# That is the grammar every historical dashboard transcript uses, so it is a
+# valid terminal summary and must be recognised as exactly one summary. A runner
+# that knew only the two-line form refused every correct population the moment it
+# was wired into the real entry points; recognising the incumbent form keeps the
+# historical transcript grammar authoritative instead of rewriting four witnesses
+# to suit the verifier.
+SUMMARY_COMBINED = re.compile(r"^passed: (\d+)\s+failed: (\d+)$")
+
 RESULT_LINE = re.compile(r"^(\S+) (PASS|FAIL)(?: .*)?$")
 
 
@@ -50,6 +60,12 @@ def parse(output, exec_status, manifest, expect_fail):
     passed_lines = []
     failed_lines = []
     results = []
+    # The incumbent transcript grammar for one result line:
+    #     `ok   RC14  <detail>`   and   `FAIL S12  <detail>`
+    # This is what the witnesses in this repository actually print. A runner that
+    # knew only `<id> PASS` read every healthy population as empty and refused it,
+    # which the first integration run demonstrated.
+    incumbent_result = re.compile(r"^(ok|FAIL)\s+(\S+)")
     for line in output.splitlines():
         stripped = line.strip()
         match = SUMMARY_PASSED.match(stripped)
@@ -60,8 +76,20 @@ def parse(output, exec_status, manifest, expect_fail):
         if match:
             failed_lines.append(int(match.group(1)))
             continue
+        match = SUMMARY_COMBINED.match(stripped)
+        if match:
+            # The incumbent one-line footer, treated as exactly one summary.
+            # A repeated one-line footer is still two summaries, so WR07 fires.
+            passed_lines.append(int(match.group(1)))
+            failed_lines.append(int(match.group(2)))
+            continue
         if stripped.startswith("passed:") or stripped.startswith("failed:"):
             verdict.fail("WR08", "malformed summary line: %r" % stripped)
+            continue
+        match = incumbent_result.match(stripped)
+        if match:
+            results.append((match.group(2),
+                            "PASS" if match.group(1) == "ok" else "FAIL"))
             continue
         match = RESULT_LINE.match(stripped)
         if match:

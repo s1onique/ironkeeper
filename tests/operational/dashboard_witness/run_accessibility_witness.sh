@@ -16,12 +16,15 @@ python3 "$ROOT/tests/operational/dashboard_witness/extract_dashboard_asset.py" "
   cat "$ROOT/tests/operational/dashboard_witness/accessibility_witness.js"
 } > "$WORK/run.js"
 "$JSC" "$WORK/run.js" > "$OUT" 2>&1; status=$?; cat "$OUT"
-if [ "$status" -ne 0 ]; then exit "$status"; fi
-# Fail closed on the inner report. The script's own `quit(1)` is not propagated
-# by this shell, so the transcript is judged directly: the terminal summary must
-# be present (a crash produces none) and must report zero failures.
-if ! grep -q "^passed: " "$OUT"; then
-  echo "witness report absent - treated as failure"; exit 1; fi
-if ! grep -q "failed: 0$" "$OUT"; then
-  echo "witness report states failures"; exit 1; fi
-exit 0
+# The transcript is judged by the strict runner against an INDEPENDENT declared
+# roster, never by the permissive summary greps this script used to carry. Those
+# greps admitted `passed: 0 failed: 0`, an incomplete population, duplicate
+# identities, contradictory results and more than one terminal summary, so they
+# could not tell "everything passed" from "nothing ran". The real jsc exit status
+# is passed through so a failed execution carrying a clean-looking summary is
+# refused (WR09) instead of being swallowed by the wrapper.
+python3 "$ROOT/tests/operational/dashboard_witness/witness_runner.py" \
+  --output "$OUT" \
+  --manifest "$ROOT/tests/operational/dashboard_witness/expected-accessibility.txt" \
+  --exec-status "$status"
+exit $?

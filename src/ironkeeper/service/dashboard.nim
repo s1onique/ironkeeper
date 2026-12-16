@@ -16,6 +16,7 @@
 import std/strutils
 
 import ironkeeper/service/dashboardstyle
+import ironkeeper/service/state
 
 type
   TransportBadge = tuple[transport, className, token: string]
@@ -172,6 +173,7 @@ function deviceClass(d){
  if(d.usage&&d.usage.state==="no_mount_observed"){return "disk candidate"}
  return "disk unknown"}
 var transportBadgeClasses={{TRANSPORT_BADGE_CLASSES}};
+var surfaceOperationNames={{SURFACE_OPERATION_NAMES}};
 function transportBadge(protocol){var key=String(protocol||"").toLowerCase();
  /* Only an own key of the table names a transport: `constructor`,
     `__proto__` and every other inherited property resolve to a built-in,
@@ -291,22 +293,106 @@ var ui={transport:"all",evidence:"all",sort:"priority",view:"grid",selected:"",
    the map is bounded like the diagnostic cache and admits an entry only when
    the response positively names the job it was requested for. */
 var receiptCache={},receiptCacheOrder=[],receiptCacheLimit=8;
+function canonicalDigits(text){
+ /* Strip leading zeroes so a comparison compares magnitudes rather than
+    spellings: "0010" and "10" name the same quantity. At least one digit always
+    survives, so an established zero stays "0" and never becomes an empty string
+    that a caller could misread as an absent value. No Number is involved, so a
+    count past 2^53 keeps its exact digits. */
+ return String(text).replace(/^0+(?=.)/,"")}
+function exactDecimalGreater(a,b){
+ /* Exact comparison of two non-negative decimal strings of any magnitude: the
+    canonical digit strings decide by length first and then lexicographically, and
+    no Number is involved. Used where two published counts have to be compared and
+    both may exceed the safe integer range.
+    The inputs are canonicalised BEFORE the length test, because a padded spelling
+    states the same quantity: comparing raw lengths called "0010" greater than
+    "10" and "000" greater than "0", which are equalities, not inequalities. */
+ var x=canonicalDigits(a),y=canonicalDigits(b);
+ if(x.length!==y.length){return x.length>y.length}
+ return x>y}
+function surfaceOperationFamily(doc){
+ /* Membership in the surface family is a closed-vocabulary question, and the
+    vocabulary belongs to the server: `surfaceOperationNames` is substituted at
+    compile time from `state.SurfaceOperationNames`. A receipt that names its
+    operation must name one of those names. The previous rule refused exactly one
+    known diagnostic name, which established that `sas_diagnostics` was refused
+    and nothing at all about whether the document was a surface receipt. */
+ var op=doc.operation;
+ if(op!==undefined&&op!==null){
+  /* The producer writes a name, so the contract defines this member as a
+     string. A member of any other shape is not a family: an array coerces to
+     the text of its single element and would be laundered into a valid name,
+     so the shape is refused rather than stringified. */
+  return typeof op==="string"&&surfaceOperationNames.indexOf(op)>=0}
+ /* No operation member: the established historical compatibility rule. The
+    conserved surface receipt of job-20261213T153619Z-0001 predates the member
+    and publishes no `operation` at all, so absence cannot be read as refusal -
+    but it cannot be read as membership either. Such a receipt is identified by
+    the surface assessment it does publish: a terminal stage, a verdict and a
+    coverage document. A diagnostic report publishes none of the three, so this
+    is a positive identification rather than a permissive default. */
+ return doc.stage==="TERMINAL"&&known(doc.verdict)&&
+  !!doc.coverage&&typeof doc.coverage==="object"&&!Array.isArray(doc.coverage)}
+function surfaceCoverageConsistent(doc){
+ /* The coverage document the Surface tab renders must not contradict itself.
+    Only a contradiction between two values the receipt itself publishes is
+    refused: this states no media verdict and evaluates no medium, it declines to
+    present self-contradictory evidence as established evidence. A member that is
+    not an exact integer is left to the renderer, which already renders it as
+    unavailable rather than as zero. */
+ var coverage=(doc&&typeof doc==="object")?doc.coverage:null;
+ if(!coverage||typeof coverage!=="object"){return true}
+ /* A coverage document is an object. An array coerces to an object for
+    `typeof`, but it carries no member a receipt publishes, so it establishes no
+    coverage and is refused as a shape rather than read as one. */
+ if(Array.isArray(coverage)){return false}
+ var capacity=exactIntegerText(coverage.capacity_bytes);
+ var read=exactIntegerText(coverage.bytes_read);
+ var basis=exactIntegerText(coverage.coverage_basis_points);
+ /* The checks apply whatever the `complete` flag says: a contradictory pair of
+    counts contradicts itself in a receipt that disclaims completion exactly as
+    much as in one that claims it, so the flag is not a gate on them. */
+ if(capacity!==""&&read!==""&&exactDecimalGreater(read,capacity)){return false}
+ if(basis!==""&&exactDecimalGreater(basis,"10000")){return false}
+ /* A receipt that claims the whole surface must state counts that agree with
+    the claim. A completion flag beside a prefix of the capacity, or beside less
+    than the full basis-point maximum, is the receipt contradicting itself. */
+ if(coverage.complete===true){
+  if(capacity!==""&&read!==""&&read!==capacity){return false}
+  if(basis!==""&&basis!=="10000"){return false}}
+ return true}
+function surfaceEvidenceEstablished(doc){
+ /* A surface receipt establishes surface evidence: it publishes the coverage it
+    measured, and the verdict that reading supports. An identifier plus a family
+    name establish only that the document is about this job and claims to be of
+    this family. A document that publishes neither coverage nor a verdict has
+    established no observation, so it is not admitted as surface evidence even
+    when both its family and its identity are correct. */
+ var coverage=(doc&&typeof doc==="object")?doc.coverage:null;
+ var hasCoverage=!!coverage&&typeof coverage==="object"&&
+  !Array.isArray(coverage);
+ return hasCoverage||known(doc.verdict)}
 function receiptNamesJob(doc,jobId){
- /* Two independent conditions, and both are required:
-    * **consistency** - every authoritative job identifier the document carries
-      must name the requested job. Matching one of two identifiers is not
-      identity: a document naming this job *and* another one at once is
-      contradictory, and admitting it would render another run's evidence
-      against this device.
-    * **family** - a surface receipt is not a diagnostic report. A document that
-      names a diagnostic operation is refused here instead of being rendered as
-      surface evidence that establishes nothing about the surface.
-    Neither condition is satisfied by absence: a document carrying no identifier
-    at all names nothing, and is refused. */
+ /* Admission requires two independent properties, and identity alone is not one
+    of them:
+    * **identity** - every authoritative job identifier the document carries must
+      name the requested job. Matching one of two identifiers is not identity: a
+      document naming this job *and* another one at once is contradictory, and
+      admitting it would render another run's evidence against this device.
+    * **family and semantic validity** - the document must be a surface receipt,
+      judged by the server's closed operation vocabulary and, for the historical
+      receipts that predate that member, by the surface assessment they publish;
+      and the coverage it publishes must not contradict itself.
+    Neither property is satisfied by absence: a document carrying no identifier
+    names nothing, and a document carrying only an identifier establishes no
+    surface evidence. */
  if(!doc||typeof doc!=="object"){return false}
  var requested=String(jobId);
  if(requested.length===0){return false}
- if(String(doc.operation===undefined?"":doc.operation)==="sas_diagnostics"){return false}
+ if(!surfaceOperationFamily(doc)){return false}
+ if(!surfaceCoverageConsistent(doc)){return false}
+ if(!surfaceEvidenceEstablished(doc)){return false}
  var ids=[doc.campaign_id,doc.service_job_id],named=0,matched=0;
  for(var i=0;i<ids.length;i+=1){
   if(ids[i]===undefined||ids[i]===null){continue}
@@ -335,15 +421,38 @@ function receiptCachePut(jobId,doc){
 function objectOf(parent,key){
  return (parent&&typeof parent==="object"&&parent[key]&&
   typeof parent[key]==="object")?parent[key]:{}}
+function exactIntegerText(value){
+ /* One admission rule for every exact non-negative integer this script
+    publishes, shared by capacity arithmetic and by the receipt's byte counts so
+    the two boundaries cannot disagree about what an exact observation is.
+    Exactly two representations are exact:
+    * **a Number** is exact only while it is a safe integer. A quantity past
+      2^53 - 1 has already lost its low digits by the time this function is
+      called - `JSON.parse("9007199254740993")` is already `9007199254740992` -
+      so stringifying it would publish a corrupted figure with the authority of
+      an exact one. The original precision is gone and cannot be reconstructed
+      here, so the only honest answer is refusal.
+    * **a decimal string** of digits is exact at any magnitude, so it is
+      admitted as written and never routed through `Number()`. This is how a
+      64-bit byte count survives: it travels as text.
+    Absence is unavailable rather than zero, an established zero stays "0", and
+    everything else - a fraction, a negative, a non-finite Number, an exponent,
+    whitespace, a boolean, an array or a nested document - is not an integer
+    observation and is refused rather than stringified. */
+ if(value===undefined||value===null){return ""}
+ if(typeof value==="number"){
+  return Number.isSafeInteger(value)&&value>=0?String(value):""}
+ if(typeof value!=="string"){return ""}
+ return /^[0-9]+$/.test(value)?value:""}
 function receiptExact(obj,key){
  /* An exact decimal string stays a string: a 64-bit byte count is past the
     range a JavaScript Number represents without loss, so it is never handed
     to `Number()` for display. The member is read from the object itself; a
-    scalar is a value, not a nested document. */
+    scalar is a value, not a nested document. The member is then admitted by the
+    one exact-integer rule, so an unsafe Number or a non-numeric member is
+    refused here instead of being formatted into an apparently exact figure. */
  if(!obj||typeof obj!=="object"){return null}
- var v=obj[key];
- if(v===undefined||v===null){return null}
- var text=String(v);
+ var text=exactIntegerText(obj[key]);
  return text.length>0?text:null}
 function directIoText(value){
  /* Three states and no collapse: `true` is direct I/O, `false` is an
@@ -455,12 +564,11 @@ function bindFilters(){
    displayed TiB figure is derived from that string by integer division, so no
    floating-point value stands between the published counts and the total. */
 function exactCountText(value){
- /* Only an established non-negative integer in decimal representation is a
-    capacity. A fraction, a sign, an exponent, an empty string or a non-numeric
-    value is not a byte count and never enters the sum. */
- if(value===undefined||value===null){return ""}
- var text=String(value);
- return /^[0-9]+$/.test(text)?text:""}
+ /* The same exact-integer rule the receipt's byte counts use, so a capacity and
+    a coverage figure cannot disagree about what an exact observation is. A
+    fraction, a sign, an exponent, an empty string, an unsafe Number or a
+    non-numeric value is not a byte count and never enters the sum. */
+ return exactIntegerText(value)}
 function exactAddText(a,b){
  if(!/^[0-9]+$/.test(a)||!/^[0-9]+$/.test(b)){return ""}
  var i=a.length-1,j=b.length-1,carry=0,out="";
@@ -614,11 +722,14 @@ function diagnosticSummary(d){
   if(chosen&&known(chosen.job_id)){
    return {text:"Attempt "+humanLabel(chosen.execution_state),tone:"warn"}}
   return {text:"Not assessed",tone:""}}
- var scan=measurementOf(chosen).background_scan||{};
- if(known(scan.evidence_state)){
-  return {text:humanLabel(scan.evidence_state),
-   tone:scan.evidence_state==="complete"?"":"warn"}}
- return {text:"Established",tone:""}}
+ var state=diagnosticDimensionsOf(chosen).diagnostic_completeness;
+ /* The card states the diagnostic completeness the receipt itself states. It is
+    not the background-scan evidence state, which describes one captured page,
+    and a receipt that states no completeness is not reported as established. */
+ if(known(state)){
+  return {text:humanLabel(state),
+   tone:String(state)==="complete"?"":"warn"}}
+ return {text:"Completeness unavailable",tone:"warn"}}
 function observedOf(j){return (j&&j.device&&j.device.observed)||{}}
 function associatedWith(j,d){
  /* The service decides the association from a stable identity; the card
@@ -1861,38 +1972,63 @@ function showDevice(d){
   buttons[name]=b;
   tablist.appendChild(b)});
  selectTab(ui.tab||"overview")}
+function diagnosticDimensionsOf(chosen){
+ /* The dimension block the receipt itself states. A dimension the receipt does
+    not state is absent: it is never complete and never zero. */
+ return (chosen&&chosen.diagnostic_dimensions)||{}}
 function diagnosticEvidenceState(chosen){
- /* Evidence completeness is a fact about **retrieval and retention**: how much
-    of what the acquisition produced was captured. It is not the
-    background-scan evidence state, which describes one page of one result and
-    is presented on its own row. Presentation keeps the two apart because a
-    truncated background page says nothing about whether the diagnostic
-    commands were issued and answered. */
+ /* Diagnostic completeness is a fact the receipt itself states, in its own
+    `assessment.completeness`. It is not the background-scan evidence state,
+    which describes one page of one result and has its own row, and it is not
+    the retention of captured bytes, which is a separate dimension with its own
+    row. A receipt that states no completeness supplies no state: the row reads
+    unavailable rather than silently establishing the diagnostic, because an
+    operation that could not obtain the evidence it needed has not established
+    that the diagnostics are complete. */
  if(!chosen||chosen.establishes_evidence!==true){return null}
- var m=measurementOf(chosen);
- var scan=m.background_scan||{};
- var counts=chosen.evidence_counts||{};
- var retained=Number(scan.captured_bytes),declared=Number(scan.declared_total_bytes);
- if(isFinite(retained)&&isFinite(declared)&&declared>0&&retained<declared){
-  return "Partial evidence"}
- var issued=Number(counts.issued_commands),captured=Number(counts.captured_responses);
- if(isFinite(issued)&&isFinite(captured)&&issued>0&&captured<issued){
-  return "Partial evidence"}
- return "Established"}
+ var state=diagnosticDimensionsOf(chosen).diagnostic_completeness;
+ if(!known(state)){return null}
+ if(String(state)==="complete"){return "Established"}
+ /* `humanLabel` already renders "partial" as the very phrase this row uses, so
+    the label is not wrapped inside itself: "Partial evidence (Partial evidence)"
+    would tell the operator nothing and read like a defect. */
+ var label=humanLabel(state);
+ return label.indexOf("Partial evidence")===0?label:
+  ("Partial evidence ("+label+")")}
+function evidenceRetentionText(chosen){
+ /* Retention completeness: how much of the declared capture was retained. It
+    states nothing about whether the questions were answered, so it is never
+    merged into, or substituted for, the diagnostic completeness row. */
+ if(!chosen||chosen.establishes_evidence!==true){return null}
+ var retention=diagnosticDimensionsOf(chosen).evidence_retention_completeness;
+ return known(retention)?humanLabel(retention):null}
 function questionRosterText(chosen){
- /* The logical questions the profile asked and the transport commands that
-    carried them are different counts, so the roster states both rather than
-    collapsing them into one figure. */
+ /* Four different populations, stated separately:
+      * the logical questions the profile planned, and the ones the run reached;
+      * the transport commands that carried them, which may outnumber the
+        questions because one question can take several commands;
+      * the length-driven acquisition expansions;
+      * the observations that actually measured something.
+    A command is not a question and a captured response is not a measured
+    quantity, so no figure here is derived from another. A count the receipt
+    does not state is omitted rather than shown as zero. */
  if(!chosen||chosen.establishes_evidence!==true){return null}
+ var dims=diagnosticDimensionsOf(chosen);
  var counts=chosen.evidence_counts||{};
- var issued=known(counts.issued_commands)?String(counts.issued_commands):"";
- var answered=known(counts.established_measurements)?
-  String(counts.established_measurements):"";
- var captured=known(counts.captured_responses)?
-  String(counts.captured_responses):"";
- if(!known(issued)||!known(answered)){return null}
- return answered+" measured of "+issued+" issued"+
-  (known(captured)?" ("+captured+" response(s) captured)":"")}
+ var parts=[];
+ if(known(dims.planned_questions)){
+  parts.push(String(dims.planned_questions)+" planned question(s)")}
+ if(known(dims.attempted_questions)){
+  parts.push(String(dims.attempted_questions)+" attempted")}
+ var issued=known(dims.issued_commands)?dims.issued_commands:
+  (known(counts.issued_commands)?counts.issued_commands:null);
+ if(known(issued)){parts.push(String(issued)+" transport command(s) issued")}
+ if(known(dims.acquisition_expansions)){
+  parts.push(String(dims.acquisition_expansions)+" acquisition expansion(s)")}
+ if(known(counts.established_measurements)){
+  parts.push(String(counts.established_measurements)+
+   " measured observation(s)")}
+ return parts.length>0?parts.join(", "):null}
 function backgroundScanText(chosen){
  /* The background-scan evidence state, presented as what it is: the state of
     one captured results page. Traffic to this row must never be read as the
@@ -1968,6 +2104,9 @@ function buildOverview(panel,d){
  rows.push(["Diagnostic evidence",diagnosticEvidenceState(diagnosticChosen)]);
  rows.push(["Question roster",questionRosterText(diagnosticChosen)]);
  rows.push(["Background-scan acquisition",backgroundScanText(diagnosticChosen)]);
+ /* Retention completeness is its own row: a truncated capture states how much
+    was retained, not whether the diagnostics were complete. */
+ rows.push(["Evidence retention",evidenceRetentionText(diagnosticChosen)]);
  rows.push(["Evidence origin",(established||establishedOf(diagnostic))?
   "Historical observation":null]);
  rows.push(["Current operation",known(d.job_id)?
@@ -2504,9 +2643,25 @@ bindFilters();refresh();setInterval(refresh,3000);
 </script></body></html>
 """
 
+func surfaceOperationNamesJson(): string =
+  ## The closed surface-operation vocabulary, serialized for the document.
+  ##
+  ## Taken from `state.SurfaceOperationNames`, the authority the service itself
+  ## classifies an operation's evidence family with. Substituting it at compile
+  ## time means the browser admits a receipt into the surface family using the
+  ## server's vocabulary rather than a second copy that could drift from it -
+  ## and it never has to invent a media evaluator of its own.
+  result = "["
+  for index, name in SurfaceOperationNames:
+    if index > 0:
+      result.add ","
+    result.add "\"" & name & "\""
+  result.add "]"
+
 const DashboardHtml* = DashboardTemplate
   .replace("{{STYLESHEET}}", DashboardStyle)
   .replace("{{TRANSPORT_BADGE_CLASSES}}", transportBadgeTable())
+  .replace("{{SURFACE_OPERATION_NAMES}}", surfaceOperationNamesJson())
   ## The served document.
   ##
   ## The badge table is substituted at compile time, so the document carries

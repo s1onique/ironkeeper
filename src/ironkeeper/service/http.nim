@@ -131,6 +131,21 @@ proc route*(state: ServiceState, target: string): HttpResponse =
       return respond(404, "application/json",
                      "{\"error\":\"" & detail.reason & "\",\"job_id\":" &
                      escapeJson(jobId) & "}\n")
+    # An event page the roster cannot represent is refused rather than published
+    # as an empty success: an absent roster and an out-of-range index are not
+    # pages of anything. The authority that holds the roster states the decision,
+    # so the route consumes it instead of re-deriving it.
+    let pageDoc = detail.document["events"]
+    if pageDoc.kind == JObject and pageDoc.hasKey("page_valid") and
+       pageDoc["page_valid"].kind == JBool and
+       not pageDoc["page_valid"].getBool:
+      let why =
+        if pageDoc.hasKey("reason") and pageDoc["reason"].kind == JString:
+          pageDoc["reason"].getStr
+        else: "the requested event page is not available"
+      return respond(404, "application/json",
+                     "{\"error\":\"page_unavailable\",\"job_id\":" &
+                     escapeJson(jobId) & ",\"reason\":" & escapeJson(why) & "}\n")
     return respond(200, "application/json",
                    detail.document.pretty(2) & "\n")
   respond(404, "application/json", "{\"error\":\"not_found\"}\n")

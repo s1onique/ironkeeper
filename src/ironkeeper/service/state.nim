@@ -297,8 +297,8 @@ func receiptField(node: JsonNode, key: string): string =
     return node[key].getStr
   ""
 
-func durabilityOf(receipt: JsonNode, published: bool,
-                  checkpoint: Checkpoint): tuple[status, reason: string] =
+func durabilityOf*(receipt: JsonNode, published: bool,
+                   checkpoint: Checkpoint): tuple[status, reason: string] =
   ## Whether the acknowledged durability of one readable checkpoint is
   ## established, and why.
   ##
@@ -1020,6 +1020,60 @@ func assessEvidence(receipt: JsonNode, kind: int): EvidenceAssessment =
       $result.capturedResponses & " response(s) captured, and neither an " &
       "issued command nor a captured response is a measured device quantity"
 
+func optionalCount(assessment: JsonNode, key: string): JsonNode =
+  ## A count the receipt itself states, or an explicit null.
+  ##
+  ## A receipt published before a member existed does not acquire it
+  ## retrospectively: absence stays unknown rather than becoming zero, so a
+  ## historical report is never described with today's accounting.
+  if assessment.kind == JObject and assessment.hasKey(key) and
+     assessment[key].kind == JInt:
+    newJInt(assessment[key].getInt)
+  else:
+    newJNull()
+
+func diagnosticDimensions(receipt: JsonNode): JsonNode =
+  ## The diagnostic dimensions the receipt itself states, kept apart.
+  ##
+  ## Diagnostic completeness is the receipt's own `assessment.completeness`.
+  ## It is **not** the top-level `evidence_complete` member, which states
+  ## whether the retained bytes are the whole declared capture: retention
+  ## completeness stays retention completeness. The logical question roster, the
+  ## transport command roster, acquisition expansions and evidence retention are
+  ## published as separate members, so no consumer can derive one of them from
+  ## another - a successful execution is not completeness, a response count is
+  ## not an answered question, and retained bytes are not a measured quantity.
+  result = newJObject()
+  let assessment =
+    if receipt.kind == JObject and receipt.hasKey("assessment") and
+       receipt["assessment"].kind == JObject: receipt["assessment"]
+    else: newJNull()
+  var completeness = ""
+  if assessment.kind == JObject:
+    completeness = textField(assessment, "completeness")
+  result["diagnostic_completeness"] =
+    if completeness.len > 0: newJString(completeness) else: newJNull()
+  # The logical questions the profile planned and the ones the run reached. A
+  # report published before these members existed leaves them unknown: the
+  # current plan is never attached to it retrospectively.
+  result["planned_questions"] = optionalCount(assessment, "planned_questions")
+  result["attempted_questions"] = optionalCount(assessment, "attempted_questions")
+  # The transport commands that carried the questions. One logical question can
+  # take several commands, so a command is not a question.
+  result["planned_commands"] = optionalCount(assessment, "planned_commands")
+  result["issued_commands"] = optionalCount(assessment, "issued_commands")
+  result["unattempted_commands"] = optionalCount(assessment, "unattempted_commands")
+  result["refused_commands"] = optionalCount(assessment, "refused_commands")
+  result["acquisition_expansions"] =
+    optionalCount(assessment, "acquisition_expansions")
+  # Evidence retention is its own dimension: how much of the declared capture
+  # was retained, not whether the questions were answered.
+  result["evidence_retention_completeness"] =
+    if receipt.kind == JObject and receipt.hasKey("evidence_complete") and
+       receipt["evidence_complete"].kind == JBool:
+      newJString(if receipt["evidence_complete"].getBool: "complete" else: "partial")
+    else: newJNull()
+
 proc evidenceSummary(state: ServiceState, index: EvidenceIndex,
                      record: JobRecord, kind: int,
                      association: Association): JsonNode =
@@ -1062,6 +1116,10 @@ proc evidenceSummary(state: ServiceState, index: EvidenceIndex,
     summary["evidence_counts"]["capability_conclusions"] =
       newJInt(assessment.capabilityConclusions)
     summary["evidence_reason"] = newJString(assessment.reason)
+    # The dimension block is additive: the four counts above remain as they are,
+    # and the independent dimensions the receipt states are published beside
+    # them, so a consumer never has to infer one from another.
+    summary["diagnostic_dimensions"] = diagnosticDimensions(receipt.node)
     let classification = classifyReceipt(receipt.node)
     summary["media_verdict"] = newJString(classification.mediaVerdict)
     summary["disposition"] = newJString(stateName(classification.state))

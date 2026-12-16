@@ -64,7 +64,7 @@ var OTHER_JOB = "job-20261213T153619Z-0001";
 var PROJECTION_URL = "/api/v1/diagnostics/" + JOB;
 var INTERPRETATION_URL = PROJECTION_URL + "/interpretation";
 
-function diagDevice(jobId, measurement, counts) {
+function diagDevice(jobId, measurement, counts, dimensions) {
   return {
     key: "8:144", kernel_name: "sdj", wwn: "naa.5000c50059ad07db",
     serial: "6XS362L10000B2399EB6", vendor: "IBM-EXS", model: "ST9900805SS",
@@ -83,7 +83,8 @@ function diagDevice(jobId, measurement, counts) {
         job_id: jobId, operation: "sas_diagnostics",
         execution_state: "succeeded", observed_at: "2026-12-14T12:27:10Z",
         media_verdict: "INCOMPLETE", establishes_evidence: true,
-        evidence_counts: counts, measurement: measurement, adverse: [] } }
+        evidence_counts: counts, measurement: measurement, adverse: [],
+        diagnostic_dimensions: dimensions } }
     }
   };
 }
@@ -95,6 +96,23 @@ var MEASUREMENT = {
 };
 var COUNTS = { issued_commands: 14, captured_responses: 13,
                established_measurements: 13, capability_conclusions: 0 };
+/* The dimension block exactly as the CONSERVED production report states it, so
+   the witness cannot pass against a shape the service never publishes. Observed
+   from jobs/job-20261214T122710Z-0001/terminal.json:
+     assessment.completeness    = "partial"
+     evidence_complete          = true      <-- retention, NOT completeness
+     assessment.planned_commands = 13, issued_commands = 13, unattempted = 0
+     plan                        = 13 entries
+     planned_questions / attempted_questions / acquisition_expansions ABSENT
+   The absent members are left absent on purpose: a historical report does not
+   acquire today's accounting retrospectively, so the roster must omit them
+   rather than claim them. */
+var DIMENSIONS = {
+  diagnostic_completeness: "partial",
+  planned_commands: 13, issued_commands: 13,
+  unattempted_commands: 0, refused_commands: 0,
+  evidence_retention_completeness: "complete"
+};
 
 function serveDefaults() {
   globalThis.__routes[PROJECTION_URL] = __diagProjection;
@@ -103,7 +121,7 @@ function serveDefaults() {
 }
 serveDefaults();
 
-var DEVICE = diagDevice(JOB, MEASUREMENT, COUNTS);
+var DEVICE = diagDevice(JOB, MEASUREMENT, COUNTS, DIMENSIONS);
 
 function openReport(device, jobId) {
   var panel = document.createElement("div");
@@ -167,7 +185,8 @@ var overviewPanel = document.createElement("div");
 buildOverview(overviewPanel, DEVICE);
 var overview = factsOf(overviewPanel);
 record("D11", overview["Surface coverage"] === "100.00%" &&
-  overview["Diagnostic evidence"] === "Partial evidence",
+  String(overview["Diagnostic evidence"]).indexOf("Partial evidence") === 0 &&
+  /partial/i.test(String(overview["Diagnostic evidence"])),
   "surface coverage=" + overview["Surface coverage"] +
   " diagnostic evidence=" + overview["Diagnostic evidence"]);
 record("D12", overview["Background-scan acquisition"] === "Malformed" &&
@@ -182,7 +201,9 @@ var completeScan = diagDevice(JOB, { background_scan: {
   pending_defect_capability: "observed", pending_defect_count_observed: true,
   pending_defect_count: "3" },
   { issued_commands: 14, captured_responses: 14,
-    established_measurements: 14, capability_conclusions: 0 });
+    established_measurements: 14, capability_conclusions: 0 },
+  { diagnostic_completeness: "complete", planned_commands: 14,
+    issued_commands: 14, evidence_retention_completeness: "complete" });
 record("D12-independent", diagnosticEvidenceState(
   completeScan.evidence.diagnostic.latest_established) === "Established" &&
   backgroundScanText(completeScan.evidence.diagnostic.latest_established) ===
@@ -209,6 +230,39 @@ diagCachePut(diagCacheKey(JOB, "derived", 2), wrongShape, true, JOB);
 record("D14", diagCacheGet(diagCacheKey(JOB, "derived", 0)) === null &&
   diagCacheGet(diagCacheKey(JOB, "derived", 2)) === null,
   "a document bound to another job, or naming a non-digest, is not admitted");
+/* ---- D14b: a VALID bound interpretation IS admitted as derived ----------
+   This is the positive half the population was missing. D14 proved only that an
+   INVALID derived document is refused, so a mutation that stopped judging a
+   document as derived at all (the NV-D01b reversal) broke nothing: every derived
+   document was refused for some other reason and no witness noticed. A property
+   is pinned only when both its positive and its negative case are exercised. */
+var validDerived = JSON.parse(JSON.stringify(__diagInterpretation));
+diagCacheForget(diagCacheKey(JOB, "derived", 3));
+diagCachePut(diagCacheKey(JOB, "derived", 3), validDerived, true, JOB);
+record("D14b", diagCacheGet(diagCacheKey(JOB, "derived", 3)) !== null,
+  "a valid bound interpretation is admitted as derived evidence");
+diagCacheForget(diagCacheKey(JOB, "derived", 3));
+
+
+
+/* ---- D14c: an ORIGINAL projection does not inherit derived provenance's
+   lifetime. The expiry exists for a supersedable interpretation, never for an
+   original projection: an original is the evidence itself and has no
+   superseding answer to wait for, so discarding it would destroy established
+   evidence. The clock is controlled by ageing the cached entry; the decision is
+   still made by the production diagCacheGet. */
+var ttlOriginalDoc = { available: true, job_id: JOB };
+var ttlOriginalKey = diagCacheKey(JOB, "original", 0);
+diagCacheForget(ttlOriginalKey);
+diagCachePut(ttlOriginalKey, ttlOriginalDoc, false, JOB);
+var ttlOriginalAdmitted = diagCacheGet(ttlOriginalKey) !== null;
+if (diagCache[ttlOriginalKey]) {
+  diagCache[ttlOriginalKey].at = Date.now() - 10 * 365 * 24 * 3600 * 1000;
+}
+record("D14c", ttlOriginalAdmitted && diagCacheGet(ttlOriginalKey) !== null,
+  "an original projection survives far beyond the derived lifetime: " +
+  "admitted=" + ttlOriginalAdmitted);
+diagCacheForget(ttlOriginalKey);
 
 /* ---- D15/D16: an absent or malformed derived report is not admitted ----- */
 var absentDoc = { available: false, state: "absent", job_id: JOB };
@@ -288,26 +342,53 @@ var ds01 = chosenDoc({ establishes_evidence: undefined,
 record("DS01", diagnosticEvidenceState(ds01) === null &&
   questionRosterText(ds01) === null && backgroundScanText(ds01) === null,
   "no establishes_evidence -> " + diagnosticEvidenceState(ds01));
+/* F23 counterexample: an established observation whose receipt states NO
+   completeness is not promoted to "Established". This is the defect the
+   correction exists for - absence of a completeness statement is not a
+   completeness statement. */
 record("DS02", diagnosticEvidenceState(chosenDoc({
-  measurement: scanDoc("100", "200", "partial") })) === "Partial evidence",
-  "completed execution, partial retention");
+  measurement: scanDoc("100", "200", "partial") })) === null,
+  "no stated completeness is never Established -> " +
+    diagnosticEvidenceState(chosenDoc({
+      measurement: scanDoc("100", "200", "partial") })));
 record("DS03", diagnosticEvidenceState(chosenDoc({
-  measurement: scanDoc("200", "200", "complete") })) === "Established",
-  "completed execution, complete retention");
+  measurement: scanDoc("200", "200", "complete"),
+  diagnostic_dimensions: { diagnostic_completeness: "complete" } })) ===
+  "Established", "stated complete completeness is Established");
 record("DS04", diagnosticEvidenceState(chosenDoc({ execution_state: "cancelled",
   measurement: scanDoc("50", "50", "complete"),
+  diagnostic_dimensions: { diagnostic_completeness: "partial" },
   evidence_counts: { issued_commands: 14, captured_responses: 3,
-    established_measurements: 3 } })) === "Partial evidence",
-  "cancelled execution with 3 of 14 responses retained");
+    established_measurements: 3 } })) !== "Established" &&
+  diagnosticEvidenceState(chosenDoc({ execution_state: "cancelled",
+    measurement: scanDoc("50", "50", "complete"),
+    diagnostic_dimensions: { diagnostic_completeness: "partial" },
+    evidence_counts: { issued_commands: 14, captured_responses: 3,
+      established_measurements: 3 } })).indexOf("Partial evidence") === 0,
+  "a cancelled run whose receipt states partial stays partial");
 record("DS05", diagnosticEvidenceState(chosenDoc({ establishes_evidence: undefined,
   execution_state: "refused" })) === null, "refused execution, no observations");
-var ds06 = questionRosterText(chosenDoc({ evidence_counts: {
-  issued_commands: 14, established_measurements: 13, captured_responses: 14 } }));
-record("DS06", ds06 === "13 measured of 14 issued (14 response(s) captured)", ds06);
-var ds07 = questionRosterText(chosenDoc({ evidence_counts: {
-  issued_commands: 14, established_measurements: 13, captured_responses: 14,
-  acquisition_expansions: 2, expansions: 2 } }));
-record("DS07", ds07 === ds06, "an expansion leaves the roster unchanged: " + ds07);
+/* The four populations, stated independently and never derived from one
+   another: 13 logical questions planned and reached, 14 transport commands
+   because one question took two, 1 length-driven expansion, and 13
+   observations that actually measured something. */
+var ds06 = questionRosterText(chosenDoc({
+  diagnostic_dimensions: { planned_questions: 13, attempted_questions: 13,
+    planned_commands: 14, issued_commands: 14, acquisition_expansions: 1 },
+  evidence_counts: { issued_commands: 14, established_measurements: 13,
+    captured_responses: 14 } }));
+record("DS06", ds06 === "13 planned question(s), 13 attempted, " +
+  "14 transport command(s) issued, 1 acquisition expansion(s), " +
+  "13 measured observation(s)", ds06);
+/* An expansion is its own quantity, so a second expansion must show up. */
+var ds07 = questionRosterText(chosenDoc({
+  diagnostic_dimensions: { planned_questions: 13, attempted_questions: 13,
+    planned_commands: 14, issued_commands: 14, acquisition_expansions: 2 },
+  evidence_counts: { issued_commands: 14, established_measurements: 13,
+    captured_responses: 14 } }));
+record("DS07", ds07 !== ds06 &&
+  ds07.indexOf("2 acquisition expansion(s)") >= 0,
+  "an expansion is stated independently: " + ds07);
 var ds08a = questionRosterText(chosenDoc({ evidence_counts: {
   issued_commands: 14, established_measurements: 13, captured_responses: 14 } }));
 var ds08b = questionRosterText(chosenDoc({ evidence_counts: {
@@ -315,13 +396,24 @@ var ds08b = questionRosterText(chosenDoc({ evidence_counts: {
 record("DS08", ds08a !== ds08b, "same commands, different measurements: " +
   ds08a + " | " + ds08b);
 record("DS09", diagnosticEvidenceState(chosenDoc({
-  measurement: scanDoc("200", "200", "malformed") })) === "Established" &&
-  backgroundScanText(chosenDoc({ measurement: scanDoc("200", "200", "malformed") })) ===
-    "Malformed", "complete capture with a malformed decoded page");
-record("DS10", diagnosticEvidenceState(chosenDoc({
-  measurement: scanDoc("100", "200", "complete") })) === "Partial evidence" &&
-  backgroundScanText(chosenDoc({ measurement: scanDoc("100", "200", "complete") })) ===
-    "Complete", "partial acquisition with valid decoded observations");
+  measurement: scanDoc("200", "200", "malformed"),
+  diagnostic_dimensions: { diagnostic_completeness: "complete" } })) ===
+  "Established" && backgroundScanText(chosenDoc({ measurement:
+    scanDoc("200", "200", "malformed"),
+    diagnostic_dimensions: { diagnostic_completeness: "complete" } })) ===
+    "Malformed",
+  "complete diagnostics and a malformed decoded page stay two separate facts");
+/* Retention and diagnostic completeness are separate dimensions: a capture
+   retained only in part, whose assessment the receipt calls complete, is
+   Established for the diagnostic and partial for retention - and neither
+   figure is computed from the other. */
+var ds10doc = chosenDoc({ measurement: scanDoc("100", "200", "complete"),
+  diagnostic_dimensions: { diagnostic_completeness: "complete",
+    evidence_retention_completeness: "partial" } });
+record("DS10", diagnosticEvidenceState(ds10doc) === "Established" &&
+  /partial/i.test(String(evidenceRetentionText(ds10doc))),
+  "diagnostic=" + diagnosticEvidenceState(ds10doc) +
+  " retention=" + evidenceRetentionText(ds10doc));
 var dsOverview = factsOf(overviewPanel);
 record("DS11", dsOverview["Pending-defect count"] === "unavailable",
   "pending-defect count=" + dsOverview["Pending-defect count"]);
@@ -499,13 +591,24 @@ if (foPagerBefore) {
 var foChip = document.querySelector("#filters .chip");
 var foDevice3 = { key: "op-key3", kernel_name: "sdq",
   selection_identity: "op-key3", needs_attention: false };
+/* TIMING CHARACTER OF THIS WITNESS: SYNCHRONOUS. The inventory rebuild and the
+   focus observation happen in one turn, so this establishes that a filter
+   control keeps focus across a rebuild - it does NOT establish anything about a
+   delayed interaction race. FO09, FO10 and FO11 are the witnesses that hold a
+   response pending; none of them is this one, and claiming otherwise would be
+   describing an immediate fixture as proof of a race. */
 if (foChip) {
   foChip.focus();
   renderDevices({ devices: [foDevice3] });
   record("FO08", document.activeElement === foChip,
     "filter focus survived an inventory rebuild");
 }
-/* FO11: the watchdog abandons the in-flight request and advances the
+/* FO11: a GENUINE delayed-interaction race, and the only kind of fixture that
+   may support such a claim. The response is held pending (`__deferred`), the
+   watchdog timer is then fired so the production refresh abandons the in-flight
+   request and advances its generation, and only afterwards is the held answer
+   settled. The superseded answer must not be applied. */
+/* The watchdog abandons the in-flight request and advances the
    generation, so the answer that arrives afterwards must not be applied. */
 lastDevices = [foDevice3];
 var foFleetBefore = document.getElementById("fleet").textContent;
@@ -519,7 +622,12 @@ record("FO11", document.getElementById("fleet").textContent === foFleetBefore,
   "the superseded answer was discarded");
 globalThis.__deferred = false;
 globalThis.__pendingResponses = {};
-/* FO12: an opener that is no longer attached must not be restored. */
+/* FO12: an opener that is no longer attached must not be restored.
+   TIMING CHARACTER OF THIS WITNESS: SYNCHRONOUS. The detachment, the close and
+   the focus observation happen in one turn, so this establishes that focus is
+   never sent to a detached opener - it does NOT establish a delayed interaction
+   race. The detachment is asserted as a precondition so a witness that cannot
+   build its own scenario reports that instead of blaming the implementation. */
 var foOpener = document.createElement("button");
 foOpener.setAttribute("data-device-key", "op-key3");
 document.body.appendChild(foOpener);

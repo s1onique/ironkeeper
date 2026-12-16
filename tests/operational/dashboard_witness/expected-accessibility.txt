@@ -1,0 +1,19 @@
+# The declared witness population of accessibility_witness.js.
+# Authored from the witness declarations, never from observed output:
+# a missing identity here must fail the run rather than go unnoticed.
+K01
+K02
+K03
+K04
+K05
+K06
+K07
+K08
+K09
+K10
+K11
+K12
+K13
+K14
+K15
+K16

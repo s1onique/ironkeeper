@@ -23,7 +23,7 @@ from ironkeeper/service/association import DeviceIdentity, associate,
   resolveAssociation, confirmed, stateName, asConfirmed, asConflict,
   asUnavailable, asNotObserved
 from ironkeeper/service/checkpoint import Checkpoint, publishCheckpoint,
-  publicationDigest
+  publicationDigest, checkpointBytes, readCheckpoint
 from ironkeeper/service/dashboard import DashboardHtml
 from ironkeeper/service/inventory import DeviceObservation, InventorySnapshot
 from ironkeeper/service/jobs import JobRecord, JobState, publishRecord,
@@ -834,6 +834,94 @@ proc witnessDurableCoverage(t: TestSuite) =
   t.checkContains("the superseded acknowledgement says it names another " &
                   "publication", textOf(superseded, "durability", "reason"),
                   "acknowledges the publication")
+  # ---- a refuted acknowledgement is not merely an unverified one ----------
+  #
+  # The authority publishes three distinct states and the distinction is
+  # load-bearing: `failed` means the receipt itself says the publication was
+  # not durable, `unverified` means nothing establishes it, and `unavailable`
+  # means the checkpoint is not this job's. Collapsing `failed` into
+  # `unverified` would hide a stated failure behind an absence of evidence, and
+  # a witness that only asserted "not acknowledged" would accept any of the
+  # three. Each variant below therefore asserts the exact disposition.
+  #
+  # A malformed identity is also not a coverage question: it fails equality
+  # against the on-disk publication, which is a different branch from the
+  # equal-coverage substitution above.
+  proc durabilityOfReceipt(label: string, receipt: JsonNode): tuple[
+      status, reason: string] =
+    let directory = uniqueTempDir("irk-dashboard-checkpoint-" & label)
+    defer: removeDir(directory)
+    let record = boundRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER",
+                             jsCompleted)
+    doAssert publishRecord(directory, record)
+    doAssert publishSubmissionFor(directory, record)
+    let path = pathsOf(directory, record.jobId).checkpoint
+    doAssert publishCheckpoint(path, boundCheckpoint(directory, record, 9,
+      Capacity, Capacity, "2026-01-01T00:01:20Z")).ok
+    let published = publishTerminalOnce(directory, record.jobId, receipt)
+    doAssert published.ok, published.reason
+    let durability = jobView(stateOf(directory, @[], @[record]),
+                             record)["checkpoint"]["durability"]
+    (durability["status"].getStr, durability["reason"].getStr)
+
+  # CP05: an identity that is not the published one.
+  let malformed = durabilityOfReceipt("cp05",
+    receiptWithCheckpoint(true, Capacity, "not-a-digest"))
+  t.checkEq("CP05 a malformed publication identity is unverified",
+            malformed.status, "unverified")
+  t.checkContains("CP05 the refusal names the publication it acknowledged",
+                  malformed.reason, "acknowledges the publication")
+  # CP05: a truncated identity is not a prefix match.
+  t.checkEq("CP05 a truncated publication identity is unverified",
+    durabilityOfReceipt("cp05b",
+      receiptWithCheckpoint(true, Capacity,
+        twin.publicationDigest[0 ..< 32])).status, "unverified")
+  # CP05: an acknowledgement that names no publication at all.
+  t.checkEq("CP05 an acknowledgement that names no publication is unverified",
+    durabilityOfReceipt("cp05c",
+      receiptWithCheckpoint(true, Capacity, "")).status, "unverified")
+  # CP06: the receipt states the publication was NOT durable.
+  let refused = durabilityOfReceipt("cp06",
+    receiptWithCheckpoint(false, Capacity, twin.publicationDigest))
+  t.checkEq("CP06 a stated refusal of durability is failed, not unverified",
+            refused.status, "failed")
+  t.check("CP06 the failure states why", refused.reason.len > 0)
+  # ---- CP08: the acknowledged identity is the bytes that were published ----
+  #
+  # The digest a terminal receipt acknowledges must be the digest of the exact
+  # bytes on disk, computed over them once. A document regenerated to an equal
+  # shape is a different publication with a different identity, so the property
+  # is asserted against the file the publisher wrote, not against a
+  # re-serialisation of the same fields.
+  let cp08Directory = uniqueTempDir("irk-dashboard-checkpoint-cp08")
+  defer: removeDir(cp08Directory)
+  let cp08Record = boundRecord(JobTwo, "8:32", "0x5001", "SN9", "OTHER",
+                               jsCompleted)
+  doAssert publishRecord(cp08Directory, cp08Record)
+  doAssert publishSubmissionFor(cp08Directory, cp08Record)
+  let cp08Path = pathsOf(cp08Directory, cp08Record.jobId).checkpoint
+  let cp08 = boundCheckpoint(cp08Directory, cp08Record, 9, Capacity, Capacity,
+                             "2026-01-01T00:01:20Z")
+  doAssert publishCheckpoint(cp08Path, cp08).ok
+  let cp08Bytes = readFile(cp08Path)
+  t.checkEq("CP08 the checkpoint bytes are the published bytes",
+            cp08.checkpointBytes, cp08Bytes)
+  t.check("CP08 the publication bytes are not empty", cp08Bytes.len > 0)
+  t.check("CP08 the publication is two-space pretty JSON and one newline",
+          cp08Bytes.endsWith("}\n") and cp08Bytes.contains("\n  \""))
+  let cp08Read = readCheckpoint(cp08Path)
+  t.check("CP08 the published checkpoint is readable", cp08Read.ok)
+  t.checkEq("CP08 the reader computes the identity over the bytes it read",
+            cp08Read.checkpoint.documentDigest, cp08.publicationDigest)
+  t.checkEq("CP08 reading the publication does not change its bytes",
+            readFile(cp08Path), cp08Bytes)
+  # CP08: the acknowledged publication is accepted end to end for these bytes.
+  doAssert publishTerminalOnce(cp08Directory, cp08Record.jobId,
+    receiptWithCheckpoint(true, Capacity, cp08.publicationDigest)).ok
+  let cp08View = jobView(stateOf(cp08Directory, @[], @[cp08Record]),
+                         cp08Record)
+  t.checkEq("CP08 the original publication is acknowledged",
+    cp08View["checkpoint"]["durability"]["status"].getStr, "acknowledged")
   # ---- a checkpoint of another identity is not this job's coverage ---------
   #
   # Each field below is an identity the service holds durably for the job. A

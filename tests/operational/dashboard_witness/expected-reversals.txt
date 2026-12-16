@@ -1,0 +1,26 @@
+# The declared reversal population. Every reversal must discriminate; the
+# roster is authored from the reversals this script declares, never from
+# observed output.
+NV01
+NV02
+NV03
+NV06
+NV07
+NV08
+NV09
+NV-N01
+NV-N02
+NV-R02
+NV-R03
+NV-R04
+NV04
+NV-C01
+NV-R01
+NV-D01
+NV-D01b
+NV-D01d
+NV-D01c
+NV-D02
+NV-D03
+NV-F01
+NV10
