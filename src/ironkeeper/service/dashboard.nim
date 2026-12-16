@@ -1114,7 +1114,14 @@ function appendEvidenceCard(parent,title,collection){
       (scan.evidence_state==="empty"?"empty - acquired completely, no event":
        (scan.evidence_state==="malformed"?
         "malformed - the page was acquired but did not decode":
-        "absent - no page was acquired"))))}
+        (scan.evidence_state==="absent"?"absent - no page was acquired":null)))));
+  if(scan.evidence_state!=="complete"&&scan.evidence_state!=="partial"&&
+     scan.evidence_state!=="empty"&&scan.evidence_state!=="malformed"&&
+     scan.evidence_state!=="absent"){
+   host.appendChild(el("p","note","the receipt states the background-scan "+
+    "evidence state as "+String(scan.evidence_state)+", which this page does "+
+    "not interpret, so that page's completeness is unavailable rather than "+
+    "absent."))}}
   if(known(chosen.job_id)){
    var link=el("p","note"),open=el("span","link",
     "open the corrected offline interpretation");
