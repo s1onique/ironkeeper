@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2-FINALIZATION",
+  "bundle_status": "PARTIAL",
+  "bundle_status_note": "Authored from established evidence (W0, W2, W3 attestations, the F21/F22 corrections, the F27/F30 closure work). Documents 05, 06 and 07 are deliberately ABSENT: they must narrate the W4 freeze, gate matrix, qualified artifact and live campaigns, none of which exist.",
+  "disposition_vocabulary": ["REPRODUCED_CORRECTED", "PREEXISTING_CONTRACT_ALREADY_ESTABLISHES_PROPERTY", "DISPROVEN_BY_EXECUTION", "BLOCKED", "NOT_EXECUTED"],
+  "findings": [
+    {
+      "id": "F21",
+      "title": "Unsafe numeric values presented as exact",
+      "priority": "P1",
+      "disposition": "REPRODUCED_CORRECTED",
+      "responsible_authority": "dashboard numeric presentation boundary (exactCountText / receiptExact)",
+      "reproduction": "JSON.parse(\"9007199254740993\") rendered as 9007199254740992 while RC14 asserted only inequality with the original integer, so the corrupted value passed its own witness.",
+      "correction": "Single exact-integer admission authority applied at both presentation boundaries: Number.isSafeInteger required for numbers, non-negative for unsigned quantities, documented decimal grammar for strings preserving values beyond the safe range, with exponent/sign/whitespace/fraction refusal and no boolean or object admission.",
+      "witness": "RC14 19-class dual-boundary refusal table: 0, \"0\", 9007199254740991, 9007199254740992, JSON.parse(\"9007199254740993\"), \"9007199254740993\", \"18446744073709551615\", -1, 1.5, NaN, Infinity, true, \"1e9\", \"12.5\", \"\", null, plus exact multi-device sum above the safe boundary and partial fleet capacity.",
+      "reversal": "NV-N01 and NV-N02 restore unsafe numeric stringification and each fail the declared precision population.",
+      "remaining_limitation": ""
+    },
+    {
+      "id": "F22",
+      "title": "Surface receipt positive-cache admission",
+      "priority": "P1",
+      "disposition": "REPRODUCED_CORRECTED",
+      "responsible_authority": "receiptNamesJob family admission in the dashboard receipt cache",
+      "reproduction": "{\"campaign_id\":\"J\"} and {\"campaign_id\":\"J\",\"operation\":\"not_a_surface_operation\"} were both admitted for job J; refusing sas_diagnostics did not establish membership in the surface family.",
+      "correction": "Identity matching separated from semantic receipt admission; admission requires a validated receipt from the incumbent closed surface vocabulary plus agreement among published authoritative identifiers, with no positive cache entry for an invalid document and retryability retained.",
+      "witness": "RC19 nine-document population including identity-only, unknown operation family, diagnostic-receipt-as-surface, contradictory job identifiers, invalid field shape and semantic contradiction, each refused; plus invalid-positive-then-valid-retry and bounded cache occupancy.",
+      "reversal": "NV-R02, NV-R03 and NV-R04 restore identity-only admission; the semantic negative controls each fail as declared.",
+      "remaining_limitation": ""
+    },
+    {
+      "id": "F23",
+      "title": "Diagnostic completeness and question accounting",
+      "priority": "P1",
+      "disposition": "NOT_EXECUTED",
+      "responsible_authority": "src/ironkeeper/service/state.nim evidenceSummary projection feeding diagnosticEvidenceState() and questionRosterText()",
+      "reproduction": "Admitted rather than disproven: {establishes_evidence:true, measurement:{}, evidence_counts:{}} still renders Established because diagnosticEvidenceState() ends in an unconditional positive fallback, and DS06 still asserts the conflated \"13 measured of 14 issued (14 response(s) captured)\".",
+      "correction": "NONE APPLIED.",
+      "witness": "NONE. DS01 and DS06 remain defective; DS02-DS05 still derive completeness from background-scan retained byte counts, which the ACT forbids as a completeness authority.",
+      "reversal": "NONE. NV-D03 still targets the old fallback and has not been re-aimed.",
+      "remaining_limitation": "FIRST UNESTABLISHED BOUNDARY OF THE ACT. The compact projection publishes neither diagnostic_complete nor logical_questions_planned, so the frontend has no authoritative completeness input and W4's pre-freeze closure (F23_ESTABLISHED=true) cannot be satisfied."
+    },
+    {
+      "id": "F24",
+      "title": "Strict runner integration",
+      "priority": "P1",
+      "disposition": "REPRODUCED_CORRECTED",
+      "responsible_authority": "the five shell witness entry points",
+      "reproduction": "Every entry point ended in the permissive `grep -q \"^passed: \"` / `grep -q \"failed: 0$\"` epilogue, so the strict runner was never reached through actual execution.",
+      "correction": "witness_runner.py wired into all five entry points with --exec-status, maintaining an independently declared expected roster per population.",
+      "witness": "WR01-WR10 detected; WR11 accepted on four populations (arithmetic 9, surface 34, diagnostic 55, accessibility 16); WR12 accepted on 23 reversals.",
+      "reversal": "Restoring the summary-only epilogue is detected by the integration witnesses.",
+      "remaining_limitation": "WR01-WR10 were driven through the exact runner invocation rather than by corrupting each script's own transcript."
+    },
+    {
+      "id": "F25",
+      "title": "Exact large-response oracle",
+      "priority": "P1",
+      "disposition": "REPRODUCED_CORRECTED",
+      "responsible_authority": "run_pagination_http_campaign.py",
+      "reproduction": "The campaign verified sequential indices and string-shaped LBAs only; a wrong-but-string-shaped LBA passed, so value conservation was never established.",
+      "correction": "Expected roster derived from the independent committed fixture, then compared field by field on every event using the authoritative field names.",
+      "witness": "2048 events / 41 pages / 48 final-page events; 0 duplicates, 0 omissions, 0 incorrect values; invalid indices refused distinctly (404 out-of-range vs 400 malformed).",
+      "reversal": "Oracle negative controls OC00-OC14 rejected 15/15, covering a single incorrect LBA string, a rounded high LBA, duplicate, omission, changed sense key, ASC, ASCQ, reassignment, unresolved, operating-time minutes, wrong page identity, wrong final-page length and two histogram inconsistencies.",
+      "remaining_limitation": "Independent histogram conservation was exercised as an oracle control but not established as a served-product property, so C210 is NOT_EXECUTED."
+    },
+    {
+      "id": "F26",
+      "title": "Privileged IPC and worker-launch isolation",
+      "priority": "P1",
+      "disposition": "REPRODUCED_CORRECTED",
+      "responsible_authority": "irk-c2-final.service",
+      "reproduction": "The unit ran as root with empty User/Group; a uid-0 process satisfied the 700 root:root bits on /run/systemd/private and the 666 socket of /run/dbus/system_bus_socket, and ProtectHome=no left /root writable including the staging directory. Zero capabilities did not help, because connect() needs permission on the socket inode, not a capability.",
+      "correction": "Invocation-owned identity irk-c2final (uid 997/gid 989); executable relocated to /usr/local/lib/irk-c2-final/ with byte identity verified; state moved to /var/lib/irk-c2-final; ProtectHome=yes; InaccessiblePaths extended to both privileged IPC channels.",
+      "witness": "On the running process: Uid 997, Groups {989}, all five capability sets zero, NoNewPrivs=1, Seccomp=2, no block/SCSI/bsg/nvme node, production paths and both IPC sockets at mode 0 versus live 700/666 read from the unconfined control at the same moment, /root from /systemd/inaccessible/dir, 5 open fds with no privileged route, listener 127.0.0.1:19188 only.",
+      "reversal": "The discriminating control is the unconfined 19187 process (uid 0, CapEff=000001ffffffffff) reading the same three paths live.",
+      "remaining_limitation": "Established by unreachability of the masked sockets rather than by an attempted connect() that was refused, and no privileged worker was launched to prove it. ISO01-ISO15 exist as ad-hoc probes, not a committed re-runnable witness set."
+    },
+    {
+      "id": "F27",
+      "title": "Authoritative acceptance reconciliation",
+      "priority": "P2",
+      "disposition": "REPRODUCED_CORRECTED",
+      "responsible_authority": "the C2 acceptance record",
+      "reproduction": "The only matrix in evidence was the stale C2 record (PASS 15 / FAIL 5 / NOT_EXECUTED 13), which is not a current engineering verdict.",
+      "correction": "Superseding matrix authored in the incumbent C201-C233 namespace with the predecessor file preserved unmodified; no new acceptance namespace created.",
+      "witness": "acceptance-results.json parses independently; 33 conditions with IDs exactly C201..C233; all six required fields on every condition; all dispositions inside the allowed vocabulary; zero unbacked evidence references; zero PASS without evidence. Computed totals PASS 16 / FAIL 2 / NOT_EXECUTED 14 / PENDING_OPERATOR 1 = 33.",
+      "reversal": "Not applicable to a record-authoring obligation; the discrimination that matters is that no disposition was copied from the terminal narrative, which the per-condition evidence_reference makes checkable.",
+      "remaining_limitation": "The matrix truthfully contains 14 NOT_EXECUTED and 2 FAIL, so it cannot support a D1 disposition."
+    },
+    {
+      "id": "F28",
+      "title": "Absent and empty event populations",
+      "priority": "P2",
+      "disposition": "NOT_EXECUTED",
+      "responsible_authority": "event roster presentation and the pagination domain",
+      "reproduction": "Not disproven. Array cardinality is still used as evidence of acquisition completeness, and roster_state already carries the absent-vs-empty distinction in the authority, so the defect is narrower than the ACT feared but real.",
+      "correction": "NONE APPLIED.",
+      "witness": "NONE. The eleven required production-path witnesses (absent / empty-partial / empty-unknown / empty-complete / populated-partial / populated-complete, invalid negative page, out-of-range absent-roster page, out-of-range empty-roster page, canonical empty representation, no false completeness promotion) have not been produced.",
+      "reversal": "NONE. The planned reversal (infer completeness from array emptiness, then require the partial and unknown empty-roster controls to fail) has not been written.",
+      "remaining_limitation": "SECOND UNESTABLISHED BOUNDARY. Acquisition completeness is not yet consumed independently of roster cardinality in the presentation, so an empty array can still be associated with an unsupported completeness claim."
+    },
+    {
+      "id": "F29",
+      "title": "Non-vacuity and focus witness integrity",
+      "priority": "P2",
+      "disposition": "REPRODUCED_CORRECTED",
+      "responsible_authority": "the reversal harness and NV-D01",
+      "reproduction": "Reversal handling accepted unrelated witness failures, and NV-D01 reversed descriptive prose rather than evidence-selection authority, so it could not establish provenance separation.",
+      "correction": "Four NV-D01 variants written, each mutating load-bearing evidence-selection authority (original selected as derived, derived substituted for original, wrong source receipt binding, incorrect provenance on a valid artifact), each discriminating against a declared expected-failure set with a superset refused exactly like an empty set. Missing positive witnesses D14b and D14c were added; without them NV-D01b and NV-D01d were non-discriminating.",
+      "witness": "Per-reversal accounting emitted on both paths: 23 records with reversal_id, responsible_authority, mutation, declared expected failures, observed failures, underlying exit, original digest and restored digest, with restored digest equal to accepted digest and 0 remnants.",
+      "reversal": "FO09/FO10/FO11 characterised in source as genuine delayed races; FO07/FO08/FO12 synchronous. NV-D01b and NV-D01d refuted an earlier timing assumption of mine by proving those claims groundless.",
+      "remaining_limitation": "The DOM shim establishes logic only; real-browser focus, accessibility-tree and layout observations remain operator-owned, so C229 stays PENDING_OPERATOR."
+    },
+    {
+      "id": "F30",
+      "title": "Authored evidence hygiene",
+      "priority": "P3",
+      "disposition": "REPRODUCED_CORRECTED",
+      "responsible_authority": "two authored C2 evidence records",
+      "reproduction": "08-artifact-and-served-candidate.md line 108 and 09-browser-and-handoff.md line 81 each ended in a trailing blank line, so the files terminated with two newlines instead of one.",
+      "correction": "Trailing newlines stripped to exactly one on each file (5554 to 5553 and 3276 to 3275 bytes; 108 to 107 and 81 to 80 lines). No content line altered, so no historical execution result was rewritten.",
+      "witness": "tail -1 is non-empty on both files; cat -A shows the final content line ending in a single $; git diff --check bd7c251b70e43e3986747ba92989a32c59aa41db..HEAD exits 0 and the worktree git diff --check exits 0 with no conserved raw-evidence exception needed.",
+      "reversal": "Not applicable to a whitespace hygiene obligation.",
+      "remaining_limitation": "The ACT also requires regenerating and verifying the applicable manifest. NOT DONE: the finalization bundle is still partial, so a manifest regenerated now would certify an incomplete bundle. This is a genuine outstanding obligation, not a deferred one."
+    }
+  ],
+  "summary": {
+    "reproduced_corrected": ["F21", "F22", "F24", "F25", "F26", "F27", "F29", "F30"],
+    "not_executed": ["F23", "F28"],
+    "blocked": [],
+    "disproven_by_execution": [],
+    "preexisting_contract_already_establishes_property": [],
+    "terminal_disposition": "D4 IRONKEEPER_DASHBOARD_CORRECTION_INCOMPLETE",
+    "first_unestablished_boundary": "F23 diagnostic completeness projection",
+    "second_unestablished_boundary": "F28 absent/empty roster completeness",
+    "consequence": "W4 pre-freeze closure cannot open while F23 and F28 are NOT_EXECUTED, so no eight-gate campaign, no qualified successor artifact and no live qualified campaign were attempted."
+  }
+}
