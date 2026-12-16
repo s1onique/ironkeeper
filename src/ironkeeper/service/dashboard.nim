@@ -344,9 +344,16 @@ function readerErrorText(value){
  var text=String(value);
  return text.length>0?text:null}
 function publicationDigestOf(doc){
+ /* The member name is the producer's, not a convenient one: the worker writes
+    `checkpoint_publication.publication_digest` and the incumbent checkpoint
+    validation authority reads that same member. Reading a differently-named
+    member here would render every real receipt as "no publication digest" and
+    would state that durability is unestablished for a receipt that establishes
+    it. No alias is introduced: a frontend that reads a name no producer writes
+    is the defect, not a compatibility requirement. */
  var pub=objectOf(doc,"checkpoint_publication");
- if(!known(pub.publication_sha256)){return ""}
- return String(pub.publication_sha256)}
+ if(!known(pub.publication_digest)){return ""}
+ return String(pub.publication_digest)}
 function pctText(bp){var n=Number(bp);
  if(!isFinite(n)){return ""}
  return (Math.floor(n/100)+"."+String(Math.abs(n%100)).padStart(2,"0"))+"%"}

@@ -1,0 +1,58 @@
+{
+ "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2",
+ "workstream": "W6",
+ "final_subject_state": "NOT_FROZEN",
+ "reason_not_frozen": "F11, F13, F15, F16, F17, F18 and F19 remain unresolved, so the implementation is not declared frozen and no subject-bound qualification label is claimed.",
+ "implementation_changes": [
+  {
+   "commit": "2356870ac7a316c3cb5f89f697e050dee0f3a249",
+   "scope": "pagination domain: parsePageIndex, roster_state, page_out_of_range, route refusal",
+   "files": [
+    "src/ironkeeper/service/diagnostic_view.nim",
+    "src/ironkeeper/service/http.nim",
+    "src/ironkeeper/service/state.nim"
+   ],
+   "witnesses": [
+    "pagination_witness.nim 29/0",
+    "run_pagination_http_campaign.py 21/0",
+    "run_restart_conservation.py 6/0",
+    "non-vacuity PG04/PG04b"
+   ]
+  },
+  {
+   "commit": "INCLUDED_IN_THIS_EVIDENCE_COMMIT",
+   "scope": "F14 checkpoint publication member selection corrected to publication_digest",
+   "files": [
+    "src/ironkeeper/service/dashboard.nim"
+   ],
+   "witnesses": [
+    "served page: publication_sha256=0, publication_digest=3"
+   ]
+  }
+ ],
+ "carried_forward": {
+  "subject": "9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8",
+  "gates": 8,
+  "passed": 8,
+  "log_sha256": "ec60dc3450c32a8fefaf87453d531eb11710a506bba7d31b18c493bf174654af",
+  "note": "Conserved as historical subject-bound evidence. NOT applicable to the C2 subject; applicability was never established."
+ },
+ "gates": {
+  "required": 8,
+  "established_pass": 0,
+  "failed": 0,
+  "unobserved": 8,
+  "waived": 0,
+  "compiler_for_campaign": null,
+  "note": "No native gate campaign was executed for the C2 subject. No waiver is claimed and no gate is reported green."
+ },
+ "pinned_environment_observed": {
+  "nim": "2.4.2",
+  "nim_path": "/root/irk-c2/nim/nim/nim-2.4.2/bin/nim",
+  "nim_platform": "Linux amd64",
+  "memory_manager": "orc",
+  "jschema_path": "/root/irk-witness-src/.deps/jschema",
+  "irk_blkid_in_witness_build": 0,
+  "note": "Verified usable for witness builds. The mandatory IRK_BLKID=1 configuration was not exercised in this session."
+ }
+}

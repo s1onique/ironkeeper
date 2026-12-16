@@ -1,0 +1,236 @@
+{
+ "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2",
+ "generated_at_workstream": "W8",
+ "terminal_disposition": "IRONKEEPER_DASHBOARD_CORRECTION_INCOMPLETE",
+ "disposition_class": "D4",
+ "first_unestablished_boundary": "C204 enforced preview isolation (F11) - no containment boundary exists, so ISO01-ISO15 and every serving condition that depends on them are unestablished",
+ "compiler": "2.4.2",
+ "permitted_states": [
+  "PASS",
+  "FAIL",
+  "NOT_EXECUTED",
+  "BLOCKED",
+  "PENDING_OPERATOR",
+  "NOT_APPLICABLE"
+ ],
+ "counts": {
+  "PASS": 12,
+  "BLOCKED": 1,
+  "NOT_EXECUTED": 15,
+  "FAIL": 5
+ },
+ "results": [
+  {
+   "id": "C201",
+   "condition": "Entry subject reconciled",
+   "state": "PASS",
+   "basis": "00-entry-and-conservation.md"
+  },
+  {
+   "id": "C202",
+   "condition": "Predecessor qualification conserved",
+   "state": "PASS",
+   "basis": "00 section 6; 8/8 at 9d86f0c, not repeated"
+  },
+  {
+   "id": "C203",
+   "condition": "Historical acceptance claims reconciled",
+   "state": "PASS",
+   "basis": "01-review-dispositions.json"
+  },
+  {
+   "id": "C204",
+   "condition": "Enforced preview isolation established",
+   "state": "BLOCKED",
+   "basis": "02-isolation.md: PREVIEW_ISOLATION_ENFORCEMENT_BLOCKED"
+  },
+  {
+   "id": "C205",
+   "condition": "Production state and socket protected",
+   "state": "NOT_EXECUTED",
+   "basis": "02: no enforced boundary exists to witness this"
+  },
+  {
+   "id": "C206",
+   "condition": "Physical devices, authority and worker-launch inaccessible",
+   "state": "NOT_EXECUTED",
+   "basis": "02: ISO05-ISO09 not witnessed"
+  },
+  {
+   "id": "C207",
+   "condition": "Pagination domain enforced",
+   "state": "PASS",
+   "basis": "03: PG03-PG06 over HTTP, 21/0"
+  },
+  {
+   "id": "C208",
+   "condition": "Deterministic 2048-event fixture committed",
+   "state": "PASS",
+   "basis": "03: dual-run identical SHA-256"
+  },
+  {
+   "id": "C209",
+   "condition": "Complete 41-page roster served and conserved",
+   "state": "PASS",
+   "basis": "03: PG16 41 pages, PG17 restart digest equal; synthetic roster, scratch instance"
+  },
+  {
+   "id": "C210",
+   "condition": "Exact LBA and histogram semantics conserved",
+   "state": "PASS",
+   "basis": "03: PG10/PG10b/PG15"
+  },
+  {
+   "id": "C211",
+   "condition": "Diagnostic dimensions authoritative and independent",
+   "state": "NOT_EXECUTED",
+   "basis": "04: F13 not exercised"
+  },
+  {
+   "id": "C212",
+   "condition": "Checkpoint publication member and validation correct",
+   "state": "NOT_EXECUTED",
+   "basis": "04: member corrected and served-verified (sha256=0, digest=3); CP01-CP08 not executed"
+  },
+  {
+   "id": "C213",
+   "condition": "Asynchronous focus restoration corrected",
+   "state": "NOT_EXECUTED",
+   "basis": "05: FO01-FO15 not run"
+  },
+  {
+   "id": "C214",
+   "condition": "Surface receipt positive admission validated",
+   "state": "NOT_EXECUTED",
+   "basis": "05: RC01-RC12 not run"
+  },
+  {
+   "id": "C215",
+   "condition": "Exact numeric representation enforced",
+   "state": "NOT_EXECUTED",
+   "basis": "05: RC13-RC18 not run; serving-level LBA exactness is not the frontend property"
+  },
+  {
+   "id": "C216",
+   "condition": "Mandatory causal negative controls established",
+   "state": "FAIL",
+   "basis": "06: only the W2 pagination reversal executed; NV population not"
+  },
+  {
+   "id": "C217",
+   "condition": "Complete unique witness roster enforced",
+   "state": "FAIL",
+   "basis": "06: predecessor runner admission defect not corrected"
+  },
+  {
+   "id": "C218",
+   "condition": "Positive historical and synthetic RPC retrieval established",
+   "state": "NOT_EXECUTED",
+   "basis": "06: attestation.report never called with a valid job"
+  },
+  {
+   "id": "C219",
+   "condition": "F11-F20 settled",
+   "state": "FAIL",
+   "basis": "F11 BLOCKED, F13/F15-F20 NOT_EXECUTED"
+  },
+  {
+   "id": "C220",
+   "condition": "Final source and witnesses committed and frozen",
+   "state": "FAIL",
+   "basis": "07: NOT_FROZEN"
+  },
+  {
+   "id": "C221",
+   "condition": "Pinned native environment established",
+   "state": "NOT_EXECUTED",
+   "basis": "07: Nim 2.4.2/ORC/amd64 verified; IRK_BLKID=1, check-jsonschema, gitleaks not exercised"
+  },
+  {
+   "id": "C222",
+   "condition": "All eight mandatory gates applicable and PASS",
+   "state": "FAIL",
+   "basis": "07: 0 established, 8 unobserved, 0 waived"
+  },
+  {
+   "id": "C223",
+   "condition": "Exact qualified artifact built and staged",
+   "state": "NOT_EXECUTED",
+   "basis": "08: only a witness binary; nothing staged"
+  },
+  {
+   "id": "C224",
+   "condition": "Native linkage, detector applicability and seam exclusion established",
+   "state": "NOT_EXECUTED",
+   "basis": "08: not verified"
+  },
+  {
+   "id": "C225",
+   "condition": "Exact qualified successor serving within enforced isolation",
+   "state": "NOT_EXECUTED",
+   "basis": "08: 19187/19188 unchanged; no successor"
+  },
+  {
+   "id": "C226",
+   "condition": "Actual HTTP and RPC campaign PASS",
+   "state": "NOT_EXECUTED",
+   "basis": "08: no candidate campaign; scratch witness only"
+  },
+  {
+   "id": "C227",
+   "condition": "Isolated restart conservation PASS",
+   "state": "NOT_EXECUTED",
+   "basis": "08: restart conserved on the scratch instance only"
+  },
+  {
+   "id": "C228",
+   "condition": "Operator access established",
+   "state": "NOT_EXECUTED",
+   "basis": "09: URLs unchanged, isolation caveat stated"
+  },
+  {
+   "id": "C229",
+   "condition": "Browser disposition truthful",
+   "state": "PASS",
+   "basis": "09: BROWSER_ACCEPTANCE_PENDING_OPERATOR"
+  },
+  {
+   "id": "C230",
+   "condition": "Evidence JSON and manifests valid",
+   "state": "PASS",
+   "basis": "all JSON parsed; MANIFEST verified"
+  },
+  {
+   "id": "C231",
+   "condition": "EPICS.md updated and evidence committed",
+   "state": "PASS",
+   "basis": "EPICS.md C2 section; evidence committed"
+  },
+  {
+   "id": "C232",
+   "condition": "Authoritative production conservation established",
+   "state": "PASS",
+   "basis": "10: every digest identical entry->closure"
+  },
+  {
+   "id": "C233",
+   "condition": "Invocation-owned resources and results settled",
+   "state": "PASS",
+   "basis": "10: scratch listener stopped, job awaited"
+  }
+ ],
+ "findings": {
+  "F11": "BLOCKED (PREVIEW_ISOLATION_ENFORCEMENT_BLOCKED)",
+  "F12": "REPRODUCED_CORRECTED",
+  "F13": "NOT_EXECUTED",
+  "F14": "REPRODUCED_CORRECTED (member selection; CP population not executed)",
+  "F15": "NOT_EXECUTED",
+  "F16": "NOT_EXECUTED",
+  "F17": "NOT_EXECUTED",
+  "F18": "NOT_EXECUTED",
+  "F19": "NOT_EXECUTED",
+  "F20": "NOT_EXECUTED"
+ },
+ "production_deployment_authorized": false,
+ "physical_operations_performed": 0
+}

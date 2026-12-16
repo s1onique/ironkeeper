@@ -3042,3 +3042,73 @@ pinned compiler and staged as one served candidate.
   (`00`–`14`, `01-review-finding-dispositions.json`, `acceptance-results.json`,
   `MANIFEST.sha256`).
 
+
+## ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2 — bounded serving contract correction
+
+**Status:** `IRONKEEPER_DASHBOARD_CORRECTION_INCOMPLETE` (class **D4**).
+M2 is **not** complete. `GO_OWNERSHIP_SAFETY` is **not** claimed.
+
+* **Final implementation identity:** NOT FROZEN. Two implementation changes
+  exist: `2356870ac7a316c3cb5f89f697e050dee0f3a249` (pagination domain: three
+  responsible authorities) and the F14 checkpoint-publication member
+  correction carried in the same commit as this section. No subject-bound
+  qualification label is attached to either.
+* **F11–F20 dispositions:** F11 `BLOCKED`
+  (`PREVIEW_ISOLATION_ENFORCEMENT_BLOCKED`); F12 `REPRODUCED_CORRECTED`; F13
+  `NOT_EXECUTED`; F14 `REPRODUCED_CORRECTED` (member selection; the CP01–CP08
+  population was not executed); F15, F16, F17, F18, F19, F20 `NOT_EXECUTED`.
+* **Historical acceptance-identifier reconciliation:** AC29 and AC30 narrowed
+  (absence of reference is not enforced inability); AC32 historical FAIL with
+  UX01–UX22 retired as `HISTORICAL_DEFINITION_UNRECOVERED`; AC33 withdrawn
+  (NV05 was never executed); AC46 historical FAIL; AC47 narrowed (refusal was
+  established, positive retrieval was not); AC48 `NOT_EXECUTED` and mandatory;
+  AC53 truthfully pending operator; AC58 narrowed. The remaining 49 claims are
+  conserved as subject-bound evidence at `9d86f0c` and do not transfer.
+* **Eight-gate qualification:** **0 established, 8 unobserved, 0 failed, 0
+  waived.** The C1 campaign (8/8 at `9d86f0c`, log
+  `ec60dc34…`) is conserved but its applicability to this subject was never
+  established, so it is not counted. No gate was waived.
+* **Staged artifact:** none. Only a scratch witness build exists
+  (`/root/irk-c2-w2/build/ironkeeper`, 4 248 528 B, built from `2356870` with
+  Nim 2.4.2/ORC without `IRK_BLKID=1`). It is not staged, not qualified and not
+  served as a candidate.
+* **Enforced candidate isolation:** **not established.** Both previews remain
+  unconfined root processes on loopback. No `ISO01`–`ISO15` witness was taken,
+  and no configuration assertion is offered in place of a boundary.
+* **Large-response serving result:** established **on the witness fixture**,
+  not on a candidate: 2 048 events / 50 per page / 41 pages / final page 48,
+  all 41 pages over real HTTP, exact decimal-string LBAs with values above
+  2^53−1, zero duplicates, zero omissions, two independent histograms each
+  conserving 2 048, and an identical whole-roster digest across an isolated
+  restart. Non-vacuity: reversing only the out-of-range guard failed exactly
+  `PG04`/`PG04b` and was restored byte-for-byte.
+* **Live HTTP and positive RPC results:** pagination route campaign 21/0 and
+  conservation campaign 6/0 against the scratch instance. `attestation.report`
+  was **never** exercised with a valid job; positive retrieval remains
+  unestablished.
+* **Restart conservation:** identical roster digest before and after restart on
+  the scratch instance; the empty-roster convention survived it. No candidate
+  restart conservation.
+* **Operator URLs:** `http://127.0.0.1:19187/` (comparison, `4b15eea8…`) and
+  `http://127.0.0.1:19188/` (successor, `0a81b159…`) — **both unchanged**, both
+  unconfined. Forward with
+  `ssh -N -o ExitOnForwardFailure=yes -L 19187:127.0.0.1:19187 -L 19188:127.0.0.1:19188 root@192.168.50.201`.
+* **Browser acceptance:** `BROWSER_ACCEPTANCE=PENDING_OPERATOR`. No browser was
+  exercised; no `B01`–`B24` observation is claimed.
+* **Production deployment:** **pending and unauthorised.**
+* **Physical diagnostic expansion validation:** pending and unauthorised.
+* **sas-used-v2:** proposed and **inactive**.
+* **Multi-device maintenance authority:** pending.
+* **Remaining seven SAS candidates:** unauthorised.
+* **Production conservation:** executable `750e2255…`, MainPID `1012017`,
+  surface receipt `09a38300…`, diagnostic receipt `61cbc4a2…`, maintenance
+  authority `868c96cb…`, checkpoint `8cc1cbd8…`, detector record `9ca2dbe6…` —
+  identical at entry and closure. No physical operation was performed.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2/`
+  (`00`–`10`, `01-review-dispositions.json`, `acceptance-results.json`,
+  `MANIFEST.sha256`). Acceptance matrix: 12 PASS, 5 FAIL, 15 NOT_EXECUTED,
+  1 BLOCKED of 33.
+* **Next activity:** operator decision. The first unestablished boundary is
+  `C204` (enforced preview isolation); nothing downstream of it can be claimed
+  until a real containment boundary exists.
+
