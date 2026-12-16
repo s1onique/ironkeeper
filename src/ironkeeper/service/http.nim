@@ -15,6 +15,7 @@ from ironkeeper/service/state import ServiceState, MaxConnections,
   statusDocument, devicesDocument, jobsDocument, diagnosticDocument, findJob,
   jobView, derivedInterpretationDocument, terminalReceipt
 from ironkeeper/service/dashboard import DashboardHtml
+from ironkeeper/service/diagnostic_view import parsePageIndex
 
 const
   HttpRequestLimitBytes* = 16 * 1024
@@ -93,11 +94,16 @@ proc route*(state: ServiceState, target: string): HttpResponse =
       if marker > 0:
         jobId = rest[0 ..< marker]
         let pageText = rest[marker + "/events/".len .. ^1]
-        try:
-          page = parseInt(pageText)
-        except ValueError:
+        # The page identity is part of the request's meaning. An index the
+        # service silently normalised would make the published page differ from
+        # the page the caller asked for, so a signed, empty, over-wide,
+        # leading-zero or non-decimal index is refused rather than repaired.
+        let parsed = parsePageIndex(pageText)
+        if not parsed.ok:
           return respond(400, "application/json",
-                         "{\"error\":\"malformed_page\"}\n")
+                         "{\"error\":\"malformed_page\",\"reason\":" &
+                           escapeJson(parsed.reason) & "}\n")
+        page = parsed.value
     if jobId.len == 0:
       return respond(404, "application/json", "{\"error\":\"no_job\"}\n")
     if wantsDerived:

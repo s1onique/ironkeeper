@@ -21,6 +21,46 @@ const
     ## The bounded number of events one page of the roster renders, so a large
     ## roster never produces an unbounded number of DOM rows at once.
 
+  PageIndexMaxDigits* = 18
+    ## The widest decimal page index the service accepts.
+    ##
+    ## A roster would need 10^18 pages to make a wider index meaningful, so the
+    ## width is a refusal bound rather than a capacity statement: a longer
+    ## lexeme is reported as exceeding the supported width instead of being
+    ## parsed into a wrapped value.
+
+proc parsePageIndex*(text: string):
+    tuple[ok: bool, reason: string, value: int] =
+  ## Parse one requested page index into the accepted domain.
+  ##
+  ## The accepted domain is canonical *unsigned decimal*: at least one digit,
+  ## no sign, no leading zero unless the value is exactly `"0"`, and no wider
+  ## than `PageIndexMaxDigits`. Everything else is refused rather than
+  ## normalised, because a page identity is a coordinate the response is
+  ## checked against: turning `"+2"`, `"01"`, `"-1"` or `" 2"` into a page the
+  ## caller did not name would publish an index the request never asked for.
+  if text.len == 0:
+    return (ok: false, reason: "the page index is empty", value: 0)
+  for ch in text:
+    if ch notin {'0' .. '9'}:
+      return (ok: false,
+              reason: "the page index is not a canonical unsigned decimal integer",
+              value: 0)
+  if text.len > 1 and text[0] == '0':
+    return (ok: false,
+            reason: "the page index carries a leading zero, which is not a " &
+                    "canonical decimal integer",
+            value: 0)
+  if text.len > PageIndexMaxDigits:
+    return (ok: false,
+            reason: "the page index exceeds the supported width of " &
+                    $PageIndexMaxDigits & " digits",
+            value: 0)
+  var value = 0
+  for ch in text:
+    value = value * 10 + (ord(ch) - ord('0'))
+  (ok: true, reason: "", value: value)
+
 type
   ScanEvidenceState* = enum
     ## The state of the background-scan evidence a report carries.
@@ -465,6 +505,7 @@ proc backgroundScanPage*(report: JsonNode, page: int): JsonNode =
      not report["background_scan"].hasKey("events") or
      report["background_scan"]["events"].kind != JArray:
     doc["events"] = newJArray()
+    doc["roster_state"] = newJString("absent")
     doc["reason"] = newJString(
       "the report carries no background-scan event roster")
     return doc
@@ -474,6 +515,21 @@ proc backgroundScanPage*(report: JsonNode, page: int): JsonNode =
   doc["event_count"] = newJInt(eventCount)
   doc["page_count"] = newJInt(pageCount)
   var events = newJArray()
+  # An established **empty** roster is not an absent one: the page was acquired
+  # and held no event. Page 0 of it is a real page that returns no row, so it is
+  # published as exactly that instead of as an out-of-range refusal.
+  if eventCount == 0:
+    doc["roster_state"] = newJString("empty")
+    doc["events"] = events
+    doc["returned"] = newJInt(0)
+    if page != 0:
+      doc["reason"] = newJString("the requested page is outside the bounded roster")
+    else:
+      doc["reason"] = newJString(
+        "the roster was acquired completely and held no event, so page 0 is an " &
+        "established empty page")
+    return doc
+  doc["roster_state"] = newJString("present")
   if page < 0 or page >= pageCount:
     doc["events"] = events
     doc["reason"] = newJString("the requested page is outside the bounded roster")

@@ -1,0 +1,126 @@
+{
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2",
+  "workstream": "W0",
+  "record_kind": "superseding_review_account",
+  "supersedes": {
+    "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C1",
+    "subject": "9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8",
+    "artifact_sha256": "0a81b1599a0a5684b079c7d21493da1cab19d4d6d4c247a03ed5d667d53ae8bd",
+    "terminal_disposition": "IRONKEEPER_DASHBOARD_VISUAL_HIERARCHY_SERVING_INCOMPLETE",
+    "disposition_class": "D2",
+    "historical_reported_matrix": {
+      "PASS": 54,
+      "FAIL": 2,
+      "NOT_EXECUTED": 1,
+      "PENDING_OPERATOR": 1,
+      "total": 58
+    },
+    "note": "Historical execution results are preserved unmodified. This record adds a review disposition per identifier; it rewrites no execution outcome."
+  },
+  "reconsideration_required_by_act": [
+    "C1-AC29", "C1-AC30", "C1-AC32", "C1-AC33", "C1-AC46",
+    "C1-AC47", "C1-AC48", "C1-AC53", "C1-AC58"
+  ],
+  "review_dispositions": [
+    {
+      "id": "C1-AC29",
+      "condition": "PHYSICAL_AUTHORITY_UNAVAILABLE_TO_CANDIDATE",
+      "historical_state": "PASS",
+      "review_disposition": "NARROWED",
+      "reason": "C1 basis records that no maintenance material, detector record or production path was named by the candidate and explicitly notes 'refusal not probed by an authorising RPC'. That is absence-of-reference, not enforced inability: a root process outside any sandbox can acquire physical authority later.",
+      "c2_requirement": ["C204", "C206", "ISO05", "ISO07", "ISO08", "ISO09", "ISO11"]
+    },
+    {
+      "id": "C1-AC30",
+      "condition": "PRODUCTION_STATE_PROTECTED",
+      "historical_state": "PASS",
+      "review_disposition": "NARROWED",
+      "reason": "C1 basis is '/var/lib/ironkeeper never named by the candidate'. Non-naming is not protection: the candidate ran as root with neither filesystem nor device policy. Protection must be enforced by containment.",
+      "c2_requirement": ["C205", "ISO03", "ISO04", "ISO06"]
+    },
+    {
+      "id": "C1-AC32",
+      "condition": "PREDECESSOR_REGRESSION_POPULATION_RECONCILED",
+      "historical_state": "FAIL",
+      "review_disposition": "ACCEPTED_AS_HISTORICAL_FAIL_AND_RETIRED",
+      "reason": "C1 records S/D/K/N populations reconciled and passing but UX01-UX22 unrecoverable with no equivalence claimed. Those identifiers are retired under W0.4; the property they represented is carried by W4/FO01-FO15.",
+      "retired_identifiers": "UX01-UX22 -> HISTORICAL_DEFINITION_UNRECOVERED",
+      "c2_requirement": ["C203", "C213"]
+    },
+    {
+      "id": "C1-AC33",
+      "condition": "REQUIRED_REVERSALS_OBSERVED_AND_RESTORED",
+      "historical_state": "PASS",
+      "review_disposition": "WITHDRAWN",
+      "reason": "NV05 was never executed while AC33 was marked PASS; NV04 reversed explanatory prose rather than the evidence-selection decision; NV11 was used inconsistently. The recorded reversal population does not support the PASS.",
+      "c2_requirement": ["C216", "NV-S01", "NV-S02", "NV-D01", "NV-D02", "NV-D03", "NV-C01", "NV-F01", "NV-R01", "NV-N01", "NV-P01", "NV-P02", "NV-I01", "NV-B01"]
+    },
+    {
+      "id": "C1-AC46",
+      "condition": "LIVE_HTTP_CAMPAIGN_PASS",
+      "historical_state": "FAIL",
+      "review_disposition": "ACCEPTED_AS_HISTORICAL_FAIL",
+      "reason": "A genuinely reproduced defect: events/9999 and a negative page were served HTTP 200 with actual records; only non-numeric pages were refused.",
+      "c2_requirement": ["C207", "PG03", "PG04", "PG05", "PG06", "PG07"]
+    },
+    {
+      "id": "C1-AC47",
+      "condition": "LIVE_RPC_CAMPAIGN_PASS",
+      "historical_state": "PASS",
+      "review_disposition": "NARROWED",
+      "reason": "The campaign exercised attestation.report with an unknown job, establishing refusal only. Successful positive receipt retrieval for the two historical jobs was never demonstrated.",
+      "c2_requirement": ["C218", "W5.2 RPC population"]
+    },
+    {
+      "id": "C1-AC48",
+      "condition": "LARGE_RESPONSE_WITNESS_PASS",
+      "historical_state": "NOT_EXECUTED",
+      "review_disposition": "ACCEPTED_AS_NOT_EXECUTED_AND_MANDATORY_IN_C2",
+      "reason": "The fixture was not recovered and the final subject was never re-exercised. C2 forbids further deferral: a repository-owned deterministic 2048-event fixture and the full 41-page roster witness are mandatory.",
+      "c2_requirement": ["C208", "C209", "PG01", "PG02", "PG16", "PG17"]
+    },
+    {
+      "id": "C1-AC53",
+      "condition": "BROWSER_ACCEPTANCE_STATE_TRUTHFUL",
+      "historical_state": "PENDING_OPERATOR",
+      "review_disposition": "ACCEPTED_AS_TRUTHFUL_PENDING",
+      "reason": "C1 correctly declined to claim B01-B24 observations: no browser was exercised and no PASS was claimed. Permissible in C2 under C229.",
+      "c2_requirement": ["C229"]
+    },
+    {
+      "id": "C1-AC58",
+      "condition": "RESOURCE_AND_LEDGER_SETTLEMENT",
+      "historical_state": "PASS",
+      "review_disposition": "NARROWED",
+      "reason": "The PASS was recorded while the host runtime completion hold remained unresolved. Product obligations and background-result observation must be distinguished from host settlement acknowledgement.",
+      "c2_requirement": ["C233", "PRODUCT_OBLIGATIONS_SETTLED vs HOST_SETTLEMENT_ACKNOWLEDGEMENT_UNRESOLVED"]
+    }
+  ],
+  "remaining_historical_population": {
+    "count": 49,
+    "disposition": "ACCEPTED_AS_CONSERVED_HISTORICAL_EVIDENCE",
+    "reason": "Not named for reconsideration by C2 and their C1 evidence is unchanged by this ACT. Conserved as subject-bound historical evidence at 9d86f0c.",
+    "transferable_to_c2_subject": false
+  },
+  "identifier_retirement": {
+    "authority": "C2 W0.4 (operator authorisation)",
+    "method": "Original disposition preserved; definition recovered where available; mapped only on established semantic equivalence; otherwise HISTORICAL_DEFINITION_UNRECOVERED.",
+    "recovered_from": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C1/acceptance-results.json",
+    "unrecovered": [
+      {
+        "identifiers": "UX01-UX22 (C1-AC32 regression sub-population)",
+        "state": "HISTORICAL_DEFINITION_UNRECOVERED",
+        "release_blocker": false,
+        "property_preserved_by": "W4/FO01-FO15 interaction-lifecycle witnesses"
+      }
+    ],
+    "namespace_retired": true,
+    "note": "No further session shall reconstruct the retired namespace. The eight native gates are unaffected by this retirement."
+  },
+  "c2_acceptance_namespace": {
+    "authoritative_matrix": "C201-C233 (ACT section 13)",
+    "expanded_historical_namespace_permitted": false
+  },
+  "physical_operations": "none",
+  "production_mutation": "none"
+}

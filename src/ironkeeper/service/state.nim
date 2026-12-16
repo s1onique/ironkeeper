@@ -1373,6 +1373,30 @@ proc diagnosticDocument*(state: ServiceState, jobId: string, page: int):
   if invalid.len > 0:
     return (ok: false, reason: "not_a_diagnostic_receipt", document: newJNull())
   var document = diagnosticDetail(receipt.node, page)
+  # F12: a page identity is a coordinate the response is checked against, so a
+  # page the roster does not contain is refused here rather than projected. An
+  # *absent* roster is not an empty one: only a roster this receipt establishes
+  # as present or empty is range-checked, and an established empty roster serves
+  # page 0 explicitly instead of being refused.
+  if page < 0:
+    return (ok: false, reason: "page_out_of_range", document: newJNull())
+  let eventsPage = document["events"]
+  if eventsPage.kind == JObject and eventsPage.hasKey("roster_state"):
+    let rosterState = eventsPage["roster_state"]
+    if rosterState.kind == JString:
+      let rosterName = rosterState.getStr
+      if rosterName == "present":
+        let pageCount =
+          if eventsPage.hasKey("page_count") and
+             eventsPage["page_count"].kind == JInt:
+            eventsPage["page_count"].getInt
+          else:
+            0
+        if page >= pageCount:
+          return (ok: false, reason: "page_out_of_range", document: newJNull())
+      elif rosterName == "empty":
+        if page != 0:
+          return (ok: false, reason: "page_out_of_range", document: newJNull())
   document["job_id"] = newJString(found.record.jobId)
   document["operation"] = newJString(found.record.operation)
   document["execution_state"] = newJString(stateName(found.record.state))
