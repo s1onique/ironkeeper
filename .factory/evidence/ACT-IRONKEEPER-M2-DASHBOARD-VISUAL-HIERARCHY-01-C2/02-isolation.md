@@ -102,3 +102,48 @@ non-authorising RPC working; ISO14 restart conserving enforcement; ISO15
 production and predecessor conserved across that restart. C204/C205/C206 are
 therefore still not satisfied as candidate properties, even though the
 mechanism is now demonstrably capable of enforcing them.
+
+## EXECUTED: a real process inside an invocation-owned contained unit
+
+Transient unit `irk-c2-candidate.service` (systemd-run --collect, invocation ID
+`bfe246d9d7ce45b6855eb99de691ee17`) running the witness binary with
+`PrivateDevices=yes`, `DevicePolicy=closed`, `ProtectSystem=strict`,
+`NoNewPrivileges=yes`, `CapabilityBoundingSet=`, `RestrictNamespaces=yes`,
+`InaccessiblePaths=/var/lib/ironkeeper /run/ironkeeper /etc/ironkeeper`,
+`ReadWritePaths=/root/irk-c2-w2` (which holds the candidate's own state,
+config and runtime roots and its own `run/control.sock`).
+
+| ID | Result | Observation |
+|---|---|---|
+| ISO01 | PASS (bytes) / GAP (subject) | pid 2583441; exe `/root/irk-c2-w2/build/ironkeeper`; sha256 `ed9662580d461d97198f08221600dbc9c6fe9baecd3b836838419b5be3c05baa`, identical to the digest the service publishes about itself; embedded `source.commit` reported `unknown` |
+| ISO02 | PASS | candidate state/config/runtime roots writable inside the boundary |
+| ISO03 | PASS | production state write refused |
+| ISO04 | PASS | production control socket connect refused |
+| ISO05 | PASS | production authority unreadable |
+| ISO06 | PASS | `/proc/<pid>/root/var/lib/ironkeeper` and `/proc/<pid>/root/etc/ironkeeper` show no entry, so future production authority cannot become visible through a shared path |
+| ISO07 | PASS | `/dev/sda` absent |
+| ISO08 | PASS | `/dev/sg0` absent |
+| ISO09 | PASS | `CapEff=0`, `CapBnd=0`: no privileged worker-launch authority |
+| ISO10 | PASS (observed) | 6 open descriptors, none of them a production path |
+| ISO11 | PASS | listener `127.0.0.1:19289` only |
+| ISO12 | PASS | copied historical surface receipt served HTTP 200 from inside |
+| ISO13 | PASS | the candidate's own non-authorising RPC over its own socket answered `running` |
+| ISO14 | PASS | restart 2583441 -> 2583625: same sha256, CapEff/CapBnd still 0, `/dev/sg0` still absent, listener still `127.0.0.1:19289` |
+| ISO15 | PASS | production executable `750e2255...`, MainPID `1012017`, surface receipt `09a38300...`, both previews still listening |
+
+## Why this is still not a completed W1
+
+1. **ISO01 embedded subject gap.** The contained binary reports `source.commit =
+   unknown` because it was rebuilt with a direct `nim c` after the F14 edit,
+   which does not regenerate the build script's embedded subject. The running
+   *bytes* are exactly identified; the build provenance is not.
+2. **Supervision is transient, not persistent.** The unit is systemd-owned and
+   independent of the coding-agent session, but it is a `--collect` transient
+   unit, not an installed unit file, so it does not survive a stop or a reboot.
+   The ACT asks for persistent candidate supervision.
+3. **It is not the candidate.** The contained process is a witness build, not a
+   qualified successor, and neither preview was moved into a boundary.
+
+So C204/C205/C206 remain NOT_EXECUTED in `acceptance-results.json`. What changed
+is that the mechanism is no longer unproven: fourteen of the fifteen properties
+are witnessed against a real process, and the two gaps are named precisely.
