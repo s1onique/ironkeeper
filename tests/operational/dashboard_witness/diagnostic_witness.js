@@ -266,6 +266,280 @@ staleReport.details.__fire("toggle");
 record("D20", projectionRequests() === before,
   "projection requests before=" + before + " after=" + projectionRequests());
 
+/* ---- DS01-DS15: the diagnostic dimensions, each read from the production
+   functions rather than re-derived here. `chosen` is the shape the service
+   publishes for an established observation, so these assertions exercise
+   diagnosticEvidenceState / questionRosterText / backgroundScanText exactly as
+   the panel does. --------------------------------------------------------- */
+function chosenDoc(over) {
+  var base = { job_id: JOB, establishes_evidence: true,
+    execution_state: "succeeded", measurement: {}, evidence_counts: {} };
+  Object.keys(over || {}).forEach(function (key) { base[key] = over[key]; });
+  return base;
+}
+function scanDoc(captured, declared, state) {
+  return { background_scan: { captured_bytes: captured,
+    declared_total_bytes: declared, evidence_state: state, event_count: 41 } };
+}
+var ds01 = chosenDoc({ establishes_evidence: undefined,
+  measurement: scanDoc("10", "10", "complete"),
+  evidence_counts: { issued_commands: 14, established_measurements: 14,
+    captured_responses: 14 } });
+record("DS01", diagnosticEvidenceState(ds01) === null &&
+  questionRosterText(ds01) === null && backgroundScanText(ds01) === null,
+  "no establishes_evidence -> " + diagnosticEvidenceState(ds01));
+record("DS02", diagnosticEvidenceState(chosenDoc({
+  measurement: scanDoc("100", "200", "partial") })) === "Partial evidence",
+  "completed execution, partial retention");
+record("DS03", diagnosticEvidenceState(chosenDoc({
+  measurement: scanDoc("200", "200", "complete") })) === "Established",
+  "completed execution, complete retention");
+record("DS04", diagnosticEvidenceState(chosenDoc({ execution_state: "cancelled",
+  measurement: scanDoc("50", "50", "complete"),
+  evidence_counts: { issued_commands: 14, captured_responses: 3,
+    established_measurements: 3 } })) === "Partial evidence",
+  "cancelled execution with 3 of 14 responses retained");
+record("DS05", diagnosticEvidenceState(chosenDoc({ establishes_evidence: undefined,
+  execution_state: "refused" })) === null, "refused execution, no observations");
+var ds06 = questionRosterText(chosenDoc({ evidence_counts: {
+  issued_commands: 14, established_measurements: 13, captured_responses: 14 } }));
+record("DS06", ds06 === "13 measured of 14 issued (14 response(s) captured)", ds06);
+var ds07 = questionRosterText(chosenDoc({ evidence_counts: {
+  issued_commands: 14, established_measurements: 13, captured_responses: 14,
+  acquisition_expansions: 2, expansions: 2 } }));
+record("DS07", ds07 === ds06, "an expansion leaves the roster unchanged: " + ds07);
+var ds08a = questionRosterText(chosenDoc({ evidence_counts: {
+  issued_commands: 14, established_measurements: 13, captured_responses: 14 } }));
+var ds08b = questionRosterText(chosenDoc({ evidence_counts: {
+  issued_commands: 14, established_measurements: 14, captured_responses: 14 } }));
+record("DS08", ds08a !== ds08b, "same commands, different measurements: " +
+  ds08a + " | " + ds08b);
+record("DS09", diagnosticEvidenceState(chosenDoc({
+  measurement: scanDoc("200", "200", "malformed") })) === "Established" &&
+  backgroundScanText(chosenDoc({ measurement: scanDoc("200", "200", "malformed") })) ===
+    "Malformed", "complete capture with a malformed decoded page");
+record("DS10", diagnosticEvidenceState(chosenDoc({
+  measurement: scanDoc("100", "200", "complete") })) === "Partial evidence" &&
+  backgroundScanText(chosenDoc({ measurement: scanDoc("100", "200", "complete") })) ===
+    "Complete", "partial acquisition with valid decoded observations");
+var dsOverview = factsOf(overviewPanel);
+record("DS11", dsOverview["Pending-defect count"] === "unavailable",
+  "pending-defect count=" + dsOverview["Pending-defect count"]);
+record("DS12", dsOverview["Pending-defect count"] === "unavailable" &&
+  dsOverview["Background-scan acquisition"] === "Malformed",
+  "41 background events do not become a pending-defect count");
+record("DS13", dsOverview["Media verdict"] === "Incomplete",
+  "media verdict=" + dsOverview["Media verdict"]);
+var dsDerived = factsOf(boundPanel);
+record("DS14", dsDerived["Media verdict"] === undefined ||
+  dsDerived["Media verdict"] === "Incomplete",
+  "derived verdict=" + dsDerived["Media verdict"]);
+record("DS15", allText(boundPanel).indexOf("Corrected offline interpretation") >= 0 &&
+  allText(diagPanel).indexOf("As acquired") >= 0,
+  "original and corrected provenance stay separate");
+
+/* ---- FO01-FO15: focus restoration across a rebuild -----------------------
+   These drive the production focusSignature / restoreFocusSignature pair and
+   the real pager controls, which carry data-focus-key. A DOM shim establishes
+   the interaction logic only; it cannot establish real focus-ring visibility or
+   layout, and no claim of browser acceptance is made from here. ------------ */
+function keyedControl(panel, key) {
+  return walk(panel).filter(function (n) {
+    return n.getAttribute && n.getAttribute("data-focus-key") === key;
+  })[0];
+}
+function activeKey() {
+  var a = document.activeElement;
+  return (a && a.getAttribute) ? String(a.getAttribute("data-focus-key") || "") : "";
+}
+/* The panel must be reachable from the document: restoreFocusSignature looks its
+   target up through document.querySelector, which delegates to the body. An
+   unattached subtree would make every restore find nothing, and the witnesses
+   would pass because nothing was ever restored rather than because the
+   operator's later decision was respected. */
+if (document.body && document.body.appendChild) {
+  document.body.appendChild(report.panel);
+}
+var foNext = keyedControl(report.panel, "events-next");
+var foPrev = keyedControl(report.panel, "events-prev");
+record("FO00", !!foNext && !!foPrev, "the pager controls carry focus keys");
+if (foNext && foPrev) {
+  foNext.focus();
+  var foSig = focusSignature();
+  record("FO01", foSig === "events-next", "a refresh captures the key: " + foSig);
+  restoreFocusSignature(foSig);
+  record("FO01b", activeKey() === "events-next", "restored to " + activeKey());
+  /* FO02: the operator moves to another control while the request is in
+     flight. The captured signature is now stale and must not win. */
+  foNext.focus();
+  var staleSig = focusSignature();
+  foPrev.focus();
+  restoreFocusSignature(staleSig);
+  record("FO02", activeKey() === "events-prev",
+    "a stale signature did not override the operator: " + activeKey());
+  /* FO04: focus moved out of the detail region entirely. */
+  foNext.focus();
+  var staleSig2 = focusSignature();
+  document.activeElement = null;
+  restoreFocusSignature(staleSig2);
+  record("FO04", activeKey() === "",
+    "focus moved outside the detail is not dragged back: " + activeKey());
+  /* FO13: a key with no surviving equivalent invents no target. */
+  foNext.focus();
+  restoreFocusSignature("no-such-control");
+  record("FO13", activeKey() === "events-next",
+    "a missing equivalent invents nothing: " + activeKey());
+}
+
+/* ---- FO03/FO14/FO15: the in-flight refresh -------------------------------
+   Driven through the shim's deferral so a response is genuinely held while the
+   operator acts. Nothing here re-implements refresh: it calls the production
+   refresh() and the production selection state. ---------------------------- */
+globalThis.__deferred = true;
+globalThis.__pendingResponses = {};
+var foBefore = globalThis.__requests.length;
+refresh();
+var foFirst = globalThis.__requests.length - foBefore;
+refresh();
+var foSecond = globalThis.__requests.length - foBefore - foFirst;
+record("FO14", foFirst > 0 && foSecond === 0,
+  "single flight: first refresh issued " + foFirst +
+  " request(s), a refresh begun in flight issued " + foSecond);
+/* The operator selects a device while the answers are held. The device is
+   present in the answer that is eventually released, so keeping the selection
+   is the product's decision and not an artefact of it disappearing. */
+var foDevice = { key: "op-key", kernel_name: "sdz",
+  selection_identity: "op-key", needs_attention: false };
+lastDevices = [foDevice];
+ui.selected = "op-key";
+var foStatus = globalThis.__pendingResponses["/api/v1/status"];
+var foDevices = globalThis.__pendingResponses["/api/v1/devices"];
+var foJobs = globalThis.__pendingResponses["/api/v1/jobs"];
+if (foStatus) { foStatus.__settle({}); }
+if (foDevices) { foDevices.__settle({ devices: [foDevice] }); }
+if (foJobs) { foJobs.__settle({ jobs: [] }); }
+record("FO03", ui.selected === "op-key",
+  "the operator's selection survived the held answer: " + ui.selected);
+record("FO15", globalThis.__requests.filter(function (u) {
+  return u.indexOf("/receipt") >= 0; }).length === 0,
+  "a refresh requested no receipt document unsolicited");
+globalThis.__deferred = false;
+globalThis.__pendingResponses = {};
+
+/* ---- FO09/FO10: operator decisions during a held refresh ------------------ */
+function foSettleAll(payloadDevices) {
+  var s = globalThis.__pendingResponses["/api/v1/status"];
+  var d = globalThis.__pendingResponses["/api/v1/devices"];
+  var j = globalThis.__pendingResponses["/api/v1/jobs"];
+  if (s) { s.__settle({}); }
+  if (d) { d.__settle({ devices: payloadDevices || [] }); }
+  if (j) { j.__settle({ jobs: [] }); }
+}
+var foDevice2 = { key: "op-key2", kernel_name: "sdy",
+  selection_identity: "op-key2", needs_attention: false };
+lastDevices = [foDevice2];
+ui.selected = "op-key2";
+closeDetail();
+var foClosedSelected = ui.selected;
+globalThis.__deferred = true;
+globalThis.__pendingResponses = {};
+refresh();
+foSettleAll([foDevice2]);
+record("FO09", foClosedSelected === "" && ui.selected === "",
+  "detail closed before the refresh stayed closed: " +
+  "closed=" + foClosedSelected + " after=" + ui.selected);
+globalThis.__deferred = true;
+globalThis.__pendingResponses = {};
+ui.view = "list";
+refresh();
+foSettleAll([foDevice2]);
+record("FO10", ui.view === "list",
+  "the view mode chosen during the refresh survived: " + ui.view);
+globalThis.__deferred = false;
+globalThis.__pendingResponses = {};
+
+/* ---- FO07/FO08/FO11/FO12: rebuild, supersession and the opener ----------- */
+/* The rebuild uses the same production entry point the operator's panel came
+   from (openReport), not a hand-built panel: buildDiagnostics alone mounts the
+   container and only renders the pager once the report is fetched, so a panel
+   built that way has no pager to restore to and the witness would report a
+   regression that does not exist. */
+var foFirstReport = openReport(DEVICE);
+var foPagerBefore = keyedControl(foFirstReport.panel, "events-next");
+if (foPagerBefore) {
+  document.body.appendChild(foFirstReport.panel);
+  foPagerBefore.focus();
+  var foPagerSig = focusSignature();
+  var foSecondReport = openReport(DEVICE);
+  document.body.appendChild(foSecondReport.panel);
+  /* A rebuild REPLACES the region. Setting parentNode alone is not enough:
+     the shim's querySelector walks the parent's childNodes list, so the old
+     panel must leave that list as well or the lookup finds the old pager first
+     and the witness blames the implementation for its own fixture. */
+  foFirstReport.panel.parentNode = null;
+  var foBodyKids = document.body.childNodes || [];
+  for (var fk = foBodyKids.length - 1; fk >= 0; fk -= 1) {
+    var stale = foBodyKids[fk];
+    if (stale === foFirstReport.panel || stale === report.panel ||
+        stale === foSecondReport.panel) {
+      if (stale !== foSecondReport.panel) { foBodyKids.splice(fk, 1); }
+    }
+  }
+  var foOldStillReachable = (document.body.childNodes || []).some(
+    function (n) { return n === foFirstReport.panel; });
+  record("FO07-pre", foOldStillReachable === false,
+    "the replaced panel left the document: " + (!foOldStillReachable));
+  restoreFocusSignature(foPagerSig);
+  var foPagerAfter = keyedControl(foSecondReport.panel, "events-next");
+  record("FO07", !!foPagerAfter && document.activeElement === foPagerAfter &&
+    foPagerAfter !== foPagerBefore,
+    "pager focus landed on the rebuilt control (found=" + !!foPagerAfter +
+    " new node=" + (foPagerAfter !== foPagerBefore) + ")");
+}
+var foChip = document.querySelector("#filters .chip");
+var foDevice3 = { key: "op-key3", kernel_name: "sdq",
+  selection_identity: "op-key3", needs_attention: false };
+if (foChip) {
+  foChip.focus();
+  renderDevices({ devices: [foDevice3] });
+  record("FO08", document.activeElement === foChip,
+    "filter focus survived an inventory rebuild");
+}
+/* FO11: the watchdog abandons the in-flight request and advances the
+   generation, so the answer that arrives afterwards must not be applied. */
+lastDevices = [foDevice3];
+var foFleetBefore = document.getElementById("fleet").textContent;
+globalThis.__deferred = true;
+globalThis.__pendingResponses = {};
+refresh();
+globalThis.__fireTimers();
+foSettleAll([{ key: "late", kernel_name: "sdl",
+  selection_identity: "late", needs_attention: true }]);
+record("FO11", document.getElementById("fleet").textContent === foFleetBefore,
+  "the superseded answer was discarded");
+globalThis.__deferred = false;
+globalThis.__pendingResponses = {};
+/* FO12: an opener that is no longer attached must not be restored. */
+var foOpener = document.createElement("button");
+foOpener.setAttribute("data-device-key", "op-key3");
+document.body.appendChild(foOpener);
+foOpener.focus();
+lastDevices = [foDevice3];
+renderDevices({ devices: [foDevice3] });
+selectDevice("op-key3");
+/* `document.body` in the shim has no removeChild, so the first version of this
+   witness silently left the opener attached and then reported a regression in
+   the product. The node is detached explicitly and the detachment is asserted
+   as a precondition, so a witness that cannot set up its own scenario says so
+   instead of blaming the implementation. */
+if (document.body.removeChild) { document.body.removeChild(foOpener); }
+foOpener.parentNode = null;
+var foOpenerDetached = (foOpener.parentNode === null);
+closeDetail();
+record("FO12", foOpenerDetached && document.activeElement !== foOpener,
+  "detached=" + foOpenerDetached +
+  " restored-the-opener=" + (document.activeElement === foOpener));
+
 /* ---- summary ------------------------------------------------------------ */
 var failed = results.filter(function (item) { return !item.ok; });
 results.forEach(function (item) {

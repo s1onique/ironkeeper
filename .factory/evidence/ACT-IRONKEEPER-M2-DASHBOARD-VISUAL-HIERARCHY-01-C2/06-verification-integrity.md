@@ -29,3 +29,35 @@ implementation was restored byte-for-byte (see 03).
 The NV-S01/S02, NV-D01-D03, NV-C01, NV-F01, NV-R01, NV-N01, NV-I01 and NV-B01
 population was NOT executed, and the predecessor NV04/NV05/NV11 identifier
 mapping was not reconciled. C1-AC33 therefore remains withdrawn.
+
+## NV identifier reconciliation (W5.1)
+
+The predecessor used NV01-NV11 inconsistently (NV04 reversed prose rather than the
+selection decision; NV05 was never executed; NV11 was reused). The C2 identifiers
+are mapped below onto the property actually reversed, and the mapping is what the
+reversal harness now reports.
+
+Executed `run_reversals.sh` against source `d9e8bb67` and restored it byte-identical
+(`restored_source_digest == accepted_source_digest`, `reversal_remnants 0`,
+`all reversals discriminated`, exit 0).
+
+| C2 ID | Property | Reversal | Discriminating witnesses | Status |
+|---|---|---|---|---|
+| NV-S01 | Surface receipt field suppression detected | NV01 (`value===true -> direct I/O` becomes `null`) | S01, S11, S12 fail | DISCRIMINATED |
+| NV-S02 | Requested extent substitution detected | NV02 (`bytes_requested` becomes `capacity_bytes`) | S03 reports 900185481216 twice | DISCRIMINATED |
+| NV-D01 | Original/derived evidence substitution detected | NV04 ("It is distinct" becomes "It is not distinct") | D06 fails | DISCRIMINATED |
+| NV-N01 | Unsafe numeric conversion detected | NV09 (exact decimal sum becomes `String(Number(a)+Number(b))`) | N02 float=9007199254740992, N03 sum=18014398509481988 | DISCRIMINATED |
+| NV-N01b | Absence promoted to established zero detected | NV03 (absent reader-error count becomes `"0"`) | S06 reports 0 | DISCRIMINATED |
+| NV-F01 | Stale asynchronous focus/surface restoration detected | NV06 (all three `surfaceGen` guards removed), NV07 (restore target becomes non-focusable container) | S10 late answer reached abandoned panel; K05 fallback not a filter control | DISCRIMINATED |
+| NV-A01 | Accessibility control target must exist | NV08 (`aria-controls` target renamed) | K10 fails | DISCRIMINATED |
+| NV-D07 | Raw original receipt control must reach the receipt route | NV10 (route becomes `/events/0`) | D07 opened the events route instead | DISCRIMINATED |
+
+Not yet reversed in this pass, and therefore NOT claimed as established:
+NV-R01 (contradictory surface receipt identity), NV-C01 (wrong checkpoint publication
+member), NV-D02 (wrong source receipt binding), NV-D03 (missing completeness promoted
+to positive), NV-P01 (invalid pagination accepted), NV-P02 (duplicate/omitted event),
+NV-I01 (effective isolation), NV-B01 (production/test seam detector).
+
+Note on NV-D01: the predecessor recorded that its first NV04 attempt reversed a panel
+heading that no witness asserted on. That attempt is recorded as mis-aimed rather than
+as weakness of the implementation; the reversal above targets the claim itself.

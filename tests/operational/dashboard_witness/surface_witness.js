@@ -199,6 +199,18 @@ record("S08", s08["checkpoint publication digest"] === "unavailable" &&
   textOf(s08panel).indexOf("acknowledged durability is not established") >= 0,
   s08["checkpoint publication digest"]);
 
+/* ---- S13: a valid publication digest is visible, from the producer's own
+   member name. S08 alone cannot distinguish "reads the right member" from
+   "reads no member at all", so the positive half is asserted here: the worker
+   writes `checkpoint_publication.publication_digest` and the rendered value
+   must be that exact string. This is the witness NV-C01 reverses. ---------- */
+var VALID_DIGEST =
+  "9f2c0d7a4b1e8f36a5c9d0b7e4f1a2c3d4e5f60718293a4b5c6d7e8f90a1b2c3";
+serveFresh(JOB, fixtureReceipt(JOB, {}, { publication_digest: VALID_DIGEST }));
+var s13 = tableFacts(render(surfaceDevice(JOB, MEASUREMENT)));
+record("S13", s13["checkpoint publication digest"] === VALID_DIGEST,
+  s13["checkpoint publication digest"]);
+
 /* ---- S09: full coverage does not turn INCOMPLETE into a PASS ------------- */
 serveFresh(JOB, fixtureReceipt(JOB, { coverage_basis_points: 10000,
   bytes_requested: 900185481216, complete: true }));
@@ -262,6 +274,105 @@ if (!historical) {
     s12["direct I/O"] + " / " + s12["requested bytes"] + " / " +
     s12["receipt verdict"]);
 }
+
+/* ---- RC01-RC17: receipt admission and exact numeric boundaries -----------
+   Every assertion reads the production cache and the production numeric
+   helpers; nothing here re-implements admission or arithmetic. ------------- */
+clearReceipts();
+record("RC01", receiptCacheGet(JOB) === null, "an unread cache holds nothing");
+receiptCachePut(JOB, fixtureReceipt(JOB));
+record("RC02", receiptCacheGet(JOB) !== null &&
+  receiptNamesJob(fixtureReceipt(JOB), JOB) === true,
+  "a receipt naming its own job is admitted under that job");
+var contradiction = fixtureReceipt(JOB);
+contradiction.service_job_id = OTHER_JOB;
+receiptCacheForget("contradiction");
+receiptCachePut(JOB, contradiction);
+record("RC03", receiptCacheGet(JOB) === null,
+  "contradictory identifiers admitted=" + (receiptCacheGet(JOB) !== null));
+var wrongFamily = fixtureReceipt(JOB);
+wrongFamily.operation = "sas_diagnostics";
+receiptCacheForget(JOB);
+receiptCachePut(JOB, wrongFamily);
+record("RC04", receiptCacheGet(JOB) === null,
+  "a diagnostic receipt admitted as surface=" + (receiptCacheGet(JOB) !== null));
+clearReceipts();
+receiptCachePut(JOB, { available: false });
+record("RC05", receiptCacheGet(JOB) === null, "an invalid positive response is refused");
+receiptCachePut(JOB, fixtureReceipt(JOB));
+record("RC06", receiptCacheGet(JOB) !== null,
+  "a valid response is admitted after an invalid one");
+record("RC07", receiptExact({ bytes_requested: 0 }, "bytes_requested") === "0",
+  "an established zero is a value");
+record("RC08", receiptExact({}, "bytes_requested") === null,
+  "a missing observation is unavailable");
+clearReceipts();
+for (var rc = 0; rc < 12; rc += 1) {
+  receiptCachePut("jobRC-" + rc, fixtureReceipt("jobRC-" + rc));
+}
+var rcKeys = Object.keys(receiptCache).length;
+record("RC09", rcKeys <= receiptCacheLimit, "occupancy " + rcKeys +
+  " of limit " + receiptCacheLimit);
+record("RC10", receiptCacheGet("jobRC-0") === null &&
+  receiptCacheGet("jobRC-11") !== null,
+  "insertion-order eviction removed the oldest and kept the newest");
+receiptCacheForget("jobRC-0");
+receiptCachePut("jobRC-0", fixtureReceipt("jobRC-0"));
+record("RC10b", receiptCacheGet("jobRC-0") !== null, "an evicted entry can be refetched");
+clearReceipts();
+record("RC13", exactCountText(9007199254740991) === "9007199254740991",
+  "the maximum safe integer is exact");
+record("RC14", exactCountText(9007199254740993) !== "9007199254740993",
+  "an unsafe Number is not presented as the exact value: " +
+  exactCountText(9007199254740993));
+record("RC15", exactCountText("9007199254740993") === "9007199254740993",
+  "an exact decimal string above the safe range survives");
+record("RC16", exactCountText("12a") === "" && exactCountText("-5") === "" &&
+  exactCountText("1.5") === "" && exactCountText("") === "",
+  "invalid decimal representations are refused");
+record("RC17", exactAddText("9007199254740993", "7") === "9007199254741000",
+  "exact sum above the safe range: " +
+  exactAddText("9007199254740993", "7"));
+
+/* ---- RC12/RC18: the original is immutable, and a partial population is
+   disclosed rather than presented as a whole-fleet total. ------------------ */
+var rcBefore = JSON.stringify(__surfaceReceipt);
+var rcCopy = JSON.parse(rcBefore);
+rcCopy.campaign_id = OTHER_JOB;
+receiptCachePut(OTHER_JOB, rcCopy);
+receiptCacheGet(OTHER_JOB);
+receiptCacheForget(OTHER_JOB);
+record("RC12", JSON.stringify(__surfaceReceipt) === rcBefore,
+  "cache churn left the served original byte-identical (" +
+  rcBefore.length + " characters)");
+/* One device publishes a capacity, one publishes none, one publishes a value
+   that is not a non-negative integer. The rendered figure must state the
+   population it covers instead of reading as a total over all three. */
+var rcSavedDevices = lastDevices;
+lastDevices = [{ capacity_bytes: "1000" }, {}, { capacity_bytes: "abc" }];
+renderFleet({ device_count: 3 });
+/* The population is disclosed in the **visible** label, which is where the
+   figure is read; the per-device exclusion reasons live in the title. A witness
+   that looked only at textContent would report the disclosure missing when it is
+   present, so both places are read and each is asserted where it actually is. */
+var rcFleetNode = document.getElementById("fleet");
+var rcFleetText = rcFleetNode.textContent;
+/* Local traversal: `walk` belongs to the diagnostic witness, and borrowing it
+   here crashed the transcript instead of asserting anything. */
+var rcFleetTitles = [];
+function rcCollectTitles(node) {
+  if (!node) { return; }
+  if (node.getAttribute) { rcFleetTitles.push(String(node.getAttribute("title") || "")); }
+  var kids = node.childNodes || [];
+  for (var t = 0; t < kids.length; t += 1) { rcCollectTitles(kids[t]); }
+}
+rcCollectTitles(rcFleetNode);
+var rcFleetTitle = rcFleetTitles.join(" ");
+record("RC18", rcFleetText.indexOf("observed for 1 of 3 devices") >= 0 &&
+  rcFleetTitle.indexOf("not a non-negative integer") >= 0,
+  "population in label=" + (rcFleetText.indexOf("observed for 1 of 3 devices") >= 0) +
+  " exclusion in title=" + (rcFleetTitle.indexOf("not a non-negative integer") >= 0));
+lastDevices = rcSavedDevices;
 
 /* ---- summary ------------------------------------------------------------ */
 var failed = results.filter(function (item) { return !item.ok; });

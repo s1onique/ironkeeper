@@ -139,6 +139,39 @@ reverse NV04 run_diagnostic_witness.sh \
   '. It is distinct "+' \
   '. It is not distinct "+'
 
+# NV-C01 - the checkpoint publication member is read from a name the producer
+# never writes (the F14 defect: `publication_sha256` instead of the incumbent
+# `publication_digest`). S08 still passes under this reversal, because a receipt
+# without the wrong member also renders as unavailable; S13 is the witness that
+# discriminates, since a valid digest stops being visible.
+reverse_regex NV-C01 run_surface_witness.sh \
+  'pub\.publication_digest' 2
+
+# NV-R01 - the receipt identity guard is made permissive, so a document that
+# names another job is admitted and rendered against the selected device.
+reverse NV-R01 run_surface_witness.sh \
+  ' return named>0&&matched===named}' \
+  ' return true}'
+
+# NV-D02 - the derived document's source-receipt binding is no longer checked,
+# so an interpretation naming a non-digest is admitted to the positive cache.
+reverse NV-D02 run_diagnostic_witness.sh \
+  '  if(!diagDigestShape(doc.binding.source_receipt_sha256)){return false}}' \
+  '  if(false){return false}}'
+
+# NV-D03 - partial completeness is promoted to positive completeness: both
+# "Partial evidence" verdicts are removed, so the function falls through to
+# "Established" for a capture that is only a prefix of what was declared.
+reverse_regex NV-D03 run_diagnostic_witness.sh \
+  'return "Partial evidence"' 2
+
+# NV-F01 - the later-operator-decision guard is removed, so a signature captured
+# before the rebuild is re-applied over a decision the operator made while the
+# request was in flight. FO02 and FO04 are the witnesses that must break.
+reverse NV-F01 run_diagnostic_witness.sh \
+  ' if(currentKey!==signature){return}' \
+  ' if(false){return}'
+
 # NV10 - the raw original receipt control no longer reaches the receipt route.
 reverse NV10 run_diagnostic_witness.sh \
   'open("/api/v1/diagnostics/"+encodeURIComponent(jobId)+"/receipt",' \

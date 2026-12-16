@@ -292,10 +292,27 @@ var ui={transport:"all",evidence:"all",sort:"priority",view:"grid",selected:"",
    the response positively names the job it was requested for. */
 var receiptCache={},receiptCacheOrder=[],receiptCacheLimit=8;
 function receiptNamesJob(doc,jobId){
+ /* Two independent conditions, and both are required:
+    * **consistency** - every authoritative job identifier the document carries
+      must name the requested job. Matching one of two identifiers is not
+      identity: a document naming this job *and* another one at once is
+      contradictory, and admitting it would render another run's evidence
+      against this device.
+    * **family** - a surface receipt is not a diagnostic report. A document that
+      names a diagnostic operation is refused here instead of being rendered as
+      surface evidence that establishes nothing about the surface.
+    Neither condition is satisfied by absence: a document carrying no identifier
+    at all names nothing, and is refused. */
  if(!doc||typeof doc!=="object"){return false}
  var requested=String(jobId);
- return String(doc.campaign_id===undefined?"":doc.campaign_id)===requested||
-  String(doc.service_job_id===undefined?"":doc.service_job_id)===requested}
+ if(requested.length===0){return false}
+ if(String(doc.operation===undefined?"":doc.operation)==="sas_diagnostics"){return false}
+ var ids=[doc.campaign_id,doc.service_job_id],named=0,matched=0;
+ for(var i=0;i<ids.length;i+=1){
+  if(ids[i]===undefined||ids[i]===null){continue}
+  var text=String(ids[i]);if(text.length===0){continue}
+  named+=1;if(text===requested){matched+=1}}
+ return named>0&&matched===named}
 function receiptCacheForget(key){
  if(Object.prototype.hasOwnProperty.call(receiptCache,key)){delete receiptCache[key]}
  var at=receiptCacheOrder.indexOf(key);
@@ -2431,6 +2448,17 @@ function focusSignature(){
  return key===null?"":String(key)}
 function restoreFocusSignature(signature){
  if(!signature||signature.length===0||!document.querySelector){return}
+ /* A signature is captured **before** the rebuild, so it records a decision the
+    operator made before the request was in flight. If focus now sits on a
+    different keyed control, the operator made a later decision during the
+    refresh and that decision wins: re-applying the stale key would undo an
+    action taken after the refresh began. A focus that has left the region
+    entirely is likewise not reclaimed. Only an unchanged decision is restored,
+    and only to a control that exists in the **current** view. */
+ var active=document.activeElement;
+ var currentKey=(active&&active.getAttribute)?
+  String(active.getAttribute("data-focus-key")||""):"";
+ if(currentKey!==signature){return}
  /* Only a control that exists in the **current** view can be restored. A key
     with no surviving equivalent is not invented: focus stays where it is. */
  var target=document.querySelector('[data-focus-key="'+signature+'"]');
