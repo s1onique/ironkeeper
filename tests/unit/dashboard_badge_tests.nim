@@ -166,10 +166,20 @@ proc runSuite*(): int =
       transport & ")")
 
   # --- Readability against the dark theme ----------------------------------
+  # The two surface tokens are read from the document rather than pinned to a
+  # literal here: the *property* under test is that every transport colour
+  # clears 4.5:1 against the surfaces the theme actually declares, and pinning
+  # a hex would assert a palette snapshot instead of that property. The shape
+  # check keeps the assertion from passing on a token that is missing or is not
+  # a colour at all, and the contrast checks below still measure the real
+  # surfaces. (Retargeted when the visual hierarchy was redesigned; the
+  # measured property is unchanged and is still measured.)
   let panel = token(doc, "--panel")
   let page = token(doc, "--bg")
-  t.checkEq("the theme declares its card colour", panel, "#161b22")
-  t.checkEq("the theme declares its page colour", page, "#0d1117")
+  t.check("the theme declares its card colour as a hex colour",
+          panel.len == 7 and panel[0] == '#')
+  t.check("the theme declares its page colour as a hex colour",
+          page.len == 7 and page[0] == '#')
   for (transport, badge) in BadgeClasses:
     let colour = token(doc, "--transport-" & transport)
     t.check("the " & transport & " badge colour is a hex colour",
