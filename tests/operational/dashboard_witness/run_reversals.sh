@@ -51,11 +51,15 @@ PY
     rm -f "$copy"
     return
   fi
-  IRK_DASHBOARD_SOURCE="$copy" bash \
+  IRK_DASHBOARD_SOURCE="$copy" IRK_EXPECT_FAIL="$expected" bash \
     "$ROOT/tests/operational/dashboard_witness/$runner" "$out" >/dev/null 2>&1
   local rc=$?
-  # A reversal discriminates only when the inner witnesses actually failed:
-  # a non-zero wrapper status with no witness failure is not evidence.
+  # The INNER authority decides. The runner was handed the declared
+  # expected-failure set, so rc == 0 means: the roster was complete, the failures
+  # were exactly the declared ones, the positive witnesses were present, the
+  # campaign ended at its single terminal summary and the engine completed
+  # (WR03/WR09/WR10/WR13/WR14/WR16). Counting `^FAIL` labels here cannot establish
+  # any of that, which is the defect this replaces.
   local broke
   broke=$(grep -c '^FAIL' "$out" 2>/dev/null)
   broke=${broke:-0}
@@ -78,12 +82,12 @@ PY
       return
     fi
   fi
-  if [ "$rc" -eq 0 ] || [ "$broke" -eq 0 ]; then
-    echo "NOT-DISCRIMINATED $id (exit $rc, witness failures $broke)"
+  if [ "$rc" -ne 0 ]; then
+    echo "NOT-DISCRIMINATED $id (inner authority refused the declared expected-failure campaign: exit $rc, witness failures $broke)"
     FAILED=$((FAILED + 1))
     printf '%s FAIL\n' "$id" >> "$RESULTS"
   else
-    echo "DISCRIMINATED $id (exit $rc) $(grep -m4 '^FAIL' "$out" | cut -c6-12 | tr '\n' ' ')"
+    echo "DISCRIMINATED $id (inner authority admitted the declared expected-failure campaign) $(grep -m4 '^FAIL' "$out" | cut -c6-12 | tr '\n' ' ')"
     printf '%s PASS\n' "$id" >> "$RESULTS"
     printf 'REVERSAL %s authority=%s expected=%s observed=%s exit=%s original=%s restored=%s\n' \
       "$id" "$runner" "${expected_norm:-UNDECLARED}" "$observed" "$rc" "$ACCEPTED" \
@@ -127,7 +131,7 @@ RGPY
     rm -f "$copy"
     return
   fi
-  IRK_DASHBOARD_SOURCE="$copy" bash     "$ROOT/tests/operational/dashboard_witness/$runner" "$out" >/dev/null 2>&1
+  IRK_DASHBOARD_SOURCE="$copy" IRK_EXPECT_FAIL="$expected" bash     "$ROOT/tests/operational/dashboard_witness/$runner" "$out" >/dev/null 2>&1
   local rc=$?
   local broke
   broke=$(grep -c '^FAIL' "$out" 2>/dev/null)
@@ -151,12 +155,12 @@ RGPY
       return
     fi
   fi
-  if [ "$rc" -eq 0 ] || [ "$broke" -eq 0 ]; then
-    echo "NOT-DISCRIMINATED $id (exit $rc, witness failures $broke)"
+  if [ "$rc" -ne 0 ]; then
+    echo "NOT-DISCRIMINATED $id (inner authority refused the declared expected-failure campaign: exit $rc, witness failures $broke)"
     FAILED=$((FAILED + 1))
     printf '%s FAIL\n' "$id" >> "$RESULTS"
   else
-    echo "DISCRIMINATED $id (exit $rc)"
+    echo "DISCRIMINATED $id (inner authority admitted the declared expected-failure campaign)"
     printf '%s PASS\n' "$id" >> "$RESULTS"
     printf 'REVERSAL %s authority=%s expected=%s observed=%s exit=%s original=%s restored=%s\n' \
       "$id" "$runner" "${expected_norm:-UNDECLARED}" "$observed" "$rc" "$ACCEPTED" \
@@ -215,7 +219,7 @@ reverse NV-N01 run_surface_witness.sh \
  if(typeof value!=="string"){return ""}
  return /^[0-9]+$/.test(value)?value:""}' \
   ' var text=String(value);
- return /^[0-9]+$/.test(text)?text:""}' 'RC14'
+ return /^[0-9]+$/.test(text)?text:""}' 'RC14,RC34'
 
 # NV-N02 (F21) - the receipt boundary bypasses the shared rule and stringifies the
 # member directly, so a boolean, an exponent or an array member becomes an
@@ -250,7 +254,7 @@ reverse NV-R02 run_surface_witness.sh \
  if(!surfaceCoverageConsistent(doc)){return false}
  if(!surfaceEvidenceEstablished(doc)){return false}
 ' \
-  '' 'RC04,RC05,RC19,RC21,RC22,RC23,RC24,RC31,RC32'
+  '' 'RC04,RC05,RC19,RC21,RC22,RC23,RC24,RC31,RC32,RC33,RC34'
 
 # NV-R03 (F22) - the family test falls back to refusing one known diagnostic name
 # instead of requiring membership in the server's closed vocabulary, so an
@@ -259,11 +263,14 @@ reverse NV-R03 run_surface_witness.sh \
   '  return typeof op==="string"&&surfaceOperationNames.indexOf(op)>=0}' \
   '  return typeof op==="string"&&op!=="sas_diagnostics"}' 'RC31'
 
-# NV-R04 (F22) - the coverage self-contradiction guard is removed, so a receipt
-# claiming complete coverage beyond the capacity it publishes is admitted.
-reverse NV-R04 run_surface_witness.sh \
-  ' if(basis!==""&&exactDecimalGreater(basis,"10000")){return false}' \
-  ' if(false){return false}' 'RC32'
+# NV-R04 (F22) - the basis-point ceiling is removed at BOTH authorities that
+# enforce it: the bare range guard and the agreement between the published basis
+# points and the exact covered-byte ratio. Removing only the first copy left the
+# second refusing the receipt, so the reversal discriminated nothing - the same
+# defect the ISO-style "guarded in more than one place" reversals exist to catch.
+reverse_regex NV-R04 run_surface_witness.sh \
+  'if\(basis!==""&&exactDecimalGreater\(basis,"10000"\)\)\{return false\}|if\(expected!==null&&!exactDecimalEqual\(basis,expected\)\)\{return false\}' \
+  2 'RC32,RC33,RC34'
 
 # NV04 - the derived presentation asserts that it *is* the original classification.
 # (A first attempt reversed the renderDerivedPanel heading, which D06 does not
@@ -370,10 +377,14 @@ echo "reversal_remnants $(find "$WORK" -name 'NV*.nim' | wc -l | tr -d ' ')"
 # reversal is WR03 and an unnecessary one is WR05.
 TOTAL=$(wc -l < "$RESULTS" | tr -d ' ')
 printf 'passed: %d  failed: %d\n' "$((TOTAL - FAILED))" "$FAILED" >> "$RESULTS"
+# The failure count is NOT an execution status. Passing it as --exec-status made
+# the runner read a crash in one place and a witness failure in another through
+# the same channel. The roster below decides which reversals discriminated
+# (WR03/WR10); the engine status of this campaign is 0 because it completed.
 python3 "$ROOT/tests/operational/dashboard_witness/witness_runner.py" \
   --output "$RESULTS" \
   --manifest "$ROOT/tests/operational/dashboard_witness/expected-reversals.txt" \
-  --exec-status "$FAILED"
+  --exec-status 0
 RUNNER_STATUS=$?
 # The closing line is DERIVED from the verdict, never asserted. A campaign that
 # refused a reversal must not close with the claim that every one discriminated:

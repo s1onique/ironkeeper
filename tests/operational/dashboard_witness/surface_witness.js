@@ -361,14 +361,116 @@ record("RC19", rcFamilyBad.length === 0,
     ? "surface family admission agrees on " + rcFamily.length + " documents"
     : rcFamilyBad.join("; "));
 
-/* The two receipts that must be admitted are the ones the dashboard actually
-   renders: the conserved historical acquisition (which publishes no `operation`
-   member at all and is admitted by the historical compatibility rule) and a
-   synthetic receipt shaped by the production composer. */
+/* RC20 - historical compatibility is EXERCISED, never assumed.
+   The previous witness was `historical === null || rcSurfaceAdmits(historical)`,
+   so an absent fixture produced PASS: absence of the historical receipt is not
+   evidence that the compatibility rule still admits it. The fixture must now
+   exist, carry the expected identity, keep its published coverage, and survive
+   the real admission path. A missing fixture fails the witness; it never passes. */
 clearReceipts();
-record("RC20", (historical === null || rcSurfaceAdmits(historical)) &&
-  rcSurfaceAdmits(fixtureReceipt(JOB)),
-  "the conserved historical receipt and a supported synthetic receipt are admitted");
+var rc20Problems = [];
+if (historical === null) {
+  rc20Problems.push("historical receipt fixture absent - compatibility not exercised");
+} else {
+  if (historical.campaign_id !== JOB)
+    rc20Problems.push("historical identity is " + historical.campaign_id + ", expected " + JOB);
+  if (!historical.coverage || historical.coverage.complete !== true)
+    rc20Problems.push("historical coverage member does not state complete coverage");
+  if (!rcSurfaceAdmits(historical))
+    rc20Problems.push("historical receipt refused by the admission path");
+}
+if (!rcSurfaceAdmits(fixtureReceipt(JOB)))
+  rc20Problems.push("supported synthetic receipt refused by the admission path");
+record("RC20", rc20Problems.length === 0,
+  rc20Problems.length === 0
+    ? "the loaded historical receipt (identity " + historical.campaign_id +
+      ", preserved coverage) and a supported synthetic receipt are admitted"
+    : rc20Problems.join("; "));
+
+/* RC33 - the residual admission counterexamples of the 2026-12-16 review, each
+   inside an otherwise valid surface receipt envelope so a refusal cannot come
+   from the family or identity test. S02/S03 were falsely admitted (an object is
+   not an observation; a malformed quantity must not skip the checks that
+   quantity is subject to) and S05/S06 were falsely refused (leading zeroes name
+   the same quantity). */
+function rc33Envelope(coverage) {
+  var doc = { campaign_id: JOB, stage: "TERMINAL", verdict: "INCOMPLETE" };
+  if (coverage !== undefined) { doc.coverage = coverage; }
+  return doc;
+}
+var rc33Cases = [
+  ["S01 an empty object establishes nothing", rc33Envelope(undefined), false],
+  ["S02 coverage replaced by {complete:true}", rc33Envelope({ complete: true }), false],
+  ["S03 malformed basis points \"oops\" beside complete coverage",
+    rc33Envelope({ capacity_bytes: "900185481216", bytes_read: "900185481216",
+      coverage_basis_points: "oops", complete: true }), false],
+  ["S04 half the surface claimed as 9999 basis points",
+    rc33Envelope({ capacity_bytes: "100", bytes_read: "50",
+      coverage_basis_points: "9999", complete: true }), false],
+  ["S04b half the surface claimed as 9999 basis points while disclaiming completion",
+    rc33Envelope({ capacity_bytes: "100", bytes_read: "50",
+      coverage_basis_points: "9999", complete: false }), false],
+  ["S05 capacity \"0010\" against read \"10\"", rc33Envelope({ capacity_bytes: "0010",
+    bytes_read: "10", coverage_basis_points: "10000", complete: true }), true],
+  ["S06 basis points spelled \"010000\"", rc33Envelope({ capacity_bytes: "10",
+    bytes_read: "10", coverage_basis_points: "010000", complete: true }), true]
+];
+var rc33Bad = [];
+rc33Cases.forEach(function (rcCase) {
+  var admitted = rcSurfaceAdmits(rcCase[1]);
+  if (admitted !== rcCase[2]) { rc33Bad.push(rcCase[0] + " => admitted=" + admitted); }
+});
+record("RC33", rc33Bad.length === 0,
+  rc33Bad.length === 0
+    ? "residual admission matrix agrees on " + rc33Cases.length + " envelopes"
+    : rc33Bad.join("; "));
+
+/* RC34 - arithmetic and semantic invariants beyond the admission matrix: exact
+   magnitudes past the safe integer range, the incumbent basis-point ratio, valid
+   partial coverage, and two shapes that are not exact quantities at all. */
+var rc34BigCapacity = "9007199254740993";
+var rc34Half = "4503599627370496";
+var rc34Cases = [
+  ["above the safe integer range, self-consistent",
+    rc33Envelope({ capacity_bytes: rc34BigCapacity, bytes_read: rc34BigCapacity,
+      coverage_basis_points: "10000", complete: true }), true],
+  ["above the safe integer range, correct partial ratio (4999)",
+    rc33Envelope({ capacity_bytes: rc34BigCapacity, bytes_read: rc34Half,
+      coverage_basis_points: "4999", complete: false }), true],
+  ["above the safe integer range, contradictory ratio (9999)",
+    rc33Envelope({ capacity_bytes: rc34BigCapacity, bytes_read: rc34Half,
+      coverage_basis_points: "9999", complete: false }), false],
+  ["valid partial coverage below the full surface",
+    rc33Envelope({ capacity_bytes: "1000", bytes_read: "250",
+      coverage_basis_points: "2500", complete: false }), true],
+  ["a fractional byte count is not an exact quantity",
+    rc33Envelope({ capacity_bytes: "10", bytes_read: 1.5 }), false],
+  ["an unsafe Number byte count is not an exact quantity",
+    rc33Envelope({ capacity_bytes: JSON.parse("9007199254740993") }), false]
+];
+var rc34Bad = [];
+rc34Cases.forEach(function (rcCase) {
+  var admitted = rcSurfaceAdmits(rcCase[1]);
+  if (admitted !== rcCase[2]) { rc34Bad.push(rcCase[0] + " => admitted=" + admitted); }
+});
+if (basisPointExpectation(rc34Half, rc34BigCapacity) !== "4999")
+  rc34Bad.push("basisPointExpectation disagrees with the incumbent ratio");
+if (basisPointExpectation("900185481216", "900185481216") !== "10000")
+  rc34Bad.push("a complete surface does not yield 10000 basis points");
+record("RC34", rc34Bad.length === 0,
+  rc34Bad.length === 0
+    ? "exact arithmetic and semantic matrix agrees on " + rc34Cases.length + " envelopes"
+    : rc34Bad.join("; "));
+
+/* RC35 - coverage completeness and the qualification verdict are separate facts.
+   A receipt that covered the whole surface and still returned INCOMPLETE must be
+   admitted, with its verdict unchanged: the verdict is the reader's conclusion
+   about the medium, not a statement about how much was read. */
+var rc35Full = rc33Envelope({ capacity_bytes: "10", bytes_read: "10",
+  coverage_basis_points: "10000", complete: true });
+var rc35Admitted = rcSurfaceAdmits(rc35Full);
+record("RC35", rc35Admitted && rc35Full.verdict === "INCOMPLETE",
+  "complete coverage with an independent INCOMPLETE verdict is admitted and its verdict is not rewritten");
 clearReceipts();
 record("RC07", receiptExact({ bytes_requested: 0 }, "bytes_requested") === "0",
   "an established zero is a value");

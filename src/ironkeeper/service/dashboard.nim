@@ -311,6 +311,28 @@ function exactDecimalGreater(a,b){
  var x=canonicalDigits(a),y=canonicalDigits(b);
  if(x.length!==y.length){return x.length>y.length}
  return x>y}
+function exactDecimalEqual(a,b){
+ /* Equality by canonical magnitude, not by spelling: "0010" and "10" name the
+    same quantity. Completion consistency compares quantities, so comparing the
+    raw spellings called two equal magnitudes different and refused a receipt
+    the decimal contract permits. The same canonicalisation the ordering path
+    uses decides equality here, so the two paths cannot disagree. */
+ return canonicalDigits(a)===canonicalDigits(b)}
+function basisPointExpectation(readText,capacityText){
+ /* The incumbent ratio, exactly as the producer computes it
+    (`storage/attestation/surface.nim` `coverageOf`): floor(read * 10000 /
+    capacity), clamped to 10000. Computed on the exact decimal magnitudes
+    through BigInt, so a 64-bit byte count never passes through a Number and no
+    floating-point comparison enters an authoritative byte-count check. A zero
+    capacity establishes no ratio, so it returns null and is left to the range
+    check rather than being invented here. */
+ try{
+  var read=BigInt(readText),capacity=BigInt(capacityText);
+  if(capacity===BigInt(0)){return null}
+  var scaled=read*BigInt(10000)/capacity;
+  if(scaled>BigInt(10000)){scaled=BigInt(10000)}
+  return scaled.toString()}
+ catch(problem){return null}}
 function surfaceOperationFamily(doc){
  /* Membership in the surface family is a closed-vocabulary question, and the
     vocabulary belongs to the server: `surfaceOperationNames` is substituted at
@@ -350,17 +372,37 @@ function surfaceCoverageConsistent(doc){
  var capacity=exactIntegerText(coverage.capacity_bytes);
  var read=exactIntegerText(coverage.bytes_read);
  var basis=exactIntegerText(coverage.coverage_basis_points);
+ /* A published quantity that is not an exact non-negative integer is a
+    malformed quantity, and a malformed quantity is a contradiction rather than
+    an absence: reading it as absent let `"oops"` satisfy every check by
+    skipping them. Presence is therefore validated first, and only a member that
+    is genuinely absent is exempt from the checks below. */
+ var quantities=[["capacity_bytes",capacity],["bytes_read",read],
+  ["coverage_basis_points",basis]];
+ for(var q=0;q<quantities.length;q+=1){
+  var raw=coverage[quantities[q][0]];
+  if(raw!==undefined&&raw!==null&&quantities[q][1]===""){return false}}
+ if(coverage.complete!==undefined&&coverage.complete!==null&&
+  typeof coverage.complete!=="boolean"){return false}
  /* The checks apply whatever the `complete` flag says: a contradictory pair of
     counts contradicts itself in a receipt that disclaims completion exactly as
     much as in one that claims it, so the flag is not a gate on them. */
  if(capacity!==""&&read!==""&&exactDecimalGreater(read,capacity)){return false}
  if(basis!==""&&exactDecimalGreater(basis,"10000")){return false}
+ /* Basis points must agree with the exact covered-byte ratio the producer would
+    have published for the same pair of counts. A receipt that states 9999 basis
+    points for half the surface contradicts itself even when it disclaims
+    completion. */
+ if(capacity!==""&&read!==""&&basis!==""){
+  var expected=basisPointExpectation(read,capacity);
+  if(expected!==null&&!exactDecimalEqual(basis,expected)){return false}}
  /* A receipt that claims the whole surface must state counts that agree with
     the claim. A completion flag beside a prefix of the capacity, or beside less
-    than the full basis-point maximum, is the receipt contradicting itself. */
+    than the full basis-point maximum, is the receipt contradicting itself.
+    Agreement is decided by magnitude, so "0010" and "10" agree. */
  if(coverage.complete===true){
-  if(capacity!==""&&read!==""&&read!==capacity){return false}
-  if(basis!==""&&basis!=="10000"){return false}}
+  if(capacity!==""&&read!==""&&!exactDecimalEqual(read,capacity)){return false}
+  if(basis!==""&&!exactDecimalEqual(basis,"10000")){return false}}
  return true}
 function surfaceEvidenceEstablished(doc){
  /* A surface receipt establishes surface evidence: it publishes the coverage it
@@ -370,9 +412,20 @@ function surfaceEvidenceEstablished(doc){
     established no observation, so it is not admitted as surface evidence even
     when both its family and its identity are correct. */
  var coverage=(doc&&typeof doc==="object")?doc.coverage:null;
- var hasCoverage=!!coverage&&typeof coverage==="object"&&
-  !Array.isArray(coverage);
- return hasCoverage||known(doc.verdict)}
+ /* A coverage document is a container, not an observation. Admission requires
+    at least one quantity the receipt actually published and that survives the
+    exact admission rule below. `{}` publishes nothing, `{complete:true}` states
+    an intention without a measurement, and a verdict string is the reader's
+    judgement of an observation rather than the observation itself - none of the
+    three establishes surface evidence. The previous rule admitted any coverage
+    object and any known verdict, which substituted the existence of a member for
+    the semantic contract that member is supposed to satisfy. */
+ if(!coverage||typeof coverage!=="object"||Array.isArray(coverage)){return false}
+ var published=["capacity_bytes","bytes_read","bytes_requested",
+  "coverage_basis_points","transfers"];
+ for(var p=0;p<published.length;p+=1){
+  if(exactIntegerText(coverage[published[p]]).length>0){return true}}
+ return false}
 function receiptNamesJob(doc,jobId){
  /* Admission requires two independent properties, and identity alone is not one
     of them:

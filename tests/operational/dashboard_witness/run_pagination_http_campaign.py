@@ -56,6 +56,25 @@ def get(url):
 CONSERVED_FIELDS = ("index", "lba", "accumulated_power_on_minutes", "sense_key",
                     "asc", "ascq", "reassign_status", "recovered", "unresolved")
 
+# The authoritative type of every conserved field, taken from the producer's own
+# vocabulary (the events in `pagination-fixture.json`, composed from the
+# diagnostic event projection): counts are integers, exact byte quantities are
+# decimal strings, flags are Booleans, and `reassign_status` is a closed-vocabulary
+# string. `bool` is a subclass of `int` in Python and `0 == False`, `0 == 0.0`,
+# `False == 0` are all true, so `==` cannot establish that two events carry the
+# same representation. Exact type identity can.
+EVENT_FIELD_TYPES = {
+    "index": int,
+    "lba": str,
+    "accumulated_power_on_minutes": str,
+    "sense_key": int,
+    "asc": int,
+    "ascq": int,
+    "reassign_status": str,
+    "recovered": bool,
+    "unresolved": bool,
+}
+
 
 def load_expected(fixture_path):
     """The expected roster, taken from the INDEPENDENT deterministic fixture.
@@ -79,6 +98,14 @@ def roster_differences(observed, expected, limit=5):
     string, a rounded high LBA or a changed sense tuple all preserve the count
     and the type. The LBA is compared as the exact string it is published as, so
     a value that was rounded through a float no longer matches.
+
+    Presence and representation are established before any value is compared,
+    in this order for every mandatory field: present in the expected roster,
+    contract type in the expected roster, present in the observed event,
+    contract type in the observed event, exact value equality. An oracle that
+    omits a mandatory field names no expectation and is refused as input rather
+    than read through `dict.get()`; an event that publishes `false` for `0`, or
+    `0.0` for `0`, satisfies `==` and is refused here.
     """
     problems = []
     if len(observed) != len(expected):
@@ -87,12 +114,24 @@ def roster_differences(observed, expected, limit=5):
     for position in range(min(len(observed), len(expected))):
         got, want = observed[position], expected[position]
         for field in CONSERVED_FIELDS:
-            if field not in got:
+            contract = EVENT_FIELD_TYPES[field]
+            if field not in want:
+                problems.append("expected event %d omits mandatory field %s"
+                                % (position, field))
+            elif type(want[field]) is not contract:
+                problems.append("expected event %d %s has type %s, contract "
+                                "requires %s" % (position, field,
+                                                 type(want[field]).__name__,
+                                                 contract.__name__))
+            elif field not in got:
                 problems.append("event %d lacks %s" % (position, field))
-            elif got.get(field) != want.get(field):
+            elif type(got[field]) is not contract:
+                problems.append("event %d %s has type %s, contract requires %s"
+                                % (position, field, type(got[field]).__name__,
+                                   contract.__name__))
+            elif got[field] != want[field]:
                 problems.append("event %d %s: served %r expected %r"
-                                % (position, field, got.get(field),
-                                   want.get(field)))
+                                % (position, field, got[field], want[field]))
             if len(problems) >= limit:
                 return problems
     return problems

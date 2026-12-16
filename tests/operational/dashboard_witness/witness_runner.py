@@ -60,6 +60,13 @@ def parse(output, exec_status, manifest, expect_fail):
     passed_lines = []
     failed_lines = []
     results = []
+    # Two facts a crash leaves behind and a completed campaign does not: result
+    # lines that appear *after* the terminal summary, and therefore a summary
+    # that is not the last thing the transcript says. Both are collected for
+    # WR14, because "the process produced a summary" is not the same fact as
+    # "the campaign ended where it said it ended".
+    trailing_results = []
+    summary_seen = False
     # The incumbent transcript grammar for one result line:
     #     `ok   RC14  <detail>`   and   `FAIL S12  <detail>`
     # This is what the witnesses in this repository actually print. A runner that
@@ -71,10 +78,12 @@ def parse(output, exec_status, manifest, expect_fail):
         match = SUMMARY_PASSED.match(stripped)
         if match:
             passed_lines.append(int(match.group(1)))
+            summary_seen = True
             continue
         match = SUMMARY_FAILED.match(stripped)
         if match:
             failed_lines.append(int(match.group(1)))
+            summary_seen = True
             continue
         match = SUMMARY_COMBINED.match(stripped)
         if match:
@@ -82,19 +91,29 @@ def parse(output, exec_status, manifest, expect_fail):
             # A repeated one-line footer is still two summaries, so WR07 fires.
             passed_lines.append(int(match.group(1)))
             failed_lines.append(int(match.group(2)))
+            summary_seen = True
             continue
         if stripped.startswith("passed:") or stripped.startswith("failed:"):
             verdict.fail("WR08", "malformed summary line: %r" % stripped)
             continue
         match = incumbent_result.match(stripped)
         if match:
+            if summary_seen:
+                trailing_results.append(match.group(2))
             results.append((match.group(2),
                             "PASS" if match.group(1) == "ok" else "FAIL"))
             continue
         match = RESULT_LINE.match(stripped)
         if match:
+            if summary_seen:
+                trailing_results.append(match.group(1))
             results.append((match.group(1), match.group(2)))
 
+    # ---- WR14: the campaign ended where it said it ended -------------------
+    if trailing_results:
+        verdict.fail("WR14", "result line(s) after the terminal summary (%s): "
+                             "the campaign was truncated or interleaved"
+                     % ", ".join(trailing_results))
     # ---- WR07 / WR08: exactly one well-formed terminal summary ------------
     if len(passed_lines) != 1:
         verdict.fail("WR07", "expected exactly one 'passed:' summary, saw %d"
@@ -154,18 +173,48 @@ def parse(output, exec_status, manifest, expect_fail):
         verdict.fail("WR06", "%d results for %d manifest identities"
                      % (len(results), len(expected_set)))
 
-    # ---- expected failures, by identity (WR10 / WR12) ---------------------
+    # ---- expected failures, by identity (WR10 / WR12 / WR13 / WR16) -------
     should_fail = set(expect_fail)
+    # WR13: multiplicity is validated on the DECLARATION, before it is reduced to
+    # a set. A declaration that names the same expected failure twice is a
+    # malformed campaign description, not a stronger one; collapsing it silently
+    # hid exactly that defect.
+    if len(should_fail) != len(expect_fail):
+        repeated = sorted({ident for ident in expect_fail
+                           if expect_fail.count(ident) > 1})
+        verdict.fail("WR13", "the declared expected-failure set repeats %s"
+                     % ", ".join(repeated))
+    # WR16: a campaign that declares every witness as expected to fail carries no
+    # positive observation at all, so it cannot establish that the mutation broke
+    # only what it was meant to break.
+    positives = expected_set - should_fail
+    if expect_fail and not positives:
+        verdict.fail("WR16", "the declared expected-failure set covers the whole "
+                             "roster, so the campaign carries no positive witness")
+    for ident in sorted(positives):
+        state = seen.get(ident)
+        if state is not None and state != "PASS":
+            verdict.fail("WR16", "required positive witness %s is reported %s"
+                         % (ident, state))
     actual_fail = {ident for ident, state in results if state == "FAIL"}
     for ident in sorted(should_fail - actual_fail):
         verdict.fail("WR10", "expected %s to fail and it did not" % ident)
     for ident in sorted(actual_fail - should_fail):
         verdict.fail("WR10", "%s failed and no reversal expected it" % ident)
 
-    # ---- WR09: the execution status must agree with the summary ----------
-    if exec_status not in (0, None) and failed_count == 0:
-        verdict.fail("WR09", "the execution exited %d while the summary claims "
-                             "no failure" % exec_status)
+    # ---- WR09: an execution that did not complete is not a campaign --------
+    # This was `exec_status != 0 and failed_count == 0`, so a crash *after* an
+    # expected failure was admitted: the transcript carried the failure the
+    # campaign expected and the non-zero exit was read as that failure. Engine
+    # completion and witness failure are different facts. A witness failure is
+    # recorded in the bodies and judged by identity (WR10); a non-zero engine
+    # status is a crash, a kill or a truncated run, and nothing a transcript says
+    # can convert it into a completed campaign.
+    if exec_status not in (0, None):
+        verdict.fail("WR09", "the execution exited %d: a campaign that crashed, "
+                             "was killed or was truncated is not a completed "
+                             "campaign, whatever its witnesses reported"
+                     % exec_status)
 
     return verdict, {"passed": passed_count, "failed": failed_count,
                      "results": results}
@@ -235,12 +284,22 @@ def self_test():
          [], None, False),
         ("WR09 non-zero execution", "A PASS\nB PASS\npassed: 2\nfailed: 0\n",
          [], 1, False),
+        ("WR09b crash after an expected failure",
+         "A PASS\nB FAIL\npassed: 1\nfailed: 1\n", ["B"], 1, False),
         ("WR10 unrelated failure", "A PASS\nB FAIL\npassed: 1\nfailed: 1\n",
          ["A"], None, False),
         ("WR11 complete positive", "A PASS\nB PASS\npassed: 2\nfailed: 0\n",
          [], 0, True),
         ("WR12 expected reversal", "A PASS\nB FAIL\npassed: 1\nfailed: 1\n",
-         ["B"], 1, True),
+         ["B"], 0, True),
+        ("WR13 duplicate declared failure",
+         "A PASS\nB FAIL\npassed: 1\nfailed: 1\n", ["B", "B"], 0, False),
+        ("WR14 result after the terminal summary",
+         "A PASS\nB FAIL\npassed: 1\nfailed: 1\nA PASS\n", ["B"], 0, False),
+        ("WR15 reversal path with no positive roster",
+         "B FAIL\npassed: 0\nfailed: 1\n", ["B"], 0, False),
+        ("WR16 every identity declared expected to fail",
+         "A FAIL\nB FAIL\npassed: 0\nfailed: 2\n", ["A", "B"], 0, False),
     ]
 
     failures = 0

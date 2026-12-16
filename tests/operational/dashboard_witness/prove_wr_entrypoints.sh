@@ -93,11 +93,13 @@ run_case WR11 ACCEPT "A B" 'A PASS
 B PASS
 passed: 2  failed: 0
 ' 0
-# WR12 exactly the declared expected failure must be admitted.
+# WR12 exactly the declared expected failure must be admitted. The engine status
+# is 0: a witness failure is judged by identity (WR10), and a non-zero engine
+# status now means the execution did not complete (WR09).
 run_case WR12 ACCEPT "A B" 'A PASS
 B FAIL
 passed: 1  failed: 1
-' 1 "B"
+' 0 "B"
 
 printf 'passed: %d\n' "$PASSED"
 printf 'failed: %d\n' "$FAILED"

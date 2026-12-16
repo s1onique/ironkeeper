@@ -49,6 +49,7 @@ def call(path, payload, expect_json=True):
     else:
         wire = (json.dumps(payload) + "\n").encode()
     connection.sendall(wire)
+    decoder = json.JSONDecoder()
     data = b""
     while True:
         chunk = connection.recv(65536)
@@ -58,14 +59,21 @@ def call(path, payload, expect_json=True):
         if not expect_json:
             continue
         try:
-            return json.loads(data.decode())
+            # The FIRST complete document on the channel is the answer. The
+            # control plane may write more than one document per connection
+            # (a second frame follows the response), so decoding the whole
+            # buffer refused every large or multi-document answer with "Extra
+            # data" while the response itself was complete.
+            document, _ = decoder.raw_decode(data.decode())
+            connection.close()
+            return document
         except ValueError:
             continue
     connection.close()
     text = data.decode("utf-8", "replace")
     if not expect_json:
         return text
-    return json.loads(text)
+    return decoder.raw_decode(text)[0]
 
 
 def envelope(method, params, ident):

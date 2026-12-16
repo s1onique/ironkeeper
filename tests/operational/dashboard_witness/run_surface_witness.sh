@@ -34,5 +34,6 @@ python3 "$ROOT/tests/operational/dashboard_witness/extract_dashboard_asset.py" "
 python3 "$ROOT/tests/operational/dashboard_witness/witness_runner.py" \
   --output "$OUT" \
   --manifest "$ROOT/tests/operational/dashboard_witness/expected-surface.txt" \
-  --exec-status "$status"
+  --exec-status "$status" \
+  --expect-fail "${IRK_EXPECT_FAIL:-}"
 exit $?
