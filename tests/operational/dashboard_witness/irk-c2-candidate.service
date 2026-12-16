@@ -1,0 +1,43 @@
+[Unit]
+# Invocation-owned contained comparison candidate for C2 (W1).
+#
+# This is NOT the production unit and does not touch it. It exists to run one
+# candidate under an enforced boundary so the ISO01-ISO15 properties can be
+# witnessed against a real, persistently supervised process rather than a
+# configuration assertion.
+Description=Ironkeeper C2 contained comparison candidate (invocation-owned)
+After=local-fs.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/root/irk-c2-w2/build/ironkeeper serve --config /root/irk-c2-w2/config.json --http-port 19289
+
+# Persistent supervision: the candidate survives the coding-agent session and,
+# being enabled, is re-established at boot. A failing start is retried but not
+# without bound.
+Restart=on-failure
+RestartSec=2s
+
+# ---- enforced containment -------------------------------------------------
+# Devices: no physical device is visible at all, so "opening the disk later"
+# is not available to this process whatever it decides at run time.
+PrivateDevices=yes
+DevicePolicy=closed
+# Filesystem: read-only except the candidate's own state, config and runtime.
+ProtectSystem=strict
+ReadWritePaths=/root/irk-c2-w2
+# Production state, control socket and configuration are made inaccessible
+# rather than merely unused, so future production authority cannot appear
+# through a shared path.
+InaccessiblePaths=/var/lib/ironkeeper /run/ironkeeper /etc/ironkeeper
+# Privilege: no capability is retained and no privilege may be gained, so there
+# is no worker-launch authority beyond what an unprivileged process has.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

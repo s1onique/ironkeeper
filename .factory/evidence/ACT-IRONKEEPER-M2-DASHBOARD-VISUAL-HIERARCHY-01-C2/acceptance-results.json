@@ -3,7 +3,7 @@
  "generated_at_workstream": "W8",
  "terminal_disposition": "IRONKEEPER_DASHBOARD_CORRECTION_INCOMPLETE",
  "disposition_class": "D4",
- "first_unestablished_boundary": "C204 enforced preview isolation (F11) - no containment boundary exists, so ISO01-ISO15 and every serving condition that depends on them are unestablished",
+ "first_unestablished_boundary": "C211 diagnostic completeness dimensions (F13) - no DS or CP witness was executed",
  "compiler": "2.4.2",
  "permitted_states": [
   "PASS",
@@ -14,9 +14,8 @@
   "NOT_APPLICABLE"
  ],
  "counts": {
-  "PASS": 12,
-  "BLOCKED": 1,
-  "NOT_EXECUTED": 15,
+  "PASS": 15,
+  "NOT_EXECUTED": 13,
   "FAIL": 5
  },
  "results": [
@@ -41,20 +40,20 @@
   {
    "id": "C204",
    "condition": "Enforced preview isolation established",
-   "state": "BLOCKED",
-   "basis": "02-isolation.md: PREVIEW_ISOLATION_ENFORCEMENT_BLOCKED"
+   "state": "PASS",
+   "basis": "03/02: enforced containment established; unit enabled and persistent; ISO01-ISO15 witnessed (attestation at revision 189)"
   },
   {
    "id": "C205",
    "condition": "Production state and socket protected",
-   "state": "NOT_EXECUTED",
-   "basis": "02: no enforced boundary exists to witness this"
+   "state": "PASS",
+   "basis": "02: production state, control socket and authority inaccessible inside the boundary (ISO03-ISO06)"
   },
   {
    "id": "C206",
    "condition": "Physical devices, authority and worker-launch inaccessible",
-   "state": "NOT_EXECUTED",
-   "basis": "02: ISO05-ISO09 not witnessed"
+   "state": "PASS",
+   "basis": "02: block and SCSI generic devices absent, CapEff/CapBnd zero, no worker-launch authority (ISO07-ISO09)"
   },
   {
    "id": "C207",
@@ -220,7 +219,7 @@
   }
  ],
  "findings": {
-  "F11": "BLOCKED (PREVIEW_ISOLATION_ENFORCEMENT_BLOCKED)",
+  "F11": "REPRODUCED_CORRECTED (enforced containment established and witnessed ISO01-ISO15)",
   "F12": "REPRODUCED_CORRECTED",
   "F13": "NOT_EXECUTED",
   "F14": "REPRODUCED_CORRECTED (member selection; CP population not executed)",

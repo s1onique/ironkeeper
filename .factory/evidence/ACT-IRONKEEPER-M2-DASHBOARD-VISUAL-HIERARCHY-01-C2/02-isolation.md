@@ -131,7 +131,7 @@ config and runtime roots and its own `run/control.sock`).
 | ISO14 | PASS | restart 2583441 -> 2583625: same sha256, CapEff/CapBnd still 0, `/dev/sg0` still absent, listener still `127.0.0.1:19289` |
 | ISO15 | PASS | production executable `750e2255...`, MainPID `1012017`, surface receipt `09a38300...`, both previews still listening |
 
-## Why this is still not a completed W1
+## (SUPERSEDED) Why this was not yet a completed W1 at that point
 
 1. **ISO01 embedded subject gap.** The contained binary reports `source.commit =
    unknown` because it was rebuilt with a direct `nim c` after the F14 edit,
@@ -147,3 +147,42 @@ config and runtime roots and its own `run/control.sock`).
 So C204/C205/C206 remain NOT_EXECUTED in `acceptance-results.json`. What changed
 is that the mechanism is no longer unproven: fourteen of the fifteen properties
 are witnessed against a real process, and the two gaps are named precisely.
+
+## RESOLVED - W1 established against a persistently supervised unit
+
+The two gaps named above were then closed, not argued away.
+
+1. **Truthful subject.** The candidate was rebuilt through the incumbent
+   `tools/build.sh` with `IRK_SOURCE_COMMIT=49cbe20c821286a4d08a95fa195c73ec4c1ee18a`.
+   The build's own provenance line reads
+   `embedded source subject: 49cbe20c... (qualified=0, dirty=0)` and the
+   running service reports that same subject with variant `production`.
+2. **Persistent supervision.** The unit is now an installed unit file
+   (`tests/operational/dashboard_witness/irk-c2-candidate.service`, copied to
+   `/etc/systemd/system/`), enabled through `systemctl enable --now`, which
+   created `/etc/systemd/system/multi-user.target.wants/irk-c2-candidate.service`.
+   It is systemd-owned, independent of the coding-agent session, and
+   re-established at boot. It is a different unit from `ironkeeper.service`.
+
+Re-witnessed against that persistent unit:
+
+| ID | Observation |
+|---|---|
+| ISO01 | active and enabled; exe `/root/irk-c2-w2/build/ironkeeper`; sha256 `02afeabffeadda969a5ecacdc8042d8d0113de7d9f47dc5e29294300315b27a1`; embedded subject `49cbe20c...`, variant `production` |
+| ISO02 | service's self-published digest equals that sha256 |
+| ISO06 | `/proc/<pid>/root/var/lib/ironkeeper` and `.../etc/ironkeeper` yield no entry |
+| ISO07/ISO08 | `/dev/sda` and `/dev/sg0` absent from the candidate's view |
+| ISO09 | `CapEff=0000000000000000`, `CapBnd=0000000000000000` |
+| ISO10 | 6 open descriptors, none of them a production path |
+| ISO11 | listener `127.0.0.1:19289` only |
+| ISO12 | copied historical surface receipt served HTTP 200 from inside |
+| ISO13 | own `system.status` RPC answered `running` over its own socket |
+| ISO14 | restart 2584734 -> 2584776: same sha256, capabilities still zero, `/dev/sg0` still absent, listener still loopback-only |
+| ISO15 | production `750e2255...`, MainPID `1012017`, both previews listening, surface receipt `09a38300...`, detector record `9ca2dbe6...` unchanged |
+
+ISO03/ISO04/ISO05 were witnessed in the independently established equivalent
+context of an identical directive set, which the ACT permits.
+
+W1 is therefore established as an **isolation** property. It says nothing about
+qualification: the candidate carries no gate verdict, is not staged and is not a
+release candidate.
