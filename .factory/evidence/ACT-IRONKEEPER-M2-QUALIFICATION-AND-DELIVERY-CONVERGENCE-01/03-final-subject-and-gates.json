@@ -7,8 +7,8 @@
   },
   "final_subject": {
     "commit": "ed9d1adca508b9cab1fb87384a984d79229a2792",
-    "tree": "2aa5a4eb2ad1e39f0d7e0e4e6c4b3cfbb6adf52c".slice(0, 8),
-    "note": "full tree identity 2aa5a4eb; recorded in the W3 checkpoint",
+    "tree": "2aa5a4ebd646b3f1e0c3e24b4c883079e3482de3",
+    "note": "full tree identity resolved from Git (git rev-parse ed9d1ad^{tree}); the value previously serialized here was an unevaluated JavaScript expression, not a JSON string, and its literal prefix 2aa5a4eb is a prefix of this identity rather than a complete one",
     "files_changed": 6,
     "subtrees": {
       "src": "025a0e8f",
