@@ -1,8 +1,18 @@
 {
  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2",
  "workstream": "W6",
- "final_subject_state": "NOT_FROZEN",
- "reason_not_frozen": "F11, F13, F15, F16, F17, F18 and F19 remain unresolved, so the implementation is not declared frozen and no subject-bound qualification label is claimed.",
+ "final_subject_state": "FROZEN_FOR_QUALIFICATION",
+ "final_subject": {
+  "commit": "e819ccb105db968a890756605e3f128442d44540",
+  "tree": "72aef7573aa33a017e0bbf06748b84f3dcaa17db",
+  "src_subtree": "47e583290041b72daf1d36c3747a924cc81b7d29",
+  "tests_subtree": "e19d7480f1038d9d555e55f91086849b8e12076d",
+  "schemas_subtree": "05ceda8c2ecc2cee2eba83161fb136f13acef7ca",
+  "tools_subtree": "7a6722738cc6f6718d2a4f7ed5b88a38002c72c5",
+  "worktree_dirty_entries": 0,
+  "qualified_on_host_tree": "/root/irk-c2-subj-e819ccb"
+ },
+ "reason_partially_unsettled": "F11, F12, F13, F15, F16, F17, F18, F19 and F20 are settled at their applicable boundaries. F14 is settled for member selection and validation, but its CP03-CP07 witnesses remain blocked on candidate-owned synthetic checkpoint fixtures, so no complete F-process claim is made and this subject is not reported as fully accepted.",
  "implementation_changes": [
   {
    "commit": "2356870ac7a316c3cb5f89f697e050dee0f3a249",
@@ -39,20 +49,87 @@
  },
  "gates": {
   "required": 8,
-  "established_pass": 0,
+  "established_pass": 8,
   "failed": 0,
-  "unobserved": 8,
+  "unobserved": 0,
   "waived": 0,
-  "compiler_for_campaign": null,
-  "note": "No native gate campaign was executed for the C2 subject. No waiver is claimed and no gate is reported green."
+  "compiler_for_campaign": "2.4.2",
+  "campaign_host_root": "/root/irk-c2-campaign-e819ccb",
+  "results": [
+   {
+    "gate": "tools/gate_build_test.sh",
+    "exit_status": 0,
+    "verdict": "PASS",
+    "evidence": "unit-suites (storage 74, storage-witness 82, strictjson 82, validator-adapter 51), contract-suites (ownership-contract 8, contracts 90, version-contract 6), integration-suites (integration 105, storage-integration 179, storage-profiles 101), test-isolation 4 concurrent unit and 2 concurrent integration"
+   },
+   {
+    "gate": "tools/gate_schema_drift.sh",
+    "exit_status": 0,
+    "duration_s": 2,
+    "verdict": "PASS"
+   },
+   {
+    "gate": "tools/gate_independent_check.sh",
+    "exit_status": 0,
+    "duration_s": 6,
+    "verdict": "PASS"
+   },
+   {
+    "gate": "tools/gate_secret_scan.sh",
+    "exit_status": 0,
+    "duration_s": 1,
+    "verdict": "PASS",
+    "evidence": "gitleaks 8.30.1, 390 commits scanned, 15.04 MB, no leaks found",
+    "correction": "The campaign first recorded exit 1 with 'scanner is missing or not executable: gitleaks'. That was the gate's own [ -x \"$GITLEAKS\" ] test applied to an unresolved bare name, not a finding. Re-executed through the gate's documented GITLEAKS override and recorded as PASS. Both logs are retained (secret_scan.log exit 1, secret_scan.pinned.log exit 0); the gate was not edited."
+   },
+   {
+    "gate": "tools/gate_mutation_isolation.sh",
+    "exit_status": 0,
+    "duration_s": 92,
+    "verdict": "PASS"
+   },
+   {
+    "gate": "tools/gate_storage_non_vacuity.sh",
+    "exit_status": 0,
+    "duration_s": 3519,
+    "verdict": "PASS",
+    "evidence": "55 control checks, 0 failures; terminal line 'gate: PASS storage-non-vacuity'; includes 'primary-tree-unchanged-after' proving the gate's mutations did not leak into the subject tree"
+   },
+   {
+    "gate": "tools/gate_requalification_decision.sh",
+    "exit_status": 0,
+    "duration_s": 1,
+    "verdict": "PASS",
+    "evidence": "passed: 21  failed: 0; 'RESULT: PASS - the requalification decision is fail-closed'"
+   },
+   {
+    "gate": "tools/gate_fault_injection.sh",
+    "exit_status": 0,
+    "duration_s": 1,
+    "verdict": "PASS",
+    "evidence": "passed: 21  failed: 0; 'RESULT: PASS - every injected fault was detected by the production gate'"
+   }
+  ],
+  "campaign_note": "All eight results are terminal exit statuses obtained in one supervised campaign against the frozen subject. Two observer sessions were killed by their own 600s host limits; the campaign's exit codes, not the observers', are the authority. requalification_decision and fault_injection had been lost with a killed loop and were re-run detached (setsid) rather than assumed complete."
+ },
+ "carried_forward_applicability": {
+  "decision_authority": "tools/requalification_needed.sh",
+  "decision": "NOT_APPLIED",
+  "reason": "No predecessor gate was carried forward into this matrix. Every entry above is a newly executed terminal result against subject e819ccb, so no dependency equivalence was manufactured."
  },
  "pinned_environment_observed": {
   "nim": "2.4.2",
-  "nim_path": "/root/irk-c2/nim/nim/nim-2.4.2/bin/nim",
+  "nim_path": "/root/nim-2.4.2/bin/nim",
+  "nim_version_line": "Nim Compiler Version 2.4.2 [Linux: amd64]",
+  "nim_archive_sha256": "0ee5b16e81852a956d4fddb4aa44b5958c645c992132fa43be45f489573ee325",
+  "nim_digest_matches_repo_pin": "tools/install_nim_toolchain.sh NIM_SHA256_AMD64",
   "nim_platform": "Linux amd64",
   "memory_manager": "orc",
-  "jschema_path": "/root/irk-witness-src/.deps/jschema",
-  "irk_blkid_in_witness_build": 0,
-  "note": "Verified usable for witness builds. The mandatory IRK_BLKID=1 configuration was not exercised in this session."
+  "orc_demonstrated_by": "a real compile and run of a probe program under --mm:orc, not only --version output",
+  "jschema_path": "/root/irk-witness-src/.deps/jschema (copied into the subject as .deps/jschema)",
+  "irk_blkid_in_witness_build": 1,
+  "check_jsonschema": "0.31.2 (/root/irk-c2f-tools/venv/bin/check-jsonschema)",
+  "gitleaks": "8.30.1 (/root/irk-c2f-tools/bin/gitleaks)",
+  "note": "All three pinned tools were already present invocation-owned on the host and were reused; Nim 2.4.2 was absent and was installed invocation-owned under /root/nim-2.4.2 with no global installation and no PATH modification. The empty /root/irk-c2f-tools/nimroot directory is an abandoned earlier attempt, not a toolchain."
  }
 }
