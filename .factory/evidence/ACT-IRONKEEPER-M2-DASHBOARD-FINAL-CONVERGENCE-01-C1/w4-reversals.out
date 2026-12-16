@@ -1,0 +1,85 @@
+accepted source sha256 a20ac02d2e69826de5539df2e2a25ee7fa5e48841c22fccd546f932d009f85f6
+DISCRIMINATED NV01 (inner authority admitted the declared expected-failure campaign) S01  un S11  th S12  un 
+  witness failures: 3
+  FAIL S01  unavailable
+  FAIL S11  the receipt states no adverse reason code | the original receipt could not be read: no rou / retry=true
+  FAIL S12  unavailable / 900185481216 (838.4 GiB) / INCOMPLETE
+DISCRIMINATED NV02 (inner authority admitted the declared expected-failure campaign) S03  90 
+  witness failures: 1
+  FAIL S03  900185481216 (838.4 GiB) / 900185481216 (838.4 GiB)
+DISCRIMINATED NV03 (inner authority admitted the declared expected-failure campaign) S06  0 
+  witness failures: 1
+  FAIL S06  0
+DISCRIMINATED NV06 (inner authority admitted the declared expected-failure campaign)
+  FAIL S10  late answer did not reach the abandoned panel
+DISCRIMINATED NV07 (inner authority admitted the declared expected-failure campaign) K05  fa 
+  witness failures: 1
+  FAIL K05  fallback is a filter control: null
+DISCRIMINATED NV08 (inner authority admitted the declared expected-failure campaign) K10  4  
+  witness failures: 1
+  FAIL K10  4 tabs, every aria-controls target exists
+DISCRIMINATED NV09 (inner authority admitted the declared expected-failure campaign) N02  ex N03  su 
+  witness failures: 2
+  FAIL N02  exact=9007199254740992 float=9007199254740992
+  FAIL N03  sum=18014398509481988
+DISCRIMINATED NV-N01 (inner authority admitted the declared expected-failure campaign) RC34  a RC14  a 
+  witness failures: 2
+  FAIL RC34  an unsafe Number byte count is not an exact quantity => admitted=true
+  FAIL RC14  admitted-vs-refused mismatch: capacity unsafe number => "9007199254740992"; receipt unsafe number => "9007199254740992"; capacity corrupted by the Number representation => "9007199254740992"; receipt corrupted by the Number representation => "9007199254740992"
+DISCRIMINATED NV-N02 (inner authority admitted the declared expected-failure campaign) RC14  a 
+  witness failures: 1
+  FAIL RC14  admitted-vs-refused mismatch: receipt unsafe number => "9007199254740992"; receipt corrupted by the Number representation => "9007199254740992"; receipt negative => "-1"; receipt fractional number => "1.5"; receipt not a number => "NaN"; receipt infinite => "Infinity"; receipt boolean => "true"; receipt exponent notation => "1e9"; receipt fractional string => "12.5"; receipt non-digit characters => "12a"; receipt leading sign => "+5"
+DISCRIMINATED NV-R02 (inner authority admitted the declared expected-failure campaign) RC04  a RC05  a RC19  u RC33  S 
+  witness failures: 11
+  FAIL RC04  a diagnostic receipt admitted as surface=true
+  FAIL RC05  an identity-only document with the correct job is refused
+  FAIL RC19  unknown operation family => admitted=true; no operation member and no surface assessment => admitted=true; a diagnostic operation presented as surface evidence => admitted=true; an operation family that is not a scalar name => admitted=true; coverage contradicts itself: bytes read exceed capacity => admitted=true; coverage contradicts itself: basis points above 10000 => admitted=true
+  FAIL RC33  S01 an empty object establishes nothing => admitted=true; S02 coverage replaced by {complete:true} => admitted=true; S03 malformed basis points "oops" beside complete coverage => admitted=true; S04 half the surface claimed as 9999 basis points => admitted=true; S04b half the surface claimed as 9999 basis points while disclaiming completion => admitted=true
+DISCRIMINATED NV-R03 (inner authority admitted the declared expected-failure campaign) RC31  a 
+  witness failures: 1
+  FAIL RC31  an invented operation family is not surface evidence
+DISCRIMINATED NV-R04 (inner authority admitted the declared expected-failure campaign)
+  FAIL RC33  S04b half the surface claimed as 9999 basis points while disclaiming completion => admitted=true
+  FAIL RC34  above the safe integer range, contradictory ratio (9999) => admitted=true
+  FAIL RC32  basis points above the maximum are refused without a completion claim
+DISCRIMINATED NV04 (inner authority admitted the declared expected-failure campaign) D06  co 
+  witness failures: 1
+  FAIL D06  corrected interpretation is presented as distinct evidence
+DISCRIMINATED NV-C01 (inner authority admitted the declared expected-failure campaign)
+  FAIL S13  unavailable
+DISCRIMINATED NV-R01 (inner authority admitted the declared expected-failure campaign) S10b  a RC03  c 
+  witness failures: 2
+  FAIL S10b  a document naming another job is not rendered against this device
+  FAIL RC03  contradictory identifiers admitted=true
+DISCRIMINATED NV-D01 (inner authority admitted the declared expected-failure campaign) D14c  a D20  pr 
+  witness failures: 2
+  FAIL D14c  an original projection survives far beyond the derived lifetime: admitted=false
+  FAIL D20  projection requests before=6 after=7
+DISCRIMINATED NV-D01b (inner authority admitted the declared expected-failure campaign) D14b  a 
+  witness failures: 1
+  FAIL D14b  a valid bound interpretation is admitted as derived evidence
+DISCRIMINATED NV-D01d (inner authority admitted the declared expected-failure campaign) D14c  a 
+  witness failures: 1
+  FAIL D14c  an original projection survives far beyond the derived lifetime: admitted=true
+DISCRIMINATED NV-D01c (inner authority admitted the declared expected-failure campaign) D14  a  
+  witness failures: 1
+  FAIL D14  a document bound to another job, or naming a non-digest, is not admitted
+DISCRIMINATED NV-D02 (inner authority admitted the declared expected-failure campaign) D14  a  
+  witness failures: 1
+  FAIL D14  a document bound to another job, or naming a non-digest, is not admitted
+DISCRIMINATED NV-D03 (inner authority admitted the declared expected-failure campaign) D11  su DS04  a 
+  witness failures: 2
+  FAIL D11  surface coverage=100.00% diagnostic evidence=Established
+  FAIL DS04  a cancelled run whose receipt states partial stays partial
+DISCRIMINATED NV-F01 (inner authority admitted the declared expected-failure campaign) FO02  a FO04  f 
+  witness failures: 2
+  FAIL FO02  a stale signature did not override the operator: events-next
+  FAIL FO04  focus moved outside the detail is not dragged back: events-next
+DISCRIMINATED NV10 (inner authority admitted the declared expected-failure campaign) D07  op 
+  witness failures: 1
+  FAIL D07  opened=["/api/v1/diagnostics/job-20261214T122710Z-0001/events/0"]
+restored source sha256 a20ac02d2e69826de5539df2e2a25ee7fa5e48841c22fccd546f932d009f85f6
+restored_source_digest == accepted_source_digest
+reversal_remnants 0
+RUNNER_VERDICT=ADMITTED passed=23 failed=0 manifest=23
+all reversals discriminated

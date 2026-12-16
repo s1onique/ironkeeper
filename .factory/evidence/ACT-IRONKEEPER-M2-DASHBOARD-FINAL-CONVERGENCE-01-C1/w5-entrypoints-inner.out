@@ -1,0 +1,14 @@
+PASS E01 declared=ACCEPT observed=ACCEPT reason=UNEXPLAINED
+PASS E02 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS E03 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS E04 declared=ACCEPT observed=ACCEPT reason=UNEXPLAINED
+PASS E05 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS E06 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS E07 declared=ACCEPT observed=ACCEPT reason=UNEXPLAINED
+PASS E08 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS E09 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS E10 declared=ACCEPT observed=ACCEPT reason=UNEXPLAINED
+PASS E11 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS E12 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS E13 declared=REFUSE observed=REFUSE reason=CAUSAL (NOT-DISCRIMINATED reported, no DISCRIMINATED line)
+passed: 13  failed: 0

@@ -1,0 +1,13 @@
+ok   N01  two 1 TiB devices -> 2.00 TiB
+ok   N02  exact=9007199254740994 float=9007199254740992
+ok   N03  sum=18014398509481989
+ok   N04  raw capacity - observed for 1 of 2 devices
+ok   N05  1.00 TiB / raw detected capacity over 1 of 4 devices, accumulated exactly (1099511627776 by
+ok   N06  1 TiB -> 1.00, 2 TiB + 1 byte -> 2.00
+ok   N07  raw capacity - observed for 1 of 2 devices
+ok   N08  coverage=100.00% verdict=Incomplete
+ok   N09  attention sas badge=pill t-sas nvme badge=pill t-nvme
+NOTE N10  the transport-colour contrast witnesses are Nim unit tests
+NOTE N10  (tests/unit/dashboard_badge_tests.nim) executed by gate_build_test;
+NOTE N10  they are NOT re-implemented here and are PENDING_GATE, not PASS.
+passed: 9  failed: 0

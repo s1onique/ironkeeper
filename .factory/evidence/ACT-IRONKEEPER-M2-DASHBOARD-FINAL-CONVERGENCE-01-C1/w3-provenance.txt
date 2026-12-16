@@ -1,0 +1,17 @@
+subject_commit=2df9a0fffbb3c47341cd5611731449c686a7f6d3
+subject_tree=8457c224b805975d39aac72d61fdb8b5f1007b9e
+tree_dirty=0
+nim_pinned=Nim Compiler Version 2.4.2 [Linux: amd64]
+nimble_pinned=nimble v0.26.2 compiled at 2026-11-13 06:38:39
+nim_on_campaign_path=/root/nim-2.4.2/bin/nim
+validator=python -m check_jsonschema, version 0.31.2
+gitleaks=8.30.1
+deps=/opt/nimdeps/jschema/src
+kernel=Linux 7.0.2-6-pve x86_64
+ironkeeper_sha256=f4fefdc0be29f307249180621ea4f55d50d56d47e62eddbb0b0e7e92241ea082
+ironkeeper_testing_sha256=62d62de613ed9d19d5de24a40a1518bfc550a73732f03bf56e1bc0b861d8a2d4
+build_variant={"name":"ironkeeper","version":"0.1.0-dev","schema_versions":[1],"contract":"https://json-schema.org/draft/2020-12/schema","build_variant":"production","source_commit":"2df9a0fffbb3c47341cd5611731449c686a7f6d3","source_qualified":true}
+blkid_linkage=libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1
+writing_interfaces=0
+seam_prod=0
+seam_testing=1

@@ -1,0 +1,17 @@
+CP00c PASS the campaign target is the authorized isolated candidate
+CP00 PASS the isolated candidate restarted and serves
+CP01 PASS job-synthetic-cp01: available=True durability=unverified
+CP03 PASS job-synthetic-cp03: available=True durability=acknowledged
+CP04 PASS job-synthetic-cp04: available=True durability=unverified
+CP05 PASS job-synthetic-cp05: available=True durability=unverified
+CP06 PASS job-synthetic-cp06: available=True durability=failed
+CP07 PASS job-synthetic-cp07: available=False durability=unavailable
+CP02 PASS the acknowledged publication is visible with its sequence and exact covered bytes
+CP02b PASS the receipt acknowledges the digest independently computed from the publication bytes
+CP05b PASS an invalid digest and an unavailable digest are distinguished by their stated reasons
+CP00b PASS the isolated candidate restarted a second time
+CP-R1 PASS every case was observed before and after the restart and its availability, durability, covered bytes and publication sequence are identical
+CP-R2 PASS the publication bytes were not rewritten: every digest recomputed in the candidate's own state path equals the digest computed at publication
+CP-R2b PASS the digest recomputation used a candidate-owned state path
+CP08 PASS the historical job's own recorded projection is unchanged and production evidence is untouched, with the stable members required and both observations acquired
+passed: 16  failed: 0

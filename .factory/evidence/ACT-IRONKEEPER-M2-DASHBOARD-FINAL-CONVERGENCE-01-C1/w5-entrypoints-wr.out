@@ -1,0 +1,14 @@
+PASS WR01 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR02 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR03 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR04 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR05 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR06 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR07 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR08 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR09 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR10 declared=REFUSE observed=REFUSE reason=CAUSAL
+PASS WR11 declared=ACCEPT observed=ACCEPT reason=UNEXPLAINED
+PASS WR12 declared=ACCEPT observed=ACCEPT reason=UNEXPLAINED
+passed: 12
+failed: 0

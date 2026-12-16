@@ -1,0 +1,11 @@
+F31-R00 PASS the campaign target is the authorized isolated candidate
+F31-R11a PASS candidate-owned jobs were built
+F31-R11restart PASS the candidate restarted successfully
+F31-R11 PASS the candidate service remains available after ingesting a malformed durable submission
+F31-R08 INCONCLUSIVE the request claim roster was not observable, so no conservation is claimed [the requests directory does not exist, so nothing was observed]
+F31-R09 PASS no worker unit exists for the malformed job AND the service recorded no replay decision or launch attempt for it
+F31-R10 PASS the valid neighbouring job's identity, recorded state and checkpoint projection are unchanged, both observations acquired
+F31-R12 PASS a valid isolated submission is served on the authorized recovery path
+F31-R12b PASS the malformed durable submission is answered without being presented as admitted evidence
+F31-R13 PASS the service distinguishes a malformed durable submission from an absent job: the absent job is 404 with no document, while the malformed job is answered with a document that names it and grants it no admission
+passed: 9  failed: 0  inconclusive: 1

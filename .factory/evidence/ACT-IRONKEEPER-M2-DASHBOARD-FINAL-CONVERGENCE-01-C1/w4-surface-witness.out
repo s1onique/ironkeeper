@@ -1,0 +1,50 @@
+ok   S01  direct I/O
+ok   S02  buffered - direct I/O is disabled / unavailable
+ok   S03  100000000000 (93.1 GiB) / 900185481216 (838.4 GiB)
+ok   S04  0
+ok   S05  7
+ok   S06  unavailable
+ok   S07  900185481216 (838.4 GiB) / terminal_outcome
+ok   S08  unavailable
+ok   S13  9f2c0d7a4b1e8f36a5c9d0b7e4f1a2c3d4e5f60718293a4b5c6d7e8f90a1b2c3
+ok   S09  100.00% / Incomplete / INCOMPLETE
+ok   S10  late answer did not reach the abandoned panel
+ok   S10b  a document naming another job is not rendered against this device
+ok   S11  the receipt states no adverse reason code | the original receipt could not be read: no rou / retry=true
+ok   S12  direct I/O / 900185481216 (838.4 GiB) / INCOMPLETE
+ok   RC01  an unread cache holds nothing
+ok   RC02  a receipt naming its own job is admitted under that job
+ok   RC03  contradictory identifiers admitted=false
+ok   RC04  a diagnostic receipt admitted as surface=false
+ok   RC05  an identity-only document with the correct job is refused
+ok   RC06  a valid response is admitted after a semantically invalid one
+ok   RC19  surface family admission agrees on 9 documents
+ok   RC20  the loaded historical receipt (identity job-20261213T153619Z-0001, preserved coverage) and a supported synthetic receipt are admitted
+ok   RC33  residual admission matrix agrees on 7 envelopes
+ok   RC34  exact arithmetic and semantic matrix agrees on 6 envelopes
+ok   RC35  complete coverage with an independent INCOMPLETE verdict is admitted and its verdict is not rewritten
+ok   RC07  an established zero is a value
+ok   RC08  a missing observation is unavailable
+ok   RC09  occupancy 8 of limit 8
+ok   RC10  insertion-order eviction removed the oldest and kept the newest
+ok   RC10b  an evicted entry can be refetched
+ok   RC13  the maximum safe integer is exact
+ok   RC14  both boundaries admit exactly 19 input classes
+ok   RC15  an exact decimal string above the safe range survives
+ok   RC16  invalid decimal representations are refused
+ok   RC17  exact sums above the safe range, one term of which is a two-device sum: 18014398509481985
+ok   RC12  cache churn left the served original byte-identical (152904 characters)
+ok   RC18  population in label=true exclusion in title=true
+ok   RC21  a known surface operation with only an identifier is refused
+ok   RC22  an array-shaped coverage document is refused
+ok   RC23  complete=true beside 1 of 100 bytes is refused
+ok   RC24  complete=false beside 200 of 100 bytes and 10001 basis points is refused
+ok   RC25  a truthful partial coverage document is admitted
+ok   RC26  a padded decimal is not greater than its unpadded equal
+ok   RC27  9 is not greater than 0010, and 0010 is greater than 9
+ok   RC28  length decides magnitudes, and a padded zero equals zero
+ok   RC29  past 2^53 the exact text still decides, and uint64 max equals itself
+ok   RC30  exact integers and an established zero admitted, everything else refused
+ok   RC31  an invented operation family is not surface evidence
+ok   RC32  basis points above the maximum are refused without a completion claim
+passed: 49  failed: 0

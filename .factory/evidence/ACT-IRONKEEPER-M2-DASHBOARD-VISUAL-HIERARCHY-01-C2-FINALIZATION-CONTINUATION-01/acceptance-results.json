@@ -1,303 +1,478 @@
 {
-  "schema_version": 1,
-  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2-FINALIZATION-CONTINUATION-01",
-  "namespace_note": "Superseding matrix for the existing C201-C233 contract; no new namespace. The parent matrix at .factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2-FINALIZATION/acceptance-results.json is preserved unmodified as historical evidence and is superseded by this file. Every disposition is taken from an observation made or read back in this ACT, not from a narrative claim.",
-  "entry_head": "bd7c251b70e43e3986747ba92989a32c59aa41db",
-  "predecessor_implementation": "e819ccb105db968a890756605e3f128442d44540",
-  "final_implementation_commit": "e48c3f2a89f472d9122abab8a6afacc141b11c8c",
-  "final_implementation_tree": "444d46ec1f7299305586679341cf741b5e358b62",
-  "qualified_artifact": {
-    "sha256": "e0e8ecdef161fb2363b394e32199372a9e015fd33e473711b33f255354d5584e",
-    "bytes": 4300792,
-    "elf_build_id": "7e22292439edc4c531e0e45fd8c8ad096388aa06",
-    "variant": "production",
-    "source_qualified": true
+ "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2-FINALIZATION-CONTINUATION-01",
+ "conditions": [
+  {
+   "definition": "Entry subject reconciled and dirty implementation conserved",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w3-freeze-and-gates.md",
+   "id": "C201",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "W0: HEAD bd7c251b70e43e3986747ba92989a32c59aa41db, tree b8d84399, branch act/ironkeeper-device-ownership-safety-01, 21 dirty paths conserved by blob identity; predecessor e819ccb confirmed an ancestor",
+    "subject": "bd7c251b"
+   },
+   "remaining_limitation": "entry head bf4486c and predecessor 91e69ec7 conserved; successor committed",
+   "subject": "2df9a0f"
   },
-  "subject_served_on_19188": "e48c3f2a89f472d9122abab8a6afacc141b11c8c / e0e8ecdef161fb2363b394e32199372a9e015fd33e473711b33f255354d5584e",
-  "production_conserved": {
-    "executable_sha256": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
-    "main_pid": 1012017,
-    "surface_receipt_sha256": "09a383002d8bbe065682d30dc50ea845093190fc45382a251d780d643255f36a",
-    "diagnostic_receipt_sha256": "61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f",
-    "surface_checkpoint_sha256": "8cc1cbd82755b97fb7098daa4af07416c4045fa136c465e234136227cf02ce0e",
-    "detector_record_sha256": "9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c",
-    "authority_sha256": "868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781",
-    "registry_jobs": 4,
-    "port_19187_listeners": 0
+  {
+   "definition": "Predecessor qualification conserved",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w3-gates-campaign.log",
+   "id": "C202",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Historical eight-gate record for e819ccb preserved and not re-executed; the e819ccb candidate binary f1734ab9 was preserved at /root/irk-c2-final-historical-e819ccb/ironkeeper before replacement",
+    "subject": "e819ccb"
+   },
+   "remaining_limitation": "predecessor implementation 91e69ec7 unchanged as the conserved base",
+   "subject": "2df9a0f"
   },
-  "conditions": [
-    {
-      "id": "C201",
-      "definition": "Entry subject reconciled and dirty implementation conserved",
-      "disposition": "PASS",
-      "subject": "bd7c251b",
-      "evidence_reference": "W0: HEAD bd7c251b70e43e3986747ba92989a32c59aa41db, tree b8d84399, branch act/ironkeeper-device-ownership-safety-01, 21 dirty paths conserved by blob identity; predecessor e819ccb confirmed an ancestor",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C202",
-      "definition": "Predecessor qualification conserved",
-      "disposition": "PASS",
-      "subject": "e819ccb",
-      "evidence_reference": "Historical eight-gate record for e819ccb preserved and not re-executed; the e819ccb candidate binary f1734ab9 was preserved at /root/irk-c2-final-historical-e819ccb/ironkeeper before replacement",
-      "remaining_limitation": "Applies to e819ccb only."
-    },
-    {
-      "id": "C203",
-      "definition": "Historical acceptance claims reconciled",
-      "disposition": "PASS",
-      "subject": "C2 evidence set",
-      "evidence_reference": "Parent matrix read and preserved unmodified; this file supersedes it explicitly. Prior overclaims for C207, C209-C212, C214-C219, C222, C225, C227, C232-C233 are replaced by observed dispositions.",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C204",
-      "definition": "Enforced preview isolation established",
-      "disposition": "PASS",
-      "subject": "irk-c2-final.service",
-      "evidence_reference": "Re-verified on each successor pid (2841611, 2842287, 2847199): Uid/Gid 997/989, CapEff=0000000000000000, CapBnd=0000000000000000, NoNewPrivs=1, Seccomp=2, loopback-only 127.0.0.1:19188",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C205",
-      "definition": "Production state and socket protected",
-      "disposition": "PASS",
-      "subject": "irk-c2-final.service",
-      "evidence_reference": "Unit InaccessiblePaths = /var/lib/ironkeeper /run/ironkeeper /etc/ironkeeper /run/systemd/private /run/dbus/system_bus_socket; the preview's own state_directory is /var/lib/irk-c2-final/state",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C206",
-      "definition": "Physical devices, production authority and privileged IPC/worker launch inaccessible",
-      "disposition": "PASS",
-      "subject": "irk-c2-final.service",
-      "evidence_reference": "PrivateDevices=yes, DevicePolicy=closed, empty CapabilityBoundingSet, RestrictNamespaces, RestrictSUIDSGID. Observed consequence: a non-terminal job resolves to 'unresolved' with 'Failed to connect to system scope bus', so the privileged bus is genuinely unreachable from the unit",
-      "remaining_limitation": "Established by unreachability plus an observed failed privileged query, not by launching a worker."
-    },
-    {
-      "id": "C207",
-      "definition": "Pagination domain, including absent/empty rosters, enforced",
-      "disposition": "PASS",
-      "subject": "e0e8ecde successor",
-      "evidence_reference": "Live: PG03 negative index 400; PG04 page 41 404; PG04b page 9999 404; PG05.1-3 lexemes abc/1.5/1x 400; PG06.1-4 99999999999999999999/9223372036854775808/+2/01 refused; PG12 unknown job 404; PG13 non-diagnostic job refused; PG14 unknown receipt cannot establish a page. F28 roster semantics corrected in W1.",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C208",
-      "definition": "Deterministic 2048-event fixture committed",
-      "disposition": "PASS",
-      "subject": "tests/operational/dashboard_witness/pagination-fixture.json",
-      "evidence_reference": "Committed generator and fixture; live PG19 confirms the fixture is the independent authority for 2048 events over 41 pages",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C209",
-      "definition": "Complete 41-page roster served and conserved at final subject",
-      "disposition": "PASS",
-      "subject": "e0e8ecde successor",
-      "evidence_reference": "Live campaign 24/24: PG16 all 41 pages retrieved over actual HTTP; PG01 50 events per full page; PG02 48 on the final page; PG18 every served event equals the independent fixture field for field; PG08 no duplicates; PG09 no omissions and roster order preserved",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C210",
-      "definition": "Exact LBA, types and actual published histogram semantics conserved",
-      "disposition": "PASS",
-      "subject": "e0e8ecde successor",
-      "evidence_reference": "PG10 every served LBA is an exact decimal string; PG20 PUBLISHED lba and PG21 PUBLISHED accumulated_power_on_minutes distributions equal expectations computed independently from the fixture, never re-derived from the response; oracle controls OC00-OC23 23/23 prove the comparison rejects wrong values",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C211",
-      "definition": "Authoritative independent diagnostic dimensions",
-      "disposition": "PASS",
-      "subject": "e48c3f2a asset",
-      "evidence_reference": "F23 corrected in W1 (diagnosticDimensions/optionalCount, evidenceRetentionText, four independent populations); diagnostic witness 55/55 ADMITTED at the frozen bytes",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C212",
-      "definition": "Checkpoint publication member and validated acknowledgement correct",
-      "disposition": "PASS",
-      "subject": "e0e8ecde successor",
-      "evidence_reference": "Live CP07: the served job document refuses to bind a foreign checkpoint and names both the recorded baseline /var/lib/ironkeeper/... and the instance path; CP08: original checkpoint byte-identical to protected 8cc1cbd8.... CP01-CP06 validated at unit level by checkpoint_publication_tests 9/9 under pinned Nim 2.4.2",
-      "remaining_limitation": "CP01-CP06 were not exercised live through the served projection, because the contained instance correctly refuses identity-bound checkpoints (CP07)."
-    },
-    {
-      "id": "C213",
-      "definition": "Asynchronous focus restoration corrected",
-      "disposition": "PASS",
-      "subject": "e48c3f2a asset",
-      "evidence_reference": "Accessibility witness 16/16 ADMITTED at the frozen bytes; FO07/FO08/FO12 synchronous, FO09/FO10/FO11 deferred, FO11 supersession via watchdog",
-      "remaining_limitation": "DOM shim establishes logic only; real-browser focus remains operator-owned under C229."
-    },
-    {
-      "id": "C214",
-      "definition": "Semantic surface receipt positive admission validated",
-      "disposition": "PASS",
-      "subject": "e48c3f2a asset",
-      "evidence_reference": "F22 corrected in W2 (semantic receipt admission, surfaceEvidenceEstablished, RC21-RC25); surface witness 46/46 ADMITTED at the frozen bytes",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C215",
-      "definition": "Exact numeric representation and decimal comparison",
-      "disposition": "PASS",
-      "subject": "e48c3f2a asset",
-      "evidence_reference": "F21 canonicalDigits/exactDecimalGreater corrected in W2 with RC26-RC30; arithmetic witness 9/9 ADMITTED at the frozen bytes",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C216",
-      "definition": "Mandatory causal controls established",
-      "disposition": "PASS",
-      "subject": "e48c3f2a",
-      "evidence_reference": "All 23 reversals carry independently authored expected-failure sets and discriminate on observed-equals-declared: RUNNER_VERDICT=ADMITTED passed=23 failed=0 manifest=23, UNDECLARED=0, NOT_DISCRIMINATED=0, restored_source_digest == accepted_source_digest, reversal_remnants 0",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C217",
-      "definition": "Complete unique witness roster through real entry points and inner reversals",
-      "disposition": "PASS",
-      "subject": "e48c3f2a",
-      "evidence_reference": "prove_wr_entrypoints.sh proves WR01-WR12 through the real CLI contract (12/12); strict inner reversal runner integrated so an undeclared expected-failure set is refused before the run; positives surface 46/46, diagnostic 55/55, accessibility 16/16, arithmetic 9/9",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C218",
-      "definition": "Positive historical and synthetic RPC retrieval",
-      "disposition": "PASS",
-      "subject": "e0e8ecde successor",
-      "evidence_reference": "Unix RPC 9/9 on /run/irk-c2-final/control.sock: system.status, inventory.list, job.list, job.status for both historical jobs, attestation.report, unknown job refused (code 1003), invalid method refused (-32601), malformed framing refused",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C219",
-      "definition": "F11-F20 settled including F21-F31 residual corrections; F31 recovery and service safety established",
-      "disposition": "PASS",
-      "subject": "e48c3f2a + e0e8ecde",
-      "evidence_reference": "F21/F22/F23/F28 corrected in W1-W2; F31 ingestion crash corrected and its service-availability safety re-proven on the FINAL binary: three restart cycles with a manifest-less durable submission left the service active at e0e8ecde with neighbours still serving (events/0 200, surface job 200, receipt still 09a38300...), and no exit 70",
-      "remaining_limitation": "The malformed-versus-absent SEMANTIC distinction was not exhibited live: /api/v1/jobs/{id} publishes no submission-derived member, so a malformed and a valid submission produce byte-identical documents apart from the job id (3367 = 3367 bytes, normalised diff empty). Crash-safety is established; the semantic contrast needs a surface that projects the submission."
-    },
-    {
-      "id": "C220",
-      "definition": "Final source, witnesses, fixtures committed and frozen",
-      "disposition": "PASS",
-      "subject": "e48c3f2a89f472d9122abab8a6afacc141b11c8c",
-      "evidence_reference": "Frozen with explicit pathspecs: 28 files changed, 2501 insertions, 166 deletions; tree 444d46ec1f7299305586679341cf741b5e358b62; exact checkout on the qualification host with DIRTY=0, zero NV*.nim remnants and no generated binaries",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C221",
-      "definition": "Pinned native environment established",
-      "disposition": "PASS",
-      "subject": "lab host",
-      "evidence_reference": "Verified by executing the tools: Nim Compiler Version 2.4.2 [Linux: amd64], --mm:orc, IRK_BLKID=1, check-jsonschema 0.31.2, gitleaks 8.30.1, deps at /opt/nimdeps/jschema/src, and zero competing campaigns",
-      "remaining_limitation": "check-jsonschema and gitleaks are not on PATH; they were resolved absolutely from /root/irk-c2f-tools and exported as IRK_VALIDATOR and GITLEAKS."
-    },
-    {
-      "id": "C222",
-      "definition": "All eight mandatory gates applicable and PASS",
-      "disposition": "PASS",
-      "subject": "e48c3f2a",
-      "evidence_reference": "One supervised campaign, CAMPAIGN_COMPLETE 2026-12-16T10:38:35Z: 8 required, 8 established PASS, 0 failed, 0 unobserved, 0 waived, all EXECUTED at this commit with per-gate start/finish/exit/log digest. fault_injection 21/21 and mutation_isolation 13/13 demonstrate the gates can fail, so the eight zeros are not vacuous.",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C223",
-      "definition": "Exact qualified artifact built and staged",
-      "disposition": "PASS",
-      "subject": "e0e8ecde",
-      "evidence_reference": "Built from the clean frozen checkout with IRK_QUALIFIED_BUILD=1 (build reported embedded source subject e48c3f2a, qualified=1, dirty=0); staged at /root/ironkeeper-staging/e48c3f2a89f472d9122abab8a6afacc141b11c8c/ with MANIFEST.sha256 verified by sha256sum -c returning OK",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C224",
-      "definition": "Native linkage, detector applicability and seam exclusion",
-      "disposition": "PASS",
-      "subject": "e0e8ecde",
-      "evidence_reference": "Links /lib/x86_64-linux-gnu/libblkid.so.1 and references no blkid_do_wipe/blkid_wipe_all; seam exclusion is non-vacuous (IRONKEEPER_TEST_TOOL_DIR 0 times in production versus 1 in the testing build); seven-entry detector record 9ca2dbe6... conserved with applicability reconciled to libblkid 2.41.5, the version the host actually links",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C225",
-      "definition": "Exact qualified successor serving under effective containment",
-      "disposition": "PASS",
-      "subject": "irk-c2-final.service",
-      "evidence_reference": "On the running process, not the file on disk: /proc/2847199/exe = e0e8ecde..., Uid/Gid 997/989, CapEff=0, CapBnd=0, NoNewPrivs=1, Seccomp=2, loopback-only listener on 19188. The historical e819ccb binary was preserved to /root/irk-c2-final-historical-e819ccb/ before replacement",
-      "remaining_limitation": "The first replacement attempt failed with 'Text file busy'; only the digest re-read exposed that the old binary was still serving, and the swap was then performed stop-copy-verify-start."
-    },
-    {
-      "id": "C226",
-      "definition": "Actual HTTP and RPC campaign PASS",
-      "disposition": "PASS",
-      "subject": "e0e8ecde successor",
-      "evidence_reference": "Historical HTTP 13/13 with both protected receipts byte-identical; 41-page synthetic campaign 24/24; Unix RPC 9/9; genuine refusals for absent page, negative page, unknown job, non-diagnostic job, unknown receipt and path traversal",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C227",
-      "definition": "Actual complete restart conservation",
-      "disposition": "PASS",
-      "subject": "irk-c2-final.service",
-      "evidence_reference": "Observed after restarts (MainPID 2686081 -> 2841611 -> 2842287 -> 2847199): running digest unchanged at e0e8ecde, containment re-verified per pid, complete 41-page roster and both published histograms, both historical receipt digests byte-identical, positive RPC 9/9, CP07 classification, registry and neighbours serving",
-      "remaining_limitation": "CP01-CP06 checkpoint classifications were not re-observed after restart; only CP07 and CP08 were, as recorded in C212."
-    },
-    {
-      "id": "C228",
-      "definition": "Operator access established",
-      "disposition": "PASS",
-      "subject": "irk-c2-final.service",
-      "evidence_reference": "http://127.0.0.1:19188/ returns 200 with the dashboard (151746 bytes); the SSH forward command is documented in the staged HANDOFF.md; port 19187 verified retired with zero listeners",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C229",
-      "definition": "Browser disposition truthful",
-      "disposition": "PENDING_OPERATOR",
-      "subject": "e0e8ecde successor",
-      "evidence_reference": "No real browser was used. BROWSER_ACCEPTANCE=PENDING_OPERATOR and BROWSER_ACCEPTED=false. The JavaScriptCore witnesses are explicitly not browser acceptance, and no screenshot or accessibility-tree observation is claimed.",
-      "remaining_limitation": "B01-B24 remain operator-owned; this is the only permitted outstanding operator observation for D1."
-    },
-    {
-      "id": "C230",
-      "definition": "Evidence JSON and manifests valid",
-      "disposition": "PASS",
-      "subject": "continuation bundle",
-      "evidence_reference": "This matrix parses as JSON; its totals are computed from the entries by script rather than asserted; MANIFEST.sha256 lists every bundle file and is verified with sha256sum -c",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C231",
-      "definition": "EPICS updated and evidence committed",
-      "disposition": "PASS",
-      "subject": "EPICS.md and evidence",
-      "evidence_reference": "EPICS.md records the final subject, the F21-F31 dispositions, the eight gates, the artifact, containment, the CP and 41-page and histogram and RPC and restart results, the operator URL and the browser status; evidence committed with explicit pathspecs",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C232",
-      "definition": "Authoritative production conservation established",
-      "disposition": "PASS",
-      "subject": "ironkeeper.service",
-      "evidence_reference": "Read directly from production, not from candidate copies: executable 750e2255..., MainPID 1012017 active on 127.0.0.1:9187, registry 4 jobs, and all five protected objects byte-identical (09a38300..., 61cbc4a2..., 8cc1cbd8..., 9ca2dbe6..., 868c96cb...)",
-      "remaining_limitation": ""
-    },
-    {
-      "id": "C233",
-      "definition": "Owned engineering resources and results settled",
-      "disposition": "PASS",
-      "subject": "lab host",
-      "evidence_reference": "Owned listener population reduced from 9 to 2 by unit-name plus MainPID verification; the per-run build roots /root/irk-cp-witness and /root/irk-verify-run removed; preview test fixtures F31A-F31D removed so the operator preview serves only the synthetic 2048 job and the two historical jobs",
-      "remaining_limitation": "Retained-by-design resources (staging, gate logs, pinned toolchain, predecessor artifact, historical-binary preservation) are named in the settlement record rather than deleted."
-    }
-  ],
-  "totals": {
-    "total": 33,
-    "PASS": 32,
-    "FAIL": 0,
-    "BLOCKED": 0,
-    "NOT_EXECUTED": 0,
-    "PENDING_OPERATOR": 1,
-    "computed_from": "the conditions array of this file, by script; never asserted by prose"
+  {
+   "definition": "Historical acceptance claims reconciled",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w5-closure-reconciliation.md",
+   "id": "C203",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Parent matrix read and preserved unmodified; this file supersedes it explicitly. Prior overclaims for C207, C209-C212, C214-C219, C222, C225, C227, C232-C233 are replaced by observed dispositions.",
+    "subject": "C2 evidence set"
+   },
+   "remaining_limitation": "every prior disposition retained under prior, none erased",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Enforced preview isolation established",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-iso-containment.out",
+   "id": "C204",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Re-verified on each successor pid (2841611, 2842287, 2847199): Uid/Gid 997/989, CapEff=0000000000000000, CapBnd=0000000000000000, NoNewPrivs=1, Seccomp=2, loopback-only 127.0.0.1:19188",
+    "subject": "irk-c2-final.service"
+   },
+   "remaining_limitation": "ISO01-ISO15 passed 15 failed 0",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Production state and socket protected",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-iso-containment.out",
+   "id": "C205",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Unit InaccessiblePaths = /var/lib/ironkeeper /run/ironkeeper /etc/ironkeeper /run/systemd/private /run/dbus/system_bus_socket; the preview's own state_directory is /var/lib/irk-c2-final/state",
+    "subject": "irk-c2-final.service"
+   },
+   "remaining_limitation": "ISO06 state masked; ISO07 production socket masked and refused a real connection",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Physical devices, production authority and privileged IPC/worker launch inaccessible",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-iso-containment.out",
+   "id": "C206",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "PrivateDevices=yes, DevicePolicy=closed, empty CapabilityBoundingSet, RestrictNamespaces, RestrictSUIDSGID. Observed consequence: a non-terminal job resolves to 'unresolved' with 'Failed to connect to system scope bus', so the privileged bus is genuinely unreachable from the unit",
+    "subject": "irk-c2-final.service"
+   },
+   "remaining_limitation": "ISO09 DevicePolicy=closed, no /dev node but /dev/null; ISO10 privileged IPC masked; F31-R09 no worker unit",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Pagination domain, including absent/empty rosters, enforced",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-pagination-http.out",
+   "id": "C207",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Live: PG03 negative index 400; PG04 page 41 404; PG04b page 9999 404; PG05.1-3 lexemes abc/1.5/1x 400; PG06.1-4 99999999999999999999/9223372036854775808/+2/01 refused; PG12 unknown job 404; PG13 non-diagnostic job refused; PG14 unknown receipt cannot establish a page. F28 roster semantics corrected in W1.",
+    "subject": "e0e8ecde successor"
+   },
+   "remaining_limitation": "23/0; PG12 unknown job and PG14 unknown receipt refused",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Deterministic 2048-event fixture committed",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-pagination-http.out",
+   "id": "C208",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Committed generator and fixture; live PG19 confirms the fixture is the independent authority for 2048 events over 41 pages",
+    "subject": "tests/operational/dashboard_witness/pagination-fixture.json"
+   },
+   "remaining_limitation": "PG19 fixture is the independent authority for 2048 events over 41 pages",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Complete 41-page roster served and conserved at final subject",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-pagination-http.out",
+   "id": "C209",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Live campaign 24/24: PG16 all 41 pages retrieved over actual HTTP; PG01 50 events per full page; PG02 48 on the final page; PG18 every served event equals the independent fixture field for field; PG08 no duplicates; PG09 no omissions and roster order preserved",
+    "subject": "e0e8ecde successor"
+   },
+   "remaining_limitation": "PG16 all 41 pages over actual HTTP; PG01/PG02 40x50+48",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Exact LBA, types and actual published histogram semantics conserved",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-pagination-http.out",
+   "id": "C210",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "PG10 every served LBA is an exact decimal string; PG20 PUBLISHED lba and PG21 PUBLISHED accumulated_power_on_minutes distributions equal expectations computed independently from the fixture, never re-derived from the response; oracle controls OC00-OC23 23/23 prove the comparison rejects wrong values",
+    "subject": "e0e8ecde successor"
+   },
+   "remaining_limitation": "PG10 exact decimal lba; PG18 field-for-field; PG20/PG21 independent histograms",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Authoritative independent diagnostic dimensions",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-diagnostic-witness.out",
+   "id": "C211",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "F23 corrected in W1 (diagnosticDimensions/optionalCount, evidenceRetentionText, four independent populations); diagnostic witness 55/55 ADMITTED at the frozen bytes",
+    "subject": "e48c3f2a asset"
+   },
+   "remaining_limitation": "55/0 diagnostic population",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Checkpoint publication member and validated acknowledgement correct",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-checkpoints.out",
+   "id": "C212",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Live CP07: the served job document refuses to bind a foreign checkpoint and names both the recorded baseline /var/lib/ironkeeper/... and the instance path; CP08: original checkpoint byte-identical to protected 8cc1cbd8.... CP01-CP06 validated at unit level by checkpoint_publication_tests 9/9 under pinned Nim 2.4.2",
+    "subject": "e0e8ecde successor"
+   },
+   "remaining_limitation": "CP02 sequence and exact covered bytes; CP02b independent digest agreement",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Asynchronous focus restoration corrected",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-diagnostic-witness.out",
+   "id": "C213",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Accessibility witness 16/16 ADMITTED at the frozen bytes; FO07/FO08/FO12 synchronous, FO09/FO10/FO11 deferred, FO11 supersession via watchdog",
+    "subject": "e48c3f2a asset"
+   },
+   "remaining_limitation": "FO12 detached=true restored-the-opener=false",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Semantic surface receipt positive admission validated",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-surface-witness.out",
+   "id": "C214",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "F22 corrected in W2 (semantic receipt admission, surfaceEvidenceEstablished, RC21-RC25); surface witness 46/46 ADMITTED at the frozen bytes",
+    "subject": "e48c3f2a asset"
+   },
+   "remaining_limitation": "49/0 including RC32 basis-points refusal without a completion claim",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Exact numeric representation and decimal comparison",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-arithmetic-witness.out",
+   "id": "C215",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "F21 canonicalDigits/exactDecimalGreater corrected in W2 with RC26-RC30; arithmetic witness 9/9 ADMITTED at the frozen bytes",
+    "subject": "e48c3f2a asset"
+   },
+   "remaining_limitation": "9/0; N10 remains PENDING_GATE and is not claimed as PASS",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Mandatory causal controls established",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-reversals.out",
+   "id": "C216",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "All 23 reversals carry independently authored expected-failure sets and discriminate on observed-equals-declared: RUNNER_VERDICT=ADMITTED passed=23 failed=0 manifest=23, UNDECLARED=0, NOT_DISCRIMINATED=0, restored_source_digest == accepted_source_digest, reversal_remnants 0",
+    "subject": "e48c3f2a"
+   },
+   "remaining_limitation": "23/23 admitted, all reversals discriminated",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Complete unique witness roster through real entry points and inner reversals",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w5-entrypoints-inner.out",
+   "id": "C217",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "prove_wr_entrypoints.sh proves WR01-WR12 through the real CLI contract (12/12); strict inner reversal runner integrated so an undeclared expected-failure set is refused before the run; positives surface 46/46, diagnostic 55/55, accessibility 16/16, arithmetic 9/9",
+    "subject": "e48c3f2a"
+   },
+   "remaining_limitation": "WR 12/0 and inner 13/0 through real entry points with causal refusals",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Positive historical and synthetic RPC retrieval",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-rpc-receipts.out",
+   "id": "C218",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Unix RPC 9/9 on /run/irk-c2-final/control.sock: system.status, inventory.list, job.list, job.status for both historical jobs, attestation.report, unknown job refused (code 1003), invalid method refused (-32601), malformed framing refused",
+    "subject": "e0e8ecde successor"
+   },
+   "remaining_limitation": "27/0, request-id correlated, three receipts verified",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "F11-F20 settled including F21-F31 residual corrections; F31 recovery and service safety established",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-f31-recovery.out",
+   "id": "C219",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "F21/F22/F23/F28 corrected in W1-W2; F31 ingestion crash corrected and its service-availability safety re-proven on the FINAL binary: three restart cycles with a manifest-less durable submission left the service active at e0e8ecde with neighbours still serving (events/0 200, surface job 200, receipt still 09a38300...), and no exit 70",
+    "subject": "e48c3f2a + e0e8ecde"
+   },
+   "remaining_limitation": "F31 9 PASS 0 FAIL; R08 INCONCLUSIVE because the requests directory does not exist",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Final source, witnesses, fixtures committed and frozen",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w3-freeze-and-gates.md",
+   "id": "C220",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Frozen with explicit pathspecs: 28 files changed, 2501 insertions, 166 deletions; tree 444d46ec1f7299305586679341cf741b5e358b62; exact checkout on the qualification host with DIRTY=0, zero NV*.nim remnants and no generated binaries",
+    "subject": "e48c3f2a89f472d9122abab8a6afacc141b11c8c"
+   },
+   "remaining_limitation": "2df9a0f tree 8457c224 committed and clean",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Pinned native environment established",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w3-provenance.txt",
+   "id": "C221",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Verified by executing the tools: Nim Compiler Version 2.4.2 [Linux: amd64], --mm:orc, IRK_BLKID=1, check-jsonschema 0.31.2, gitleaks 8.30.1, deps at /opt/nimdeps/jschema/src, and zero competing campaigns",
+    "subject": "lab host"
+   },
+   "remaining_limitation": "Nim 2.4.2, nimble 0.26.2, deps /opt/nimdeps/jschema/src, validator 0.31.2, gitleaks 8.30.1",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "All eight mandatory gates applicable and PASS",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w3-gates-campaign.log",
+   "id": "C222",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "One supervised campaign, CAMPAIGN_COMPLETE 2026-12-16T10:38:35Z: 8 required, 8 established PASS, 0 failed, 0 unobserved, 0 waived, all EXECUTED at this commit with per-gate start/finish/exit/log digest. fault_injection 21/21 and mutation_isolation 13/13 demonstrate the gates can fail, so the eight zeros are not vacuous.",
+    "subject": "e48c3f2a"
+   },
+   "remaining_limitation": "all eight gates exit 0; campaign done 17:18:29",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Exact qualified artifact built and staged",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w3-provenance.txt",
+   "id": "C223",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Built from the clean frozen checkout with IRK_QUALIFIED_BUILD=1 (build reported embedded source subject e48c3f2a, qualified=1, dirty=0); staged at /root/ironkeeper-staging/e48c3f2a89f472d9122abab8a6afacc141b11c8c/ with MANIFEST.sha256 verified by sha256sum -c returning OK",
+    "subject": "e0e8ecde"
+   },
+   "remaining_limitation": "executable f4fefdc0be29f307249180621ea4f55d50d56d47e62eddbb0b0e7e92241ea082 staged at /usr/local/lib/irk-c2-final",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Native linkage, detector applicability and seam exclusion",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w3-provenance.txt",
+   "id": "C224",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Links /lib/x86_64-linux-gnu/libblkid.so.1 and references no blkid_do_wipe/blkid_wipe_all; seam exclusion is non-vacuous (IRONKEEPER_TEST_TOOL_DIR 0 times in production versus 1 in the testing build); seven-entry detector record 9ca2dbe6... conserved with applicability reconciled to libblkid 2.41.5, the version the host actually links",
+    "subject": "e0e8ecde"
+   },
+   "remaining_limitation": "libblkid.so.1 resolved, 0 writing interfaces, seam 0 prod vs 1 testing",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Exact qualified successor serving under effective containment",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-served-and-campaigns.md",
+   "id": "C225",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "On the running process, not the file on disk: /proc/2847199/exe = e0e8ecde..., Uid/Gid 997/989, CapEff=0, CapBnd=0, NoNewPrivs=1, Seccomp=2, loopback-only listener on 19188. The historical e819ccb binary was preserved to /root/irk-c2-final-historical-e819ccb/ before replacement",
+    "subject": "irk-c2-final.service"
+   },
+   "remaining_limitation": "served at 127.0.0.1:19188; startup line binds source 2df9a0f to executable f4fefdc0",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Actual HTTP and RPC campaign PASS",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-rpc-receipts.out",
+   "id": "C226",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Historical HTTP 13/13 with both protected receipts byte-identical; 41-page synthetic campaign 24/24; Unix RPC 9/9; genuine refusals for absent page, negative page, unknown job, non-diagnostic job, unknown receipt and path traversal",
+    "subject": "e0e8ecde successor"
+   },
+   "remaining_limitation": "HTTP 23/0 and RPC 27/0 against the served successor",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Actual complete restart conservation",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-restart-conservation.txt",
+   "id": "C227",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Observed after restarts (MainPID 2686081 -> 2841611 -> 2842287 -> 2847199): running digest unchanged at e0e8ecde, containment re-verified per pid, complete 41-page roster and both published histograms, both historical receipt digests byte-identical, positive RPC 9/9, CP07 classification, registry and neighbours serving",
+    "subject": "irk-c2-final.service"
+   },
+   "remaining_limitation": "only device/observed/observed_at differs; substantive members identical; CP-R1/CP-R2",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Operator access established",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-iso-containment.out",
+   "id": "C228",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "http://127.0.0.1:19188/ returns 200 with the dashboard (151746 bytes); the SSH forward command is documented in the staged HANDOFF.md; port 19187 verified retired with zero listeners",
+    "subject": "irk-c2-final.service"
+   },
+   "remaining_limitation": "ISO12 listener only 127.0.0.1:19188; ISO14 own socket reachable",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Browser disposition truthful",
+   "disposition": "PENDING_OPERATOR",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w5-closure-reconciliation.md",
+   "id": "C229",
+   "prior": {
+    "disposition": "PENDING_OPERATOR",
+    "evidence_reference": "No real browser was used. BROWSER_ACCEPTANCE=PENDING_OPERATOR and BROWSER_ACCEPTED=false. The JavaScriptCore witnesses are explicitly not browser acceptance, and no screenshot or accessibility-tree observation is claimed.",
+    "subject": "e0e8ecde successor"
+   },
+   "remaining_limitation": "browser disposition is operator-owned; not self-attested",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Evidence JSON and manifests valid",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/MANIFEST.sha256",
+   "id": "C230",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "This matrix parses as JSON; its totals are computed from the entries by script rather than asserted; MANIFEST.sha256 lists every bundle file and is verified with sha256sum -c",
+    "subject": "continuation bundle"
+   },
+   "remaining_limitation": "ledger JSON validated and manifests generated with full coverage",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "EPICS updated and evidence committed",
+   "disposition": "PASS",
+   "evidence_reference": "EPICS.md",
+   "id": "C231",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "EPICS.md records the final subject, the F21-F31 dispositions, the eight gates, the artifact, containment, the CP and 41-page and histogram and RPC and restart results, the operator URL and the browser status; evidence committed with explicit pathspecs",
+    "subject": "EPICS.md and evidence"
+   },
+   "remaining_limitation": "EPICS.md updated to agree with this ledger",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Authoritative production conservation established",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w4-iso-containment.out",
+   "id": "C232",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Read directly from production, not from candidate copies: executable 750e2255..., MainPID 1012017 active on 127.0.0.1:9187, registry 4 jobs, and all five protected objects byte-identical (09a38300..., 61cbc4a2..., 8cc1cbd8..., 9ca2dbe6..., 868c96cb...)",
+    "subject": "ironkeeper.service"
+   },
+   "remaining_limitation": "ISO15 ironkeeper.service still active; production 0 synthetic jobs",
+   "subject": "2df9a0f"
+  },
+  {
+   "definition": "Owned engineering resources and results settled",
+   "disposition": "PASS",
+   "evidence_reference": ".factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1/w5-closure-reconciliation.md",
+   "id": "C233",
+   "prior": {
+    "disposition": "PASS",
+    "evidence_reference": "Owned listener population reduced from 9 to 2 by unit-name plus MainPID verification; the per-run build roots /root/irk-cp-witness and /root/irk-verify-run removed; preview test fixtures F31A-F31D removed so the operator preview serves only the synthetic 2048 job and the two historical jobs",
+    "subject": "lab host"
+   },
+   "remaining_limitation": "8 candidate fixtures retained under contained authority; rollback artefact retained",
+   "subject": "2df9a0f"
   }
+ ],
+ "entry_head": "bf4486cadcd7f08f0fc71aa1dc52dfda3e0ab760",
+ "final_implementation_commit": "2df9a0fffbb3c47341cd5611731449c686a7f6d3",
+ "final_implementation_tree": "8457c224b805975d39aac72d61fdb8b5f1007b9e",
+ "namespace_note": "Superseding matrix for the existing C201-C233 contract; no new namespace. The parent matrix at .factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2-FINALIZATION/acceptance-results.json is preserved unmodified as historical evidence and is superseded by this file. Every disposition is taken from an observation made or read back in this ACT, not from a narrative claim.",
+ "predecessor_implementation": "91e69ec7ee386b90b8c4c25e4668bc7e88f37290",
+ "production_conserved": {
+  "authority_sha256": "868c96cb00e45f5858ff6c7d7b439123b7fedafb6413a54aec45d212e2209781",
+  "detector_record_sha256": "9ca2dbe6f7aeb8ba19395c06f7ba1d4398844d3cba58fe1a0f3f7205a27da06c",
+  "diagnostic_receipt_sha256": "61cbc4a2cb860cfe01d823c040873bbbb377e2d6288bc408c25a3bdbc2ec548f",
+  "executable_sha256": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1",
+  "main_pid": 1012017,
+  "port_19187_listeners": 0,
+  "registry_jobs": 4,
+  "surface_checkpoint_sha256": "8cc1cbd82755b97fb7098daa4af07416c4045fa136c465e234136227cf02ce0e",
+  "surface_receipt_sha256": "09a383002d8bbe065682d30dc50ea845093190fc45382a251d780d643255f36a"
+ },
+ "qualified_artifact": {
+  "built_from": "2df9a0fffbb3c47341cd5611731449c686a7f6d3",
+  "native_linkage": "libblkid.so.1",
+  "profile": "production, no test seams",
+  "seam_occurrences": 0,
+  "sha256": "f4fefdc0be29f307249180621ea4f55d50d56d47e62eddbb0b0e7e92241ea082"
+ },
+ "reconciled_by_act": "ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1",
+ "schema_version": 1,
+ "subject_served_on_19188": {
+  "binding": "127.0.0.1:19188",
+  "executable_sha256": "f4fefdc0be29f307249180621ea4f55d50d56d47e62eddbb0b0e7e92241ea082",
+  "source_commit": "2df9a0fffbb3c47341cd5611731449c686a7f6d3",
+  "unit": "irk-c2-final.service"
+ },
+ "superseded_subject": {
+  "final_implementation_commit": "e48c3f2a89f472d9122abab8a6afacc141b11c8c",
+  "qualified_executable_sha256": "e0e8ecdef161fb2363b394e32199372a9e015fd33e473711b33f255354d5584e"
+ },
+ "totals": {
+  "BLOCKED": 0,
+  "FAIL": 0,
+  "NOT_EXECUTED": 0,
+  "PASS": 32,
+  "PENDING_OPERATOR": 1,
+  "computed_from": "the conditions array of this file, by script; never asserted by prose",
+  "total": 33
+ }
 }

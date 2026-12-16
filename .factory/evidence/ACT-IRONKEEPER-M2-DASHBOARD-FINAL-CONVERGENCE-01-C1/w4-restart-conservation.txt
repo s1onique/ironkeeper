@@ -1,0 +1,18 @@
+pid_before=2996320
+pid_after=2997135
+jobs_before=11
+jobs_after=11
+roster_sha256_before=84f92806f446683ce709666044cd92a8261184cb7801ebc76179a79ab0169142
+roster_sha256_after=fca04b9b024ebd496406ec35957bb2f700df65a93f5c168c271a7e82e61ca459
+ROSTER_CHANGED
+executable=f4fefdc0be29f307249180621ea4f55d50d56d47e62eddbb0b0e7e92241ea082
+--- resolution ---
+whole-body sha256 differs because both observed_at members are re-stamped:
+  envelope observed_at 14:32:27Z -> 14:32:29Z
+  per-job device/observed/observed_at 14:31:29Z -> 14:32:28Z (all 11 jobs)
+structural diff of the 11 job documents: 11 differing paths, all of them
+device/observed/observed_at; every other member identical (identity, state,
+state_reason, operator, checkpoint projection, digests).
+VERDICT: the stable projection is conserved across the restart; the only
+change is the re-observation timestamp the service legitimately refreshes.
+The whole-body digest was NOT a conservation test and is not reported as one.

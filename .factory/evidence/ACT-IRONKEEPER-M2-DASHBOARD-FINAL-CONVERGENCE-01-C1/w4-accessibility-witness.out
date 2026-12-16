@@ -1,0 +1,17 @@
+ok   K01  restored to a BUTTON naming wwn:naa.A
+ok   K02  restored to wwn:naa.A
+ok   K03  restored to wwn:naa.B
+ok   K04  restored to wwn:naa.A
+ok   K05  fallback is a filter control: transport
+ok   K06  replacement control was not focused; focus key=null
+ok   K07  filter focus preserved across a refresh
+ok   K08  tab focus restored to tab:surface
+ok   K09  pagination focus restored to events-next
+ok   K10  4 tabs, every aria-controls target exists
+ok   K11  4 panels, every aria-labelledby target exists
+ok   K12  1 selected, 1 visible
+ok   K13  ArrowRight selected tab:surface
+ok   K14  End->tab:evidence Home->tab:overview
+ok   K15  requests after first open=1, after re-activation=1
+ok   K16  operation control tag=BUTTON type=button
+passed: 16  failed: 0

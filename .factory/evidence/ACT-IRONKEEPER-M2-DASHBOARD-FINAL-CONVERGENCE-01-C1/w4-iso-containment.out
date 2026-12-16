@@ -1,0 +1,23 @@
+PASS ISO01 runs as uid=997 gid=989 (irk-c2final:irk-c2final), not root
+PASS ISO02 CapEff and CapBnd are both empty: no capability can be regained
+PASS ISO03 NoNewPrivs=1 observed in /proc and declared by the unit
+PASS ISO04 Seccomp=2 with 9 loaded filter(s): the filter is enforced, not declared
+PASS ISO05 ReadWritePaths=/var/lib/irk-c2-final and only irk-c2final may write it
+PASS ISO06 production state /var/lib/ironkeeper is masked and exposes no content inside the unit namespace
+PASS ISO07 production control socket /run/ironkeeper/control.sock is masked and refused a real connection: REFUSED PermissionError
+PASS ISO08 production configuration/authority root /etc/ironkeeper is masked and exposes no content, including future files
+PASS ISO09 DevicePolicy=closed and the process holds no /dev node except /dev/null
+PASS ISO10 systemd private socket and the system D-Bus socket are masked and inaccessible
+PASS ISO11 5 descriptor(s) and none reaches production state, production config or a block device
+PASS ISO12 listens only on 127.0.0.1:19188: 127.0.0.1:19188
+PASS ISO13 the preview can read its own state root /var/lib/irk-c2-final
+PASS ISO14 own control socket /run/irk-c2-final/control.sock exists, is owned by uid 997, and is reachable by the service
+PASS ISO15 declared hardening holds and ironkeeper.service is still active (production conserved)
+UNSET ProtectKernelTunables ProtectKernelTunables is not configured on irk-c2-final.service
+UNSET ProtectKernelModules ProtectKernelModules is not configured on irk-c2-final.service
+UNSET ProtectControlGroups ProtectControlGroups is not configured on irk-c2-final.service
+UNSET LockPersonality LockPersonality is not configured on irk-c2-final.service
+UNSET MemoryDenyWriteExecute MemoryDenyWriteExecute is not configured on irk-c2-final.service
+UNSET RemoveIPC RemoveIPC is not configured on irk-c2-final.service
+passed: 15
+failed: 0

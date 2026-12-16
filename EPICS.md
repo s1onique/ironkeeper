@@ -3224,3 +3224,97 @@ Next unfinished product work (not started by this ACT, in order):
 4. Bounded concurrent disk qualification.
 5. Remaining seven SAS disks.
 6. M2 closure.
+
+## ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01-C1 (2026-12-16)
+
+IRK-19 continuation to **actual delivery**. Bounded residual corrections were made
+and then the successor itself was frozen, gated, built, staged and exercised. This
+section supersedes the tally recorded for
+`ACT-IRONKEEPER-M2-DASHBOARD-FINAL-CONVERGENCE-01` above (19 PASS / 13
+NOT_EXECUTED): that was the state before the native qualification was executed, and
+it is preserved as history rather than restated as current.
+
+- Implementation subject (frozen): `2df9a0fffbb3c47341cd5611731449c686a7f6d3`,
+  tree `8457c224b805975d39aac72d61fdb8b5f1007b9e`, clean tree. Entry head
+  `bf4486cadcd7f08f0fc71aa1dc52dfda3e0ab760` and predecessor implementation
+  `91e69ec7ee386b90b8c4c25e4668bc7e88f37290` conserved.
+- Corrections carried by this subject: residual receipt admission closed at the real
+  admission path (`receiptCachePut/Get` → `surfaceCoverageConsistent`, all consumed
+  quantity members validated, completion claim requiring both counts present, equal
+  by canonical magnitude and non-vacuous capacity); F31 oracle defects repaired
+  (failed observation no longer becomes an empty roster, conservation requires both
+  observations, neighbour preservation requires real neighbours, expected identity
+  and mandatory state members required, restart success established,
+  malformed-versus-absent contrast exhibited); CP02b/CP-R1/CP-R2/CP08 assertions
+  strengthened with independent digest recomputation and candidate-owned paths;
+  candidate containment admitted before any fixture write or restart; RPC framing
+  reconciled against the real socket contract with per-request id correlation;
+  reversal entry points judged by causal refusal rather than bare non-zero exit.
+- Native qualification environment (recovered, not provisioned new): laboratory host
+  `pve`, Nim `2.4.2`, nimble `0.26.2`, dependencies `/opt/nimdeps/jschema/src`,
+  validator `check-jsonschema 0.31.2`, scanner `gitleaks 8.30.1`, native backend
+  `IRK_BLKID=1`.
+- Native gates: **all eight executed at this exact subject, each exit 0** —
+  `gate_build_test`, `gate_schema_drift`, `gate_independent_check`,
+  `gate_secret_scan`, `gate_mutation_isolation`, `gate_storage_non_vacuity`,
+  `gate_requalification_decision`, `gate_fault_injection` (campaign ended
+  `2026-12-16T17:18:29+03:00`; `27 restored mutation(s) discharged`; 62 controlled
+  mutation witnesses failed as expected; `21/0` fail-closed requalification).
+- Qualified production artefact: `f4fefdc0be29f307249180621ea4f55d50d56d47e62eddbb0b0e7e92241ea082`,
+  `build_variant=production`, `source_qualified=true`, resolves
+  `libblkid.so.1`, references no libblkid metadata-writing interface, and carries
+  **0** `IRONKEEPER_TEST_TOOL_DIR` occurrences against **1** in
+  `build/ironkeeper-testing` (the non-vacuity control).
+- Preview: `127.0.0.1:19188` now serves **that** executable under the unchanged
+  contained unit `irk-c2-final.service`; the predecessor bytes are preserved as the
+  rollback artefact `ironkeeper.rollback-e0e8ecde`. Containment re-established
+  read-only as ISO01–ISO15 `passed: 15 failed: 0` — empty capability sets,
+  `NoNewPrivs=1`, 9 seccomp filters, production state/config/socket masked with the
+  production socket refusing a real connection, `DevicePolicy=closed` with no device
+  node but `/dev/null`, listener scope only `127.0.0.1:19188`, and
+  `ironkeeper.service` still active. Six unhardened dimensions are reported `UNSET`,
+  not counted as passes.
+- Integrated campaigns against the served successor: surface **49/0**, arithmetic
+  **9/0** (N10 stays `PENDING_GATE`), diagnostic **55/0**, accessibility **16/0**,
+  reversals **23/23 all discriminated**, real-HTTP pagination **23/0** (2 048 events
+  over 41 pages, field-for-field against the independent fixture, both published
+  histograms equal to independently computed expectations, exact decimal LBAs, no
+  duplication or omission, every refusal case), checkpoints **16/0** including
+  `CP00c` containment admission, `CP02b` independent digest agreement, `CP-R1`
+  before/after identity and `CP-R2` byte stability, F31 **9 PASS / 0 FAIL**, three
+  positive RPC receipts **27/0** with every request id answered.
+- **Canonical ledger reconciled in place** (no competing authority):
+  `.factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2-FINALIZATION-CONTINUATION-01/acceptance-results.json`
+  — all 33 conditions C201–C233 re-dispositioned against this subject, each retaining
+  its predecessor disposition under `prior`. Totals computed from the conditions
+  array: **33 total, 32 PASS, 0 FAIL, 0 BLOCKED, 0 NOT_EXECUTED, 1
+  PENDING_OPERATOR**.
+- **Limitations carried openly, not converted into passes:** `F31-R08` is
+  `INCONCLUSIVE` because the request-claim roster directory does not exist, and
+  manufacturing it would fabricate the observation being measured; `PG13` is
+  `NOT_ESTABLISHED` because no served job publishes a diagnostic classification, so
+  no non-diagnostic control job could be nominated; six trailing-blank-line
+  whitespace occurrences remain in historical evidence and are deliberately retained
+  because rewriting them would change committed evidence bytes and their recorded
+  digests (the ACT's count of seven was not reproduced — six were found and are
+  enumerated); the "five changed historical manifest entries" do not reproduce as
+  digest drift (all seven incumbent manifests verify with zero mismatches), and the
+  discrepancy class that *does* reproduce is manifest **coverage** in two historical
+  directories, recorded rather than repaired by rewriting their manifests.
+- Owned resources settled: the eight synthetic candidate fixture jobs are
+  **deliberately retained** under the contained preview authority (production
+  carries **0** synthetic jobs and no production object was written); the rollback
+  artefact is retained as the rollback point.
+- Operator acceptance (C229) remains **operator-owned** and is not self-attested;
+  the supplied screenshots remain partial predecessor visual evidence. Production
+  deployment remains **unauthorised**, physical SAS qualification was **not started**
+  in this ACT, and `sas-used-v2` remains **inactive**.
+
+Next unfinished product work (unchanged, not started by this ACT, in order):
+1. Length-aware physical SAS diagnostic acquisition.
+2. Capability-aware `sas-used-v2`.
+3. Per-device maintenance authority.
+4. Bounded concurrent disk qualification.
+5. Remaining seven SAS disks.
+6. M2 closure.
+

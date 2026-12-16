@@ -1,0 +1,29 @@
+RPC00 PASS one request framing yields exactly one correlated response document and no second document
+RPC01 PASS system.status answers a result
+RPC02 PASS inventory.list answers a result with a devices member
+RPC03 PASS job.list answers a result and lists the valid jobs
+RPC04.0 PASS job.status answers for job-synthetic-cp01
+RPC05.0 PASS attestation.report RETURNS a receipt for job-synthetic-cp01
+RPC06.0 PASS the returned receipt names the job that was asked for
+RPC04.1 PASS job.status answers for job-synthetic-cp03
+RPC05.1 PASS attestation.report RETURNS a receipt for job-synthetic-cp03
+RPC06.1 PASS the returned receipt names the job that was asked for
+RPC04.2 PASS job.status answers for job-synthetic-f31-good
+RPC05.2 PASS attestation.report RETURNS a receipt for job-synthetic-f31-good
+RPC06.2 PASS the returned receipt names the job that was asked for
+RPC09 PASS an unknown job is refused with the unknown-job code
+RPC10 PASS an unknown method is refused with method-not-found
+RPC11 PASS malformed framing is refused with a parse error
+RPC-ID PASS system.status answered the id it was asked for (1)
+RPC-ID PASS inventory.list answered the id it was asked for (2)
+RPC-ID PASS job.list answered the id it was asked for (3)
+RPC-ID PASS job.status answered the id it was asked for (10)
+RPC-ID PASS attestation.report answered the id it was asked for (20)
+RPC-ID PASS job.status answered the id it was asked for (11)
+RPC-ID PASS attestation.report answered the id it was asked for (21)
+RPC-ID PASS job.status answered the id it was asked for (12)
+RPC-ID PASS attestation.report answered the id it was asked for (22)
+RPC-ID PASS attestation.report answered the id it was asked for (90)
+RPC-ID PASS no.such.method answered the id it was asked for (91)
+passed: 27
+failed: 0

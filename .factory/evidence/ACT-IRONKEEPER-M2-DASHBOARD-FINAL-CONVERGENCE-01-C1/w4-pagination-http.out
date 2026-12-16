@@ -1,0 +1,26 @@
+PG19 PASS the fixture is the independent authority for 2048 events over 41 pages
+PG16 PASS all 41 pages were retrieved over actual HTTP
+PG07 PASS every served page publishes the identity it served
+PG01 PASS every full page serves exactly 50 events
+PG02 PASS the final page serves exactly 48 events
+PG18 PASS every served event equals the independent expectation field for field
+PG08 PASS no event is duplicated across the served pages
+PG09 PASS no event is omitted and the order is the roster order
+PG10 PASS every served LBA is an exact decimal string
+PG20 PASS the published lba distribution equals the independent expectation
+PG21 PASS the published accumulated_power_on_minutes distribution equals the independent expectation
+PG03 PASS a negative page index is refused
+PG04 PASS the out-of-range page 41 is refused
+PG04b PASS the out-of-range page 9999 is refused
+PG05.1 PASS the lexeme [abc] is refused
+PG05.2 PASS the lexeme [1.5] is refused
+PG05.3 PASS the lexeme [1x] is refused
+PG06.1 PASS the over-wide or non-canonical lexeme [99999999999999999999] is refused
+PG06.2 PASS the over-wide or non-canonical lexeme [9223372036854775808] is refused
+PG06.3 PASS the over-wide or non-canonical lexeme [+2] is refused
+PG06.4 PASS the over-wide or non-canonical lexeme [01] is refused
+PG12 PASS an unknown job is refused
+PG13 NOT_ESTABLISHED no non-diagnostic job was supplied
+PG14 PASS an unknown receipt cannot establish a page
+passed: 23
+failed: 0

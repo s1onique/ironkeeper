@@ -1,0 +1,56 @@
+ok   D01  capability matrix heading=true
+ok   D02  lifetime telemetry heading=true
+ok   D03  self-test heading=true
+ok   D04  exceptions heading=true
+ok   D01-mount  the report mounted and accepted the served projection
+ok   D05  original classification heading present
+ok   D06  corrected interpretation is presented as distinct evidence
+ok   D07  opened=["/api/v1/diagnostics/job-20261214T122710Z-0001/receipt"]
+ok   D08  address histogram present
+ok   D09  operating-time histogram present
+ok   D10  page 1 of 1 - 41 of 41 events
+ok   D11  surface coverage=100.00% diagnostic evidence=Partial evidence
+ok   D12  background-scan=Malformed diagnostic evidence=Partial evidence
+ok   D12-independent  a complete capture stays 'Established' while the scan page stays 'Malformed'
+ok   D13  original execution disposition=succeeded
+ok   D14  a document bound to another job, or naming a non-digest, is not admitted
+ok   D14b  a valid bound interpretation is admitted as derived evidence
+ok   D14c  an original projection survives far beyond the derived lifetime: admitted=true
+ok   D15  an absent derived report leaves the original summary standing
+ok   D16  a malformed derived report is never admitted to the positive cache
+ok   D17  pending-defect count=unavailable
+ok   D18  media verdict=Incomplete
+ok   D19  the superseded answer did not replace the current one
+ok   D20  projection requests before=4 after=4
+ok   DS01  no establishes_evidence -> null
+ok   DS02  no stated completeness is never Established -> null
+ok   DS03  stated complete completeness is Established
+ok   DS04  a cancelled run whose receipt states partial stays partial
+ok   DS05  refused execution, no observations
+ok   DS06  13 planned question(s), 13 attempted, 14 transport command(s) issued, 1 acquisition expansion(s), 13 measured observation(s)
+ok   DS07  an expansion is stated independently: 13 planned question(s), 13 attempted, 14 transport command(s) issued, 2 acquisition expansion(s), 13 measured observation(s)
+ok   DS08  same commands, different measurements: 14 transport command(s) issued, 13 measured observation(s) | 14 transport command(s) issued, 14 measured observation(s)
+ok   DS09  complete diagnostics and a malformed decoded page stay two separate facts
+ok   DS10  diagnostic=Established retention=Partial evidence
+ok   DS11  pending-defect count=unavailable
+ok   DS12  41 background events do not become a pending-defect count
+ok   DS13  media verdict=Incomplete
+ok   DS14  derived verdict=undefined
+ok   DS15  original and corrected provenance stay separate
+ok   FO00  the pager controls carry focus keys
+ok   FO01  a refresh captures the key: events-next
+ok   FO01b  restored to events-next
+ok   FO02  a stale signature did not override the operator: events-prev
+ok   FO04  focus moved outside the detail is not dragged back: 
+ok   FO13  a missing equivalent invents nothing: events-next
+ok   FO14  single flight: first refresh issued 3 request(s), a refresh begun in flight issued 0
+ok   FO03  the operator's selection survived the held answer: op-key
+ok   FO15  a refresh requested no receipt document unsolicited
+ok   FO09  detail closed before the refresh stayed closed: closed= after=
+ok   FO10  the view mode chosen during the refresh survived: list
+ok   FO07-pre  the replaced panel left the document: true
+ok   FO07  pager focus landed on the rebuilt control (found=true new node=true)
+ok   FO08  filter focus survived an inventory rebuild
+ok   FO11  the superseded answer was discarded
+ok   FO12  detached=true restored-the-opener=false
+passed: 55  failed: 0
