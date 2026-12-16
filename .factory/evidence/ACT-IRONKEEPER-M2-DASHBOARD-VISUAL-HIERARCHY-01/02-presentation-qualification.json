@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01",
+  "subject": "e6435e1a24dc15b88aaf9df68515ef5959c6f22e",
+  "method": "the real embedded script extracted from the served document and executed against the real 15-device projections; no reimplemented frontend",
+  "predecessor_witnesses": {"assertions_checked": 40, "genuine_failures": 0, "retargeted": 1},
+  "non_vacuity": {
+    "device_order_rank": "neutralising it moved the head from sdj to nvme0n1",
+    "human_text": "neutralising it removed 'Required observation unavailable' and exposed the raw mandatory_observation_missing token"
+  },
+  "ux": {
+    "UX01": "PASS", "UX02": "PASS", "UX03": "PASS", "UX04": "PASS_STRUCTURAL",
+    "UX05": "PASS", "UX06": "PASS", "UX07": "PASS", "UX08": "PASS",
+    "UX09": "PASS", "UX10": "PASS", "UX11": "PASS", "UX12": "PASS",
+    "UX13": "PASS", "UX14": "PASS", "UX15": "RETAINED_NOT_RE_EXERCISED",
+    "UX16": "RETAINED_NOT_RE_EXERCISED", "UX17": "RETAINED_NOT_RE_EXERCISED",
+    "UX18": "PASS", "UX19": "PARTIAL", "UX20": "UNEXECUTED_PENDING_OPERATOR",
+    "UX21": "UNEXECUTED_PENDING_OPERATOR", "UX22": "PASS"
+  },
+  "browser_acceptance": "PENDING_OPERATOR",
+  "large_response": "NOT_EXECUTED_DECLARED_RESIDUAL",
+  "screenshots": "NONE_CAPTURED"
+}

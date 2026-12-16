@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01",
+  "terminal_disposition": "IRONKEEPER_DASHBOARD_VISUAL_HIERARCHY_NATIVE_QUALIFICATION_INCOMPLETE",
+  "vh": {
+    "VH01": "PASS", "VH02": "PASS", "VH03": "PASS", "VH04": "PASS",
+    "VH05": "PASS", "VH06": "PASS", "VH07": "PASS", "VH08": "PASS",
+    "VH09": "PASS", "VH10": "PASS", "VH11": "UNMET_THREE_GATES_NO_TERMINAL_RESULT",
+    "VH12": "PASS", "VH13": "NOT_ESTABLISHED", "VH14": "PASS", "VH15": "PASS",
+    "VH16": "PASS", "VH17": "PASS", "VH18": "PASS_TRUTHFUL_PENDING_OPERATOR",
+    "VH19": "PARTIAL_EPICS_NOT_UPDATED", "VH20": "PARTIAL_CAMPAIGN_OUTSTANDING"
+  },
+  "gates": {"build_test": "PASS", "schema_drift": "PASS", "independent_check": "PASS", "secret_scan": "PASS", "mutation_isolation": "PASS", "storage_non_vacuity": "IN_PROGRESS", "requalification_decision": "NOT_STARTED", "fault_injection": "NOT_STARTED"},
+  "eight_gate_pass": false,
+  "staged_executable_sha256": "44300523559b85f5e46213acd3c3307abd1cb1c264de72098c5e98c5d0e94526",
+  "running_candidate": {"port": 19188, "pid": 2411402},
+  "predecessor": {"port": 19187, "pid": 2147832},
+  "production": {"port": 9187, "pid": 1012017, "sha256": "750e2255756608ceb82d820cf34374669696e5155fab54201ee4f9cd5d62b9e1", "restarted": false}
+}

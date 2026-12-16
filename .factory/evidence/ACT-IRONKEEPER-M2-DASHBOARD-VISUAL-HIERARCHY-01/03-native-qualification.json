@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01",
+  "subject": {
+    "commit": "e6435e1a24dc15b88aaf9df68515ef5959c6f22e",
+    "tree": "c85ef5c906693e8ca0ed059b612597c4cdd604ac",
+    "src": "a406d4426af5d0b7e6d170e1b4bf88cbe4fb2ae5",
+    "tests": "cbfecf9ef28a2704cfcfa9dc094cbe243e49d083",
+    "schemas": "05ceda8c2ecc2cee2eba83161fb136f13acef7ca",
+    "tools": "7a6722738cc6f6718d2a4f7ed5b88a38002c72c5"
+  },
+  "environment": {
+    "host": "192.168.50.201",
+    "platform": "Linux amd64",
+    "nim": "Nim 2.2.4 (installed at /usr/local/bin/nim; the ACT pins 2.4.2 and this host does not have it, recorded as an environment deviation)",
+    "deps_path": "/opt/nimdeps/jschema/src",
+    "irk_blkid": "1",
+    "check_jsonschema": "0.31.2 at /tmp/w5tools/check-jsonschema (sha256 3fc0916868904cdd9fdd7950f1e4728083a000a395e357753fea9b3b7013c95f)",
+    "gitleaks": "8.30.1 at /tmp/w5tools/gitleaks (sha256 88f91962aa2f93ac6ab281d553b9e125f5197bbbce38f9f2437f7299c32e5509)"
+  },
+  "campaign": {
+    "root": "/root/irk-m2vh-campaign-e6435e1",
+    "script": "run.sh",
+    "log": "campaign.log",
+    "worktree": "/root/irk-m2vh-e6435e1",
+    "worktree_state": "clean clone from a Git bundle, detached at the frozen commit, all five subtree identities reproduced",
+    "started": "2026-12-16T03:16:02+03:00",
+    "continuation": "watch campaign.log for the line 'campaign done'; the remaining gates run automatically in sequence"
+  },
+  "gates": [
+    {
+      "id": "gate_build_test",
+      "status": "PASS_EXECUTED",
+      "detail": "typecheck main/unit/contract/integration, build, test-unit, test-contract, test-integration, 4 concurrent unit runs and 2 concurrent integration runs"
+    },
+    {
+      "id": "gate_schema_drift",
+      "status": "PASS_EXECUTED",
+      "detail": "schema-drift clean"
+    },
+    {
+      "id": "gate_independent_check",
+      "status": "PASS_EXECUTED",
+      "detail": "independent-validator PASS with check-jsonschema 0.31.2 after PATH was supplied; the first attempt failed only because the tool was not on PATH"
+    },
+    {
+      "id": "gate_secret_scan",
+      "status": "PASS_EXECUTED",
+      "detail": "380 commits and 13.93 MB scanned, no findings, after the gate was given an absolute gitleaks path because it tests [ -x \"$GITLEAKS\" ] against the working directory rather than PATH"
+    },
+    {
+      "id": "gate_mutation_isolation",
+      "status": "PASS_EXECUTED",
+      "detail": "13 checks passed, 0 failed, every injected interruption contained"
+    },
+    {
+      "id": "gate_storage_non_vacuity",
+      "status": "IN_PROGRESS_NO_TERMINAL_RESULT",
+      "detail": "executing its witness list for over an hour with 40+ passing witnesses and a live unit_tests child; slow because each witness builds and runs a test binary, not hung"
+    },
+    {
+      "id": "gate_requalification_decision",
+      "status": "NOT_STARTED",
+      "detail": "queued behind gate_storage_non_vacuity in the same campaign script"
+    },
+    {
+      "id": "gate_fault_injection",
+      "status": "NOT_STARTED",
+      "detail": "queued behind gate_storage_non_vacuity in the same campaign script"
+    }
+  ],
+  "eight_gate_pass": false,
+  "failed_gates": 0,
+  "waived_gates": 0,
+  "terminal_disposition_consequence": "IRONKEEPER_DASHBOARD_VISUAL_HIERARCHY_NATIVE_QUALIFICATION_INCOMPLETE",
+  "notes": [
+    "Six gates have terminal results and none of them failed; three lack terminal verdicts.",
+    "An eight-gate PASS is therefore not claimed and VH11 is unmet. No gate was waived and no PASS was carried forward by assumption.",
+    "The two first-attempt tool failures were PATH and resolution defects in the invocation, not product failures, and are recorded as such rather than suppressed."
+  ]
+}
