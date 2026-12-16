@@ -105,4 +105,3 @@ listener still loopback-only; production unchanged (executable
 its baseline names the production path and the conservation binding correctly
 refuses to bind the candidate copy. CP03-CP07 are not established. Production
 deployment remains unauthorised.
-

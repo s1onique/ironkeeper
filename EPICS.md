@@ -3112,3 +3112,85 @@ M2 is **not** complete. `GO_OWNERSHIP_SAFETY` is **not** claimed.
   `C204` (enforced preview isolation); nothing downstream of it can be claimed
   until a real containment boundary exists.
 
+## ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2-FINALIZATION-CONTINUATION-01 — correction closure and qualified delivery
+
+Parent: `…-C2-FINALIZATION` (last disposition D4). Final disposition: **D2 —
+`IRONKEEPER_DASHBOARD_SERVING_CONTRACT_INCOMPLETE`**, because one service-level
+semantic witness and the operator browser observation remain outstanding. This
+section records the final subject; it does not claim M2 closure.
+
+* **Final source and freeze:** commit
+  `e48c3f2a89f472d9122abab8a6afacc141b11c8c`, tree
+  `444d46ec1f7299305586679341cf741b5e358b62`, 28 files, +2501/−166, committed with
+  explicit pathspecs on `act/ironkeeper-device-ownership-safety-01`. The exact
+  checkout was materialised on the lab host from a git bundle and verified
+  byte-for-byte (`DIRTY=0`, zero `NV*.nim` remnants, no generated binaries).
+* **Product corrections settled:** F21 canonical decimals, F22 semantic surface
+  receipt admission, F23 independent diagnostic dimensions, F28 absent/empty
+  roster semantics, F31 ingestion crash. All 23 reversals declare independent
+  expected-failure sets and discriminate on observed-equals-declared
+  (`passed=23 failed=0 manifest=23`, `UNDECLARED=0`, `NOT_DISCRIMINATED=0`,
+  sources restored byte-identically). WR01–WR12 are proven through the real CLI
+  entry points (12/12). Positives at the frozen bytes: surface 46/46, diagnostic
+  55/55, accessibility 16/16, arithmetic 9/9.
+* **Eight mandatory gates:** one supervised campaign at the frozen commit —
+  **8 required, 8 established PASS, 0 failed, 0 unobserved, 0 waived**, all
+  EXECUTED (none carried forward), each with start/finish/exit/log digest
+  (`CAMPAIGN_COMPLETE 2026-12-16T10:38:35Z`). `fault_injection` 21/21 and
+  `mutation_isolation` 13/13 demonstrate the gates can fail, so the result is not
+  vacuous. Pinned environment verified by execution: Nim 2.4.2 (Linux amd64),
+  `--mm:orc`, `IRK_BLKID=1`, check-jsonschema 0.31.2, gitleaks 8.30.1 — the
+  latter two are not on `PATH` and were supplied as absolute paths.
+* **Qualified artefact:** `e0e8ecdef161fb2363b394e32199372a9e015fd33e473711b33f255354d5584e`,
+  4,300,792 bytes, ELF 64-bit PIE, Build ID `7e22292439edc4c531e0e45fd8c8ad096388aa06`,
+  production variant, native `/lib/x86_64-linux-gnu/libblkid.so.1` linkage with
+  no metadata-writing interface, and non-vacuous seam exclusion
+  (`IRONKEEPER_TEST_TOOL_DIR` 0× production vs 1× in the testing build). Staged
+  under `/root/ironkeeper-staging/<commit>/` with `MANIFEST.sha256` verified.
+  Seven-entry detector record conserved and its applicability reconciled to the
+  host's libblkid 2.41.5.
+* **Contained serving:** `irk-c2-final.service` serves this exact binary at
+  `127.0.0.1:19188` as UID/GID 997/989 with all capability sets zero,
+  `NoNewPrivs=1`, `Seccomp=2`, `PrivateDevices`, `DevicePolicy=closed`, and the
+  production state/authority paths plus privileged systemd/D-Bus sockets masked.
+  **Port 19187 is retired** (zero listeners) and was never restarted. The
+  historical `e819ccb` binary (`f1734ab9…`) was preserved before replacement.
+* **Campaigns on the successor:** historical HTTP 13/13 with both protected
+  receipts byte-identical (`09a38300…`, `61cbc4a2…`); the 41-page synthetic
+  roster 24/24 (50 events per full page, 48 on the tail, every event equal to the
+  independent fixture field-for-field, no duplicates or omissions, exact decimal
+  LBAs) with **both published histograms** equal to independently computed
+  expectations, and oracle controls 23/23 proving the comparison rejects wrong
+  values; Unix RPC 9/9 including unknown-job, invalid-method and
+  malformed-framing refusals; CP07 foreign-identity refusal observed live. All
+  re-observed after restart with the running digest unchanged (`e0e8ecde…`).
+* **Known limitation carried openly:** F31's crash is fixed and its
+  service-availability safety is re-proven on the final binary (three restart
+  cycles with a manifest-less durable submission, no exit 70, neighbours still
+  serving), but the malformed-versus-absent *semantic* contrast is not exhibited
+  live because `/api/v1/jobs/{id}` publishes no submission-derived member — a
+  malformed and a valid submission yield byte-identical documents apart from the
+  job id. CP01–CP06 remain unit-level only, for the same identity-binding reason.
+* **Operator URL:** `http://127.0.0.1:19188/` — forward with
+  `ssh -N -o ExitOnForwardFailure=yes -L 19188:127.0.0.1:19188 root@192.168.50.201`.
+  Stop procedure is identity-scoped: `systemctl stop irk-c2-final.service`. Never
+  signal a historical PID and never touch `ironkeeper.service` or port 9187.
+* **Browser acceptance:** `BROWSER_ACCEPTANCE=PENDING_OPERATOR`,
+  `BROWSER_ACCEPTED=false`. No browser was exercised; the JavaScriptCore
+  witnesses are not browser acceptance; no `B01`–`B24` observation is claimed.
+* **Production conservation:** executable `750e2255…`, MainPID `1012017` on
+  `127.0.0.1:9187`, registry 4 jobs, and all five protected objects byte-identical
+  (`09a38300…`, `61cbc4a2…`, `8cc1cbd8…`, `9ca2dbe6…`, `868c96cb…`). No
+  production restart, signal, configuration change, physical device access or
+  authority creation occurred.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C2-FINALIZATION-CONTINUATION-01/`
+  with `acceptance-results.json` (totals computed from the entries: 32 PASS,
+  0 FAIL, 0 BLOCKED, 0 NOT_EXECUTED, 1 PENDING_OPERATOR of 33) and
+  `MANIFEST.sha256`. The parent bundle is preserved unmodified.
+* **Next activity:** operator browser acceptance against this exact contained
+  successor. Separately authorised thereafter: production deployment,
+  length-aware SAS validation, the `sas-used-v2` decision, per-device authority,
+  the remaining seven SAS candidates, and M2 closure. Production deployment
+  remains **unauthorised**; physical operations remain **unauthorised**;
+  `sas-used-v2` remains **inactive**.
+

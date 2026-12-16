@@ -78,4 +78,3 @@ Production (`ironkeeper.service`, port 9187, executable
   refuses to bind the candidate copy.
 - Production deployment of this artifact — not authorised by C2.
 - Physical diagnostic expansion validation and sas-used-v2 — not authorised here.
-
