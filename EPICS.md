@@ -2980,6 +2980,65 @@ schemas `05ceda8c` conserved, tools `7a672273`), six files.
   approval; physical commissioning and the remaining SAS fleet are untouched;
   `GO_OWNERSHIP_SAFETY` is **not** claimed. Source qualification is not
   physical-device acceptance.
-* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-QUALIFICATION-AND-DELIVERY-CONVERGENCE-01/`
-  (`00`–`07`, `acceptance-results.json`, `MANIFEST.sha256`).
+## ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C1 — bounded presentation correction
+
+Corrective successor of `ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01`. Ten review
+findings were settled, the corrected presentation was frozen, qualified under the
+pinned compiler and staged as one served candidate.
+
+* **Findings F01–F10.** All ten are `REPRODUCED_CORRECTED` in
+  `01-review-finding-dispositions.json`. Two changes are worth remembering: the
+  predecessor's gate runner never pinned the compiler (it inherited Nim 2.2.4 from
+  `PATH`), and `appendDiagnosticPanel` had no caller at all after the tab redesign —
+  the capability was built and unreachable, not merely renamed.
+* **Qualified implementation subject.** `9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8`
+  (tree `5d0030bf…`, `src` `b96fbdf1…`, `tests` `682fad17…`). `schemas`
+  `05ceda8c…` and `tools` `7a672273…` remain byte-identical to entry.
+* **Qualification toolchain.** Nim **2.4.2** (`/root/irk-c2/nim/nim/nim-2.4.2/bin/nim`,
+  sha256 `c0300375…`), ORC, Linux amd64, `IRK_BLKID=1`,
+  `check-jsonschema` 0.31.2, `gitleaks` 8.30.1. The pin is applied per invocation
+  because the repository toolchain pin was not changed.
+* **Eight-gate matrix — 8/8 PASS** at that exact subject: `gate_build_test`,
+  `gate_schema_drift`, `gate_independent_check`, `gate_secret_scan`,
+  `gate_mutation_isolation`, `gate_storage_non_vacuity`,
+  `gate_requalification_decision`, `gate_fault_injection`. Campaign log sha256
+  `ec60dc34…`; `gate_storage_non_vacuity` alone ran 58 minutes of real non-vacuity
+  execution.
+* **Qualified artifact.** `0a81b1599a0a5684b079c7d21493da1cab19d4d6d4c247a03ed5d667d53ae8bd`,
+  4,261,192 bytes, ELF x86-64, build ID `eeb9ae5d…`, production variant,
+  `source_qualified=true`, links `libblkid.so.1` with no metadata-writing interface.
+  Test-seam exclusion was demonstrated with a *detecting* control
+  (`IRONKEEPER_TEST_TOOL_DIR`: 0 in production, 1 in the test variant).
+* **Current comparison candidate.** `http://127.0.0.1:19188/` serves that artifact
+  from `/root/ironkeeper-staging/9d86f0ca…/`. The qualified predecessor on
+  `19187` is untouched. The superseded preview (`e6435e1a…` / `44300523…`) is
+  preserved and is **not** deployment-authorised.
+* **Browser acceptance.** `BROWSER_ACCEPTANCE=PENDING_OPERATOR`. No real browser was
+  exercised; all 24 B-properties are unobserved, and no screenshots are claimed.
+  `BROWSER_ACCEPTED` and `PRODUCTION_DEPLOYMENT_AUTHORISED` are **not** claimed.
+* **Large-response witness.** `HISTORICAL_LARGE_RESPONSE_EVIDENCE=CONSERVED`,
+  `FINAL_SUBJECT_LARGE_RESPONSE_REEXERCISED=false`. The fixture that produced the
+  2,048-event roster was not recovered and no synthetic roster was substituted.
+* **Open serving defect, recorded not fixed.** An out-of-range or negative event page
+  is *served* (`events/9999` → 200) instead of refused; only non-numeric pages are a
+  `400`. The route is service code outside this ACT's authorised scope, so it is
+  reported with a reproduction for a later decision.
+* **Production deployment.** Not performed, not authorised. Production
+  `/usr/local/bin/ironkeeper` `750e2255…62b9e1`, `MainPID=1012017`, `NRestarts=0`,
+  both historical receipts (`09a38300…`, `61cbc4a2…`), the detector record
+  (`9ca2dbe6…`) and the expired maintenance authority (`868c96cb…`) are all
+  unchanged; 4 jobs, 0 active workers; no physical operation was issued.
+* **Still outstanding across the epic.** Native diagnostic physical validation on the
+  remaining SAS fleet; the seven remaining SAS candidates remain unauthorised; the
+  proposed `sas-used-v2` profile remains **inactive**; multi-device maintenance
+  authority remains pending and the installed one is expired; the large-response
+  serving witness and `NV05` remain unexecuted.
+* **Terminal disposition.** `IRONKEEPER_DASHBOARD_VISUAL_HIERARCHY_SERVING_INCOMPLETE`
+  (**D2**): source corrections complete, eight-gate native qualification passed, one
+  qualified artifact staged and serving — but a mandatory serving property
+  (large-response) is unexecuted and one live HTTP check fails. M2 is **not**
+  complete and ownership safety is **not** globally qualified.
+* **Evidence:** `.factory/evidence/ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C1/`
+  (`00`–`14`, `01-review-finding-dispositions.json`, `acceptance-results.json`,
+  `MANIFEST.sha256`).
 

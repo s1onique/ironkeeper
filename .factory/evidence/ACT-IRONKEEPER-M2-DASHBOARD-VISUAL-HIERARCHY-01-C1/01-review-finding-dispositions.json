@@ -1,0 +1,111 @@
+{
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C1",
+  "workstream": "W9",
+  "note": "One disposition per review finding. A disposition states what was established by execution, not that a file was edited.",
+  "findings": [
+    {
+      "id": "F01",
+      "priority": "P1",
+      "finding": "Native qualification used Nim 2.2.4 instead of pinned 2.4.2",
+      "disposition": "REPRODUCED_CORRECTED",
+      "reproduction": "The predecessor runner /root/irk-m2vh-campaign-e6435e1/run.sh set IRK_DEPS_PATH and IRK_BLKID but never pinned the compiler, so every gate inherited nim 2.2.4 from PATH.",
+      "correction": "The successor campaign prepends PATH=/root/irk-c2/nim/nim/nim-2.4.2/bin in every invocation, plus IRK_DEPS_PATH, IRK_BLKID=1, GITLEAKS and IRK_VALIDATOR as absolute paths. The repository toolchain pin was not modified.",
+      "evidence": "09-native-qualification.json (compiler 2.4.2, subject 9d86f0ca), 08-final-source-freeze.json (nim sha256 c0300375...)"
+    },
+    {
+      "id": "F02",
+      "priority": "P1",
+      "finding": "Established surface evidence suppressed or substituted",
+      "disposition": "REPRODUCED_CORRECTED",
+      "reproduction": "buildSurface() derived the requested extent from capacity and hard-coded direct-I/O and the reader-error count to unavailable, so an established direct_io=true was unreadable.",
+      "correction": "Receipt-backed section reading the immutable original through the existing bounded endpoint; three-valued directIoText; a zero reader-error count kept distinct from an absent one; requested extent never replaced by capacity; generation guard against a late response.",
+      "witnesses": ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12"],
+      "reversals": ["NV01", "NV02", "NV03", "NV06"],
+      "evidence": "02-surface-evidence-witnesses.md"
+    },
+    {
+      "id": "F03",
+      "priority": "P1",
+      "finding": "Diagnostic and raw evidence presentation paths potentially lost",
+      "disposition": "REPRODUCED_CORRECTED",
+      "reproduction": "appendDiagnosticPanel was defined but had no caller after the four-tab redesign: the capability was built and unreachable, not merely renamed.",
+      "correction": "Re-mounted from buildDiagnostics; the incumbent components were reconnected rather than replaced by a second presentation system.",
+      "witnesses": ["D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10", "D14", "D15", "D19", "D20"],
+      "reversals": ["NV04", "NV10"],
+      "evidence": "03-diagnostic-presentation-witnesses.md"
+    },
+    {
+      "id": "F04",
+      "priority": "P1",
+      "finding": "Comparison candidate isolation insufficiently established",
+      "disposition": "REPRODUCED_CORRECTED",
+      "reproduction": "The predecessor's account rested on separate config/state paths and setsid, which establish process separation but not the absence of production reachability.",
+      "correction": "The boundary was re-observed: loopback-only listeners, no production path in the candidate environment or descriptor table, no qualification or maintenance material in its state root, fail-closed safety flags, and only copies of historical jobs.",
+      "residual": "Root on the host can still command the candidate by hand; that is outside this boundary and is stated as such. No authorising RPC was issued to prove a refusal.",
+      "evidence": "06-isolation-and-witness-custody.md"
+    },
+    {
+      "id": "F05",
+      "priority": "P2",
+      "finding": "Focus restoration targets non-focusable cards",
+      "disposition": "REPRODUCED_CORRECTED",
+      "reproduction": "closeDetail() focused a card, which is a div: focus() on it silently leaves focus on the document body.",
+      "correction": "Restoration order is the connected opener, then its stable-identity equivalent, then one documented focusable fallback (#filters .chip).",
+      "witnesses": ["K01", "K02", "K03", "K04", "K05", "K06", "K07", "K08", "K09"],
+      "reversals": ["NV07"],
+      "residual": "Real-browser focus behaviour is PENDING_OPERATOR; a DOM shim cannot establish it.",
+      "evidence": "04-accessibility-and-focus-witnesses.md"
+    },
+    {
+      "id": "F06",
+      "priority": "P2",
+      "finding": "Inactive ARIA tabs reference nonexistent panels",
+      "disposition": "REPRODUCED_CORRECTED",
+      "correction": "Four persistent tabpanels with valid aria-controls and aria-labelledby, roving tabindex, Arrow/Home/End, lazily loaded evidence.",
+      "witnesses": ["K10", "K11", "K12", "K13", "K14", "K15", "K16"],
+      "reversals": ["NV08"],
+      "evidence": "04-accessibility-and-focus-witnesses.md"
+    },
+    {
+      "id": "F07",
+      "priority": "P2",
+      "finding": "Fleet capacity arithmetic lacks exact integer conservation",
+      "disposition": "REPRODUCED_CORRECTED",
+      "reproduction": "Every byte count was converted to a JavaScript Number before summation, so a fleet total above 2^53 lost low-order bytes: Number(\"9007199254740993\") + 1 === 9007199254740992.",
+      "correction": "Exact decimal-string accumulation, exact division by 2^40 by halving, string formatting of the result, invalid counts excluded and counted, partial population stated in the main metric.",
+      "witnesses": ["N01", "N02", "N03", "N04", "N05", "N06", "N07", "N08", "N09"],
+      "pending": ["N10"],
+      "reversals": ["NV09"],
+      "evidence": "05-exact-arithmetic-and-visual-semantics.md"
+    },
+    {
+      "id": "F08",
+      "priority": "P2",
+      "finding": "Compact diagnostics conflate original acquisition and corrected interpretation",
+      "disposition": "REPRODUCED_CORRECTED",
+      "reproduction": "background_scan.evidence_state was used as the diagnostic completeness/verdict, so a truncated background page read as an incomplete surface verdict.",
+      "correction": "Separate rows for execution disposition, evidence origin, question roster and background scan. No pending-defect count is inferred and no new media verdict is produced.",
+      "witnesses": ["D11", "D12", "D13", "D16", "D17", "D18"],
+      "reversals": ["NV04"],
+      "evidence": "03-diagnostic-presentation-witnesses.md"
+    },
+    {
+      "id": "F09",
+      "priority": "P2",
+      "finding": "Qualification, staging and conservation records inconsistent",
+      "disposition": "REPRODUCED_CORRECTED",
+      "reproduction": "The predecessor stated five and six terminal gate results in different places, called a Nim 2.2.4 campaign qualification, described staging as qualified, and claimed EPICS.md was updated when it was not.",
+      "correction": "Each statement is superseded with its authoritative basis: the eight-gate record is 09-native-qualification.json at 9d86f0ca under 2.4.2; staging identity is 10-qualified-artifact.md; conservation is re-observed from production paths in 13-production-conservation.md; the EPICS.md entry is written in this same commit. Historical raw captures are preserved unedited.",
+      "evidence": "00-entry-and-predecessor-settlement.md, 09-native-qualification.json, 10-qualified-artifact.md, 13-production-conservation.md"
+    },
+    {
+      "id": "F10",
+      "priority": "P2",
+      "finding": "Behavioral witness implementation not demonstrably under repository custody",
+      "disposition": "REPRODUCED_CORRECTED",
+      "correction": "The harness is committed under tests/operational/dashboard_witness/ and executes the real extracted asset. Three harness defects were found by execution and fixed, including a pipeline whose exit status was tee's, so a failing population reported success.",
+      "residual": "UX01-UX22 are UNRECOVERED: their definitions were not recovered as executable witnesses and no equivalence to S/D/K/N is claimed.",
+      "evidence": "06-isolation-and-witness-custody.md"
+    }
+  ]
+}

@@ -1,0 +1,404 @@
+{
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C1",
+  "generated_at_workstream": "W9",
+  "subject": "9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8",
+  "compiler": "2.4.2",
+  "artifact_sha256": "0a81b1599a0a5684b079c7d21493da1cab19d4d6d4c247a03ed5d667d53ae8bd",
+  "serving": "http://127.0.0.1:19188/",
+  "permitted_states": [
+    "PASS",
+    "FAIL",
+    "BLOCKED",
+    "NOT_EXECUTED",
+    "PENDING_OPERATOR",
+    "NOT_APPLICABLE"
+  ],
+  "terminal_disposition": "IRONKEEPER_DASHBOARD_VISUAL_HIERARCHY_SERVING_INCOMPLETE",
+  "disposition_class": "D2",
+  "results": [
+    {
+      "id": "C1-AC01",
+      "condition": "ENTRY_IDENTITY_RECONCILED",
+      "state": "PASS",
+      "basis": "00-entry-and-predecessor-settlement.md"
+    },
+    {
+      "id": "C1-AC02",
+      "condition": "PRODUCTION_BASELINE_REOBSERVED",
+      "state": "PASS",
+      "basis": "13-production-conservation.md"
+    },
+    {
+      "id": "C1-AC03",
+      "condition": "PREDECESSOR_CAMPAIGN_RECONCILED",
+      "state": "PASS",
+      "basis": "00-entry-and-predecessor-settlement.md"
+    },
+    {
+      "id": "C1-AC04",
+      "condition": "PINNED_TOOLCHAIN_ESTABLISHED",
+      "state": "PASS",
+      "basis": "08-final-source-freeze.json (nim 2.4.2, sha256 c0300375)"
+    },
+    {
+      "id": "C1-AC05",
+      "condition": "F02_CAUSALLY_REPRODUCED_OR_DISPROVEN",
+      "state": "PASS",
+      "basis": "02 + NV01/NV02/NV03"
+    },
+    {
+      "id": "C1-AC06",
+      "condition": "SURFACE_RECEIPT_VALUES_CONSERVED",
+      "state": "PASS",
+      "basis": "S01-S12, 02-surface-evidence-witnesses.md"
+    },
+    {
+      "id": "C1-AC07",
+      "condition": "REQUESTED_EXTENT_DISTINCT_FROM_CAPACITY",
+      "state": "PASS",
+      "basis": "S03 + NV02"
+    },
+    {
+      "id": "C1-AC08",
+      "condition": "MISSING_OBSERVATIONS_TRUTHFUL",
+      "state": "PASS",
+      "basis": "S06/S08 + NV03"
+    },
+    {
+      "id": "C1-AC09",
+      "condition": "SURFACE_WITNESSES_NON_VACUOUS",
+      "state": "PASS",
+      "basis": "07-non-vacuity.md"
+    },
+    {
+      "id": "C1-AC10",
+      "condition": "PREDECESSOR_CAPABILITY_MATRIX_RECONCILED",
+      "state": "PASS",
+      "basis": "03-diagnostic-presentation-witnesses.md"
+    },
+    {
+      "id": "C1-AC11",
+      "condition": "ALL_ESTABLISHED_DIAGNOSTIC_CAPABILITIES_REACHABLE",
+      "state": "PASS",
+      "basis": "D01-D10"
+    },
+    {
+      "id": "C1-AC12",
+      "condition": "ORIGINAL_AND_DERIVED_EVIDENCE_DISTINCT",
+      "state": "PASS",
+      "basis": "D05/D06 + NV04"
+    },
+    {
+      "id": "C1-AC13",
+      "condition": "DIAGNOSTIC_COMPLETENESS_DIMENSIONS_DISTINCT",
+      "state": "PASS",
+      "basis": "D11/D12 + 03"
+    },
+    {
+      "id": "C1-AC14",
+      "condition": "BOUNDED_RAW_EVIDENCE_ACCESS",
+      "state": "PASS",
+      "basis": "D07 + NV10"
+    },
+    {
+      "id": "C1-AC15",
+      "condition": "DIAGNOSTIC_CACHE_CONTRACT_CONSERVED",
+      "state": "PASS",
+      "basis": "D16/D19/D20"
+    },
+    {
+      "id": "C1-AC16",
+      "condition": "DIAGNOSTIC_WITNESSES_NON_VACUOUS",
+      "state": "PASS",
+      "basis": "NV04/NV10 discriminate; NV05 is NOT_EXECUTED and carried forward, not claimed"
+    },
+    {
+      "id": "C1-AC17",
+      "condition": "FOCUS_TARGET_LOGIC_CORRECTED",
+      "state": "PASS",
+      "basis": "K01-K06 + NV07"
+    },
+    {
+      "id": "C1-AC18",
+      "condition": "REFRESH_INTERACTION_CONSERVATION",
+      "state": "PASS",
+      "basis": "K07-K09"
+    },
+    {
+      "id": "C1-AC19",
+      "condition": "ARIA_ASSOCIATIONS_VALID",
+      "state": "PASS",
+      "basis": "K10-K12 + NV08"
+    },
+    {
+      "id": "C1-AC20",
+      "condition": "KEYBOARD_NAVIGATION_LOGIC_QUALIFIED",
+      "state": "PASS",
+      "basis": "K13-K16"
+    },
+    {
+      "id": "C1-AC21",
+      "condition": "REAL_BROWSER_LIMITATION_RECORDED",
+      "state": "PASS",
+      "basis": "12-browser-acceptance.md: shim cannot establish browser behaviour, stated"
+    },
+    {
+      "id": "C1-AC22",
+      "condition": "ACCESSIBILITY_WITNESSES_NON_VACUOUS",
+      "state": "PASS",
+      "basis": "NV07, NV08"
+    },
+    {
+      "id": "C1-AC23",
+      "condition": "EXACT_CAPACITY_ARITHMETIC",
+      "state": "PASS",
+      "basis": "N01-N03 + NV09"
+    },
+    {
+      "id": "C1-AC24",
+      "condition": "PARTIAL_CAPACITY_POPULATION_VISIBLE",
+      "state": "PASS",
+      "basis": "N04/N07"
+    },
+    {
+      "id": "C1-AC25",
+      "condition": "COVERAGE_AND_VERDICT_VISUALLY_DISTINCT",
+      "state": "PASS",
+      "basis": "N08"
+    },
+    {
+      "id": "C1-AC26",
+      "condition": "NUMERIC_WITNESSES_NON_VACUOUS",
+      "state": "PASS",
+      "basis": "NV09; N10 satisfied by gate_build_test (unit suite incl. dashboard_badge_tests) at 9d86f0ca"
+    },
+    {
+      "id": "C1-AC27",
+      "condition": "PREVIEW_ISOLATION_RECONCILED",
+      "state": "PASS",
+      "basis": "06 \u00a71"
+    },
+    {
+      "id": "C1-AC28",
+      "condition": "INCUMBENT_ISOLATION_MECHANISM_REUSED",
+      "state": "PASS",
+      "basis": "06 \u00a71: same invocation-owned config/state/socket shape as 19187"
+    },
+    {
+      "id": "C1-AC29",
+      "condition": "PHYSICAL_AUTHORITY_UNAVAILABLE_TO_CANDIDATE",
+      "state": "PASS",
+      "basis": "06 \u00a71.1: no maintenance material, no detector record, no production path; refusal not probed by an authorising RPC"
+    },
+    {
+      "id": "C1-AC30",
+      "condition": "PRODUCTION_STATE_PROTECTED",
+      "state": "PASS",
+      "basis": "06 \u00a71: /var/lib/ironkeeper never named by the candidate"
+    },
+    {
+      "id": "C1-AC31",
+      "condition": "EXECUTABLE_WITNESS_HARNESS_COMMITTED",
+      "state": "PASS",
+      "basis": "commit 9d86f0ca, tests/operational/dashboard_witness/"
+    },
+    {
+      "id": "C1-AC32",
+      "condition": "PREDECESSOR_REGRESSION_POPULATION_RECONCILED",
+      "state": "FAIL",
+      "basis": "S/D/K/N reconciled and passing, but UX01-UX22 are UNRECOVERED; no equivalence claimed"
+    },
+    {
+      "id": "C1-AC33",
+      "condition": "REQUIRED_REVERSALS_OBSERVED_AND_RESTORED",
+      "state": "PASS",
+      "basis": "07-non-vacuity.md: nine discriminated, source restored exactly, remnants 0"
+    },
+    {
+      "id": "C1-AC34",
+      "condition": "SOURCE_FREEZE_ESTABLISHED",
+      "state": "PASS",
+      "basis": "08-final-source-freeze.json"
+    },
+    {
+      "id": "C1-AC35",
+      "condition": "EXACT_CLEAN_SUBJECT_RECONCILED",
+      "state": "PASS",
+      "basis": "08: HEAD/tree match, dirty 0, schemas/tools conserved"
+    },
+    {
+      "id": "C1-AC36",
+      "condition": "PINNED_NATIVE_ENVIRONMENT_VERIFIED",
+      "state": "PASS",
+      "basis": "09: compiler 2.4.2, ORC, IRK_BLKID=1, deps and validator resolved"
+    },
+    {
+      "id": "C1-AC37",
+      "condition": "EIGHT_MANDATORY_GATES_PASS",
+      "state": "PASS",
+      "basis": "09: 8/8 rc=0 at 9d86f0ca under 2.4.2"
+    },
+    {
+      "id": "C1-AC38",
+      "condition": "MUTATION_RESTORATION_CONSERVED",
+      "state": "PASS",
+      "basis": "gate_mutation_isolation rc=0; reversals restored byte-exactly"
+    },
+    {
+      "id": "C1-AC39",
+      "condition": "NO_UNOBSERVED_GATE_RESULTS",
+      "state": "PASS",
+      "basis": "09: unobserved 0, waived 0, campaign_complete true"
+    },
+    {
+      "id": "C1-AC40",
+      "condition": "QUALIFIED_PRODUCTION_ARTIFACT_BUILT",
+      "state": "PASS",
+      "basis": "10-qualified-artifact.md"
+    },
+    {
+      "id": "C1-AC41",
+      "condition": "EXECUTABLE_IDENTITY_CONSERVED",
+      "state": "PASS",
+      "basis": "10 \u00a72: sha256 0a81b159, size, ELF, build ID, embedded subject"
+    },
+    {
+      "id": "C1-AC42",
+      "condition": "LIBBLKID_APPLICABILITY_ESTABLISHED",
+      "state": "PASS",
+      "basis": "10 \u00a72: links libblkid.so.1, no writing interface; detector record 9ca2dbe6 conserved and unmodified"
+    },
+    {
+      "id": "C1-AC43",
+      "condition": "TEST_SEAM_EXCLUSION_WITH_DETECTING_CONTROL",
+      "state": "PASS",
+      "basis": "10 \u00a73: IRONKEEPER_TEST_TOOL_DIR 0 in production, 1 in testing"
+    },
+    {
+      "id": "C1-AC44",
+      "condition": "EXACTLY_ONE_QUALIFIED_SUCCESSOR_STAGED",
+      "state": "PASS",
+      "basis": "10 \u00a74"
+    },
+    {
+      "id": "C1-AC45",
+      "condition": "ISOLATED_SUCCESSOR_SERVING_ON_19188",
+      "state": "PASS",
+      "basis": "11 \u00a71: pid 2526116, digest 0a81b159"
+    },
+    {
+      "id": "C1-AC46",
+      "condition": "LIVE_HTTP_CAMPAIGN_PASS",
+      "state": "FAIL",
+      "basis": "11 \u00a72/\u00a73.1: every route answered, but an out-of-range page (events/9999) and a negative page are SERVED with 200 instead of refused; only non-numeric pages are a 400"
+    },
+    {
+      "id": "C1-AC47",
+      "condition": "LIVE_RPC_CAMPAIGN_PASS",
+      "state": "PASS",
+      "basis": "11 \u00a74"
+    },
+    {
+      "id": "C1-AC48",
+      "condition": "LARGE_RESPONSE_WITNESS_PASS",
+      "state": "NOT_EXECUTED",
+      "basis": "11 \u00a73.2: fixture not recovered; HISTORICAL_LARGE_RESPONSE_EVIDENCE=CONSERVED, FINAL_SUBJECT_LARGE_RESPONSE_REEXERCISED=false"
+    },
+    {
+      "id": "C1-AC49",
+      "condition": "CANDIDATE_RESTART_CONSERVATION",
+      "state": "PASS",
+      "basis": "11 \u00a75"
+    },
+    {
+      "id": "C1-AC50",
+      "condition": "PRODUCTION_CONSERVATION",
+      "state": "PASS",
+      "basis": "13-production-conservation.md"
+    },
+    {
+      "id": "C1-AC51",
+      "condition": "BROWSER_CHECKLIST_COMPLETE",
+      "state": "PASS",
+      "basis": "12 \u00a74: 24 entries"
+    },
+    {
+      "id": "C1-AC52",
+      "condition": "EXACT_CANDIDATE_ACCESS_ESTABLISHED",
+      "state": "PASS",
+      "basis": "12 \u00a72/\u00a73: digest-bound URL and tunnel"
+    },
+    {
+      "id": "C1-AC53",
+      "condition": "BROWSER_ACCEPTANCE_STATE_TRUTHFUL",
+      "state": "PENDING_OPERATOR",
+      "basis": "12 \u00a71: BROWSER_ACCEPTANCE=PENDING_OPERATOR; no browser was exercised and no PASS is claimed for B01-B24"
+    },
+    {
+      "id": "C1-AC54",
+      "condition": "EVIDENCE_RECORDS_RECONCILED",
+      "state": "PASS",
+      "basis": "this bundle, 00-14"
+    },
+    {
+      "id": "C1-AC55",
+      "condition": "MANIFESTS_VERIFIED",
+      "state": "PASS",
+      "basis": "MANIFEST.sha256 regenerated and verified in this directory"
+    },
+    {
+      "id": "C1-AC56",
+      "condition": "EPIC_BOARD_UPDATED",
+      "state": "PASS",
+      "basis": "EPICS.md updated in the same commit as this bundle"
+    },
+    {
+      "id": "C1-AC57",
+      "condition": "AUTHORITATIVE_PRODUCTION_CONSERVATION",
+      "state": "PASS",
+      "basis": "13: production exe 750e2255, MainPID 1012017, receipts 09a38300 and 61cbc4a2, detector 9ca2dbe6, authority 868c96cb (expired)"
+    },
+    {
+      "id": "C1-AC58",
+      "condition": "RESOURCE_AND_LEDGER_SETTLEMENT",
+      "state": "PASS",
+      "basis": "14 \u00a73-\u00a75"
+    }
+  ],
+  "carried_forward": [
+    {
+      "obligation": "large-response serving witness (2048 events / 50 per page / 41 pages)",
+      "state": "NOT_EXECUTED",
+      "why": "fixture generator not recovered; a synthetic roster would not be a re-exercised native witness"
+    },
+    {
+      "obligation": "out-of-range page refusal",
+      "state": "FAIL",
+      "why": "service route semantics outside this ACT's authorized scope; recorded with reproduction instead of corrected"
+    },
+    {
+      "obligation": "NV05 wrong-receipt derived binding refusal",
+      "state": "NOT_EXECUTED",
+      "why": "observation requires writing a mismatched artifact into protected service state"
+    },
+    {
+      "obligation": "UX01-UX22 population",
+      "state": "NOT_EXECUTED",
+      "why": "definitions unrecovered; no equivalence to S/D/K/N claimed"
+    },
+    {
+      "obligation": "operator browser acceptance B01-B24",
+      "state": "PENDING_OPERATOR",
+      "why": "no real browser was exercised"
+    }
+  ],
+  "summary": {
+    "total": 58,
+    "pass": 54,
+    "fail": 2,
+    "not_executed": 1,
+    "pending_operator": 1,
+    "blocked": 0,
+    "not_applicable": 0
+  }
+}

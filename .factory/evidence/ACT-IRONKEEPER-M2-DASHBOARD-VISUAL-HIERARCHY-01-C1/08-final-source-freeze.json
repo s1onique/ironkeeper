@@ -1,0 +1,82 @@
+{
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C1",
+  "workstream": "W6",
+  "generated_at": "2026-12-16T01:51:49Z",
+  "freeze": {
+    "FINAL_IMPLEMENTATION_COMMIT": "9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8",
+    "FINAL_IMPLEMENTATION_TREE": "5d0030bf5eddf3bd1d3e46c47d93caf7493ad02d",
+    "SRC_TREE": "b96fbdf1c81b62360b42cc7e93bd17c40792101c",
+    "TESTS_TREE": "682fad17eaea490a0d29718698d37cb3d231858f",
+    "SCHEMAS_TREE": "05ceda8c2ecc2cee2eba83161fb136f13acef7ca",
+    "TOOLS_TREE": "7a6722738cc6f6718d2a4f7ed5b88a38002c72c5",
+    "PRESENTATION_SOURCE_FROZEN": true,
+    "PRESENTATION_WITNESSES_FROZEN": true,
+    "QUALIFICATION_SUBJECT_FROZEN": true
+  },
+  "entry_authority": {
+    "ENTRY_HEAD": "096e821b3b15843440a76189490ffe6eb0b5b0f0",
+    "protected_schemas_tree": "05ceda8c2ecc2cee2eba83161fb136f13acef7ca",
+    "protected_tools_tree": "7a6722738cc6f6718d2a4f7ed5b88a38002c72c5",
+    "schemas_conserved": true,
+    "tools_conserved": true
+  },
+  "toolchain": {
+    "nim_version": "Nim Compiler Version 2.4.2 [Linux: amd64]",
+    "nim_path": "/root/irk-c2/nim/nim/nim-2.4.2/bin/nim",
+    "nim_sha256": "c03003752b4dba5bae4b9a6f8807dbf8961a92650815093cef6c1ab72966b006",
+    "memory_manager": "orc",
+    "platform": "linux amd64",
+    "IRK_BLKID": "1",
+    "IRK_DEPS_PATH": "/opt/nimdeps/jschema/src",
+    "check_jsonschema": "python -m check_jsonschema, version 0.31.2",
+    "gitleaks": "8.30.1",
+    "pinned_per_invocation": true,
+    "note": "the predecessor campaign inherited Nim 2.2.4 from PATH because its runner never pinned the toolchain (F01)",
+    "check_jsonschema_path": "/tmp/w5tools/check-jsonschema",
+    "gitleaks_path": "/tmp/w5tools/gitleaks",
+    "preflight_corrections": [
+      "The historical assumption that check-jsonschema lives in /tmp/w5tools/validator-venv/bin is wrong: it is /tmp/w5tools/check-jsonschema, a wrapper around the venv. Launching with the assumed path would have failed gate_independent_check as a tool-resolution error, which is exactly the predecessor failure mode.",
+      "The successor campaign therefore sets PATH=/root/irk-c2/nim/nim/nim-2.4.2/bin:/tmp/w5tools:$PATH and IRK_VALIDATOR=/tmp/w5tools/check-jsonschema and GITLEAKS=/tmp/w5tools/gitleaks explicitly, because gate_secret_scan.sh tests [ -x \"$GITLEAKS\" ].",
+      "The first launch was stopped after gate_build_test started so the campaign would not spend an hour only to fail on validator resolution; its log is preserved as campaign.preflight.log."
+    ],
+    "validator_resolved": true
+  },
+  "subject": {
+    "src/ironkeeper/service/dashboard.nim": "68421194dae5963ca8522d739d1c877ef91cdee1698300a071a5069e51c759e4"
+  },
+  "witness_manifest": {
+    "accessibility_witness.js": "9aa4f84febb710c52af060021fcb3694e2e3a96ee82771cdc4a91a3077d057c4",
+    "arithmetic_witness.js": "22dd2270f5f0c44897e40deb352c48f8d761cba43fd432dc5f204b3742a1db1a",
+    "diagnostic_witness.js": "b965f0bddd54070b2d39d63739429c2a76392dcc4a0f79653359384c9c1376ca",
+    "extract_dashboard_asset.py": "11d52dc86a92778222eb8fc54e360e3e21fc44b2083bd49640ea3d6a93d78e40",
+    "frontend_shim.js": "151b52e6c34ddb2790ec137fa90f49cb49935782d8778982dbe29152464a2aac",
+    "run_accessibility_witness.sh": "7a3272176ac729246ed800e22cb5a4d2d48323ec1d9f79ba269ccf6bc9ef8b1a",
+    "run_arithmetic_witness.sh": "270d4b64f563e5b9acd5418c17198bd8d4e16a06a12e5656ef3b828a0843310f",
+    "run_diagnostic_witness.sh": "cba4a521fc84188d5208ca079bd1b878eb205785fc74a8e5480587dd13bc8c52",
+    "run_reversals.sh": "98211cb56ef7019e5e0c954198c975c37bb141606c4b35ec6ead7a528dc64efe",
+    "run_surface_witness.sh": "f50f865e0ec42d0b660255c3d34e71871e1fd25d650b59883e834a3a63310df9",
+    "surface_witness.js": "1b258862e520fcd08426082b768162f619374d851d528924ff74c13fdadc864b"
+  },
+  "clean_checkout": {
+    "path": "/root/irk-c1-9d86f0c",
+    "HEAD": "9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8",
+    "head_matches": true,
+    "tree_matches": true,
+    "dirty_files": 0
+  },
+  "gate_campaign": {
+    "campaign_dir": "/root/irk-c1-campaign",
+    "log": "/root/irk-c1-campaign/campaign.log",
+    "gates": [
+      "gate_build_test",
+      "gate_schema_drift",
+      "gate_independent_check",
+      "gate_secret_scan",
+      "gate_mutation_isolation",
+      "gate_storage_non_vacuity",
+      "gate_requalification_decision",
+      "gate_fault_injection"
+    ],
+    "required": 8
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "act": "ACT-IRONKEEPER-M2-DASHBOARD-VISUAL-HIERARCHY-01-C1",
+  "workstream": "W6",
+  "compiler": "2.4.2",
+  "compiler_path": "/root/irk-c2/nim/nim/nim-2.4.2/bin/nim",
+  "memory_manager": "orc",
+  "IRK_BLKID": "1",
+  "subject": "9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8",
+  "subject_head_observed": "9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8",
+  "subject_tree_observed": "5d0030bf5eddf3bd1d3e46c47d93caf7493ad02d",
+  "subject_matches": true,
+  "campaign_complete": true,
+  "log": "/root/irk-c1-campaign/campaign.log",
+  "log_sha256": "ec60dc3450c32a8fefaf87453d531eb11710a506bba7d31b18c493bf174654af",
+  "gates": [
+    {
+      "gate": "gate_build_test",
+      "started_at": "2026-12-16T04:51:59+03:00",
+      "finished_at": "2026-12-16T04:55:07+03:00",
+      "exit": 0,
+      "verdict": "PASS"
+    },
+    {
+      "gate": "gate_schema_drift",
+      "started_at": "2026-12-16T04:55:07+03:00",
+      "finished_at": "2026-12-16T04:55:09+03:00",
+      "exit": 0,
+      "verdict": "PASS"
+    },
+    {
+      "gate": "gate_independent_check",
+      "started_at": "2026-12-16T04:55:09+03:00",
+      "finished_at": "2026-12-16T04:55:15+03:00",
+      "exit": 0,
+      "verdict": "PASS"
+    },
+    {
+      "gate": "gate_secret_scan",
+      "started_at": "2026-12-16T04:55:15+03:00",
+      "finished_at": "2026-12-16T04:55:17+03:00",
+      "exit": 0,
+      "verdict": "PASS"
+    },
+    {
+      "gate": "gate_mutation_isolation",
+      "started_at": "2026-12-16T04:55:17+03:00",
+      "finished_at": "2026-12-16T04:56:48+03:00",
+      "exit": 0,
+      "verdict": "PASS"
+    },
+    {
+      "gate": "gate_storage_non_vacuity",
+      "started_at": "2026-12-16T04:56:48+03:00",
+      "finished_at": "2026-12-16T05:55:19+03:00",
+      "exit": 0,
+      "verdict": "PASS"
+    },
+    {
+      "gate": "gate_requalification_decision",
+      "started_at": "2026-12-16T05:55:19+03:00",
+      "finished_at": "2026-12-16T05:55:19+03:00",
+      "exit": 0,
+      "verdict": "PASS"
+    },
+    {
+      "gate": "gate_fault_injection",
+      "started_at": "2026-12-16T05:55:19+03:00",
+      "finished_at": "2026-12-16T05:55:20+03:00",
+      "exit": 0,
+      "verdict": "PASS"
+    }
+  ],
+  "oracle": {
+    "required": 8,
+    "passed": 8,
+    "failed": 0,
+    "unobserved": 0,
+    "waived": 0,
+    "compiler": "2.4.2",
+    "subject": "9d86f0ca06ac0c7e971c5164d961f6b8e0c101e8",
+    "satisfied": true
+  }
+}
